@@ -52,8 +52,8 @@ export function noteFor(task, bot) {
   return bot.action ?? "Working";
 }
 
-export function openTask(id) {
-  openOverlay({ mod: "bots", kind: "dialog", width: 460, height: 460, props: { part: "task", task: id, botsRoot: props()?.botsRoot } });
+export function openTask(id, showRequest = false) {
+  openOverlay({ mod: "bots", kind: "dialog", width: 460, height: 460, props: { part: "task", task: id, showRequest, botsRoot: props()?.botsRoot } });
 }
 
 export function actionsFor(task, bot) {

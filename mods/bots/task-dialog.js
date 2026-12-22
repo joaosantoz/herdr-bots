@@ -39,10 +39,10 @@ export class TaskDialog {
       this.task = task;
       this.bot = task.bot;
       this.names = [...new Set([...this.names, task.bot])];
-      this.editing = task.state !== "done";
+      this.editing = task.state !== "done" || props()?.showRequest === true;
       this.title.set_value(task.title);
       this.details.set_value(task.details);
-      if (task.state === "done") this.comment.focus();
+      if (!this.editing) this.comment.focus();
     } catch (error) {
       this.error = error.message;
     }
