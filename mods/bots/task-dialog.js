@@ -1,11 +1,20 @@
 import { div } from "gpui-kit";
 import { Input, InputState, Textarea, TextareaState, h_flex, v_flex } from "gpui-base";
 import { checking, closeOverlay, props, shared, theme } from "herdr";
+import { actionButton, actionsFor, isGone, shortened } from "./board.js";
+import { revealTaskOf } from "./board-filter.js";
+import { directReports } from "./delegations.js";
+import { epicOverview } from "./epic-overview.js";
 import { choiceButton, markdown, messageField, roundButton, solidButton, submittedText } from "./pieces.js";
 import { skillChoices } from "./skill-choices.js";
 import { readSkills, skillProblem } from "./skills.js";
-import { changeTask, createTask, deleteTask, isWithBot, readTask, startTask } from "./tasks.js";
+import { subagentsSection } from "./subagents-view.js";
+import { readSubagents, subagentsOf } from "./subagents.js";
+import { changeTask, createTask, deleteTask, isWithBot, readTask, readTasks, startTask, tasksVersion } from "./tasks.js";
 import { agentNames, readBot, selectedBot } from "./team.js";
+
+const kinds = [{ id: "task", label: "Task" }, { id: "epic", label: "Epic" }];
+const longestTeam = 160;
 
 const botNames = () => Object.keys(shared("bots.agents") ?? {}).sort((first, second) => first.localeCompare(second));
 
@@ -13,6 +22,10 @@ export class TaskDialog {
   init(cx) {
     this.id = props()?.task ?? null;
     this.task = null;
+    this.tasks = [];
+    this.version = null;
+    this.isEpic = false;
+    this.subagents = { version: null, items: [], error: null };
     this.names = botNames();
     this.bot = this.names.includes(selectedBot()) ? selectedBot() : this.names[0] ?? null;
     this.skill = "";
@@ -21,7 +34,7 @@ export class TaskDialog {
     this.error = null;
     this.confirming = false;
     this.saving = false;
-    this.title = InputState.new({ placeholder: "Task" });
+    this.title = InputState.new({ placeholder: "Title" });
     this.details = TextareaState.new({ placeholder: "Details (optional)", rows: 4 });
     this.condition = TextareaState.new({ placeholder: "How to check that it is finished (optional)", rows: 1 });
     this.condition.set_auto_grow(1, 3);
@@ -32,6 +45,9 @@ export class TaskDialog {
     this.comment.on("submit", (event, cx) => {
       if (!event.shift) this.sendBack(submittedText(this.comment), cx);
     });
+    cx.timer.every(60000, (cx) => {
+      if (this.subagents.items.length) cx.notify();
+    });
     if (this.editing) {
       this.title.focus();
       this.loadSkills(cx);
@@ -40,23 +56,67 @@ export class TaskDialog {
     cx.spawn((cx) => this.load(cx));
   }
 
+  async read() {
+    const version = tasksVersion();
+    this.version = version;
+    const [task, tasks] = await Promise.all([readTask(this.id), readTasks()]);
+    if (this.version !== version) return;
+    this.task = task;
+    this.tasks = tasks;
+    this.isEpic = Boolean(this.card()?.is_epic);
+  }
+
+  card() {
+    return this.tasks.find((candidate) => candidate.id === this.id);
+  }
+
+  followTask(cx) {
+    if (!this.task || this.saving || this.version === tasksVersion()) return;
+    cx.spawn(async (cx) => {
+      try {
+        await this.read();
+      } catch (error) {
+        this.error = error.message;
+      }
+      cx.notify();
+    });
+  }
+
+  followSubagents(cx) {
+    if (!this.task) return;
+    const version = `${tasksVersion()} ${JSON.stringify(subagentsOf(this.task.bot))}`;
+    if (this.subagents.version === version) return;
+    this.subagents = { ...this.subagents, version };
+    cx.spawn(async (cx) => {
+      const result = await readSubagents(this.id).then((items) => ({ items, error: null }), (error) => ({ items: [], error: `Couldn't read the subagents: ${error.message}` }));
+      if (this.subagents.version !== version) return;
+      this.subagents = { version, ...result };
+      cx.notify();
+    });
+  }
+
   async load(cx) {
     try {
-      const task = await readTask(this.id);
-      this.task = task;
+      await this.read();
+      const { task } = this;
       this.bot = task.bot;
       this.skill = task.skill;
       this.names = [...new Set([...this.names, task.bot])];
-      this.editing = (task.state !== "done" && !task.unfinished_answer) || props()?.showRequest === true;
+      this.editing = props()?.edit === true || (!this.isEpic && (!this.hasAnswer() || props()?.showRequest === true));
       this.title.set_value(task.title);
       this.details.set_value(task.details);
       this.condition.set_value(task.done_when);
-      if (!this.editing) this.comment.focus();
+      if (!this.editing && this.hasAnswer()) this.comment.focus();
       this.loadSkills(cx);
+      this.followSubagents(cx);
     } catch (error) {
       this.error = error.message;
     }
     cx.notify();
+  }
+
+  hasAnswer() {
+    return this.task.state === "done" || Boolean(this.task.unfinished_answer);
   }
 
   loadSkills(cx) {
@@ -107,7 +167,18 @@ export class TaskDialog {
   save(cx) {
     if (!this.ready()) return;
     const task = { title: this.title.value().replace(/\s+/g, " ").trim(), details: this.details.value().trim(), done_when: this.condition.value().trim(), bot: this.bot, skill: this.skill };
-    this.finish(() => (this.id === null ? createTask(task) : changeTask(this.id, task)), cx);
+    this.finish(() => (this.id === null ? this.create(task) : changeTask(this.id, task)), cx);
+  }
+
+  async create(task) {
+    await createTask({ ...task, is_epic: this.isEpic });
+    if (!this.isEpic) revealTaskOf(task.bot);
+  }
+
+  chooseKind(kind, cx) {
+    this.isEpic = kind === "epic";
+    this.skill = "";
+    this.edited(cx);
   }
 
   sendBack(comment, cx) {
@@ -124,6 +195,11 @@ export class TaskDialog {
     }
     this.confirming = true;
     cx.notify();
+  }
+
+  edit(cx) {
+    this.editing = true;
+    this.edited(cx);
   }
 
   textButton(id, label, alert, press) {
@@ -149,19 +225,23 @@ export class TaskDialog {
       .gap(14)
       .items_center()
       .child(div().flex_1().min_w(0).truncate().text_size(15).font_semibold().text_color(theme().foreground).child(label))
-      .when(!this.editing && Boolean(this.task), (element) => element.child(this.textButton("edit-task", "Edit", false, (cx) => {
-        this.editing = true;
-        this.edited(cx);
-      })))
+      .when(!this.editing && Boolean(this.task), (element) => element.child(this.textButton("edit-task", "Edit", false, (cx) => this.edit(cx))))
       .when(Boolean(removable), (element) => element.child(this.textButton("delete-task", this.confirming ? "Press again to delete" : "Delete", this.confirming, (cx) => this.remove(cx))));
   }
 
   hint() {
     if (this.error) return this.error;
-    if (this.task && isWithBot(this.task)) return `${this.task.bot} has this task now. Stop it to change it.`;
+    if (this.task && isWithBot(this.task)) return `${this.task.bot} has this ${this.isEpic ? "epic" : "task"} now. Stop it to change it.`;
     if (!this.names.length) return "Create a bot first";
+    if (isGone(this.bot)) return `${this.bot} no longer exists. Choose another bot.`;
     if (this.skillProblem()) return `${this.skillProblem()}. Choose another or None.`;
-    return "";
+    return this.isEpic ? this.team() : "";
+  }
+
+  team() {
+    const reports = directReports(this.bot);
+    if (!reports.length) return `No bot reports to ${this.bot}, so it plans tasks for itself.`;
+    return shortened(`Team: ${[this.bot, ...reports].join(", ")}`, longestTeam);
   }
 
   form() {
@@ -172,10 +252,13 @@ export class TaskDialog {
       this.loadSkills(cx);
       this.edited(cx);
     }));
+    const kindChoices = kinds.map(({ id, label }) => choiceButton(`kind-${id}`, label, this.isEpic === (id === "epic"), (cx) => this.chooseKind(id, cx)).role("button"));
+    const alert = this.error || this.skillProblem() || (this.bot && isGone(this.bot));
     return v_flex()
       .flex_1()
       .min_h(0)
       .gap(14)
+      .when(this.id === null, (element) => element.child(h_flex().flex_none().gap(8).children(kindChoices)))
       .child(field().child(Input.new(this.title).w_full()))
       .child(field().child(Textarea.new(this.details).w_full()))
       .child(v_flex()
@@ -183,14 +266,16 @@ export class TaskDialog {
         .gap(8)
         .child(div().text_size(12).text_color(colors.muted).child("Done when"))
         .child(field().child(Textarea.new(this.condition).w_full())))
+      .when(this.isEpic, (element) => element.child(div().flex_none().text_size(12).text_color(colors.muted).child("Lead")))
       .child(div().id("task-bots").min_h(36).overflow_y_scroll().child(h_flex().flex_wrap().gap(8).children(choices)))
-      .when(Boolean(this.skills), (element) => element.child(this.skillSection()))
+      .when(Boolean(this.skills) && (!this.isEpic || Boolean(this.task?.skill)), (element) => element.child(this.skillSection()))
+      .when(this.hasSubagents(), (element) => element.child(subagentsSection(this.subagents)))
       .child(h_flex()
         .flex_none()
         .mt_auto()
         .gap(12)
         .items_center()
-        .child(div().flex_1().min_w(0).text_size(12).text_color(this.error || this.skillProblem() ? colors.blocked : colors.muted).child(this.hint()))
+        .child(div().flex_1().min_w(0).text_size(12).text_color(alert ? colors.blocked : colors.muted).child(this.hint()))
         .child(solidButton("save-task", this.id === null ? "Create" : "Save").opacity(this.ready() ? 1 : 0.4).on_click((_event, cx) => this.save(cx))));
   }
 
@@ -207,9 +292,17 @@ export class TaskDialog {
       .when(this.skills.length > 0 || Boolean(this.skill), (element) => element.child(choices));
   }
 
+  hasSubagents() {
+    return this.subagents.items.length > 0 || Boolean(this.subagents.error);
+  }
+
+  answerField() {
+    const comment = this.comment.value().trim();
+    return div().flex_none().child(messageField(this.comment, !this.saving, roundButton("send", "Send back", Boolean(comment) && !this.saving, (cx) => this.sendBack(comment, cx))));
+  }
+
   result() {
     const colors = theme();
-    const comment = this.comment.value().trim();
     const { unfinished_answer, reply, details, problem } = this.task;
     return v_flex()
       .flex_1()
@@ -217,23 +310,59 @@ export class TaskDialog {
       .gap(14)
       .when(Boolean(unfinished_answer), (element) => element.child(div().flex_none().text_size(12).text_color(colors.blocked).child(problem ?? "")))
       .child(div().id("task-result").flex_1().min_h(0).overflow_y_scroll().child(markdown(`task-result-${this.id}`, unfinished_answer || reply || details)))
+      .when(this.hasSubagents(), (element) => element.child(subagentsSection(this.subagents)))
       .when(Boolean(this.error), (element) => element.child(div().flex_none().text_size(12).text_color(colors.blocked).child(this.error ?? "")))
-      .child(div().flex_none().child(messageField(this.comment, !this.saving, roundButton("send", "Send back", Boolean(comment) && !this.saving, (cx) => this.sendBack(comment, cx)))));
+      .child(this.answerField());
+  }
+
+  epicAction(action) {
+    const { overlay } = props();
+    if (["choose-bot", "choose-skill"].includes(action.id)) return { ...action, press: (cx) => this.edit(cx) };
+    if (!["review-plan", "open"].includes(action.id)) return action;
+    return {
+      ...action,
+      press: async () => {
+        await action.press();
+        closeOverlay(overlay);
+      },
+    };
+  }
+
+  epic() {
+    const card = this.card();
+    const actions = actionsFor(card, readBot(card.bot)).filter((action) => action.id !== "send-back");
+    return v_flex()
+      .flex_1()
+      .min_h(0)
+      .gap(14)
+      .child(epicOverview({
+        epic: card,
+        texts: this.task,
+        tasks: this.tasks.filter((task) => task.epic === this.id).sort((first, second) => first.id - second.id),
+        buttons: actions.map((action) => actionButton(this.epicAction(action))),
+        subagents: this.hasSubagents() ? [subagentsSection(this.subagents)] : [],
+      }))
+      .when(Boolean(this.error), (element) => element.child(div().flex_none().text_size(12).text_color(theme().blocked).child(this.error ?? "")))
+      .when(this.hasAnswer(), (element) => element.child(this.answerField()));
   }
 
   label() {
-    if (this.id === null) return "New task";
-    if (this.editing) return "Edit task";
+    const kind = this.isEpic ? "epic" : "task";
+    if (this.id === null) return `New ${kind}`;
+    if (this.editing) return `Edit ${kind}`;
     return this.task?.title ?? "";
   }
 
   body() {
     if (this.editing) return this.form();
+    if (this.isEpic) return this.epic();
     if (this.task) return this.result();
     return div().text_size(12).text_color(theme().blocked).child(this.error ?? "");
   }
 
-  render() {
+  render(cx) {
+    this.followTask(cx);
+    this.followSubagents(cx);
     return v_flex()
       .size_full()
       .p(20)
