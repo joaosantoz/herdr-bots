@@ -7,7 +7,7 @@ import { markedTitle, readRuns } from "./tasks.js";
 import { agentNames, agentOf, botsRoot } from "./team.js";
 
 const projectsFolder = () => `${home()}/.claude/projects`;
-const projectFolder = (folder) => `${projectsFolder()}/${folder.replace(/[^a-zA-Z0-9]/g, "-")}`;
+export const projectFolder = (folder) => `${projectsFolder()}/${folder.replace(/[^a-zA-Z0-9]/g, "-")}`;
 const readMessages = 'grep -aE \'"type":"(user|assistant|queued_command)"\' "$1" | tail -n "$2"';
 const pastedMarks = /^<\/?pasted_content id="[^"]*">\n?/gm;
 const roomMarker = /^\[room (\S+) #\d+\]/;

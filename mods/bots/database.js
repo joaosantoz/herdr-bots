@@ -24,7 +24,12 @@ const schema = `
   create table if not exists delegation_items (delegation integer not null, position integer not null, bot text not null, title text not null, details text not null,
     primary key (delegation, position));
   create table if not exists delegation_runs (run integer primary key, delegation integer not null, purpose text not null);
-  create table if not exists subtasks (task integer primary key, delegation integer not null, position integer not null);`;
+  create table if not exists subtasks (task integer primary key, delegation integer not null, position integer not null);
+  create table if not exists usage_responses (agent text not null, id text not null, bot text not null, source text not null, model text not null, time text,
+    input integer, written integer, cached integer, output integer, primary key (agent, id));
+  create index if not exists usage_responses_of_bot on usage_responses (bot, agent, time);
+  create table if not exists usage_sources (path text not null, bot text not null, position text not null, first_time text, last_time text, primary key (path, bot));
+  create table if not exists usage_limits (bot text not null, agent text not null, time text not null, text text not null, primary key (bot, agent));`;
 
 function quoted(value) {
   const hexadecimal = encodeURIComponent(value).replace(/%([0-9A-F]{2})|(.)/g, (_match, code, letter) => code ?? letter.charCodeAt(0).toString(16).padStart(2, "0"));
