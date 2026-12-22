@@ -27,7 +27,7 @@ function answerActions(answer, bot) {
   return [{ id: "start-bot", label: `Start ${bot.name}`, main: true, press: () => startBot(bot) }, retry];
 }
 
-function card(item, { title, text, note, actions, open }) {
+function card(item, { origin, title, text, note, actions, open }) {
   const colors = theme();
   return v_flex()
     .id(item.id)
@@ -39,6 +39,7 @@ function card(item, { title, text, note, actions, open }) {
     .cursor_pointer()
     .hover((style) => style.bg(colors.hover))
     .on_click(() => open())
+    .when(Boolean(origin), (element) => element.child(div().min_w(0).truncate().text_size(11).text_color(colors.dim).child(origin ?? "")))
     .child(h_flex()
       .gap(8)
       .items_center()
@@ -54,7 +55,7 @@ function taskCard(item) {
   const { task, bot } = item;
   const plan = task.plan?.map((part) => `${part.bot}: ${part.title}`).join("\n");
   const answer = task.unfinished_answer && shortened(plainPreview(task.unfinished_answer), 110);
-  return card(item, { title: shortened(task.title, 120), text: plan ?? answer, note: shortened(noteFor(task, bot) ?? "", 200), actions: actionsFor(task, bot), open: () => (task.plan ? openPlan(task) : openTask(task.id)) });
+  return card(item, { origin: task.is_epic ? "Epic" : task.parent, title: shortened(task.title, 120), text: plan ?? answer, note: shortened(noteFor(task, bot) ?? "", 200), actions: actionsFor(task, bot), open: () => (task.plan ? openPlan(task) : openTask(task.id)) });
 }
 
 function answerCard(item) {
