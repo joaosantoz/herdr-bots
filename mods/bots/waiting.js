@@ -1,16 +1,12 @@
 import { checking, shared } from "herdr";
 import { query } from "./database.js";
 import { roomsVersion } from "./rooms.js";
-import { columnOf, tasksVersion } from "./tasks.js";
+import { columnOf, readTasks, tasksVersion } from "./tasks.js";
 import { readBot } from "./team.js";
 
 const currentVersion = () => `${roomsVersion()} ${tasksVersion()}`;
 
-const readOpenTasks = () => query`
-  select tasks.id, title, tasks.bot, tasks.state, last.state as run_state, last.problem,
-    coalesce(last.ended_at, last.created_at, tasks.created_at) as since
-  from tasks left join task_runs as last on last.id = (select max(id) from task_runs where task = tasks.id)
-  where tasks.state = 'doing'`;
+const readOpenTasks = async () => (await readTasks()).filter((task) => task.state === "doing");
 
 const readFailedAnswers = () => query`
   select failed.id, failed.room, failed.bot, asked.sender, substr(asked.text, 1, 400) as text, coalesce(failed.sent_at, asked.created_at) as since
@@ -19,7 +15,7 @@ const readFailedAnswers = () => query`
 
 export function gather(bots, tasks, answers) {
   const blocked = bots.filter((bot) => bot.status === "blocked");
-  const isHeld = (task) => task.run_state !== "failed" && blocked.some((bot) => bot.name === task.bot);
+  const isHeld = (task) => !["failed", "planned"].includes(task.run_state) && blocked.some((bot) => bot.name === task.bot);
   const attention = tasks.filter((task) => columnOf(task, readBot(task.bot)) === "attention");
   return [
     ...blocked.map((bot) => ({ kind: "question", id: `question-${bot.name}`, bot, since: bot.since ?? 0, tasks: attention.filter((task) => task.bot === bot.name && isHeld(task)) })),

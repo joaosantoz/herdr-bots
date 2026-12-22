@@ -26,6 +26,7 @@ export function columnOf(task, bot) {
 export async function readTasks() {
   const tasks = await query`
   select tasks.id, title, substr(details, 1, 400) as details, tasks.bot, tasks.state, tasks.created_at as time, last.state as run_state, last.problem,
+    coalesce(last.ended_at, last.created_at, tasks.created_at) as since,
     (select substr(reply, 1, 400) from task_runs where task = tasks.id and state = 'answered' order by id desc limit 1) as reply,
     delegations.id as delegation,
     case when last.state = 'planned' and delegations.state = 'plan' then (select json_group_array(json_object('bot', bot, 'title', title, 'details', details))

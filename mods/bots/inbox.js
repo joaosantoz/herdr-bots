@@ -51,7 +51,8 @@ function card(item, { title, text, note, actions, open }) {
 
 function taskCard(item) {
   const { task, bot } = item;
-  return card(item, { title: shortened(task.title, 120), note: shortened(noteFor(task, bot) ?? "", 200), actions: actionsFor(task, bot), open: () => openTask(task.id) });
+  const plan = task.plan?.map((part) => `${part.bot}: ${part.title}`).join("\n");
+  return card(item, { title: shortened(task.title, 120), text: plan, note: shortened(noteFor(task, bot) ?? "", 200), actions: actionsFor(task, bot), open: () => openTask(task.id) });
 }
 
 function answerCard(item) {
