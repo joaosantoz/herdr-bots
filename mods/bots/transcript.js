@@ -5,7 +5,7 @@ import { query } from "./database.js";
 import { devinDatabase, devinFolder, readDevin } from "./devin.js";
 import { droidEntries, droidFolder, droidProject, readDroidLines } from "./droid.js";
 import { markedTitle, readRuns, taskMarker } from "./tasks.js";
-import { agentNames, agentOf, botsRoot } from "./team.js";
+import { agentNames, botsRoot } from "./team.js";
 
 const projectsFolder = () => `${home()}/.claude/projects`;
 export const projectFolder = (folder) => `${projectsFolder()}/${folder.replace(/[^a-zA-Z0-9]/g, "-")}`;
@@ -153,8 +153,10 @@ async function newestTranscript(bot) {
   return newest ? `${folder}/${newest}` : null;
 }
 
+export const claudeTranscript = async (bot) => (await liveTranscript(bot)) ?? (await newestTranscript(bot));
+
 async function readClaude(bot, lines) {
-  const path = (await liveTranscript(bot)) ?? (await newestTranscript(bot));
+  const path = await claudeTranscript(bot);
   if (!path) return [];
   const output = await exec("sh", ["-c", readMessages, "sh", path, String(lines)]);
   return parsers.claude(output.stdout.split("\n"));
@@ -172,8 +174,6 @@ const readers = {
 };
 
 export const readAgent = async (agent, bot, lines) => (await readers[agent]?.(bot, lines)) ?? [];
-
-export const readTurns = async (bot, lines) => readAgent(await agentOf(bot.name), bot, lines);
 
 async function readPeriods(name) {
   const [{ agent, switches }] = await query`

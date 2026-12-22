@@ -6,8 +6,8 @@ import { loadProfiles, readProfile } from "./profiles.js";
 import { changeDelivery, claimDelivery, markedDelivery, markerFor, mentionedBots, postAnswer, readOpenDeliveries, readUnseen, roomsVersion } from "./rooms.js";
 import { taskSteps } from "./task-courier.js";
 import { readOpenRuns, tasksVersion } from "./tasks.js";
-import { interruptBot, isBusy, isFree, readBot } from "./team.js";
-import { readTurns } from "./transcript.js";
+import { agentOf, interruptBot, isBusy, isFree, readBot } from "./team.js";
+import { readTurn } from "./turns.js";
 
 const deepestAnswer = 3;
 const patience = 20000;
@@ -32,15 +32,7 @@ function promptFor(delivery, messages) {
   ].filter(Boolean).join("\n\n");
 }
 
-async function turnFor(delivery, bot) {
-  const turns = await readTurns(bot, 400);
-  const sentAt = Math.floor(Date.parse(delivery.sent_at) / 1000) * 1000;
-  const start = turns.findLastIndex((item) => item.kind === "mine" && markedDelivery(item.text) === delivery.id && Date.parse(item.time) >= sentAt);
-  if (start < 0) return null;
-  const following = turns.slice(start + 1);
-  const end = following.findIndex((item) => item.kind === "mine");
-  return { prompt: turns[start], items: end < 0 ? following : following.slice(0, end), current: end < 0 };
-}
+const turnFor = async (delivery, bot) => readTurn(await agentOf(bot.name), bot, delivery.sent_at, (text) => markedDelivery(text) === delivery.id);
 
 async function deliver(delivery, bot) {
   await loadProfiles();
@@ -58,7 +50,7 @@ async function collect(delivery, bot) {
   if (!isFree(bot) && bot.status !== "offline") return;
   const turn = await turnFor(delivery, bot);
   const answer = turn?.items.findLast((item) => item.kind === "reply")?.text.trim();
-  if (answer) {
+  if (answer && !turn.problem) {
     await record(delivery, answer);
     return;
   }

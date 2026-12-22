@@ -31,7 +31,7 @@ function messageItems(row) {
   const id = `devin-${row.id}`;
   const text = (row.text ?? "").trim();
   if (row.compacted) return [compactionEvent(id, time)];
-  if (row.role === "user") return row.typed && text ? [{ kind: "mine", id, time, text }] : [];
+  if (row.role === "user") return row.typed && text ? [{ kind: "mine", id, time, text, queued: row.queued === true }] : [];
   if (row.role !== "assistant") return [];
   const events = JSON.parse(row.tools).map((tool) => toolEvent(tool, time));
   return text ? [{ kind: "reply", id, time, text }, ...events] : events;
@@ -69,6 +69,47 @@ export async function readDevin(folder, limit, session = "", node = "") {
     where json_valid(chat_message) and depth between first_depth and first_depth + cast(${String(limit)} as integer)
     order by depth desc`;
   return rows.flatMap(messageItems);
+}
+
+function withQueued(rows) {
+  let working = false;
+  return rows.map((row) => {
+    const queued = working;
+    if (row.role === "assistant") working = row.calls > 0;
+    if (row.role === "user" && row.typed) working = true;
+    return { ...row, queued };
+  });
+}
+
+export async function readDevinSince(folder, since) {
+  if (!(await exists(devinDatabase()))) return [];
+  const rows = await readFrom(devinDatabase())`
+    with recursive session as (
+      select id, coalesce(main_chain_id, (select max(node_id) from message_nodes where session_id = sessions.id)) as last_node from sessions
+      where working_directory = ${folder} and hidden = 0
+      order by last_activity_at desc limit 1
+    ),
+    chain(session_id, node_id, depth) as (
+      select id, last_node, 0 from session
+      union all
+      select session_id, coalesce(json_extract(metadata, '$.summarized_from'), parent_node_id), depth + 1
+      from chain join message_nodes using (session_id, node_id)
+      where created_at / iif(created_at > 100000000000, 1000, 1) >= unixepoch(${since.toISOString()})
+    ),
+    messages as (
+      select node_id as id, created_at as time, depth, chat_message, json_extract(metadata, '$.summarized_from') is not null as compacted,
+        json_extract(chat_message, '$.role') as role,
+        coalesce(json_array_length(chat_message, '$.tool_calls'), 0) as calls
+      from chain join message_nodes using (session_id, node_id)
+      where json_valid(chat_message)
+    )
+    select id, time, role, compacted, calls,
+      case json_type(chat_message, '$.content') when 'text' then json_extract(chat_message, '$.content') end as text,
+      json_extract(chat_message, '$.metadata.is_user_input') as typed,
+      iif(calls > 0, json_array(json_object('id', 'tools-' || id)), '[]') as tools
+    from messages where role in ('user', 'assistant') or compacted
+    order by depth desc`;
+  return withQueued(rows).flatMap(messageItems);
 }
 
 export async function findInDevin(folder, [first, second, third], hiddenPrompts, limit) {

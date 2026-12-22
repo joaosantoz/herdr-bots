@@ -1,0 +1,77 @@
+import { exec } from "herdr";
+import { readDevinSince } from "./devin.js";
+import { droidSessions } from "./droid.js";
+import { claudeTranscript, hiddenPrompts, parsers } from "./transcript.js";
+
+const sentByMod = new RegExp(hiddenPrompts);
+
+const linesSince = String.raw`
+use strict;
+my ($since, @paths) = @ARGV;
+my ($block, $space) = (1_048_576, 4_000_000);
+my @kept;
+
+sub reads_on {
+  my $line = shift;
+  return 1 unless $line =~ /"type":"(?:user|assistant|queued_command|message|session_start|agent_turn_outcome)"/;
+  my $written = $line =~ /"type":"assistant"|"role":"assistant"/;
+  return 1 if !$written && index($line, '"tool_use_id":') >= 0;
+  if ($written) {
+    my ($time) = sort { $b cmp $a } $line =~ /"timestamp":"(\d{4}-[^"]*)"/g;
+    return 0 if $time && $time lt $since;
+  }
+  if ($written && index($line, '"type":"text"') < 0) {
+    return 1 if $space < 0;
+    $space -= length $line;
+  }
+  $line =~ s/"data":"[^"]*"/"data":""/g;
+  push @kept, $line;
+  return 1;
+}
+
+for my $path (@paths) {
+  open(my $file, "<", $path) or next;
+  my ($position, $rest, $going) = (-s $file, "", 1);
+  while ($going && $position > 0) {
+    my $size = $position < $block ? $position : $block;
+    $position -= $size;
+    seek $file, $position, 0;
+    read $file, my $text, $size;
+    my @lines = split /\n/, $text . $rest, -1;
+    $rest = $position > 0 ? shift @lines : "";
+    while ($going && @lines) {
+      $going = reads_on(pop @lines);
+    }
+  }
+}
+print map { "$_\n" } reverse @kept;`;
+
+async function readLines(paths, since) {
+  if (!paths.length) return [];
+  const output = await exec("perl", ["-e", linesSince, since.toISOString(), ...paths]);
+  return output.stdout.split("\n");
+}
+
+const readers = {
+  claude: async (bot, since) => parsers.claude(await readLines([await claudeTranscript(bot)].filter(Boolean), since)),
+  devin: (bot, since) => readDevinSince(bot.folder, since),
+  droid: async (bot, since) => parsers.droid(await readLines(await droidSessions(bot.folder), since)),
+};
+
+function startsAnotherTurn(item, previous) {
+  if (item.received) return previous?.kind === "reply";
+  if (item.kind !== "mine") return false;
+  return !item.queued || sentByMod.test(item.text);
+}
+
+export async function readTurn(agent, bot, sentAt, isPrompt) {
+  const since = new Date(Math.floor(Date.parse(sentAt) / 1000) * 1000);
+  const items = (await readers[agent]?.(bot, since)) ?? [];
+  const start = items.findLastIndex((item) => item.kind === "mine" && isPrompt(item.text) && Date.parse(item.time) >= since.getTime());
+  if (start < 0) return null;
+  const following = items.slice(start + 1).filter((item) => !item.aside);
+  const end = following.findIndex((item, index) => startsAnotherTurn(item, following[index - 1]));
+  const own = end < 0 ? following : following.slice(0, end);
+  const last = own.at(-1);
+  return { prompt: items[start], items: own, current: end < 0, problem: last?.problem ? last.title : null };
+}
