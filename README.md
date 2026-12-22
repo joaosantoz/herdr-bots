@@ -78,6 +78,16 @@ Click the inbox icon at the foot of the list. The number on it says how many thi
 - Room answers that failed have **Try again**, until your next message in that room.
 - Nothing is approved for you.
 
+### Delegate
+
+When other bots report to the bot of a card, **Delegate** asks it to split the task among them, in up to 6 subtasks.
+
+- The plan appears on the card. Edit, reassign or remove subtasks, then press **Approve**. Nothing is sent to the other bots before that.
+- Each subtask becomes a card, and the first card shows how many are done. An offline bot waits until you start it.
+- When all are done, the manager receives the results and writes the final answer on the first card.
+- If a subtask fails or is stopped, the first card moves to **Needs you** and says which one. Try it again, mark it done or delete it to continue.
+- **Stop** on the first card stops all its subtasks. A subtask can't be delegated again.
+
 ## Memory
 
 **Remember** on a message, or the field in the memory view, asks the bot to save something. The bot writes the file, not the interface.
