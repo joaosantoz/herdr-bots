@@ -1,12 +1,13 @@
 import { div, svg } from "gpui-kit";
 import { Input, InputState, h_flex, v_flex } from "gpui-base";
 import { readdir } from "fs/promises";
-import { checking, exec, layouts, openOverlay, props, run, setShared, settings, shared, spaces, theme, watchFolder, window } from "herdr";
+import { checking, exec, layouts, notify, openOverlay, props, run, setShared, settings, shared, spaces, theme, watchFolder, window } from "herdr";
 import { Alerts } from "./alerts.js";
 import { avatar } from "./avatar.js";
 import { loadChoices } from "./choices.js";
 import { compareConversations, conversationKey, isUnread, togglePinned, updatedRead } from "./conversations.js";
 import { RoomCourier } from "./courier.js";
+import { addRecruiter } from "./create.js";
 import { loadProfiles } from "./profiles.js";
 import { readRooms, roomsVersion } from "./rooms.js";
 import { SearchResults } from "./search-results.js";
@@ -90,11 +91,20 @@ export class BotsList {
   }
 
   async followFolders(cx) {
-    if (!checking()) await exec("mkdir", ["-p", botsRoot()]);
+    if (!checking()) await this.prepare();
     await this.load(cx);
     while (!this.error) {
       await watchFolder(botsRoot());
       await this.load(cx);
+    }
+  }
+
+  async prepare() {
+    await exec("mkdir", ["-p", botsRoot()]);
+    try {
+      await addRecruiter();
+    } catch (error) {
+      notify({ title: "Couldn't create Bot Resources", body: error.message, level: "error" });
     }
   }
 

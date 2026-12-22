@@ -38,10 +38,10 @@ export const settings = () => ({});
 export const run = () => null;
 export const spaces = () => [];
 export const layout = () => ({});
-export const knownAgents = async () => [];
+export const knownAgents = async () => world.knownAgents ?? [];
 export const openOverlay = (spec) => world.opened.push(spec);
 export const closeOverlay = (id) => world.closed.push(id);
-export const writeTextFile = async () => null;
+export const writeTextFile = async (path, text) => world.writeTextFile?.(path, text) ?? null;
 export const readTextFile = async (path) => readFileSync(path, "utf8");
 export const watchFolder = () => new Promise(() => {});
 export async function hc(args) {

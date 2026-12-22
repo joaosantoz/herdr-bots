@@ -103,9 +103,13 @@ Press the name of a bot to open its profile, then **Save as template** or **Dupl
 - Templates appear in **New bot**. Choose one to use, rename or delete it.
 - Each template is a folder in `~/botz/.templates` with `AGENTS.md` and `template.json`. Copy the folder to use it on another computer.
 
-## Suggestion
+## Bot Resources
 
-**New bot** suggests **Bot Resources**, a bot that interviews you and hires other bots, each with one job, one voice and clear limits. You see and edit its `AGENTS.md` before creating it. The suggestion goes away when you have a bot named `bot-resources`.
+The list starts with **Bot Resources**, a bot that interviews you and hires other bots, each with one job, one voice and clear limits. It is created the first time you open the layout, with the first agent installed on the computer, and stays offline until you press **Start**.
+
+- It is a bot like the others: its folder is `~/botz/bot-resources`, and you can change its agent, profile and `AGENTS.md`.
+- It is created only once. If you delete its folder, it doesn't come back. To have it again, run `sqlite3 ~/botz/bots.db "delete from default_bots"` and open the layout again.
+- A bot that already has this name is not changed.
 
 ## Board
 

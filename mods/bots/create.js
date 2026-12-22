@@ -1,12 +1,14 @@
 import { div } from "gpui-kit";
 import { Input, InputState, Textarea, TextareaState, h_flex, v_flex } from "gpui-base";
+import { exists } from "fs/promises";
 import { closeOverlay, exec, knownAgents, openOverlay, props, theme, writeTextFile } from "herdr";
 import { saveChoice } from "./choices.js";
-import { recruiterName } from "./hiring.js";
+import { query } from "./database.js";
+import { recruiter, recruiterName } from "./hiring.js";
 import { choiceButton } from "./pieces.js";
 import { saveProfile } from "./profiles.js";
 import { createRoom } from "./rooms.js";
-import { openRecruiter, openTemplate } from "./template-dialog.js";
+import { openTemplate } from "./template-dialog.js";
 import { templateNames } from "./templates.js";
 import { agentNames, botsRoot, readBot, saveAgent, selectBot, selectRoom, startBot } from "./team.js";
 
@@ -78,7 +80,9 @@ export function form(fields, choices, error, hint, ready, label, create) {
         .child(label)));
 }
 
-export async function createBot(name, { agent, instructions = instructionsFor(name), profile, choice }) {
+const installedAgents = async () => (await knownAgents()).filter((agent) => agent.installed && agentNames[agent.key]);
+
+async function saveBot(name, { agent, instructions = instructionsFor(name), profile, choice }) {
   const folder = `${botsRoot()}/${name}`;
   const created = await exec("mkdir", [folder]);
   if (created.code !== 0) return `There is already a bot named ${name}`;
@@ -93,6 +97,23 @@ export async function createBot(name, { agent, instructions = instructionsFor(na
     await exec("rm", ["-r", folder]);
     return `Couldn't save the bot: ${error.message}`;
   }
+  return null;
+}
+
+export async function addRecruiter() {
+  const [agent] = await installedAgents();
+  if (!agent) return;
+  const added = await query`insert or ignore into default_bots (name) values (${recruiterName}) returning name`;
+  if (!added.length || (await exists(`${botsRoot()}/${recruiterName}`))) return;
+  const problem = await saveBot(recruiterName, recruiter(agent.key));
+  if (!problem) return;
+  await query`delete from default_bots where name = ${recruiterName}`;
+  throw new Error(problem);
+}
+
+export async function createBot(name, bot) {
+  const problem = await saveBot(name, bot);
+  if (problem) return problem;
   selectBot(name);
   await startBot(readBot(name));
   return null;
@@ -116,7 +137,7 @@ class CreateBot {
     this.job.set_auto_grow(2, 4);
     cx.spawn(async (cx) => {
       try {
-        this.agents = (await knownAgents()).filter((agent) => agent.installed && agentNames[agent.key]);
+        this.agents = await installedAgents();
         this.agent = this.agents[0]?.key ?? null;
         this.error = this.agent ? null : "No agent is installed on this computer";
       } catch (error) {
@@ -151,20 +172,6 @@ class CreateBot {
     ];
   }
 
-  hire() {
-    const { overlay, names } = props();
-    openRecruiter(this.agent, names);
-    closeOverlay(overlay);
-  }
-
-  suggestion() {
-    if (!this.agent || props().names?.includes(recruiterName)) return [];
-    return [
-      div().w_full().text_size(12).text_color(theme().muted).child("Suggestion"),
-      choiceButton("recruiter", "Bot Resources · hires new bots for you", false, () => this.hire()),
-    ];
-  }
-
   create(cx) {
     const name = folderName(this.name.value());
     if (!name || !this.agent || this.creating) return;
@@ -189,7 +196,7 @@ class CreateBot {
       this.agent = agent.key;
       cx.notify();
     }));
-    return form([Input.new(this.name), Textarea.new(this.job)], [...(choices.length > 1 ? choices : []), ...this.templateChoices(), ...this.suggestion()], this.error, hint, ready, "Create", (cx) => this.create(cx));
+    return form([Input.new(this.name), Textarea.new(this.job)], [...(choices.length > 1 ? choices : []), ...this.templateChoices()], this.error, hint, ready, "Create", (cx) => this.create(cx));
   }
 }
 
