@@ -8,6 +8,7 @@ import { compareConversations, conversationKey, isUnread, togglePinned, updatedR
 import { RoomCourier } from "./courier.js";
 import { loadProfiles } from "./profiles.js";
 import { readRooms, roomsVersion } from "./rooms.js";
+import { SearchResults } from "./search-results.js";
 import { botsRoot, loadAgents, readBot, selectBot, selectRoom, selectedBot, selectedRoom, shortTime, statusLabels, writesSilently } from "./team.js";
 import { readTranscript, transcriptsChanged } from "./transcript.js";
 import { UsageReader } from "./usage.js";
@@ -69,7 +70,11 @@ export class BotsList {
     this.error = null;
     this.hovered = null;
     this.search = InputState.new({ placeholder: "Search" });
-    this.search.on("change", (_event, cx) => cx.notify());
+    this.results = new SearchResults();
+    this.search.on("change", (_event, cx) => {
+      this.results.follow(this.search.value(), this.names, cx);
+      cx.notify();
+    });
     cx.spawn((cx) => this.followFolders(cx));
     cx.spawn((cx) => this.followMessages(cx));
     this.silentWrites = false;
@@ -241,6 +246,7 @@ export class BotsList {
   emptyMessage(found) {
     if (this.error) return `Couldn't open ${botsRoot()}`;
     if (!this.names.length) return "No bots yet";
+    if (this.results.isActive()) return this.results.message(found.length);
     if (!found.length) return "Nothing with that name";
     return null;
   }
@@ -302,6 +308,7 @@ export class BotsList {
         .gap(2)
         .overflow_y_scroll()
         .children(found.map((bot) => this.row(bot, read)))
+        .children(this.results.render())
         .when(Boolean(message), (element) => element.child(div().p(12).text_size(13).text_color(colors.muted).child(message ?? ""))))
       .child(h_flex()
         .flex_none()
