@@ -1,0 +1,54 @@
+import { div } from "gpui-kit";
+import { h_flex, v_flex } from "gpui-base";
+import { setShared, theme } from "herdr";
+import { alertsAreOn } from "./alerts.js";
+import { centered, choiceButton } from "./pieces.js";
+import { readTone, tones } from "./tone.js";
+
+function preference(title, description, key, choices, selected) {
+  const colors = theme();
+  return centered(h_flex()
+    .gap(24)
+    .items_center()
+    .justify_between()
+    .child(v_flex()
+      .flex_1()
+      .min_w(0)
+      .gap(4)
+      .child(div().text_size(14).text_color(colors.foreground).child(title))
+      .child(div().text_size(12).text_color(colors.muted).child(description)))
+    .child(h_flex().flex_none().gap(8).children(choices.map(({ id, label, value }) => choiceButton(id, label, value === selected, () => setShared(key, value)).role("button")))));
+}
+
+export class Preferences {
+  init() {}
+
+  render() {
+    const colors = theme();
+    return v_flex()
+      .size_full()
+      .bg(colors.background)
+      .child(h_flex().h(52).px(18).flex_none().items_center().child(div().text_size(15).font_semibold().text_color(colors.foreground).child("Settings")))
+      .child(v_flex()
+        .id("preferences")
+        .flex_1()
+        .min_h(0)
+        .py(8)
+        .gap(28)
+        .overflow_y_scroll()
+        .child(preference(
+          "How bots talk",
+          "In rooms and tasks. Friendly bots greet, thank and joke, and use a few more tokens.",
+          "bots.tone",
+          tones.map(({ id, label }) => ({ id: `tone-${id}`, label, value: id })),
+          readTone().id,
+        ))
+        .child(preference(
+          "Alerts",
+          "A macOS notification when a bot needs you or finishes a task.",
+          "bots.alerts",
+          [{ id: "alerts-on", label: "On", value: true }, { id: "alerts-off", label: "Off", value: false }],
+          alertsAreOn(),
+        )));
+  }
+}

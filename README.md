@@ -133,13 +133,20 @@ Click the inbox icon at the foot of the list. The number on it says how many thi
 
 ### Alerts
 
-A macOS notification appears when a bot needs a permission or an answer, a task needs you, a room answer fails or a task finishes. **Alerts on**, at the top of the Inbox, turns them off.
+A macOS notification appears when a bot needs a permission or an answer, a task needs you, a room answer fails or a task finishes. Turn them off in **Settings**.
 
 - An alert says only which bot and what kind of thing, never the text of a message, command or file. Things that arrive together share one alert.
 - There is no alert for what is already on screen, for what was waiting when you opened this layout, or for a finished subtask.
 - Alerts need Herdr open in the `bots` layout. The window can be hidden, minimized or covered. In another layout, or with Herdr closed, there are none, and what started in the meantime is only in the Inbox or on the board.
 - macOS shows them as coming from **Script Editor**, because mods can't send notifications as Herdr. If none appear, allow Script Editor in **System Settings > Notifications** and in your Focus.
 - Pressing an alert doesn't open the bot. Open the Inbox in Herdr.
+
+## Settings
+
+The gear at the bottom of the list opens the settings. They belong to this computer, so home and work can differ.
+
+- **How bots talk:** **To the point** saves tokens and leaves out greetings and thanks. **Friendly** lets bots greet, thank and joke in rooms and tasks. One-to-one conversations send only your text, so there the tone comes from the `AGENTS.md` of the bot.
+- **Alerts:** macOS notifications on or off.
 
 ## Usage
 

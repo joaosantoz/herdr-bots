@@ -4,12 +4,13 @@ import { beginningOf, cleaned } from "./requests.js";
 import { readSkills, skillProblem, skillRequest } from "./skills.js";
 import { claimRun, endStoppedRun, failRun, finishRun, markSent, markedRun } from "./tasks.js";
 import { agentOf, interruptBot, isBusy, isFree, readBot } from "./team.js";
+import { readTone } from "./tone.js";
 import { readTurn } from "./turns.js";
 
 const longestReply = 6000;
 const longestProblem = 300;
 
-const ownInstructions = (run) => [`(You are ${run.bot}. This task comes from the user's board. Your final answer to this message is kept on the card, so end with the result.)`];
+const ownInstructions = (run) => [`(You are ${run.bot}. This task comes from the user's board. Your final answer to this message is kept on the card, so end with the result.)`, readTone().instruction];
 
 export function promptFor(run, request, instructions = ownInstructions(run)) {
   return [

@@ -7,6 +7,7 @@ export const views = [
   { id: "team", label: "Team", icon: "mods/bots/art/team.svg" },
   { id: "board", label: "Board", icon: "mods/bots/art/board.svg" },
   { id: "inbox", label: "Inbox", icon: "mods/bots/art/inbox.svg" },
+  { id: "settings", label: "Settings", icon: "mods/bots/art/settings.svg" },
 ];
 
 export const openView = () => shared("bots.view") ?? "chat";

@@ -1,13 +1,14 @@
 import { Board } from "./board.js";
 import { BotsChat } from "./chat.js";
 import { Inbox } from "./inbox.js";
+import { Preferences } from "./preferences.js";
 import { Questions } from "./questions.js";
 import { RoomChat } from "./room.js";
 import { selectedRoom } from "./team.js";
 import { TeamView } from "./team-view.js";
 import { openView } from "./views.js";
 
-const screens = { team: TeamView, board: Board, inbox: Inbox };
+const screens = { team: TeamView, board: Board, inbox: Inbox, settings: Preferences };
 
 export class Conversation {
   init(cx) {

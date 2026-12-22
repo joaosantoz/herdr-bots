@@ -1,5 +1,4 @@
-import { exec, notify, setShared, shared, window } from "herdr";
-import { choiceButton } from "./pieces.js";
+import { exec, notify, shared, window } from "herdr";
 import { beginningOf, cleaned } from "./requests.js";
 import { roomMembers } from "./rooms.js";
 import { selectedBot, selectedRoom } from "./team.js";
@@ -13,14 +12,7 @@ const keyOf = (item) => `${item.id} ${item.since}`;
 
 const hasExactStart = (item) => item.kind === "question" || item.kind === "finished";
 
-const alertsAreOn = () => shared("bots.alerts") !== false;
-
-export function alertsButton() {
-  const enabled = alertsAreOn();
-  return choiceButton("alerts", enabled ? "Alerts on" : "Alerts off", enabled, () => setShared("bots.alerts", !enabled))
-    .role("button")
-    .tooltip("macOS alerts when a bot needs you or finishes a task");
-}
+export const alertsAreOn = () => shared("bots.alerts") !== false;
 
 function reasonFor({ kind, bot, task }) {
   if (kind === "question") return "needs a permission or an answer";
