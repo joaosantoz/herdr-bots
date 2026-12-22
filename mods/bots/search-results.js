@@ -43,6 +43,8 @@ export class SearchResults {
     this.groups = [];
     this.opened = new Set();
     this.searching = false;
+    this.running = false;
+    this.stale = false;
     this.error = null;
   }
 
@@ -59,25 +61,40 @@ export class SearchResults {
   follow(text, names, cx) {
     const words = wordsIn(text);
     const key = isSearchable(words) ? words.join(" ") : "";
+    this.names = names;
     if (key === this.key) return;
     this.key = key;
+    this.words = words;
     this.error = null;
+    this.opened.clear();
     this.searching = key !== "";
     if (!key) {
       this.groups = [];
       return;
     }
     cx.timer.after(typingPause, (cx) => {
-      if (this.key === key) cx.spawn((cx) => this.search(key, words, names, cx));
+      if (this.key === key) this.refresh(cx);
     });
   }
 
-  async search(key, words, names, cx) {
+  refresh(cx) {
+    if (!this.isActive()) return;
+    this.stale = true;
+    if (this.running) return;
+    this.running = true;
+    cx.spawn(async (cx) => {
+      while (this.stale) await this.search(cx);
+      this.running = false;
+    });
+  }
+
+  async search(cx) {
+    const { key, words, names } = this;
+    this.stale = false;
     const result = await searchMessages(words, names).then((groups) => ({ groups, error: null }), (error) => ({ groups: [], error: error.message }));
     if (this.key !== key) return;
     this.groups = result.groups;
     this.error = result.error;
-    this.opened.clear();
     this.searching = false;
     cx.notify();
   }

@@ -130,6 +130,7 @@ export class BotsList {
 
   async loadRooms(cx) {
     this.rooms = await readRooms();
+    this.results.refresh(cx);
     cx.notify();
   }
 
