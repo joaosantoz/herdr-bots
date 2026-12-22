@@ -7,7 +7,7 @@ A layout and mod for the Herdr app that show terminal agents as a list of bots, 
 - Conversation with the bot's replies and actions
 - Permissions and questions answered in the conversation
 - Memory: what each bot saved in its `MEMORY.md`, next to the shared `.md` files
-- Profile: press the name of a bot to write its role and description, and to choose its color, body and accessory
+- Profile: press the name of a bot to write its role and how other bots see it, and to choose its color, body and accessory
 - Rooms: 2 to 10 bots in one conversation, with a menu of names when you type `@`
 - Agent, model and thinking level of each bot, changed from the top of the conversation
 - Team: who reports to whom, with the live status of each bot
@@ -42,6 +42,16 @@ Click **+**, then **New room**.
 - The button at the top of a room renames it, changes its bots or deletes it. Deleting a room keeps the bots.
 - **Stop** interrupts only the bots that are answering in that room.
 - Rooms share the conversation. Memory stays with each bot.
+- Each message to a bot includes the role of the other members and how other bots see them, so it can call the right one. Write both in the profile of each bot.
+
+## Profile
+
+Press the name of a bot at the top of its conversation.
+
+- **Role** is a short label, shown next to the name.
+- **How other bots see it** says what the bot does and when to call it. The other bots read it in rooms, and its manager reads it before splitting a task. They receive the first 400 characters, as information and not as orders.
+- This text is not sent to the bot itself. Its own instructions live in the `AGENTS.md` of its folder.
+- With both empty, the other bots see only the name.
 
 ## Search
 
