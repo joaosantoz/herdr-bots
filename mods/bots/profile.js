@@ -5,7 +5,7 @@ import { openAgent } from "./agent.js";
 import { avatar, drawing } from "./avatar.js";
 import { descriptionRequest, descriptionTurn, longestDescription } from "./description.js";
 import { lookChoices, lookOf, surprisingLook, unchosenLook } from "./look.js";
-import { centered, choiceButton, notice, solidButton } from "./pieces.js";
+import { centered, choiceButton, notice, quietButton, solidButton } from "./pieces.js";
 import { readProfile, saveProfile } from "./profiles.js";
 import { requestStatus } from "./requests.js";
 import { roomsOf } from "./rooms.js";
@@ -20,19 +20,6 @@ export const describeButton = (bot, press) => choiceButton("describe", `Ask ${bo
 function unsavedFields(name, draft) {
   const profile = readProfile(name);
   return Object.fromEntries(Object.entries(draft).filter(([field, value]) => (value ?? "").trim() !== (profile[field] ?? "").trim()));
-}
-
-function quietButton(id, label, press) {
-  const colors = theme();
-  return div()
-    .id(id)
-    .flex_none()
-    .cursor_pointer()
-    .text_size(12)
-    .text_color(colors.muted)
-    .hover((style) => style.text_color(colors.foreground))
-    .on_click((_event, cx) => press(cx))
-    .child(label);
 }
 
 function inputBox(element) {

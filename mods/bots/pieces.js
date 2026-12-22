@@ -42,6 +42,19 @@ export function choiceButton(id, label, selected, press) {
     .child(label);
 }
 
+export function quietButton(id, label, press) {
+  const colors = theme();
+  return div()
+    .id(id)
+    .flex_none()
+    .cursor_pointer()
+    .text_size(12)
+    .text_color(colors.muted)
+    .hover((style) => style.text_color(colors.foreground))
+    .on_click((_event, cx) => press(cx))
+    .child(label);
+}
+
 export function roundButton(name, label, ready, press) {
   const colors = theme();
   return div()
