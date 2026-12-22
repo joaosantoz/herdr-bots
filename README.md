@@ -7,6 +7,7 @@ A layout and mod for the Herdr app that show terminal agents as a list of bots, 
 - Permissions and questions answered in the conversation
 - Memory: what each bot saved in its `MEMORY.md`, next to the shared `.md` files
 - Rooms: 2 to 10 bots in one conversation, with a menu of names when you type `@`
+- Agent, model and thinking level of each bot, changed from the top of the conversation
 - Unread marks, and pins to keep a conversation at the top
 - Copy a message, or ask the bot to remember it
 - Terminal hidden until you click the monitor icon
@@ -35,6 +36,14 @@ Click **+**, then **New room**.
 - **Stop** interrupts only the bots that are answering in that room.
 - Rooms share the conversation. Memory stays with each bot.
 
+## Agent, model and thinking
+
+Click the agent name at the top of a conversation. The lists come from the agents installed on the computer.
+
+- **Change** restarts a running bot and continues its conversation. It stops what the bot is doing.
+- An offline bot uses the choice the next time it starts.
+- Each bot keeps one choice for each agent. **Default** leaves the decision to the agent.
+
 ## Memory
 
 **Remember** on a message, or the field in the memory view, asks the bot to save something. The bot writes the file, not the interface.
@@ -58,7 +67,7 @@ If `jq` is not installed, add this to `~/.config/herdr-app/programs.json`:
 
 ## Data
 
-Each bot is a folder in `~/botz`. The agent chosen for each one and the rooms are stored in `~/botz/bots.db`. The mod reads the conversations that agents save on this computer and never changes them.
+Each bot is a folder in `~/botz`. The agent and model chosen for each one and the rooms are stored in `~/botz/bots.db`. The model for Droid is also written to `~/botz/.droid`, because Droid reads it from a file. The mod reads the conversations that agents save on this computer and never changes them.
 
 ## Status
 

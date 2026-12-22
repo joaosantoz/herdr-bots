@@ -1,4 +1,5 @@
 import { hc, notify, setShared, shared } from "herdr";
+import { saveChoice } from "./choices.js";
 import { query } from "./database.js";
 import { failDeliveriesOf } from "./rooms.js";
 import { agentNames, saveAgent, startBot } from "./team.js";
@@ -16,18 +17,21 @@ function finish(name) {
   setShared("bots.handoffs", others);
 }
 
-export async function changeAgent(bot, agent) {
-  const previous = bot.agent;
-  if (previous === agent) return;
+async function switchAgent(bot, agent) {
+  await query`insert into bot_switches (bot, previous, agent) values (${bot.name}, ${bot.agent}, ${agent})`;
+  await saveAgent(bot.name, agent);
+  setShared("bots.handoffs", { ...handoffs(), [bot.name]: bot.agent });
+}
+
+export async function changeBot(bot, agent, choice) {
   if (bot.status === "working") await hc(["interrupt", "--json", "--", bot.address]);
   if (bot.address) {
     const stopped = await hc(["kill", "--json", "--", bot.address]);
     if (stopped.code !== 0) throw new Error(stopped.stderr.trim());
   }
-  await query`insert into bot_switches (bot, previous, agent) values (${bot.name}, ${previous}, ${agent})`;
-  await saveAgent(bot.name, agent);
+  await saveChoice(bot.name, agent, choice);
+  if (agent !== bot.agent) await switchAgent(bot, agent);
   await failDeliveriesOf(bot.name);
-  setShared("bots.handoffs", { ...handoffs(), [bot.name]: previous });
   if (bot.address) await startBot({ ...bot, agent, address: null });
 }
 

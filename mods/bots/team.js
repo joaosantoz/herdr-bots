@@ -1,4 +1,5 @@
 import { agents, hc, home, knownAgents, notify, props, setShared, shared, terminals, window } from "herdr";
+import { choiceOptions } from "./choices.js";
 import { query } from "./database.js";
 import { readAgent } from "./transcript.js";
 import { openView, showView } from "./views.js";
@@ -69,7 +70,7 @@ async function commandFor(bot) {
   if (!agent) throw new Error(`The agent ${wanted} is not installed on this computer`);
   const flags = continueFlags[agent.key];
   const continues = flags && (await readAgent(agent.key, bot, 60)).length > 0;
-  return continues ? [...agent.run, ...flags] : agent.run;
+  return [...agent.run, ...(continues ? flags : []), ...(await choiceOptions(bot.name, agent.key))];
 }
 
 export async function startBot(bot) {

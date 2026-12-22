@@ -3,6 +3,7 @@ import { Input, InputState, h_flex, v_flex } from "gpui-base";
 import { readdir } from "fs/promises";
 import { checking, exec, layouts, openOverlay, props, run, setShared, shared, spaces, theme, watchFolder, window } from "herdr";
 import { avatar } from "./avatar.js";
+import { loadChoices } from "./choices.js";
 import { compareConversations, conversationKey, isUnread, togglePinned, updatedRead } from "./conversations.js";
 import { RoomCourier } from "./courier.js";
 import { loadProfiles } from "./profiles.js";
@@ -100,7 +101,7 @@ export class BotsList {
   }
 
   async loadMessages(cx) {
-    await Promise.all([loadAgents(this.names), loadProfiles()]);
+    await Promise.all([loadAgents(this.names), loadProfiles(), loadChoices()]);
     const found = await Promise.all(this.names.map(async (name) => {
       const items = await readTranscript(this.bot(name), 60);
       return [name, items.filter((item) => item.kind !== "event").at(-1) ?? this.last[name]];

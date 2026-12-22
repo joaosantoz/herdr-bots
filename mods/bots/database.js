@@ -1,4 +1,4 @@
-import { exec } from "herdr";
+import { checking, exec } from "herdr";
 import { botsRoot } from "./team.js";
 
 const schema = `
@@ -11,7 +11,8 @@ const schema = `
     state text not null, sent_at text);
   create table if not exists bot_switches (id integer primary key, bot text not null, previous text not null, agent text not null,
     created_at text not null default (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')));
-  create table if not exists bot_profiles (bot text primary key, role text, description text, reports_to text, color text, body text, extra text);`;
+  create table if not exists bot_profiles (bot text primary key, role text, description text, reports_to text, color text, body text, extra text);
+  create table if not exists bot_models (bot text not null, agent text not null, model text not null, effort text not null, label text not null, primary key (bot, agent));`;
 
 function quoted(value) {
   const hexadecimal = encodeURIComponent(value).replace(/%([0-9A-F]{2})|(.)/g, (_match, code, letter) => code ?? letter.charCodeAt(0).toString(16).padStart(2, "0"));
@@ -25,6 +26,6 @@ async function runStatement(options, path, parts, values) {
   return JSON.parse(result.stdout || "[]");
 }
 
-export const query = (parts, ...values) => runStatement(["-cmd", ".timeout 2000", "-cmd", schema], `${botsRoot()}/bots.db`, parts, values);
+export const query = (parts, ...values) => runStatement(["-cmd", ".timeout 2000", "-cmd", schema], checking() ? ":memory:" : `${botsRoot()}/bots.db`, parts, values);
 
 export const readFrom = (path) => (parts, ...values) => runStatement(["-readonly", "-cmd", ".timeout 2000"], path, parts, values);
