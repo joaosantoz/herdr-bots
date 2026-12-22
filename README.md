@@ -2,7 +2,8 @@
 
 A layout and mod for the Herdr app that show terminal agents as a list of bots, with one conversation for each.
 
-- List with search, last message and status on the avatar
+- List with last message and status on the avatar
+- Search in names and in all messages, old conversations included
 - Conversation with the bot's replies and actions
 - Permissions and questions answered in the conversation
 - Memory: what each bot saved in its `MEMORY.md`, next to the shared `.md` files
@@ -41,6 +42,15 @@ Click **+**, then **New room**.
 - The button at the top of a room renames it, changes its bots or deletes it. Deleting a room keeps the bots.
 - **Stop** interrupts only the bots that are answering in that room.
 - Rooms share the conversation. Memory stays with each bot.
+
+## Search
+
+Type at least 2 letters in the field at the top of the list. Names come first, then messages grouped by bot, room and task.
+
+- Case and accents don't matter. With more than one word, a message must have them all.
+- Each group shows its newest results, up to 20.
+- Press a result to open it. An older message opens with the messages around it, and **Back to the latest** returns to the conversation.
+- Only the bots' own conversations, the rooms and the tasks are searched.
 
 ## Agent, model and thinking
 
