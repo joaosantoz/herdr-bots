@@ -4,7 +4,7 @@ import { closeOverlay, exec, knownAgents, openOverlay, props, theme, writeTextFi
 import { query } from "./database.js";
 import { choiceButton } from "./pieces.js";
 import { createRoom } from "./rooms.js";
-import { botsRoot, readBot, saveAgent, selectBot, selectRoom, startBot } from "./team.js";
+import { agentNames, botsRoot, readBot, saveAgent, selectBot, selectRoom, startBot } from "./team.js";
 
 export const folderName = (text) => text.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim().replace(/[^a-z0-9_-]+/g, "-").replace(/^[-_]+|-+$/g, "").slice(0, 32);
 
@@ -68,7 +68,7 @@ class CreateBot {
     this.name.on("submit", (_event, cx) => this.create(cx));
     this.name.focus();
     cx.spawn(async (cx) => {
-      this.agents = (await knownAgents()).filter((agent) => agent.installed);
+      this.agents = (await knownAgents()).filter((agent) => agent.installed && agentNames[agent.key]);
       this.agent = this.agents[0]?.key ?? null;
       this.error = this.agent ? null : "No agent is installed on this computer";
       cx.notify();
