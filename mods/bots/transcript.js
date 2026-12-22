@@ -231,7 +231,8 @@ function cutTurn(turn, runs) {
 
 function foldedTurns(items, runs) {
   const turns = items.reduce((found, item) => {
-    if (item.kind === "mine" || !found.length) return [...found, [item]];
+    const isAsked = item.kind === "mine" || (item.received && found.at(-1)?.at(-1).kind === "reply");
+    if (isAsked || !found.length) return [...found, [item]];
     found.at(-1).push(item);
     return found;
   }, []);
