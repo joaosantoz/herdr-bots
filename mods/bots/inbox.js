@@ -1,6 +1,7 @@
 import { div, svg } from "gpui-kit";
 import { TextareaState, h_flex, v_flex } from "gpui-base";
 import { notify, theme } from "herdr";
+import { alertsButton } from "./alerts.js";
 import { avatar } from "./avatar.js";
 import { actionButton, actionsFor, ageOf, noteFor, openTask, shortened } from "./board.js";
 import { plainPreview } from "./list.js";
@@ -175,7 +176,7 @@ export class Inbox {
     return v_flex()
       .size_full()
       .bg(colors.background)
-      .child(h_flex().h(52).px(18).flex_none().items_center().child(div().text_size(15).font_semibold().text_color(colors.foreground).child("Inbox")))
+      .child(h_flex().h(52).px(18).flex_none().items_center().justify_between().child(div().text_size(15).font_semibold().text_color(colors.foreground).child("Inbox")).child(alertsButton()))
       .when(Boolean(this.waiting.error), (element) => element.child(div().px(18).pb(8).flex_none().text_size(12).text_color(colors.blocked).child(this.waiting.error ?? "")))
       .child(this.body(this.waiting.items(), cx));
   }
