@@ -126,6 +126,15 @@ Epics are in a row above the columns, with the ones that need you first. Each on
 
 When a bot splits its task among subagents of its own agent, the card says how many are running. Open the task to see each one, its state and how long it took. They are only shown: you can't start, stop or message them. When the agent doesn't record them, nothing appears.
 
+### Check
+
+A task can have a command, such as `npm test`, and the folder where it runs. When the bot says that the task is done, the app runs the command, and the card moves to **Done** only if it passes.
+
+- If it fails, the card moves to **Needs you** with the end of the output. **Try again** sends that output to the bot.
+- If the bot worked in another git worktree of the same repository, it says which, and the check runs there. Any other folder is refused.
+- Only you write the command. It runs in your login shell, with your permissions, and has 10 minutes to end.
+- The check runs only while Herdr shows the `bots` layout. If you leave in the middle, it runs again when you come back.
+
 ### Result
 
 A bot ends its answer to a task with one of these lines:

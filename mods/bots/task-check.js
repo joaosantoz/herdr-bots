@@ -1,4 +1,4 @@
-import { exec, setShared, shared } from "herdr";
+import { exec, home, setShared, shared } from "herdr";
 import { query } from "./database.js";
 import { cleaned } from "./requests.js";
 
@@ -16,12 +16,13 @@ export async function readCheck(task) {
   return check ?? null;
 }
 
-export async function saveCheck(task, { command, folder }) {
-  await query`
-    begin immediate;
-    delete from task_checks where task = ${String(task)};
-    insert into task_checks (task, command, folder) select id, ${command}, ${folder} from tasks where id = ${String(task)} and ${command} <> '';
-    commit;`;
+export async function checkedFolder(typed) {
+  const folder = typed.trim().replace(/^~(?=\/|$)/, home()).replace(/(.)\/+$/, "$1");
+  if (!folder) throw new Error("Say in which folder the check runs");
+  if (!folder.startsWith("/")) throw new Error("The folder of the check must be a full path");
+  const { code } = await exec("test", ["-d", folder]);
+  if (code !== 0) throw new Error("The folder of the check was not found");
+  return folder;
 }
 
 export const checkInstruction = ({ command, folder }) => `(When you say this is done, the app runs a check that the user chose, and the task is done only if it passes. Command: ${command}

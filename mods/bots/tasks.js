@@ -78,25 +78,28 @@ export async function readTask(id) {
       (select reply from kept_answers where task = tasks.id order by id desc limit 1) as reply,
       case when last.state = 'failed' then last.reply end as unfinished_answer,
       coalesce((select skill from task_skills where task = tasks.id), '') as skill,
-      coalesce((select done_when from task_conditions where task = tasks.id), '') as done_when
+      coalesce((select done_when from task_conditions where task = tasks.id), '') as done_when,
+      coalesce((select command from task_checks where task = tasks.id), '') as check_command,
+      coalesce((select folder from task_checks where task = tasks.id), '') as check_folder
     from tasks left join task_runs as last on last.id = (select max(id) from task_runs where task = tasks.id)
     where tasks.id = ${String(id)}`;
   if (!task) throw new Error("This task no longer exists");
   return task;
 }
 
-export async function createTask({ title, details, bot, skill = "", done_when = "", is_epic = false }) {
+export async function createTask({ title, details, bot, skill = "", done_when = "", check_command = "", check_folder = "", is_epic = false }) {
   await query`
     begin immediate;
     insert into tasks (title, details, bot, state) values (${title}, ${details}, ${bot}, 'todo');
     insert into task_skills (task, skill) values (last_insert_rowid(), ${skill});
     insert into task_conditions (task, done_when) select max(id), ${done_when} from tasks;
+    insert into task_checks (task, command, folder) select max(id), ${check_command}, ${check_folder} from tasks where ${check_command} <> '' having max(id) is not null;
     insert into epics (task) select max(id) from tasks where ${String(is_epic)} = 'true' having max(id) is not null;
     commit;`;
   announce();
 }
 
-export async function changeTask(id, { title, details, bot, skill = "", done_when = "" }) {
+export async function changeTask(id, { title, details, bot, skill = "", done_when = "", check_command = "", check_folder = "" }) {
   const [changed] = await query`
     begin immediate;
     update task_runs set bot = ${bot} where task = ${String(id)} and state = 'waiting';
@@ -104,6 +107,10 @@ export async function changeTask(id, { title, details, bot, skill = "", done_whe
       where id = ${String(id)} and not exists (select 1 from task_runs where task = tasks.id and state in ('sending', 'sent', 'stopping', 'planned'));
     insert or replace into task_conditions (task, done_when) select id, ${done_when} from tasks
       where id = ${String(id)} and not exists (select 1 from task_runs where task = tasks.id and state in ('sending', 'sent', 'stopping', 'planned'));
+    delete from task_checks where task = ${String(id)}
+      and not exists (select 1 from task_runs where task = ${String(id)} and state in ('sending', 'sent', 'stopping', 'planned'));
+    insert or ignore into task_checks (task, command, folder) select id, ${check_command}, ${check_folder} from tasks
+      where id = ${String(id)} and ${check_command} <> '' and not exists (select 1 from task_runs where task = tasks.id and state in ('sending', 'sent', 'stopping', 'planned'));
     update tasks set title = ${title}, details = ${details}, bot = ${bot}
       where id = ${String(id)} and not exists (select 1 from task_runs where task = tasks.id and state in ('sending', 'sent', 'stopping', 'planned')) returning id;
     commit;`;

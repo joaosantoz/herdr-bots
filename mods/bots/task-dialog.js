@@ -8,6 +8,7 @@ import { epicOverview } from "./epic-overview.js";
 import { choiceButton, markdown, messageField, roundButton, solidButton, submittedText } from "./pieces.js";
 import { skillChoices } from "./skill-choices.js";
 import { readSkills, skillProblem } from "./skills.js";
+import { checkedFolder } from "./task-check.js";
 import { subagentsSection } from "./subagents-view.js";
 import { readSubagents, subagentsOf } from "./subagents.js";
 import { changeTask, createTask, deleteTask, isWithBot, readTask, readTasks, startTask, tasksVersion } from "./tasks.js";
@@ -38,9 +39,11 @@ export class TaskDialog {
     this.details = TextareaState.new({ placeholder: "Details (optional)", rows: 4 });
     this.condition = TextareaState.new({ placeholder: "How to check that it is finished (optional)", rows: 1 });
     this.condition.set_auto_grow(1, 3);
+    this.command = InputState.new({ placeholder: "Command the app runs when the bot says done (optional)" });
+    this.folder = InputState.new({ placeholder: "Folder where it runs, such as ~/code/app" });
     this.comment = TextareaState.new({ placeholder: "Answer, or say what should change", rows: 1 });
     this.comment.set_auto_grow(1, 4);
-    [this.title, this.details, this.condition, this.comment].forEach((field) => field.on("change", (_event, cx) => this.edited(cx)));
+    [this.title, this.details, this.condition, this.command, this.folder, this.comment].forEach((field) => field.on("change", (_event, cx) => this.edited(cx)));
     this.title.on("submit", (_event, cx) => this.save(cx));
     this.comment.on("submit", (event, cx) => {
       if (!event.shift) this.sendBack(submittedText(this.comment), cx);
@@ -106,6 +109,8 @@ export class TaskDialog {
       this.title.set_value(task.title);
       this.details.set_value(task.details);
       this.condition.set_value(task.done_when);
+      this.command.set_value(task.check_command);
+      this.folder.set_value(task.check_folder);
       if (!this.editing && this.hasAnswer()) this.comment.focus();
       this.loadSkills(cx);
       this.followSubagents(cx);
@@ -167,7 +172,15 @@ export class TaskDialog {
   save(cx) {
     if (!this.ready()) return;
     const task = { title: this.title.value().replace(/\s+/g, " ").trim(), details: this.details.value().trim(), done_when: this.condition.value().trim(), bot: this.bot, skill: this.skill };
-    this.finish(() => (this.id === null ? this.create(task) : changeTask(this.id, task)), cx);
+    this.finish(async () => {
+      const checked = { ...task, ...(await this.check()) };
+      await (this.id === null ? this.create(checked) : changeTask(this.id, checked));
+    }, cx);
+  }
+
+  async check() {
+    const command = this.command.value().trim();
+    return command ? { check_command: command, check_folder: await checkedFolder(this.folder.value()) } : {};
   }
 
   async create(task) {
@@ -266,6 +279,12 @@ export class TaskDialog {
         .gap(8)
         .child(div().text_size(12).text_color(colors.muted).child("Done when"))
         .child(field().child(Textarea.new(this.condition).w_full())))
+      .child(v_flex()
+        .flex_none()
+        .gap(8)
+        .child(div().text_size(12).text_color(colors.muted).child("Check"))
+        .child(field().child(Input.new(this.command).w_full()))
+        .when(Boolean(this.command.value().trim()), (element) => element.child(field().child(Input.new(this.folder).w_full()))))
       .when(this.isEpic, (element) => element.child(div().flex_none().text_size(12).text_color(colors.muted).child("Lead")))
       .child(div().id("task-bots").min_h(36).overflow_y_scroll().child(h_flex().flex_wrap().gap(8).children(choices)))
       .when(Boolean(this.skills) && (!this.isEpic || Boolean(this.task?.skill)), (element) => element.child(this.skillSection()))
