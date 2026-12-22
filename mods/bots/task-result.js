@@ -28,4 +28,11 @@ export function splitResult(answer) {
   return { text: lines.filter((_line, index) => index !== found[0]).join("\n").trim() || onlyResult, result, folder };
 }
 
+export const hasEnding = (answer) => ["done", "needs you"].includes(splitResult(answer).result);
+
+export function withoutResult(answer) {
+  const lines = answer.split(/\r?\n/);
+  return lines.slice(0, lines.findLastIndex((line) => line.trim() && !resemblesResult.test(line)) + 1).join("\n");
+}
+
 export const problemWithResult = (bot, result) => `${bot} ${problems[result]}`;

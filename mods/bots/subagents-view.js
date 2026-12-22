@@ -2,14 +2,20 @@ import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { theme } from "herdr";
 import { cleaned } from "./requests.js";
-import { subagentsOf } from "./subagents.js";
+import { runningCommandsOf, subagentsOf } from "./subagents.js";
 
 const labels = { running: "Running", done: "Done", failed: "Failed" };
 
-export function runningNote(task, bot) {
-  const count = task.run_state === "sent" ? subagentsOf(bot.name).filter((subagent) => subagent.state === "running").length : 0;
+function counted(count, name) {
   if (!count) return null;
-  return `${count} ${count === 1 ? "subagent" : "subagents"} running`;
+  return `${count} ${count === 1 ? name : `${name}s`}`;
+}
+
+export function runningNote(task, bot) {
+  if (task.run_state !== "sent") return null;
+  const subagents = subagentsOf(bot.name).filter((subagent) => subagent.state === "running").length;
+  const running = [counted(subagents, "subagent"), counted(runningCommandsOf(bot.name), "command")].filter(Boolean);
+  return running.length ? `${running.join(" and ")} running` : null;
 }
 
 export function lengthOf({ state, started_at, ended_at }) {

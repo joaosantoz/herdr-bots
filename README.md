@@ -106,6 +106,7 @@ Click the board icon at the foot of the list, then **+** to write a **Task** or 
 - **Try again** and **Send back** give the bot its last answer, your comments and what went wrong, so it can continue. After 3 attempts in a row without done, the card says so. A new attempt starts only when you ask for it.
 - A message you send while the bot works on a task is part of that task.
 - With Claude Code, a task stays in progress while a background subagent works, and the card keeps the answer that comes after the last one ends. If a subagent writes nothing for 30 minutes, the app stops waiting for it. The app also stops waiting when the terminal closes, the agent changes or you press **Stop**. **Stop** may leave a background subagent running in the terminal.
+- With Claude Code, a command or a monitor left running in the background also counts as work, but only until the bot says `done` or `needs you`. A server that never stops doesn't hold a finished task. The card says how many commands are running, and the app waits at most 30 minutes after the last thing the bot wrote.
 - With Droid and Devin, the app doesn't know yet how a background subagent is recorded. It lists none, and the card can move before a subagent ends.
 - Waiting tasks and room messages are sent, and answers collected, only while Herdr shows the `bots` layout. In another layout a bot finishes what it already received, and the rest continues when you come back.
 - When Claude Code or Droid stops with its own error, such as a reached limit, the card shows that error as the reason. It is never kept as the answer.
@@ -148,12 +149,12 @@ A bot ends its answer to a task with one of these lines:
 | `RESULT: done` | **Done** |
 | `RESULT: needs you` | **Needs you** |
 | `RESULT: not finished` | **Needs you** |
-| No line, or one the app can't read | **Needs you** |
+| No line, or one the app can't read | One reminder to the bot, then **Needs you** |
 
 - The card says which case it was. The app takes the line out of the card and of what other bots receive. A line it can't read stays in the answer. The conversation of the bot itself keeps the full answer.
 - A review that finds problems is done.
-- Without the line, the app waits 20 seconds after the bot stops before it moves the card.
-- Done is what the bot says. The app doesn't check the work.
+- Without the line, the app waits 20 seconds after the bot stops and then asks the bot once for it. The card keeps both answers. It doesn't ask if you wrote to the bot meanwhile.
+- Done is what the bot says. The app checks the work only if the task has a **Check**.
 - Rooms and one-to-one conversations don't use this line.
 
 ### Skill

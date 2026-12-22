@@ -32,6 +32,7 @@ const schema = `
   create table if not exists task_conditions (task integer primary key, done_when text not null);
   create table if not exists delegation_item_conditions (delegation integer not null, position integer not null, done_when text not null, primary key (delegation, position));
   create table if not exists task_checks (task integer primary key, command text not null, folder text not null);
+  create table if not exists run_reminders (run integer primary key, answer text not null, created_at text not null default (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')));
   create table if not exists check_returns (run integer primary key, task integer not null);
   create table if not exists epics (task integer primary key);
   create table if not exists task_needs (task integer not null, needs integer not null, primary key (task, needs));

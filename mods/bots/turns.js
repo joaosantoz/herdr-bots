@@ -2,6 +2,7 @@ import { exec } from "herdr";
 import { readDevinSince } from "./devin.js";
 import { droidSessions } from "./droid.js";
 import { isOpenAt } from "./subagents.js";
+import { hasEnding } from "./task-result.js";
 import { claudeTranscript, hiddenPrompts, parsers } from "./transcript.js";
 
 const sentByMod = new RegExp(hiddenPrompts);
@@ -61,7 +62,8 @@ const readers = {
 
 function startsAnotherTurn(item, previous, subagents) {
   const isFromMod = item.kind === "mine" && sentByMod.test(item.text);
-  if (!isFromMod && subagents.some((subagent) => isOpenAt(subagent, Date.parse(item.time)))) return false;
+  const ended = previous?.kind === "reply" && hasEnding(previous.text);
+  if (!isFromMod && subagents.some((subagent) => isOpenAt(subagent, Date.parse(item.time)) && !(ended && subagent.kind === "command"))) return false;
   if (item.received) return previous?.kind === "reply";
   if (item.kind !== "mine") return false;
   return !item.queued || isFromMod;

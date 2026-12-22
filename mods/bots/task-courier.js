@@ -1,12 +1,12 @@
 import { hc } from "herdr";
 import { instructionsFor, receiveCorrections, receivePlan } from "./delegations.js";
-import { neededResults } from "./plan.js";
+import { neededResults, resemblesPlan } from "./plan.js";
 import { beginningOf, cleaned } from "./requests.js";
 import { readSkills, skillProblem, skillRequest } from "./skills.js";
-import { hasOpenSubagents, readRunSubagents } from "./subagents.js";
-import { problemWithResult, resultInstruction, splitResult } from "./task-result.js";
+import { hasOpenSubagents, holdRun, readRunSubagents } from "./subagents.js";
+import { hasEnding, problemWithResult, resultInstruction, splitResult, withoutResult } from "./task-result.js";
 import { checkInstruction, checkResult, readCheck } from "./task-check.js";
-import { claimRun, endStoppedRun, failRun, failUnsentRun, finishRun, leaveUnfinished, markSent, markedRun, returnToBot } from "./tasks.js";
+import { claimReminder, claimRun, endStoppedRun, failRun, failUnsentRun, finishRun, leaveUnfinished, markSent, markedRun, returnToBot } from "./tasks.js";
 import { acceptNotes, currentNotes, savingInstruction } from "./team-notes.js";
 import { agentOf, interruptBot, isBusy, isFree, readBot } from "./team.js";
 import { readTone } from "./tone.js";
@@ -16,6 +16,8 @@ const longestReply = 6000;
 const longestEnd = 3500;
 const longestProblem = 300;
 const timeToWake = 20000;
+const reminderNotice = "Your last answer to this task did not end with a result that the app can read. This message is automatic and approves nothing that you asked.";
+const longestCommandWait = 1800000;
 
 function shortened(reply) {
   if (reply.length <= longestReply) return reply;
@@ -49,13 +51,25 @@ export function promptFor(run, request, instructions = ownInstructions(run, requ
 
 const answerOf = (turn) => {
   const last = turn?.items.at(-1);
-  return last?.kind === "reply" ? last.text.trim() : "";
+  if (last?.kind !== "reply") return "";
+  return [turn.earlier, last.text.trim()].filter(Boolean).join("\n\n");
 };
+
+const answersReminder = (run, turn) => Boolean(run.reminded_at) && turn.prompt.text.includes(reminderNotice);
+
+const reminderFor = (run, title, check) => [
+  `[task #${run.id}] ${title}`,
+  reminderNotice,
+  "If something is still missing and you can do it, finish it first. Don't repeat your last answer: say only what changed since then, if anything, and end with the result.",
+  check && checkInstruction(check),
+  resultInstruction,
+].filter(Boolean).join("\n\n");
 
 async function turnFor(run, bot) {
   const agent = run.switched_from ?? (await agentOf(bot.name));
   const subagents = await readRunSubagents(run, agent, bot);
-  return readTurn(agent, bot, run.sent_at, (text) => markedRun(text) === run.id, subagents);
+  const turn = await readTurn(agent, bot, run.sent_at, (text) => markedRun(text) === run.id, subagents);
+  return turn && { ...turn, earlier: answersReminder(run, turn) ? run.reminded_answer : null };
 }
 
 async function problemWithSkill(name, skill) {
@@ -122,7 +136,25 @@ const isComplete = (run, answer) => Boolean(answer) && (run.purpose === "plan" |
 function awaitsSubagents(turn) {
   if (!turn) return false;
   const last = Date.parse((turn.items.at(-1) ?? turn.prompt).time);
-  return turn.subagents.some(({ closes }) => last <= closes && Date.now() < closes + timeToWake);
+  return turn.subagents.some(({ kind, closes }) => kind !== "command" && last <= closes && Date.now() < closes + timeToWake);
+}
+
+const isFinal = (run, answer) => (run.purpose ? resemblesPlan(answer) || (run.purpose !== "plan" && hasEnding(answer)) : hasEnding(answer));
+
+function endOfCommands(turn) {
+  const last = Date.parse(turn.items.at(-1).time);
+  const ends = turn.subagents.filter(({ kind, closes }) => kind === "command" && last <= closes).map(({ closes }) => closes + timeToWake);
+  const end = Math.min(Math.max(0, ...ends), last + longestCommandWait);
+  return Date.now() < end ? end : null;
+}
+
+async function remind(run, bot, turn, answer) {
+  if (run.reminded_at || run.purpose === "plan" || !turn.current || (run.purpose === "final" && resemblesPlan(answer))) return false;
+  if (!["missing", "unreadable"].includes(splitResult(answer).result)) return false;
+  const claimed = await claimReminder(run.id, withoutResult(answer));
+  if (!claimed) return false;
+  const { code } = await hc(["send", "--json", "--", bot.address, reminderFor(run, claimed.title, await readCheck(run.task))]);
+  return code === 0;
 }
 
 async function collect(run, bot, patient) {
@@ -132,9 +164,21 @@ async function collect(run, bot, patient) {
   const turn = await turnFor(run, bot);
   if (canWake && awaitsSubagents(turn)) return;
   const answer = answerOf(turn);
-  if (patient && !run.switched_from && !isComplete(run, answer)) return;
+  const end = canWake && answer && !isFinal(run, answer) ? endOfCommands(turn) : null;
+  if (end) {
+    holdRun(run, end);
+    return;
+  }
+  const isReminding = Date.now() - Date.parse(run.reminded_at) < timeToWake;
+  if (isReminding && canWake && !turn?.earlier) return;
+  if ((patient || isReminding) && !run.switched_from && !isComplete(run, answer)) return;
+  if (canWake && answer && (await remind(run, bot, turn, answer))) return;
   if (answer) {
     await keepAnswer(run, answer);
+    return;
+  }
+  if (run.reminded_answer) {
+    await leaveUnfinished(run.id, run.reminded_answer, problemWith(run, turn));
     return;
   }
   await failRun(run.id, problemWith(run, turn));

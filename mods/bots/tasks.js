@@ -135,6 +135,7 @@ export async function deleteTask(id) {
     delete from tasks where id = ${String(id)}
       and not exists (select 1 from task_runs where task = tasks.id and state in ('sending', 'sent', 'stopping', 'planned')) returning id;
     delete from task_runs where task = ${String(id)} and not exists (select 1 from tasks where id = ${String(id)});
+    delete from run_reminders where run not in (select id from task_runs);
     delete from task_skills where task = ${String(id)} and not exists (select 1 from tasks where id = ${String(id)});
     delete from task_checks where task = ${String(id)} and not exists (select 1 from tasks where id = ${String(id)});
     delete from check_returns where task = ${String(id)} and not exists (select 1 from tasks where id = ${String(id)});
@@ -194,10 +195,10 @@ export async function stopTask(id) {
 }
 
 export const readOpenRuns = () => query`
-  select id, task, 'task' as kind, bot, state, sent_at, created_at,
+  select id, task, 'task' as kind, bot, state, sent_at, task_runs.created_at,
     (select previous from bot_switches where bot_switches.bot = task_runs.bot and bot_switches.created_at >= task_runs.sent_at order by bot_switches.id limit 1) as switched_from,
-    delegation, purpose
-  from task_runs left join delegation_runs on run = task_runs.id where state in ('waiting', 'sending', 'sent', 'stopping')
+    delegation, purpose, run_reminders.created_at as reminded_at, answer as reminded_answer
+  from task_runs left join delegation_runs on delegation_runs.run = task_runs.id left join run_reminders on run_reminders.run = task_runs.id where state in ('waiting', 'sending', 'sent', 'stopping')
     and (state <> 'waiting' or task not in (select task from held_tasks)) order by id`;
 
 export async function readRuns(bot) {
@@ -231,6 +232,14 @@ export async function claimRun(run) {
 export async function markSent(id) {
   await query`update task_runs set state = 'sent' where id = ${String(id)} and state = 'sending'`;
   announce();
+}
+
+export async function claimReminder(id, answer) {
+  const [claimed] = await query`
+    insert or ignore into run_reminders (run, answer) select id, ${answer} from task_runs where id = ${String(id)} and state in ('sending', 'sent')
+    returning (select title from tasks where id = (select task from task_runs where id = run)) as title`;
+  announce();
+  return claimed ?? null;
 }
 
 export async function finishRun(id, reply) {
