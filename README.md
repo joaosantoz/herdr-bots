@@ -95,6 +95,7 @@ Click the board icon at the foot of the list, then **+** to write a task and cho
 - The card moves to **Needs you** when the bot asks something, is offline or didn't finish, and to **Done** with its final answer.
 - Open a done card to read the answer or send it back with a comment.
 - A message you send while the bot works on a task is part of that task.
+- Waiting tasks and room messages are sent, and answers collected, only while Herdr shows the `bots` layout. In another layout a bot finishes what it already received, and the rest continues when you come back.
 - When Claude Code or Droid stops with its own error, such as a reached limit, the card shows that error as the reason. It is never kept as the answer.
 - **Stop** interrupts the bot and returns the card to **To do**.
 
