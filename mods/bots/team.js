@@ -15,6 +15,10 @@ export const statusLabels = {
 
 export const agentNames = { claude: "Claude Code", devin: "Devin", droid: "Droid" };
 
+const longestStart = 10000;
+
+const startsSeen = new Map();
+
 const onlyWaits = /^\d+ .+ still running$/;
 
 const continueFlags = { claude: ["--continue"], devin: ["--continue"], droid: ["--resume", "--last"] };
@@ -45,8 +49,18 @@ export function readBot(name) {
   const reported = agent?.status ?? terminal.status ?? "starting";
   const action = terminal.report?.msg ?? null;
   const rests = savedAgent === "claude" && reported === "working" && onlyWaits.test(action ?? "");
-  const status = { error: "blocked", working: rests ? "idle" : "working" }[reported] ?? reported;
+  const isStuck = shared("bots.stuck")?.includes(terminal.address);
+  const status = { error: "blocked", working: rests ? "idle" : "working", starting: isStuck ? "blocked" : "starting" }[reported] ?? reported;
   return { name, folder, agent: savedAgent, address: terminal.address, status, since: agent?.since ?? null, action };
+}
+
+export function followStarts(names) {
+  const starting = names.map(readBot).filter((bot) => bot.status === "starting").map((bot) => bot.address);
+  [...startsSeen.keys()].filter((address) => !starting.includes(address)).forEach((address) => startsSeen.delete(address));
+  starting.filter((address) => !startsSeen.has(address)).forEach((address) => startsSeen.set(address, Date.now()));
+  const late = starting.filter((address) => Date.now() - startsSeen.get(address) >= longestStart);
+  const stuck = (shared("bots.stuck") ?? []).filter((address) => terminals().some((terminal) => terminal.state === "live" && terminal.address === address));
+  if (late.length || stuck.length !== (shared("bots.stuck") ?? []).length) setShared("bots.stuck", [...stuck, ...late]);
 }
 
 export const isFree = (bot) => bot.status === "idle" || bot.status === "done";

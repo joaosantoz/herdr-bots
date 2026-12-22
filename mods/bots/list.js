@@ -10,7 +10,7 @@ import { RoomCourier } from "./courier.js";
 import { loadProfiles } from "./profiles.js";
 import { readRooms, roomsVersion } from "./rooms.js";
 import { SearchResults } from "./search-results.js";
-import { botsRoot, loadAgents, readBot, selectBot, selectRoom, selectedBot, selectedRoom, shortTime, statusLabels, writesSilently } from "./team.js";
+import { botsRoot, followStarts, loadAgents, readBot, selectBot, selectRoom, selectedBot, selectedRoom, shortTime, statusLabels, writesSilently } from "./team.js";
 import { readTranscript, transcriptsChanged } from "./transcript.js";
 import { UsageReader } from "./usage.js";
 import { viewButtons } from "./views.js";
@@ -81,6 +81,7 @@ export class BotsList {
     cx.spawn((cx) => this.followMessages(cx));
     this.silentWrites = false;
     cx.timer.every(1500, (cx) => {
+      followStarts(this.names);
       this.alerts.follow(cx);
       const pending = this.silentWrites;
       this.silentWrites = this.names.some((name) => writesSilently(readBot(name)));
