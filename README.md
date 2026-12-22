@@ -12,7 +12,7 @@ A layout and mod for the Herdr app that show terminal agents as a list of bots, 
 - Rooms: 2 to 10 bots in one conversation, with a menu of names when you type `@`
 - Agent, model and thinking level of each bot, changed from the top of the conversation
 - Team: who reports to whom, with the live status of each bot
-- Board: tasks for the bots, moved by what the bots are really doing
+- Board: epics and tasks for the bots, moved by what the bots are really doing
 - Inbox: everything that waits for you, answered in one place
 - Alerts: a macOS notification when a bot needs you or finishes a task
 - Templates: make a new bot from one that already works
@@ -97,7 +97,7 @@ Press the name of a bot to open its profile, then **Save as template** or **Dupl
 
 ## Board
 
-Click the board icon at the foot of the list, then **+** to write a task and choose its bot. Nothing is sent until you press **Start**.
+Click the board icon at the foot of the list, then **+** to write a **Task** or an **Epic**. A task has one bot, and nothing is sent until you press **Start**. An epic has a lead, the bot that plans it as tasks, and begins with **Plan**.
 
 - A bot does one thing at a time: tasks and room messages wait for each other.
 - The card moves to **Done** only when the bot says that the work is done. It moves to **Needs you** when the bot asks something, is offline or didn't finish.
@@ -108,6 +108,23 @@ Click the board icon at the foot of the list, then **+** to write a task and cho
 - Waiting tasks and room messages are sent, and answers collected, only while Herdr shows the `bots` layout. In another layout a bot finishes what it already received, and the rest continues when you come back.
 - When Claude Code or Droid stops with its own error, such as a reached limit, the card shows that error as the reason. It is never kept as the answer.
 - **Stop** interrupts the bot and returns the card to **To do**.
+- A task that waits for other tasks stays in **To do** and says which ones.
+- If the bot of a card no longer exists, the card says so and lets you choose another.
+
+### Epics and filters
+
+Epics are in a row above the columns, with the ones that need you first. Each one shows its lead, how many tasks are done and what it waits for. The columns have only tasks, and a task of an epic shows the name of the epic.
+
+- Press an epic to see only its tasks. Press it again to see them all.
+- Choose a bot above the columns to see only its tasks. It works together with the chosen epic, and **Show all tasks** clears both.
+- The choice stays when you leave the board. Creating a task clears what would hide it.
+- **Details** opens the epic: objective, **Done when**, lead, progress, answer, and its tasks in order with bot, state and what each one waits for. Review the plan, stop, try again, send back, mark done, edit or delete it there.
+- An epic has no skill of its own.
+- Epics made before with **Delegate** appear in the row too.
+
+### Subagents
+
+When a bot splits its task among subagents of its own agent, the card says how many are running. Open the task to see each one, its state and how long it took. They are only shown: you can't start, stop or message them. When the agent doesn't record them, nothing appears.
 
 ### Result
 
@@ -128,7 +145,7 @@ A bot ends its answer to a task with one of these lines:
 
 ### Skill
 
-When you write or edit a task, you can choose the skill that the bot must use. **None** is the default. The message then tells the bot to load that skill first and to follow it to the end.
+When you write or edit a task that is not an epic, you can choose the skill that the bot must use. **None** is the default. The message then tells the bot to load that skill first and to follow it to the end.
 
 - The list shows the skills in the folders that the agent of the bot reads. Each one needs a `SKILL.md` with `name` and `description`, and a folder with the same name.
 - Skills that only you can start, and the ones that come from plugins or from the agent itself, are not listed.
@@ -157,7 +174,7 @@ When other bots report to the bot of a card, **Delegate** asks it to split the t
 Click the inbox icon at the foot of the list. The number on it says how many things wait for you, and the oldest comes first.
 
 - Permissions and questions have the same card as in the conversation. Answer in either place.
-- Tasks that need you keep their reason and actions. A task held by a question appears under that question.
+- Tasks and epics that need you keep their reason and actions. A problem appears once: as the task that has it, or as the epic when the epic is what waits, such as a plan to review. A task held by a question appears under that question.
 - Room answers that failed have **Try again**, until your next message in that room.
 - Nothing is approved for you.
 
