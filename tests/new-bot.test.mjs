@@ -75,3 +75,19 @@ test("a new bot knows its name, and its job when there is one", () => {
   assert.match(working, /\n\n## Job\n\nSplits work into small tasks\.\n\n## Memory\n\nYour memory is the file/);
   assert.doesNotMatch(working, /\n\n\n/);
 });
+
+const { recruiter } = await import(source + "hiring.js");
+test("every new bot may stop a process that destroys data, even one it did not start", () => {
+  for (const text of [instructionsFor("planner"), instructionsFor("planner", "Splits work."), recruiter("claude").instructions]) {
+    assert.equal(text.split("\n## Emergency stop\n").length, 2);
+    assert.match(text, /It does not matter who started it/);
+    assert.match(text, /Do not ask first/);
+    assert.match(text, /`kill -STOP <pid>`/);
+    assert.match(text, /does not cover a process that is only slow/);
+    assert.doesNotMatch(text, /\n\n\n|undefined/);
+  }
+});
+
+test("the recruiter copies the emergency rule to the bots it creates", () => {
+  assert.match(recruiter("claude").instructions, /AGENTS\.md: .*the section "Emergency stop"/);
+});
