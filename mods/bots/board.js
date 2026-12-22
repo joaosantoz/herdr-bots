@@ -7,7 +7,7 @@ import { plainPreview } from "./list.js";
 import { solidButton } from "./pieces.js";
 import { openPlan } from "./plan-dialog.js";
 import { beginningOf } from "./requests.js";
-import { columnOf, moveTask, readTasks, startTask, stopTask, tasksVersion } from "./tasks.js";
+import { columnOf, isHeld, moveTask, readTasks, startTask, stopTask, tasksVersion } from "./tasks.js";
 import { readBot, selectBot, startBot } from "./team.js";
 import { openView } from "./views.js";
 
@@ -53,6 +53,7 @@ export function noteFor(task, bot) {
   if (task.run_state === "planned") return noteForParts(task);
   if (task.run_state === "failed") return noteForFailure(task);
   if (task.run_state === "stopping") return "Stopping";
+  if (isHeld(task)) return `Waits for ${task.waits_for.map((needed) => needed.title).join(", ")}`;
   if (bot.status === "offline") return `${bot.name} is offline`;
   if (bot.status === "blocked") return `${bot.name} needs you`;
   if (task.run_state === "waiting") return `Waiting for ${bot.name}`;
@@ -78,7 +79,7 @@ export function actionsFor(task, bot) {
   if (task.run_state === "failed") return [start("Try again"), ...(task.unfinished_answer ? [sendBack] : []), move("Mark done", "done"), move("Move to To do", "todo")];
   if (task.run_state === "stopping") return [];
   if (task.plan) return [{ id: "review-plan", label: "Review", main: true, press: () => openPlan(task) }, { ...stop, label: "Discard" }];
-  if (task.run_state === "planned") return [stop];
+  if (task.run_state === "planned" || isHeld(task)) return [stop];
   if (bot.status === "blocked") return [{ id: "open", label: "Open", main: true, press: () => selectBot(bot.name) }, stop];
   if (bot.status === "offline") return [{ id: "start-bot", label: `Start ${bot.name}`, main: true, press: () => startBot(bot) }, stop];
   return [stop];

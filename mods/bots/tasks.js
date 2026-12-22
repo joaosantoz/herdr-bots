@@ -15,12 +15,15 @@ export const markedRun = (text) => Number(text.match(taskMarker)?.[1] ?? 0);
 
 export const markedTitle = (text) => text.match(taskMarker)?.[2] ?? null;
 
+export const isHeld = (task) => task.run_state === "waiting" && task.waits_for.length > 0;
+
 export const isWithBot = (task) => ["sending", "sent", "stopping", "planned"].includes(task.run_state);
 
 export function columnOf(task, bot) {
   if (task.state !== "doing") return task.state;
   if (task.run_state === "failed" || task.skill_problem) return "attention";
   if (task.run_state === "stopping") return "doing";
+  if (isHeld(task)) return "todo";
   if (task.run_state === "planned") return task.plan || task.trouble ? "attention" : "doing";
   if (bot.status === "blocked") return "attention";
   if (task.run_state === "waiting" && bot.status === "offline") return "attention";
@@ -49,8 +52,12 @@ export async function readTasks() {
     delegations.id as delegation,
     case when last.state = 'planned' and delegations.state = 'plan' then (select json_group_array(json_object('bot', bot, 'title', title, 'details', details, 'skill', skill, 'done_when', coalesce(done_when, '')))
       from (select * from delegation_items left join delegation_item_skills using (delegation, position) left join delegation_item_conditions using (delegation, position) where delegation = delegations.id order by position)) end as plan,
-    (select count(*) from subtasks join tasks as part on part.id = subtasks.task where delegation = delegations.id) as parts,
-    (select count(*) from subtasks join tasks as part on part.id = subtasks.task where delegation = delegations.id and part.state = 'done') as parts_done,
+    (select count(*) from subtasks join tasks as part on part.id = subtasks.task join delegations as round on round.id = delegation where round.task = tasks.id) as parts,
+    (select count(*) from subtasks join tasks as part on part.id = subtasks.task join delegations as round on round.id = delegation where round.task = tasks.id and part.state = 'done') as parts_done,
+    exists (select 1 from epics where task = tasks.id union all select 1 from delegations as round where round.task = tasks.id) as is_epic,
+    (select origin.task from subtasks join delegations as origin on origin.id = delegation where subtasks.task = tasks.id) as epic,
+    (select json_group_array(json_object('id', needed.id, 'title', needed.title, 'bot', needed.bot)) from task_needs join tasks as needed on needed.id = needs
+      where task_needs.task = tasks.id and needed.state <> 'done') as waits_for,
     (select json_object('bot', part.bot, 'title', part.title, 'state', case when part.state = 'todo' and part_run.state = 'failed' then 'todo' else part_run.state end,
       'unfinished', case when part.state = 'doing' and part_run.reply is not null then part_run.problem end)
       from subtasks join tasks as part on part.id = subtasks.task join task_runs as part_run on part_run.id = (select max(id) from task_runs where task = part.id)
@@ -62,7 +69,7 @@ export async function readTasks() {
   from tasks left join task_runs as last on last.id = (select max(id) from task_runs where task = tasks.id)
     left join delegation_runs on run = last.id left join delegations on delegations.id = delegation_runs.delegation
   order by coalesce(last.ended_at, tasks.created_at) desc, tasks.id desc`;
-  return withSkillProblems(tasks.map((task) => ({ ...task, plan: JSON.parse(task.plan), trouble: JSON.parse(task.trouble) })));
+  return withSkillProblems(tasks.map((task) => ({ ...task, plan: JSON.parse(task.plan), trouble: JSON.parse(task.trouble), waits_for: JSON.parse(task.waits_for), is_epic: Boolean(task.is_epic) })));
 }
 
 export async function readTask(id) {
@@ -78,12 +85,13 @@ export async function readTask(id) {
   return task;
 }
 
-export async function createTask({ title, details, bot, skill = "", done_when = "" }) {
+export async function createTask({ title, details, bot, skill = "", done_when = "", is_epic = false }) {
   await query`
     begin immediate;
     insert into tasks (title, details, bot, state) values (${title}, ${details}, ${bot}, 'todo');
     insert into task_skills (task, skill) values (last_insert_rowid(), ${skill});
     insert into task_conditions (task, done_when) select max(id), ${done_when} from tasks;
+    insert into epics (task) select max(id) from tasks where ${String(is_epic)} = 'true' having max(id) is not null;
     commit;`;
   announce();
 }
@@ -116,6 +124,8 @@ export async function deleteTask(id) {
       and not exists (select 1 from task_runs where task = tasks.id and state in ('sending', 'sent', 'stopping', 'planned')) returning id;
     delete from task_runs where task = ${String(id)} and not exists (select 1 from tasks where id = ${String(id)});
     delete from task_skills where task = ${String(id)} and not exists (select 1 from tasks where id = ${String(id)});
+    delete from epics where task = ${String(id)} and not exists (select 1 from tasks where id = ${String(id)});
+    delete from task_needs where ${String(id)} in (task, needs) and not exists (select 1 from tasks where id = ${String(id)});
     delete from task_conditions where task = ${String(id)} and not exists (select 1 from tasks where id = ${String(id)});
     commit;`;
   announce();
