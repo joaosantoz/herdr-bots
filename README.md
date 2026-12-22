@@ -11,6 +11,7 @@ A layout and mod for the Herdr app that show terminal agents as a list of bots, 
 - Agent, model and thinking level of each bot, changed from the top of the conversation
 - Team: who reports to whom, with the live status of each bot
 - Board: tasks for the bots, moved by what the bots are really doing
+- Inbox: everything that waits for you, answered in one place
 - Unread marks, and pins to keep a conversation at the top
 - Copy a message, or ask the bot to remember it
 - Terminal hidden until you click the monitor icon
@@ -57,6 +58,15 @@ Click the board icon at the foot of the list, then **+** to write a task and cho
 - The card moves to **Needs you** when the bot asks something, is offline or didn't finish, and to **Done** with its final answer.
 - Open a done card to read the answer or send it back with a comment.
 - **Stop** interrupts the bot and returns the card to **To do**.
+
+## Inbox
+
+Click the inbox icon at the foot of the list. The number on it says how many things wait for you, and the oldest comes first.
+
+- Permissions and questions have the same card as in the conversation. Answer in either place.
+- Tasks that need you keep their reason and actions. A task held by a question appears under that question.
+- Room answers that failed have **Try again**, until your next message in that room.
+- Nothing is approved for you.
 
 ## Memory
 
