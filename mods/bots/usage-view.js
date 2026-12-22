@@ -4,6 +4,7 @@ import { shared, theme } from "herdr";
 import { agentNames, shortTime } from "./team.js";
 import { today } from "./usage.js";
 
+const oneDay = 24 * 60 * 60 * 1000;
 const periods = { today: "Today", week: "Last 7 days", total: "Total" };
 const kinds = { input: "Input", output: "Output", cached: "Cached" };
 
@@ -34,7 +35,7 @@ const openLimits = () => (readUsage()?.quota?.limits ?? []).filter((limit) => Da
 
 function resetTime(time) {
   const date = new Date(time);
-  if (date.toDateString() === new Date().toDateString()) return shortTime(time);
+  if (date.getTime() - Date.now() < oneDay) return `${date.getHours()}:${String(date.getMinutes()).padStart(2, "0")}`;
   return date.toDateString().split(" ").slice(1, 3).join(" ");
 }
 
