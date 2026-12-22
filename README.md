@@ -12,6 +12,7 @@ A layout and mod for the Herdr app that show terminal agents as a list of bots, 
 - Team: who reports to whom, with the live status of each bot
 - Board: tasks for the bots, moved by what the bots are really doing
 - Inbox: everything that waits for you, answered in one place
+- Templates: make a new bot from one that already works
 - Unread marks, and pins to keep a conversation at the top
 - Copy a message, or ask the bot to remember it
 - Terminal hidden until you click the monitor icon
@@ -49,6 +50,15 @@ Click the agent name at the top of a conversation. The lists come from the agent
 - Droid keeps the model of an old conversation, so a new model opens a new one and receives the last messages.
 - An offline bot uses the choice the next time it starts.
 - Each bot keeps one choice for each agent. **Default** leaves the decision to the agent.
+
+## Templates
+
+Press the name of a bot to open its profile, then **Save as template** or **Duplicate**.
+
+- A template keeps `AGENTS.md`, role, description, look, agent, model and thinking. It does not keep memory, conversation, rooms, tasks or manager.
+- `AGENTS.md` is shown before saving, so you can remove personal details. The original bot does not change.
+- Templates appear in **New bot**. Choose one to use, rename or delete it.
+- Each template is a folder in `~/botz/.templates` with `AGENTS.md` and `template.json`. Copy the folder to use it on another computer.
 
 ## Board
 
