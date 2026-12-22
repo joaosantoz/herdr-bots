@@ -31,7 +31,10 @@ const schema = `
     input integer, written integer, cached integer, output integer, primary key (agent, id));
   create index if not exists usage_responses_of_bot on usage_responses (bot, agent, time);
   create table if not exists usage_sources (path text not null, bot text not null, position text not null, first_time text, last_time text, primary key (path, bot));
-  create table if not exists usage_limits (bot text not null, agent text not null, time text not null, text text not null, primary key (bot, agent));`;
+  create table if not exists usage_limits (bot text not null, agent text not null, time text not null, text text not null, primary key (bot, agent));
+  create table if not exists team_notes (id integer primary key autoincrement, text text not null, fingerprint text not null, first_fingerprint text not null,
+    author text not null, source text not null, place text not null, edited integer not null default 0,
+    created_at text not null default (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')), changed_at text not null default (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')), removed_at text);`;
 
 function quoted(value) {
   const hexadecimal = encodeURIComponent(value).replace(/%([0-9A-F]{2})|(.)/g, (_match, code, letter) => code ?? letter.charCodeAt(0).toString(16).padStart(2, "0"));
