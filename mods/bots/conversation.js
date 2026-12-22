@@ -1,9 +1,10 @@
 import { BotsChat } from "./chat.js";
 import { RoomChat } from "./room.js";
 import { selectedRoom } from "./team.js";
+import { TeamView } from "./team-view.js";
 import { openView } from "./views.js";
 
-const screens = {};
+const screens = { team: TeamView };
 
 export class Conversation {
   init(cx) {

@@ -2,7 +2,10 @@ import { div, svg } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { setShared, shared, theme } from "herdr";
 
-export const views = [{ id: "chat", label: "Conversations", icon: "mods/workspace-chrome/square-pen.svg" }];
+export const views = [
+  { id: "chat", label: "Conversations", icon: "mods/workspace-chrome/square-pen.svg" },
+  { id: "team", label: "Team", icon: "mods/bots/art/team.svg" },
+];
 
 export const openView = () => shared("bots.view") ?? "chat";
 

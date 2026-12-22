@@ -1,6 +1,6 @@
 import { div } from "gpui-kit";
 import { Input, InputState, h_flex, v_flex } from "gpui-base";
-import { closeOverlay, exec, knownAgents, props, theme, writeTextFile } from "herdr";
+import { closeOverlay, exec, knownAgents, openOverlay, props, theme, writeTextFile } from "herdr";
 import { query } from "./database.js";
 import { choiceButton } from "./pieces.js";
 import { createRoom } from "./rooms.js";
@@ -22,6 +22,10 @@ When you learn something that will still matter in another conversation, such as
 - Never save passwords, keys or other secrets.
 - Use only this file for memory. If you have a built-in memory somewhere else, even with the same file name, do not use it.
 `;
+
+export function openRoomWith(names, manager, reports) {
+  openOverlay({ mod: "bots", kind: "dialog", width: 400, height: 330, props: { part: "create", names, room: folderName(`${manager}-team`), members: [manager, ...reports], botsRoot: props()?.botsRoot } });
+}
 
 export function form(input, choices, error, hint, ready, label, create) {
   const colors = theme();
@@ -118,10 +122,10 @@ class CreateBot {
 
 class CreateRoom {
   init(cx) {
-    this.members = [];
+    this.members = props().members ?? [];
     this.error = null;
     this.creating = false;
-    this.name = InputState.new({ placeholder: "Room name" });
+    this.name = InputState.new({ placeholder: "Room name", value: props().room ?? "" });
     this.name.on("change", (_event, cx) => {
       this.error = null;
       cx.notify();
@@ -165,9 +169,10 @@ class CreateRoom {
 export class CreateDialog {
   init(cx) {
     this.forms = { bot: new CreateBot(), room: new CreateRoom() };
-    this.kind = "bot";
+    this.kind = props().members ? "room" : "bot";
     this.forms.room.init(cx);
     this.forms.bot.init(cx);
+    this.forms[this.kind].name.focus();
   }
 
   tab(kind, label) {
