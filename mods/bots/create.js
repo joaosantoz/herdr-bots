@@ -9,7 +9,7 @@ import { openTemplate } from "./template-dialog.js";
 import { templateNames } from "./templates.js";
 import { agentNames, botsRoot, readBot, saveAgent, selectBot, selectRoom, startBot } from "./team.js";
 
-export const folderName = (text) => text.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim().replace(/[^a-z0-9_-]+/g, "-").replace(/^[-_]+|-+$/g, "").slice(0, 32);
+export const folderName = (text) => text.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim().replace(/[^a-z0-9_-]+/g, "-").replace(/^[-_]+/, "").slice(0, 32).replace(/-+$/, "");
 
 export const fewestMembers = 2;
 export const mostMembers = 10;
