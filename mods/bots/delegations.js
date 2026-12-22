@@ -2,7 +2,7 @@ import { query } from "./database.js";
 import { reportsOf } from "./hierarchy.js";
 import { currentManagers } from "./manager.js";
 import { mostRounds, planInstructions, problemWithPlan, readPlan, resemblesPlan, resultInstructions } from "./plan.js";
-import { loadProfiles, readProfile } from "./profiles.js";
+import { loadProfiles, readDescribed } from "./profiles.js";
 import { readSkills, skillProblem, subtaskSkill } from "./skills.js";
 import { announce, endStoppedRun, failRun, leaveUnfinished } from "./tasks.js";
 import { readBot } from "./team.js";
@@ -32,7 +32,7 @@ export async function delegateTask(id) {
 
 export async function instructionsFor(run) {
   await loadProfiles();
-  const reports = directReports(run.bot).map((name) => ({ ...readProfile(name), name }));
+  const reports = directReports(run.bot).map(readDescribed);
   if (run.purpose === "plan") return planInstructions(run.bot, reports);
   const results = await query`
     select bot, title, reply, marked_by_user, coalesce(round, 1) as round

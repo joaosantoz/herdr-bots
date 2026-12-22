@@ -114,7 +114,7 @@ export class ProfileView {
   }
 
   describing(bot, enabled, items, outgoing) {
-    if (this.description.value().trim()) return null;
+    if (this.description.value().trim() || readProfile(bot.name).introduction) return null;
     const waiting = outgoing.findLast((message) => message.text === descriptionRequest);
     const { current, answer } = descriptionTurn(items);
     const answering = current && ["working", "blocked"].includes(bot.status);
@@ -192,6 +192,7 @@ export class ProfileView {
     const profile = { ...readProfile(bot.name), ...draft };
     const look = lookOf(bot.name, profile);
     const describing = this.describing(bot, enabled, items, outgoing);
+    const introduction = this.description.value().trim() ? null : profile.introduction;
     return v_flex()
       .flex_1()
       .min_h(0)
@@ -216,6 +217,9 @@ export class ProfileView {
           .gap(8)
           .child(div().text_size(12).text_color(colors.muted).child("How other bots see it"))
           .child(inputBox(Textarea.new(this.description)))
+          .when(Boolean(introduction), (element) => element
+            .child(div().text_size(12).text_color(colors.muted).child("While this field is empty, other bots read this text from AGENTS.md:"))
+            .child(div().text_size(13).text_color(colors.foreground).child(introduction)))
           .child(div().text_size(12).text_color(colors.muted).child(`Other bots read the first ${longestDescription} characters. ${bot.name}'s own instructions live in AGENTS.md.`))
           .when(Boolean(describing), (element) => element.child(describing))))
         .child(centered(this.details(bot)))

@@ -54,7 +54,7 @@ Click **+**, then **New room**.
 - The button at the top of a room renames it, changes its bots or deletes it. Deleting a room keeps the bots.
 - **Stop** interrupts only the bots that are answering in that room.
 - Rooms share the conversation. Memory stays with each bot.
-- Each message to a bot includes the role of the other members and how other bots see them, so it can call the right one. Write both in the profile of each bot.
+- Each message to a bot includes the role of the other members and how other bots see them, so it can call the right one. Write both in the [profile](#profile) of each bot, or how other bots see it in its `AGENTS.md`.
 
 ## Profile
 
@@ -62,8 +62,9 @@ Press the name of a bot at the top of its conversation.
 
 - **Role** is a short label, shown next to the name.
 - **How other bots see it** says what the bot does and when to call it. The other bots read it in rooms, and its manager reads it before splitting a task. They receive the first 400 characters, as information and not as orders.
-- This text is not sent to the bot itself. Its own instructions live in the `AGENTS.md` of its folder.
-- With both empty, the other bots see only the name.
+- While **How other bots see it** is empty, the app uses the section with that title in the bot's `AGENTS.md`, such as `## How other bots see it`, up to the next heading. Bot Resources writes it in every new bot. The text in the profile always wins.
+- The text in the profile is not sent to the bot itself. Its own instructions live in the `AGENTS.md` of its folder.
+- Without a role and without either text, the other bots see only the name.
 
 ## Messages between bots
 

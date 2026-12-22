@@ -1,16 +1,19 @@
 import "./support/register.mjs";
 import test, { after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, rmSync, appendFileSync } from "node:fs";
+import { mkdirSync, rmSync, appendFileSync, writeFileSync } from "node:fs";
 const { world } = await import("herdr");
 const { texts } = await import("gpui-kit");
 const source = "../mods/bots/";
 const rooms = await import(source + "rooms.js");
 const { query } = await import(source + "database.js");
 const { RoomCourier } = await import(source + "courier.js");
-const { describedBot, longestDescription } = await import(source + "description.js");
+const { describedBot, introductionFrom, longestDescription } = await import(source + "description.js");
 const { planInstructions } = await import(source + "plan.js");
 const { ProfileView } = await import(source + "profile.js");
+const { BotsChat } = await import(source + "chat.js");
+const { instructionsFor } = await import(source + "delegations.js");
+const { loadProfiles, saveProfile } = await import(source + "profiles.js");
 const cx = { notify() {}, spawn() {}, timer: { every() {} } };
 const transcript = (bot) => `${world.home}/.claude/projects/${`${world.home}/botz/${bot}`.replace(/[^a-zA-Z0-9]/g, "-")}`;
 const write = (bot, type, text) =>
@@ -20,6 +23,14 @@ const write = (bot, type, text) =>
   );
 const profile = (bot, role, description) =>
   query`insert or replace into bot_profiles (bot, role, description) values (${bot}, nullif(${role}, ''), nullif(${description}, ''))`;
+const instructions = (bot, text) => writeFileSync(`${world.home}/botz/${bot}/AGENTS.md`, `# ${bot}\n\n## How other bots see it\n\n${text}\n\n## Limits\n\nNever publishes.\n`);
+const openProfile = (name) => {
+  const view = new ProfileView();
+  view.init(() => {});
+  view.open(name, cx);
+  return view;
+};
+const botNamed = (name) => ({ name, folder: `${world.home}/botz/${name}`, agent: "claude", status: "idle", address: `t-${name}` });
 const states = async () => (await query`select state from room_deliveries order by id`).map((row) => row.state);
 let courier;
 const restart = () => {
@@ -146,4 +157,71 @@ test("the profile names the field and says where the instructions live", () => {
   const shown = texts(view.render(bot, true, [], []));
   assert.ok(shown.includes("How other bots see it"));
   assert.ok(shown.includes("Other bots read the first 400 characters. reviewer's own instructions live in AGENTS.md."));
+});
+test("a bot created only by its folder is described by its AGENTS.md in a room", async () => {
+  instructions("reviewer", "Reviews texts.\nCall it before publishing.");
+  assert.ok((await ask("editor")).includes(`${heading}\n- reviewer\n  Reviews texts.\n  Call it before publishing.\n- tester\n\nUser: hi`));
+  instructions("reviewer", "Reviews only code.");
+  assert.match(await ask("editor"), /- reviewer\n {2}Reviews only code\.\n- tester/);
+});
+test("the text of the profile wins over AGENTS.md until it is deleted", async () => {
+  instructions("reviewer", "From the file");
+  await profile("reviewer", "Reviewer", "From the profile");
+  const written = await ask("editor");
+  assert.match(written, /- reviewer, Reviewer\n {2}From the profile\n- tester/);
+  assert.doesNotMatch(written, /From the file/);
+  await saveProfile("reviewer", { description: null });
+  assert.match(await ask("editor"), /- reviewer, Reviewer\n {2}From the file\n- tester/);
+});
+test("saving another field does not turn the text of AGENTS.md into the text of the profile", async () => {
+  instructions("reviewer", "From the file");
+  await loadProfiles();
+  await saveProfile("reviewer", { color: "ansi3" });
+  assert.deepEqual(await query`select description, color from bot_profiles where bot = 'reviewer'`, [{ description: null, color: "ansi3" }]);
+});
+test("a plan describes a report by its AGENTS.md, and by its profile when it has text", async () => {
+  instructions("reviewer", "From the file");
+  instructions("tester", "Not used");
+  await query`insert into bot_profiles (bot, description, reports_to) values ('reviewer', null, 'editor'), ('tester', 'From the profile', 'editor')`;
+  world.shared["bots.agents"] = { editor: "claude", reviewer: "claude", tester: "claude" };
+  const plan = (await instructionsFor({ bot: "editor", purpose: "plan" })).join("\n");
+  assert.match(plan, /- reviewer\n {2}From the file\n- tester\n {2}From the profile\n/);
+  assert.doesNotMatch(plan, /Not used/);
+});
+test("the profile shows the text of AGENTS.md only while its own field is empty", async () => {
+  instructions("reviewer", "From the file");
+  await loadProfiles();
+  const view = openProfile("reviewer");
+  const shown = () => texts(view.render(botNamed("reviewer"), true, [], []));
+  assert.ok(shown().includes("From the file"));
+  assert.ok(!shown().includes("Ask reviewer to describe its job"));
+  assert.ok(!shown().includes("Unsaved changes"));
+  await saveProfile("reviewer", { description: "From the profile" });
+  view.open("reviewer", cx);
+  assert.ok(!shown().includes("From the file"));
+  assert.equal(view.description.value(), "From the profile");
+});
+test("an empty conversation shows the text of AGENTS.md, and the text of the profile when it exists", async () => {
+  instructions("reviewer", "From the file");
+  await loadProfiles();
+  const shown = () => texts(BotsChat.prototype.empty.call({ canWrite: () => true }, botNamed("reviewer")));
+  assert.ok(shown().includes("From the file"));
+  assert.ok(!shown().includes("Ask reviewer to describe its job"));
+  await saveProfile("reviewer", { description: "From the profile" });
+  assert.ok(shown().includes("From the profile"));
+  assert.ok(!shown().includes("From the file"));
+});
+test("a bot without AGENTS.md, or one that can't be read, does not stop the others", async () => {
+  mkdirSync(`${world.home}/botz/tester/AGENTS.md`);
+  await profile("reviewer", "Reviewer", "");
+  assert.ok((await ask("editor")).includes(`${heading}\n- reviewer, Reviewer\n- tester\n\nUser: hi`));
+});
+test("only the section with that title counts", () => {
+  assert.equal(introductionFrom("# a\r\n\r\n## How other bots see it\r\n\r\nOne.\r\nTwo.\r\n\r\n## Job\r\nThree."), "One.\nTwo.");
+  assert.equal(introductionFrom("## how other bots see it\nLast section"), "Last section");
+  assert.equal(introductionFrom("## How other bots see it\n\n## Job\n\nThree."), null);
+  assert.equal(introductionFrom("## How other bots see it"), null);
+  assert.equal(introductionFrom("## Job\n\nWrite the section How other bots see it\nin each file."), null);
+  assert.equal(introductionFrom("## How other bots see items\n\nOther."), null);
+  assert.equal(introductionFrom(""), null);
 });

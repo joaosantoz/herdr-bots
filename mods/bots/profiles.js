@@ -1,11 +1,30 @@
-import { setShared, shared } from "herdr";
+import { readdir } from "fs/promises";
+import { readTextFile, setShared, shared } from "herdr";
 import { query } from "./database.js";
+import { introductionFrom } from "./description.js";
+import { botsRoot } from "./team.js";
 
 export const readProfile = (name) => shared("bots.profiles")?.[name] ?? {};
 
+export function readDescribed(name) {
+  const profile = readProfile(name);
+  return { ...profile, name, description: profile.description ?? profile.introduction };
+}
+
+async function readIntroductions() {
+  const folders = (await readdir(botsRoot(), { withFileTypes: true })).filter((entry) => entry.isDirectory() && !entry.name.startsWith("."));
+  const introductions = await Promise.all(folders.map(async ({ name }) => {
+    const instructions = await readTextFile(`${botsRoot()}/${name}/AGENTS.md`).catch(() => null);
+    return [name, introductionFrom(instructions ?? "")];
+  }));
+  return introductions.filter(([, introduction]) => introduction);
+}
+
 export async function loadProfiles() {
-  const rows = await query`select bot, role, description, reports_to, color, body, extra from bot_profiles`;
-  const profiles = Object.fromEntries(rows.map(({ bot, ...profile }) => [bot, profile]));
+  const [rows, introductions] = await Promise.all([query`select bot, role, description, reports_to, color, body, extra from bot_profiles`, readIntroductions()]);
+  const saved = Object.fromEntries(rows.map(({ bot, ...profile }) => [bot, profile]));
+  const introduced = Object.fromEntries(introductions.map(([name, introduction]) => [name, { ...saved[name], introduction }]));
+  const profiles = { ...saved, ...introduced };
   if (JSON.stringify(profiles) !== JSON.stringify(shared("bots.profiles"))) setShared("bots.profiles", profiles);
 }
 

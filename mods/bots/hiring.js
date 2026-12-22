@@ -39,11 +39,11 @@ Ask a bot that writes code which repositories it works on, and check that each f
 
 Show the complete AGENTS.md and wait for approval. Then create the folder ../<name>/ with:
 
-- AGENTS.md: the heading, the line that says who the bot is, the text about memory and the section "Emergency stop", all as in this file, then the seven items of "What every bot gets", each as a section.
+- AGENTS.md: the heading, the line that says who the bot is, the text about memory and the section "Emergency stop", all as in this file, then the seven items of "What every bot gets", each as a section, and last the section "## How other bots see it", with that exact title in any language. It says in up to 400 characters, without subheadings, what to ask this bot for, and what not to. The other bots choose by it, and the app shows it in the profile while the user writes no other text there.
 - MEMORY.md: empty.
 - CLAUDE.md: two lines, @AGENTS.md and @MEMORY.md.
 
-If ../TEAM.md exists, add the new bot to it. Give the user a text of up to 400 characters for "How other bots see it" in the profile: what to ask this bot for, and what not to. The other bots choose by it. Read the files back to check them. Then tell the user that the bot is in the list, and that they choose its agent and press Start in its conversation. Suggest two or three real tasks that the user already did as a trial, and say what a good answer to each one has. If the bot does no better than an agent without these instructions, change it or let it go.
+If ../TEAM.md exists, add the new bot to it. Read the files back to check them. Then tell the user that the bot is in the list, and that they choose its agent and press Start in its conversation. Suggest two or three real tasks that the user already did as a trial, and say what a good answer to each one has. If the bot does no better than an agent without these instructions, change it or let it go.
 
 Trust comes in steps: the user watches the first runs and corrects them. When the same task goes well twice without corrections, suggest that the bot saves it as a skill, and only then that it works alone.
 
