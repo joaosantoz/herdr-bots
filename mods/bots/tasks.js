@@ -51,7 +51,8 @@ export async function readTasks() {
       from (select * from delegation_items left join delegation_item_skills using (delegation, position) left join delegation_item_conditions using (delegation, position) where delegation = delegations.id order by position)) end as plan,
     (select count(*) from subtasks join tasks as part on part.id = subtasks.task where delegation = delegations.id) as parts,
     (select count(*) from subtasks join tasks as part on part.id = subtasks.task where delegation = delegations.id and part.state = 'done') as parts_done,
-    (select json_object('bot', part.bot, 'title', part.title, 'state', part_run.state, 'unfinished', case when part_run.reply is not null then part_run.problem end)
+    (select json_object('bot', part.bot, 'title', part.title, 'state', case when part.state = 'todo' and part_run.state = 'failed' then 'todo' else part_run.state end,
+      'unfinished', case when part.state = 'doing' and part_run.reply is not null then part_run.problem end)
       from subtasks join tasks as part on part.id = subtasks.task join task_runs as part_run on part_run.id = (select max(id) from task_runs where task = part.id)
       where delegation = delegations.id and (part.state = 'todo' or (part.state = 'doing' and part_run.state = 'failed')) order by position limit 1) as trouble,
     (select parent.title from subtasks join delegations as origin on origin.id = delegation join tasks as parent on parent.id = origin.task

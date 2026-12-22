@@ -10,7 +10,7 @@ const problems = {
   missing: "stopped without saying if it is done",
 };
 
-export const resultInstruction = `(Your final answer must also have one line in exactly one of these formats, at the end, alone in its line and without formatting:
+export const resultInstruction = `(Your final answer to this message must also have one line in exactly one of these formats, at the end, alone in its line and without formatting:
 RESULT: done
 RESULT: needs you
 RESULT: not finished
