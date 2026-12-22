@@ -2,9 +2,10 @@ import { div } from "gpui-kit";
 import { ScrollHandle, TextareaState, h_flex, v_flex } from "gpui-base";
 import { notify, theme } from "herdr";
 import { avatar } from "./avatar.js";
+import { FoundMessage } from "./found.js";
 import { MentionMenu } from "./mention-menu.js";
 import { bubble, centered, markdown, messageField, notice, roundButton, solidButton, submittedText, timed } from "./pieces.js";
-import { changeDelivery, mentionedBots, postMessage, readDeliveries, readMessages, roomChange, roomMembers, roomsVersion, stopRoom } from "./rooms.js";
+import { changeDelivery, mentionedBots, postMessage, readDeliveries, readMessages, readMessagesNear, roomChange, roomMembers, roomsVersion, stopRoom } from "./rooms.js";
 import { settingsButton } from "./settings.js";
 import { readBot, selectBot, selectedRoom, startBot } from "./team.js";
 
@@ -16,6 +17,7 @@ export class RoomChat {
     this.sending = false;
     this.noticeCount = 0;
     this.scroll = ScrollHandle.new();
+    this.found = new FoundMessage(this.scroll, (target) => readMessagesNear(this.name, target.id));
     this.message = TextareaState.new({ placeholder: "Message, or @name to choose who answers", rows: 1 });
     this.message.set_auto_grow(1, 8);
     this.message.on("submit", (event, cx) => {
@@ -37,6 +39,7 @@ export class RoomChat {
       this.messages = [];
       this.deliveries = [];
       this.loaded = false;
+      this.found.leave();
       this.error = null;
     }
     this.name = name;
@@ -89,21 +92,32 @@ export class RoomChat {
     try {
       const [messages, deliveries] = await Promise.all([readMessages(name), readDeliveries(name)]);
       if (this.name !== name) return;
-      const follow = !this.loaded || this.sending || this.atEnd();
+      const follow = !this.found.holdsPosition() && (!this.loaded || this.sending || this.atEnd());
       this.sending = false;
       this.messages = messages;
       this.deliveries = deliveries;
       this.loaded = true;
       this.error = null;
       if (follow) this.scroll.scroll_to_item(messages.length);
+      await this.found.show(messages, cx);
     } catch (error) {
       this.error = `Couldn't read the room: ${error.message}`;
     }
     cx.notify();
   }
 
+  showLatest(cx) {
+    this.found.leave();
+    this.scroll.scroll_to_item(this.messages.length);
+    cx.notify();
+  }
+
+  followFound(name, cx) {
+    if (this.found.follow(`#${name}`) && this.loaded) cx.spawn((cx) => this.load(name, cx));
+  }
+
   keepEndVisible(notices) {
-    if (notices.length > this.noticeCount && this.atEnd()) this.scroll.scroll_to_item(this.messages.length);
+    if (notices.length > this.noticeCount && !this.found.holdsPosition() && this.atEnd()) this.scroll.scroll_to_item(this.messages.length);
     this.noticeCount = notices.length;
   }
 
@@ -121,6 +135,7 @@ export class RoomChat {
     this.mentions.forget();
     this.message.set_value("");
     this.sending = true;
+    this.found.leave();
     cx.spawn(async (cx) => {
       try {
         await postMessage(name, "", text, 0, this.recipients(text, members));
@@ -179,6 +194,7 @@ export class RoomChat {
   }
 
   timeline(active) {
+    const messages = this.found.past ?? this.messages;
     return v_flex()
       .id(`room-${this.name}`)
       .flex_1()
@@ -187,8 +203,8 @@ export class RoomChat {
       .pt(12)
       .overflow_y_scroll()
       .track_scroll(this.scroll)
-      .children(this.messages.map((message, index) => this.row(message, this.messages[index - 1])))
-      .child(v_flex().min_h(1).flex_none().gap(8).children(active.map((bot) => this.activity(bot))));
+      .children(messages.map((message, index) => this.found.mark(message, this.row(message, messages[index - 1]))))
+      .child(v_flex().min_h(1).flex_none().gap(8).children((this.found.past ? [] : active).map((bot) => this.activity(bot))));
   }
 
   render(cx) {
@@ -197,6 +213,7 @@ export class RoomChat {
     this.followChange();
     if (this.name && this.name === name) this.drafts[name] = this.message.value();
     this.follow(name, cx);
+    this.followFound(name, cx);
     const members = roomMembers(name);
     const open = this.deliveries.filter((delivery) => delivery.state !== "failed");
     const waiting = [...new Set(open.map((delivery) => delivery.bot))].map(readBot);
@@ -220,6 +237,7 @@ export class RoomChat {
       .child(centered(v_flex()
         .gap(8)
         .when(Boolean(this.error), (element) => element.child(div().text_size(12).text_color(colors.blocked).child(this.error ?? "")))
+        .children(this.found.notices((cx) => this.showLatest(cx)))
         .children(notices)
         .child(this.mentions.render(messageField(this.message, true, this.buttons(open.length > 0))))).pt(12).pb(18));
   }

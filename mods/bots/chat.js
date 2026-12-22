@@ -5,6 +5,7 @@ import { agentButton } from "./agent.js";
 import { withActions } from "./actions.js";
 import { avatar } from "./avatar.js";
 import { descriptionRequest } from "./description.js";
+import { FoundMessage } from "./found.js";
 import { awaitsHandoff } from "./handoff.js";
 import { MemoryView } from "./memory.js";
 import { bubble, centered, markdown, messageField, notice, roundButton, solidButton, submittedText, timed } from "./pieces.js";
@@ -12,6 +13,7 @@ import { ProfileView, describeButton } from "./profile.js";
 import { readProfile } from "./profiles.js";
 import { questionCard } from "./question-card.js";
 import { messageRequest } from "./requests.js";
+import { readNear } from "./saved.js";
 import { interruptBot, memoryPath, readBot, selectedBot, startBot, statusLabels, writesSilently } from "./team.js";
 import { readTranscript, transcriptsChanged } from "./transcript.js";
 
@@ -64,6 +66,7 @@ export class BotsChat {
     this.profile.init((name, cx) => this.askDescription(name, cx));
     this.showProfile = false;
     this.scroll = ScrollHandle.new();
+    this.found = new FoundMessage(this.scroll, async (target) => groupEvents(await readNear(readBot(target.key), target.source)));
     this.message = TextareaState.new({ placeholder: "Message", rows: 1 });
     this.message.set_auto_grow(1, 8);
     this.message.on("submit", (event, cx) => this.submit(event, cx));
@@ -78,15 +81,33 @@ export class BotsChat {
   }
 
   async load(name, cx) {
-    const follow = !this.loaded || this.atEnd();
+    const follow = !this.loaded || this.isFollowing();
     const items = groupEvents(await readTranscript(readBot(name), transcriptLines));
     if (this.name !== name) return;
     this.items = items;
     this.outgoing[name] = withoutRecorded(this.outgoing[name] ?? [], items);
     this.loaded = true;
     this.error = null;
-    if (follow) this.scroll.scroll_to_item(items.length + this.outgoing[name].length);
+    if (follow && !this.found.holdsPosition()) this.scroll.scroll_to_item(items.length + this.outgoing[name].length);
     cx.notify();
+    await this.found.show(items, cx);
+  }
+
+  isFollowing() {
+    return !this.found.holdsPosition() && this.atEnd();
+  }
+
+  showLatest(cx) {
+    this.found.leave();
+    this.scroll.scroll_to_item(this.items.length + this.outgoingOf(this.name).length);
+    cx.notify();
+  }
+
+  followFound(name, cx) {
+    if (!this.found.follow(name)) return;
+    this.showMemory = false;
+    this.showProfile = false;
+    if (this.loaded) cx.spawn((cx) => this.reload(name, cx));
   }
 
   async reload(name, cx) {
@@ -111,6 +132,7 @@ export class BotsChat {
     this.error = null;
     this.showProfile = false;
     this.questions.retry(name);
+    this.found.leave();
     this.message.focus();
     cx.spawn(async (cx) => {
       this.message.set_value(this.drafts[name] ?? "");
@@ -140,6 +162,7 @@ export class BotsChat {
     this.showProfile = false;
     this.message.set_value("");
     this.enqueue(bot.name, text, null);
+    this.found.leave();
     this.scroll.scroll_to_item(this.items.length + this.outgoing[bot.name].length);
     cx.notify();
   }
@@ -152,7 +175,7 @@ export class BotsChat {
 
   request(name, text, source, cx) {
     if (!this.canWrite(readBot(name))) return null;
-    const follow = this.name === name && this.atEnd();
+    const follow = this.name === name && this.isFollowing();
     const message = this.enqueue(name, text, source);
     if (follow) this.scroll.scroll_to_item(this.items.length + this.outgoing[name].length);
     cx.notify();
@@ -234,7 +257,8 @@ export class BotsChat {
   }
 
   scrollToEnd(name) {
-    if (this.name === name) this.scroll.scroll_to_item(this.items.length + this.outgoingOf(name).length);
+    if (this.name !== name || this.found.holdsPosition()) return;
+    this.scroll.scroll_to_item(this.items.length + this.outgoingOf(name).length);
   }
 
   answer(bot, index, text, cx) {
@@ -342,7 +366,7 @@ export class BotsChat {
     if (item.kind === "events") return timed(item, previous, this.events(item)).pb(14);
     const views = { mine: () => bubble(item.text), pending: () => this.pending(item), reply: () => markdown(item.id, item.text) };
     const actions = item.kind === "pending" ? [this.copyAction(item)] : [this.copyAction(item), this.rememberAction(bot, item)];
-    return timed(item, previous, withActions(views[item.kind](), this.hovered === item.id, actions))
+    return this.found.mark(item, timed(item, previous, withActions(views[item.kind](), this.hovered === item.id, actions)))
       .id(`row-${item.id}`)
       .pb(14)
       .on_hover((hovered, cx) => this.hover(item.id, hovered, cx));
@@ -384,8 +408,8 @@ export class BotsChat {
   }
 
   timeline(bot) {
-    const active = bot.status === "working" || bot.status === "starting";
-    const items = [...this.items, ...this.outgoingOf(bot.name)];
+    const active = !this.found.past && (bot.status === "working" || bot.status === "starting");
+    const items = this.found.past ?? [...this.items, ...this.outgoingOf(bot.name)];
     return v_flex()
       .id(`timeline-${bot.name}`)
       .flex_1()
@@ -482,7 +506,7 @@ export class BotsChat {
   body(bot, cx) {
     if (this.showMemory) return this.memory.render(bot, this.canWrite(bot), cx);
     if (this.showProfile) return this.profile.render(bot, this.canWrite(bot), this.items, this.outgoingOf(bot.name));
-    if (this.loaded && !this.items.length && !this.outgoingOf(bot.name).length) return this.empty(bot);
+    if (this.loaded && !this.found.past && !this.items.length && !this.outgoingOf(bot.name).length) return this.empty(bot);
     return this.timeline(bot);
   }
 
@@ -492,6 +516,7 @@ export class BotsChat {
     if (this.name && this.name === name) this.drafts[name] = this.message.value();
     if (name && this.name !== name) this.open(name, cx);
     if (!name) return root;
+    this.followFound(name, cx);
     this.deliverWaiting(cx);
     this.memory.followRequests();
     const bot = readBot(name);
@@ -500,6 +525,6 @@ export class BotsChat {
     return root
       .child(this.header(bot))
       .child(this.body(bot, cx))
-      .child(centered(this.footer(bot, question)).pt(12).pb(18));
+      .child(centered(v_flex().gap(8).children(this.found.notices((cx) => this.showLatest(cx))).child(this.footer(bot, question))).pt(12).pb(18));
   }
 }

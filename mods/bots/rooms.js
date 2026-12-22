@@ -136,6 +136,13 @@ export async function postAnswer(delivery, text, bots) {
 export const readMessages = (room) => query`
   select * from (select id, sender, text, created_at as time from room_messages where room = ${room} order by id desc limit 200) order by id`;
 
+export const readMessagesNear = (room, id) => query`
+  select id, sender, text, created_at as time from room_messages
+  where room = ${room} and id between
+    (select min(id) from (select id from room_messages where room = ${room} and id <= ${String(id)} + 0 order by id desc limit 100))
+    and (select max(id) from (select id from room_messages where room = ${room} and id >= ${String(id)} + 0 order by id limit 100))
+  order by id`;
+
 export const readDeliveries = (room) => query`
   select id, bot, state from room_deliveries
   where room = ${room} and (state in ('waiting', 'sending', 'sent')
