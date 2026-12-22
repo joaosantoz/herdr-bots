@@ -5,6 +5,7 @@ export const longestTitle = 120;
 export const longestDetails = 2000;
 
 const fence = /^```[a-z]*\n([\s\S]*)\n```$/;
+const invisibleCharacters = /\p{Cf}/gu;
 const repeatedMarks = /\nEND\n+PLAN\n+(?=BOT: )/g;
 
 export function problemWithPlan(subtasks, manager, reports) {
@@ -19,7 +20,8 @@ export function problemWithPlan(subtasks, manager, reports) {
 }
 
 function readSubtask(block) {
-  const [bot, title, details, ...others] = block;
+  const labelsEnd = block.findIndex((line) => line.startsWith("DETAILS:"));
+  const [bot, title, details, ...others] = block.filter((line, position) => line || position > labelsEnd);
   const labelled = bot.startsWith("BOT: ") && title?.startsWith("TASK: ") && details?.startsWith("DETAILS:");
   if (!labelled || others.some((line) => /^(TASK|DETAILS):/.test(line))) return null;
   return {
@@ -30,7 +32,7 @@ function readSubtask(block) {
 }
 
 export function readPlan(answer, manager, reports) {
-  const text = cleaned(answer).toWellFormed();
+  const text = cleaned(answer.replace(invisibleCharacters, "")).toWellFormed();
   const lines = (text.match(fence)?.[1] ?? text).trim().split("\n").map((line) => line.trimEnd());
   const unreadable = { subtasks: [], problem: `${manager} didn't answer with a valid plan` };
   if (lines[0] !== "PLAN" || lines.at(-1) !== "END") return unreadable;
@@ -38,7 +40,7 @@ export function readPlan(answer, manager, reports) {
   const starts = content.flatMap((line, index) => (line.startsWith("BOT:") ? [index] : []));
   const before = content.slice(0, starts[0] ?? content.length);
   if (!starts.length || before.some(Boolean)) return unreadable;
-  const subtasks = starts.map((start, index) => readSubtask(content.slice(start, starts[index + 1]).filter((line, position) => line || position > 2)));
+  const subtasks = starts.map((start, index) => readSubtask(content.slice(start, starts[index + 1])));
   if (subtasks.includes(null)) return unreadable;
   const problem = problemWithPlan(subtasks, manager, reports);
   return { subtasks: problem ? [] : subtasks, problem };
