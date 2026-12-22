@@ -3,6 +3,7 @@ import { Input, InputState, Textarea, TextareaState, h_flex, v_flex } from "gpui
 import { closeOverlay, openOverlay, props, theme } from "herdr";
 import { AgentPicker } from "./agent-picker.js";
 import { createBot, folderName } from "./create.js";
+import { recruiter, recruiterName } from "./hiring.js";
 import { openCreate } from "./list.js";
 import { choiceButton, solidButton } from "./pieces.js";
 import { deleteTemplate, readSource, readTemplate, renameTemplate, saveTemplate } from "./templates.js";
@@ -14,6 +15,8 @@ export const openSaveTemplate = (bot) => open({ part: "save-template", bot });
 export const openDuplicate = (bot) => open({ part: "start-from", bot });
 
 export const openTemplate = (template, names) => open({ part: "start-from", template, names });
+
+export const openRecruiter = (recruiterAgent, names) => open({ part: "start-from", recruiterAgent, names });
 
 const mentions = (text, name) => text.toLowerCase().split(/[^a-z0-9_-]+/).includes(name.toLowerCase());
 
@@ -161,6 +164,7 @@ export class SaveTemplateDialog extends SourceDialog {
 export class StartFromDialog extends SourceDialog {
   init(cx) {
     this.template = props().template ?? null;
+    this.recruiterAgent = props().recruiterAgent ?? null;
     this.picker = null;
     this.confirming = false;
     this.renaming = false;
@@ -168,9 +172,11 @@ export class StartFromDialog extends SourceDialog {
     this.nextName.on("change", (_event, cx) => this.edited(cx));
     this.nextName.on("submit", (_event, cx) => this.rename(cx));
     super.init(cx);
+    if (this.recruiterAgent) this.name.set_value(recruiterName);
   }
 
   read() {
+    if (this.recruiterAgent) return recruiter(this.recruiterAgent);
     return this.template ? readTemplate(this.template) : super.read();
   }
 
@@ -235,6 +241,7 @@ export class StartFromDialog extends SourceDialog {
   }
 
   templateButtons() {
+    if (this.recruiterAgent) return [textButton("back", "Back", false, () => this.back())];
     if (!this.template) return [];
     if (this.renaming) return [textButton("cancel-rename", "Cancel", false, (cx) => {
       this.renaming = false;
@@ -285,8 +292,12 @@ export class StartFromDialog extends SourceDialog {
     return [div().text_size(13).text_color(theme().blocked).child(this.error ?? "")];
   }
 
+  title() {
+    if (this.recruiterAgent) return "Hire a recruiter";
+    return this.template ? `New bot from ${this.template}` : `Duplicate ${this.bot}`;
+  }
+
   render() {
-    const title = this.template ? `New bot from ${this.template}` : `Duplicate ${this.bot}`;
-    return dialog(title, this.templateButtons(), this.body());
+    return dialog(this.title(), this.templateButtons(), this.body());
   }
 }

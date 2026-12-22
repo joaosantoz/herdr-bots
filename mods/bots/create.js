@@ -2,10 +2,11 @@ import { div } from "gpui-kit";
 import { Input, InputState, h_flex, v_flex } from "gpui-base";
 import { closeOverlay, exec, knownAgents, openOverlay, props, theme, writeTextFile } from "herdr";
 import { saveChoice } from "./choices.js";
+import { recruiterName } from "./hiring.js";
 import { choiceButton } from "./pieces.js";
 import { saveProfile } from "./profiles.js";
 import { createRoom } from "./rooms.js";
-import { openTemplate } from "./template-dialog.js";
+import { openRecruiter, openTemplate } from "./template-dialog.js";
 import { templateNames } from "./templates.js";
 import { agentNames, botsRoot, readBot, saveAgent, selectBot, selectRoom, startBot } from "./team.js";
 
@@ -14,7 +15,7 @@ export const folderName = (text) => text.normalize("NFD").replace(/[\u0300-\u036
 export const fewestMembers = 2;
 export const mostMembers = 10;
 
-const instructionsFor = (name) => `# ${name}
+export const instructionsFor = (name) => `# ${name}
 
 Your memory is the file ./MEMORY.md, in the same folder as this one. Read it at the start of every conversation.
 
@@ -128,6 +129,20 @@ class CreateBot {
     ];
   }
 
+  hire() {
+    const { overlay, names } = props();
+    openRecruiter(this.agent, names);
+    closeOverlay(overlay);
+  }
+
+  suggestion() {
+    if (!this.agent || props().names?.includes(recruiterName)) return [];
+    return [
+      div().w_full().text_size(12).text_color(theme().muted).child("Suggestion"),
+      choiceButton("recruiter", `${recruiterName} · hires new bots for you`, false, () => this.hire()),
+    ];
+  }
+
   create(cx) {
     const name = folderName(this.name.value());
     if (!name || !this.agent || this.creating) return;
@@ -150,7 +165,7 @@ class CreateBot {
       this.agent = agent.key;
       cx.notify();
     }));
-    return form(this.name, [...(choices.length > 1 ? choices : []), ...this.templateChoices()], this.error, hint, ready, "Create", (cx) => this.create(cx));
+    return form(this.name, [...(choices.length > 1 ? choices : []), ...this.templateChoices(), ...this.suggestion()], this.error, hint, ready, "Create", (cx) => this.create(cx));
   }
 }
 

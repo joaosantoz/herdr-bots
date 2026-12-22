@@ -71,6 +71,10 @@ Press the name of a bot to open its profile, then **Save as template** or **Dupl
 - Templates appear in **New bot**. Choose one to use, rename or delete it.
 - Each template is a folder in `~/botz/.templates` with `AGENTS.md` and `template.json`. Copy the folder to use it on another computer.
 
+## Suggestion
+
+**New bot** suggests **botcruiter**, a bot that interviews you and hires other bots, each with one job, one voice and clear limits. You see and edit its `AGENTS.md` before creating it. The suggestion goes away when you have a bot with that name.
+
 ## Board
 
 Click the board icon at the foot of the list, then **+** to write a task and choose its bot. Nothing is sent until you press **Start**.
