@@ -13,6 +13,7 @@ A layout and mod for the Herdr app that show terminal agents as a list of bots, 
 - Board: tasks for the bots, moved by what the bots are really doing
 - Inbox: everything that waits for you, answered in one place
 - Templates: make a new bot from one that already works
+- Usage: what each bot used today, in the last 7 days and in total, by agent and model
 - Unread marks, and pins to keep a conversation at the top
 - Copy a message, or ask the bot to remember it
 - Terminal hidden until you click the monitor icon
@@ -87,6 +88,21 @@ When other bots report to the bot of a card, **Delegate** asks it to split the t
 - When all are done, the manager receives the results and writes the final answer on the first card.
 - If a subtask fails or is stopped, the first card moves to **Needs you** and says which one. Try it again, mark it done or delete it to continue.
 - **Stop** on the first card stops all its subtasks. A subtask can't be delegated again.
+
+## Usage
+
+Open the profile of a bot to see its tokens. The team view shows the total of today on each card.
+
+- The numbers are the ones each agent saved on this computer. Nothing is estimated, and there are no prices.
+- **Input** is what the model read for the first time, including what it wrote to its cache. **Cached** is what it read again from the cache. The total of today adds input, output and cached.
+- When an agent saves that a limit was reached, it appears next to the agent name until the next answer. Press it to change the agent.
+- **Limits** are the ones of the whole Claude Code account, not of one bot, and are as recent as the last time Claude Code saved them.
+
+| Agent | Tokens | Limit reached | Remaining quota |
+|---|---|---|---|
+| Claude Code | yes | yes | yes |
+| Devin | yes | not available | not available |
+| Droid | yes, except when the organization hides them | yes | not available |
 
 ## Memory
 
