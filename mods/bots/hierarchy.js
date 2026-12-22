@@ -59,7 +59,7 @@ function treeBlock(name, managers, centered) {
   const leaders = reports.filter((report) => reportsOf(managers, report).length);
   const others = reports.filter((report) => !leaders.includes(report));
   const stacks = Array.from({ length: Math.ceil(others.length / longestStack) }, (_value, index) => others.slice(index * longestStack, (index + 1) * longestStack));
-  const blocks = placedInRow([...leaders.map((leader) => treeBlock(leader, managers, centered)), ...stacks.map(stackBlock)]);
+  const blocks = placedInRow([...leaders.map((leader) => treeBlock(leader, managers, centered)), ...stacks.map((stack) => (stack.length === 1 ? treeBlock(stack[0], managers, centered) : stackBlock(stack)))]);
   const width = Math.max(cardSize.width, ...blocks.map((block) => block.x + block.width));
   const x = centered ? Math.round((width - cardSize.width) / 2) : 0;
   const entry = x + cardSize.width / 2;
