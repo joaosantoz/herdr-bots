@@ -20,3 +20,9 @@ test("the recruiter hires by job, confirms before writing and gives no personali
   assert.match(instructions, /## Reviewing[\s\S]*Change nothing until the user approves it/);
   assert.doesNotMatch(instructions, /voice|playful/i);
 });
+
+test("the recruiter writes how other bots see the new bot instead of handing the text to the user", () => {
+  const { instructions } = recruiter("claude");
+  assert.match(instructions, /\n- AGENTS\.md: .*"## How other bots see it"/);
+  assert.doesNotMatch(instructions, /Give the user a text/);
+});

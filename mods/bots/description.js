@@ -5,6 +5,10 @@ const longestRole = 80;
 
 export const descriptionRequest = "Describe your job in two sentences, so that other bots know when to call you. Use only what you already know, and answer with nothing but the two sentences. If you have no defined job yet, just say so.";
 
+const introductionSection = /^#+ +how other bots see it *\n(.*?)(?=^#+ |(?![^]))/ims;
+
+export const introductionFrom = (instructions) => cleaned(instructions).match(introductionSection)?.[1].trim() || null;
+
 const singleSpaced = (text) => text.replace(/\s+/g, " ").trim();
 
 const shortened = (text, limit) => (text.length > limit ? `${beginningOf(text, limit)}…` : text);

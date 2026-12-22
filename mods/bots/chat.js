@@ -12,7 +12,7 @@ import { MemoryView } from "./memory.js";
 import { messageCard } from "./message-card.js";
 import { bubble, centered, markdown, messageField, notice, roundButton, solidButton, submittedText, timed } from "./pieces.js";
 import { ProfileView, describeButton } from "./profile.js";
-import { readProfile } from "./profiles.js";
+import { readDescribed, readProfile } from "./profiles.js";
 import { questionCard } from "./question-card.js";
 import { messageRequest } from "./requests.js";
 import { readNear } from "./saved.js";
@@ -396,7 +396,7 @@ export class BotsChat {
 
   empty(bot) {
     const colors = theme();
-    const { role, description } = readProfile(bot.name);
+    const { role, description } = readDescribed(bot.name);
     const summary = role ?? (description ? null : "No conversation yet");
     return v_flex()
       .flex_1()
