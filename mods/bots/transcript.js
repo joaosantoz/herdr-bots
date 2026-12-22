@@ -117,8 +117,10 @@ function toolResults(entries) {
   return new Map(blocks.map(({ block, result }) => [block.tool_use_id, { result, failed: block.is_error === true, text: plainText(block.content) }]));
 }
 
+const isFiller = (entry) => entry.message.model === "<synthetic>" && plainText(entry.message.content).trim() === "No response requested.";
+
 export function parseEntries(found) {
-  const entries = found.filter((entry) => entry?.message && !entry.isSidechain);
+  const entries = found.filter((entry) => entry?.message && !entry.isSidechain && !isFiller(entry));
   const results = toolResults(entries);
   return entries.flatMap((entry) => {
     if (entry.type === "assistant") return assistantItems(entry, results);

@@ -9,6 +9,7 @@ A layout and mod for the Herdr app that show terminal agents as a list of bots, 
 - Profile: press the name of a bot to write its role and description, and to choose its color, body and accessory
 - Rooms: 2 to 10 bots in one conversation, with a menu of names when you type `@`
 - Agent, model and thinking level of each bot, changed from the top of the conversation
+- Team: who reports to whom, with the live status of each bot
 - Board: tasks for the bots, moved by what the bots are really doing
 - Unread marks, and pins to keep a conversation at the top
 - Copy a message, or ask the bot to remember it
@@ -43,6 +44,8 @@ Click **+**, then **New room**.
 Click the agent name at the top of a conversation. The lists come from the agents installed on the computer.
 
 - **Change** restarts a running bot and continues its conversation. It stops what the bot is doing.
+- With another agent, the bot keeps its folder, memory and rooms. The new agent receives the last messages from the conversation saved on this computer, so this works even when the old agent has no tokens left.
+- Droid keeps the model of an old conversation, so a new model opens a new one and receives the last messages.
 - An offline bot uses the choice the next time it starts.
 - Each bot keeps one choice for each agent. **Default** leaves the decision to the agent.
 
@@ -85,5 +88,5 @@ Each bot is a folder in `~/botz`. The agent and model chosen for each one the ro
 | Agent | Conversation | Permissions in the conversation |
 |---|---|---|
 | Claude Code | yes | yes |
-| Devin | yes, being tested | yes, being tested |
-| Droid | not yet | not yet |
+| Devin | yes | yes |
+| Droid | yes | yes |
