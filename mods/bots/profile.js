@@ -3,7 +3,7 @@ import { Input, InputState, Textarea, TextareaState, h_flex, v_flex } from "gpui
 import { home, theme } from "herdr";
 import { openAgent } from "./agent.js";
 import { avatar, drawing } from "./avatar.js";
-import { descriptionRequest, descriptionTurn } from "./description.js";
+import { descriptionRequest, descriptionTurn, longestDescription } from "./description.js";
 import { lookChoices, lookOf, surprisingLook, unchosenLook } from "./look.js";
 import { centered, choiceButton, notice, solidButton } from "./pieces.js";
 import { readProfile, saveProfile } from "./profiles.js";
@@ -77,7 +77,7 @@ export class ProfileView {
     this.saving = false;
     this.error = null;
     this.role = InputState.new({ placeholder: "Role" });
-    this.description = TextareaState.new({ placeholder: "What this bot does", rows: 2 });
+    this.description = TextareaState.new({ placeholder: "What this bot does and when to call it", rows: 2 });
     this.description.set_auto_grow(2, 8);
     this.role.on("change", (_event, cx) => this.change({ role: this.role.value() }, cx));
     this.role.on("submit", (_event, cx) => this.save(cx));
@@ -227,7 +227,9 @@ export class ProfileView {
             .child(inputBox(Input.new(this.role))))))
         .child(centered(v_flex()
           .gap(8)
+          .child(div().text_size(12).text_color(colors.muted).child("How other bots see it"))
           .child(inputBox(Textarea.new(this.description)))
+          .child(div().text_size(12).text_color(colors.muted).child(`Other bots read the first ${longestDescription} characters. ${bot.name}'s own instructions live in AGENTS.md.`))
           .when(Boolean(describing), (element) => element.child(describing))))
         .child(centered(this.details(bot)))
         .child(centered(usageSection(bot.name)))
