@@ -4,6 +4,8 @@ import { unchanged } from "./models.js";
 import { choiceButton } from "./pieces.js";
 import { agentNames } from "./team.js";
 
+const agentLabel = (key) => (Object.hasOwn(agentNames, key) ? agentNames[key] : key);
+
 export class AgentPicker extends AgentDialog {
   init(cx, { agent, choice }) {
     this.open = false;
@@ -35,14 +37,14 @@ export class AgentPicker extends AgentDialog {
   }
 
   problem() {
-    const agent = agentNames[this.agent] ?? this.agent;
+    const agent = agentLabel(this.agent);
     if (this.loading || this.chosen()) return null;
     if (!this.installed()) return `${agent} is not available on this computer. Choose another agent.`;
     return this.error ?? `${agent} no longer offers ${this.choice.label || this.choice.model || this.choice.effort}. Choose another model.`;
   }
 
   label() {
-    const agent = agentNames[this.agent] ?? this.agent;
+    const agent = agentLabel(this.agent);
     return this.choice.label ? `${agent} · ${this.choice.label}` : agent;
   }
 
