@@ -36,7 +36,7 @@ test("Bot Resources is created with an installed agent, and is not started", asy
   assert.equal(readFileSync(`${folder()}/CLAUDE.md`, "utf8"), "@AGENTS.md\n@MEMORY.md\n");
   assert.equal(readFileSync(`${folder()}/MEMORY.md`, "utf8"), "");
   assert.deepEqual(await query`select name, agent from bots`, [{ name: "bot-resources", agent: "droid" }]);
-  assert.deepEqual(await query`select role from bot_profiles where bot = 'bot-resources'`, [{ role: "CHRO" }]);
+  assert.deepEqual(await query`select role from bot_profiles where bot = 'bot-resources'`, [{ role: "CBRO" }]);
   assert.deepEqual(world.hc, []);
   assert.equal(world.shared["bots.selected"], undefined);
 });
