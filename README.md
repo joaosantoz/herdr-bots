@@ -240,6 +240,13 @@ Open the profile of a bot to see its tokens. The team view shows the total of to
 | Devin | yes | not available | not available |
 | Droid | yes, except when the organization hides them | yes | not available |
 
+## Emergency stop
+
+The `AGENTS.md` of a new bot also lets it stop any process that is destroying data, even one that another bot started, without asking first. It freezes the process with `kill -STOP`, which can be undone, and then tells you what happened. A process that is only slow or heavy is not covered.
+
+- Bots that already exist don't change: copy the section to their `AGENTS.md` if you want it.
+- It is an instruction, not a lock, so the agent may not follow it. A sandbox can also block `kill` and `hc`. Then the bot is told to give you the command.
+
 ## Memory
 
 **Remember** on a message, or the field in the memory view, asks the bot to save something. The bot writes the file, not the interface.
