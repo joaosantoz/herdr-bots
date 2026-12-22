@@ -17,5 +17,6 @@ test("the recruiter hires by job, confirms before writing and gives no personali
   for (const item of ["Job", "Input and output", "First move", "Limits", "Where it works", "Done when", "How to answer"]) assert.ok(instructions.includes(`\n- ${item}: `), item);
   assert.match(instructions, /wait for the user to confirm before you write/);
   assert.match(instructions, /Do not write a personality/);
+  assert.match(instructions, /## Reviewing[\s\S]*Change nothing until the user approves it/);
   assert.doesNotMatch(instructions, /voice|playful/i);
 });
