@@ -2,7 +2,7 @@ import { div, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { checking, notify, openOverlay, props, settings, theme } from "herdr";
 import { avatar } from "./avatar.js";
-import { approvePlan, delegateTask, directReports } from "./delegations.js";
+import { delegateTask, directReports } from "./delegations.js";
 import { plainPreview } from "./list.js";
 import { solidButton } from "./pieces.js";
 import { openPlan } from "./plan-dialog.js";
@@ -36,7 +36,7 @@ export function shortened(text, limit) {
 const troubles = { failed: "didn't finish", stopped: "was stopped" };
 
 function noteForParts({ plan, trouble }) {
-  if (plan) return "Plan ready to approve";
+  if (plan) return "Plan ready to review";
   if (trouble) return `${trouble.bot} ${troubles[trouble.state] ?? "has to start"}: ${trouble.title}`;
   return "Waiting for the subtasks";
 }
@@ -66,7 +66,7 @@ export function actionsFor(task, bot) {
   if (task.state === "done") return [{ id: "send-back", label: "Send back", press: () => openTask(task.id) }, move("Move to To do", "todo")];
   if (task.run_state === "failed") return [start("Try again"), move("Mark done", "done"), move("Move to To do", "todo")];
   if (task.run_state === "stopping") return [];
-  if (task.plan) return [{ id: "approve", label: "Approve", main: true, press: () => approvePlan(task, task.plan) }, { id: "edit-plan", label: "Edit", press: () => openPlan(task) }, { ...stop, label: "Discard" }];
+  if (task.plan) return [{ id: "review-plan", label: "Review", main: true, press: () => openPlan(task) }, { ...stop, label: "Discard" }];
   if (task.run_state === "planned") return [stop];
   if (bot.status === "blocked") return [{ id: "open", label: "Open", main: true, press: () => selectBot(bot.name) }, stop];
   if (bot.status === "offline") return [{ id: "start-bot", label: `Start ${bot.name}`, main: true, press: () => startBot(bot) }, stop];

@@ -84,7 +84,7 @@ Click the board icon at the foot of the list, then **+** to write a task and cho
 
 When other bots report to the bot of a card, **Delegate** asks it to split the task among them, in up to 6 subtasks.
 
-- The plan appears on the card. Edit, reassign or remove subtasks, then press **Approve**. Nothing is sent to the other bots before that.
+- The plan appears on the card. Press **Review** to read, edit, reassign or remove subtasks, then **Approve**. Nothing is sent to the other bots before that.
 - Each subtask becomes a card, and the first card shows how many are done. An offline bot waits until you start it.
 - When all are done, the manager receives the results and writes the final answer on the first card.
 - If a subtask fails or is stopped, the first card moves to **Needs you** and says which one. Try it again, mark it done or delete it to continue.

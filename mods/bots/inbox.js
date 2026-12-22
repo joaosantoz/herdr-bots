@@ -5,6 +5,7 @@ import { avatar } from "./avatar.js";
 import { actionButton, actionsFor, ageOf, noteFor, openTask, shortened } from "./board.js";
 import { plainPreview } from "./list.js";
 import { centered, choiceButton, messageField, notice, roundButton, solidButton, submittedText } from "./pieces.js";
+import { openPlan } from "./plan-dialog.js";
 import { questionCard } from "./question-card.js";
 import { changeDelivery } from "./rooms.js";
 import { stopTask } from "./tasks.js";
@@ -52,7 +53,7 @@ function card(item, { title, text, note, actions, open }) {
 function taskCard(item) {
   const { task, bot } = item;
   const plan = task.plan?.map((part) => `${part.bot}: ${part.title}`).join("\n");
-  return card(item, { title: shortened(task.title, 120), text: plan, note: shortened(noteFor(task, bot) ?? "", 200), actions: actionsFor(task, bot), open: () => openTask(task.id) });
+  return card(item, { title: shortened(task.title, 120), text: plan, note: shortened(noteFor(task, bot) ?? "", 200), actions: actionsFor(task, bot), open: () => (task.plan ? openPlan(task) : openTask(task.id)) });
 }
 
 function answerCard(item) {
