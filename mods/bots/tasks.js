@@ -98,8 +98,9 @@ export async function startTask(id, from, comment = "") {
       returning id;
     insert or ignore into delegation_runs (run, delegation, purpose)
       select current.id, delegation, purpose from task_runs as current
-        join delegation_runs on run = (select max(id) from task_runs where task = current.task and id < current.id)
-      where current.task = ${String(id)} and current.state = 'waiting' and ${from} = 'doing';
+        join task_runs as previous on previous.id = (select max(id) from task_runs where task = current.task and id < current.id)
+        join delegation_runs on run = previous.id
+      where current.task = ${String(id)} and current.state = 'waiting' and (${from} = 'doing' or (purpose = 'final' and previous.state <> 'answered'));
     update tasks set state = 'doing' where id = ${String(id)} and exists (select 1 from task_runs where task = tasks.id and state = 'waiting');
     commit;`;
   announce();
