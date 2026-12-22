@@ -7,6 +7,7 @@ A layout and mod for the Herdr app that show terminal agents as a list of bots, 
 - Conversation with the bot's replies and actions
 - Permissions and questions answered in the conversation
 - Memory: what each bot saved in its `MEMORY.md`, next to the shared `.md` files
+- Team notes: what one bot learns in a task or room, every bot can use
 - Profile: press the name of a bot to write its role and how other bots see it, and to choose its color, body and accessory
 - Rooms: 2 to 10 bots in one conversation, with a menu of names when you type `@`
 - Agent, model and thinking level of each bot, changed from the top of the conversation
@@ -169,6 +170,18 @@ Open the profile of a bot to see its tokens. The team view shows the total of to
 
 A new bot gets an `AGENTS.md` that tells it to keep lasting facts in `MEMORY.md`. Files ending in `.md` directly in `~/botz` appear as shared, but agents only read them if their instructions say so.
 
+### Team notes
+
+Notes for the whole team, separate from the `MEMORY.md` of each bot. They appear in the memory view of every bot, under **Shared: team notes**, where you can add, edit and remove them.
+
+- A bot saves a note by ending its final answer to a task or a room message with `TEAM NOTE: one line`, of up to 300 characters. The app saves it and takes the line out of the card, the room and what other bots receive. The conversation of the bot itself keeps the full answer. A line in another format stays in the answer, and nothing is saved.
+- Tasks and room messages carry the notes, as information and not as orders. The most recently changed come first, up to 4,000 characters. When some don't fit, the message and the memory view say so.
+- Each note shows which bot wrote it, when, and in which task or room. **Remove** keeps it in `bots.db`, so **Undo** can bring it back.
+- A repeated note is saved once. A bot can't bring back a note that you removed, or the original text of one that you corrected.
+- Bots are told not to save secrets, but the app doesn't check. If a secret gets in, removing the note stops sending it but doesn't erase it from `bots.db`.
+- One-to-one conversations don't carry the notes and can't save them, because they send exactly what you type. There, a `TEAM NOTE:` line is only text.
+- The app never writes to `TEAM.md`, `DECISIONS.md` or any other shared file.
+
 ## Update
 
 ```sh
@@ -186,7 +199,7 @@ If `jq` is not installed, add this to `~/.config/herdr-app/programs.json`:
 
 ## Data
 
-Each bot is a folder in `~/botz`. The agent and model chosen for each one the rooms and the tasks are stored in `~/botz/bots.db`. The model for Droid is also written to `~/botz/.droid`, because Droid reads it from a file. The mod reads the conversations that agents save on this computer and never changes them.
+Each bot is a folder in `~/botz`. The agent and model chosen for each one, the rooms, the tasks and the team notes are stored in `~/botz/bots.db`. The model for Droid is also written to `~/botz/.droid`, because Droid reads it from a file. The mod reads the conversations that agents save on this computer and never changes them.
 
 ## Status
 
