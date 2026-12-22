@@ -1,3 +1,4 @@
+import { describedBot } from "./description.js";
 import { cleaned } from "./requests.js";
 
 export const mostSubtasks = 6;
@@ -46,11 +47,9 @@ export function readPlan(answer, manager, reports) {
   return { subtasks: problem ? [] : subtasks, problem };
 }
 
-const describedReport = ({ name, role, description }) => [`- ${name}${role ? `, ${role}` : ""}`, description?.replace(/^/gm, "  ")].filter(Boolean).join("\n");
-
 export function planInstructions(manager, reports) {
   return [
-    `The bots that report to you:\n${reports.map(describedReport).join("\n")}`,
+    `The bots that report to you:\n${reports.map(describedBot).join("\n")}`,
     `(You are ${manager}. This task comes from the user's board. Do not do it and do not contact any bot: only plan how to split it among the bots above. Each bot sees only its own subtask, and all of them start at the same time, so make each one complete by itself. The user approves the plan before anything is sent.
 Use from 1 to ${mostSubtasks} subtasks, titles of up to ${longestTitle} characters and details of up to ${longestDetails}. Write the names exactly as above. Your final answer must be only the plan, in exactly this format, with one PLAN, one END and the three labels repeated for each subtask:)`,
     "PLAN\nBOT: name\nTASK: short title in one line\nDETAILS: what to do, in one or more lines\nBOT: name\nTASK: short title in one line\nDETAILS: what to do, in one or more lines\nEND",
