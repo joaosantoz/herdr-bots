@@ -3,6 +3,7 @@ import { instructionsFor, receiveCorrections, receivePlan } from "./delegations.
 import { neededResults } from "./plan.js";
 import { beginningOf, cleaned } from "./requests.js";
 import { readSkills, skillProblem, skillRequest } from "./skills.js";
+import { hasOpenSubagents, readRunSubagents } from "./subagents.js";
 import { problemWithResult, resultInstruction, splitResult } from "./task-result.js";
 import { checkInstruction, checkResult, readCheck } from "./task-check.js";
 import { claimRun, endStoppedRun, failRun, failUnsentRun, finishRun, leaveUnfinished, markSent, markedRun } from "./tasks.js";
@@ -13,6 +14,7 @@ import { readTurn } from "./turns.js";
 
 const longestReply = 6000;
 const longestProblem = 300;
+const timeToWake = 20000;
 
 const ownInstructions = (run, request) => [
   `(You are ${run.bot}. This task comes from the user's board. Your final answer to this message is kept on the card, so end with the result.)`,
@@ -44,7 +46,11 @@ const answerOf = (turn) => {
   return last?.kind === "reply" ? last.text.trim() : "";
 };
 
-const turnFor = async (run, bot) => readTurn(run.switched_from ?? (await agentOf(bot.name)), bot, run.sent_at, (text) => markedRun(text) === run.id);
+async function turnFor(run, bot) {
+  const agent = run.switched_from ?? (await agentOf(bot.name));
+  const subagents = await readRunSubagents(run, agent, bot);
+  return readTurn(agent, bot, run.sent_at, (text) => markedRun(text) === run.id, subagents);
+}
 
 async function problemWithSkill(name, skill) {
   if (!skill) return null;
@@ -106,9 +112,18 @@ async function keepAnswer(run, answer) {
 
 const isComplete = (run, answer) => Boolean(answer) && (run.purpose === "plan" || splitResult(answer).result !== "missing");
 
+function awaitsSubagents(turn) {
+  if (!turn) return false;
+  const last = Date.parse((turn.items.at(-1) ?? turn.prompt).time);
+  return turn.subagents.some(({ closes }) => last <= closes && Date.now() < closes + timeToWake);
+}
+
 async function collect(run, bot, patient) {
   if (!run.switched_from && !isFree(bot) && bot.status !== "offline") return;
+  const canWake = !run.switched_from && isFree(bot);
+  if (canWake && hasOpenSubagents(run)) return;
   const turn = await turnFor(run, bot);
+  if (canWake && awaitsSubagents(turn)) return;
   const answer = answerOf(turn);
   if (patient && !run.switched_from && !isComplete(run, answer)) return;
   if (answer) {

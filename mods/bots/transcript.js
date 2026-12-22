@@ -4,6 +4,7 @@ import { compactionEvent } from "./conversations.js";
 import { query } from "./database.js";
 import { devinDatabase, devinFolder, readDevin } from "./devin.js";
 import { droidEntries, droidFolder, droidProject, readDroidLines } from "./droid.js";
+import { followSubagents } from "./subagents.js";
 import { markedTitle, readRuns, taskMarker } from "./tasks.js";
 import { agentNames, botsRoot } from "./team.js";
 
@@ -257,7 +258,7 @@ async function existingFolders() {
   return [botsRoot(), ...folders.filter((_folder, index) => found[index])];
 }
 
-export async function transcriptsChanged(folders) {
+async function nextChange(folders) {
   const watched = [...folders.map(projectFolder), ...folders.map(droidProject), devinDatabase()];
   const relevant = (path) => watched.some((prefix) => path.startsWith(prefix)) || [projectsFolder(), devinFolder(), droidFolder()].includes(path);
   for (;;) {
@@ -269,3 +270,5 @@ export async function transcriptsChanged(folders) {
     return;
   }
 }
+
+export const transcriptsChanged = (folders) => Promise.all([nextChange(folders), folders.includes(botsRoot()) && followSubagents()]);

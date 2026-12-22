@@ -1,6 +1,7 @@
 import { exec } from "herdr";
 import { readDevinSince } from "./devin.js";
 import { droidSessions } from "./droid.js";
+import { isOpenAt } from "./subagents.js";
 import { claudeTranscript, hiddenPrompts, parsers } from "./transcript.js";
 
 const sentByMod = new RegExp(hiddenPrompts);
@@ -58,20 +59,24 @@ const readers = {
   droid: async (bot, since) => parsers.droid(await readLines(await droidSessions(bot.folder), since)),
 };
 
-function startsAnotherTurn(item, previous) {
+function startsAnotherTurn(item, previous, subagents) {
+  const isFromMod = item.kind === "mine" && sentByMod.test(item.text);
+  if (!isFromMod && subagents.some((subagent) => isOpenAt(subagent, Date.parse(item.time)))) return false;
   if (item.received) return previous?.kind === "reply";
   if (item.kind !== "mine") return false;
-  return !item.queued || sentByMod.test(item.text);
+  return !item.queued || isFromMod;
 }
 
-export async function readTurn(agent, bot, sentAt, isPrompt) {
+export async function readTurn(agent, bot, sentAt, isPrompt, subagents = []) {
   const since = new Date(Math.floor(Date.parse(sentAt) / 1000) * 1000);
   const items = (await readers[agent]?.(bot, since)) ?? [];
   const start = items.findLastIndex((item) => item.kind === "mine" && isPrompt(item.text) && Date.parse(item.time) >= since.getTime());
   if (start < 0) return null;
   const following = items.slice(start + 1).filter((item) => !item.aside);
-  const end = following.findIndex((item, index) => startsAnotherTurn(item, following[index - 1]));
+  const end = following.findIndex((item, index) => startsAnotherTurn(item, following[index - 1], subagents));
   const own = end < 0 ? following : following.slice(0, end);
   const last = own.at(-1);
-  return { prompt: items[start], items: own, current: end < 0, problem: last?.problem ? last.title : null };
+  const limit = end < 0 ? Infinity : Date.parse(following[end].time);
+  const started = subagents.filter((subagent) => Date.parse(subagent.started_at) < limit);
+  return { prompt: items[start], items: own, current: end < 0, subagents: started, problem: last?.problem ? last.title : null };
 }

@@ -105,6 +105,8 @@ Click the board icon at the foot of the list, then **+** to write a **Task** or 
 - Open a card with an answer to read it, reply or send it back with a comment.
 - **Try again** and **Send back** give the bot its last answer, your comments and what went wrong, so it can continue. After 3 attempts in a row without done, the card says so. A new attempt starts only when you ask for it.
 - A message you send while the bot works on a task is part of that task.
+- With Claude Code, a task stays in progress while a background subagent works, and the card keeps the answer that comes after the last one ends. If a subagent writes nothing for 30 minutes, the app stops waiting for it. The app also stops waiting when the terminal closes, the agent changes or you press **Stop**. **Stop** may leave a background subagent running in the terminal.
+- With Droid and Devin, the app doesn't know yet how a background subagent is recorded. It lists none, and the card can move before a subagent ends.
 - Waiting tasks and room messages are sent, and answers collected, only while Herdr shows the `bots` layout. In another layout a bot finishes what it already received, and the rest continues when you come back.
 - When Claude Code or Droid stops with its own error, such as a reached limit, the card shows that error as the reason. It is never kept as the answer.
 - **Stop** interrupts the bot and returns the card to **To do**.
