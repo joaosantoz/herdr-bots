@@ -49,7 +49,7 @@ export async function readTasks() {
     case when last.state = 'failed' then substr(last.reply, 1, 400) end as unfinished_answer,
     (select count(*) from task_runs where task = tasks.id and state = 'failed' and sent_at is not null
       and id > coalesce((select max(id) from task_runs where task = tasks.id and state in ('answered', 'delegated')), 0)) as failed_attempts,
-    delegations.id as delegation,
+    delegations.id as delegation, delegation_runs.purpose,
     case when last.state = 'planned' and delegations.state = 'plan' then (select json_group_array(json_object('bot', bot, 'title', title, 'details', details, 'skill', skill, 'done_when', coalesce(done_when, '')))
       from (select * from delegation_items left join delegation_item_skills using (delegation, position) left join delegation_item_conditions using (delegation, position) where delegation = delegations.id order by position)) end as plan,
     (select count(*) from subtasks join tasks as part on part.id = subtasks.task join delegations as round on round.id = delegation where round.task = tasks.id) as parts,
