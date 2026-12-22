@@ -37,7 +37,8 @@ export async function instructionsFor(run) {
     return reports.length ? planInstructions(run.bot, reports) : null;
   }
   const results = await query`
-    select tasks.bot, title, (select reply from task_runs where task = tasks.id and state = 'answered' order by id desc limit 1) as reply
+    select tasks.bot, title, (select reply from kept_answers where task = tasks.id order by id desc limit 1) as reply,
+      (select state from task_runs where task = tasks.id order by id desc limit 1) <> 'answered' as marked_by_user
     from subtasks join tasks on tasks.id = subtasks.task where delegation = ${String(run.delegation)} order by position`;
   return resultInstructions(run.bot, results, longestResult);
 }

@@ -2,7 +2,8 @@ import { hc } from "herdr";
 import { instructionsFor, receivePlan } from "./delegations.js";
 import { beginningOf, cleaned } from "./requests.js";
 import { readSkills, skillProblem, skillRequest } from "./skills.js";
-import { claimRun, endStoppedRun, failRun, finishRun, markSent, markedRun } from "./tasks.js";
+import { problemWithResult, resultInstruction, splitResult } from "./task-result.js";
+import { claimRun, endStoppedRun, failRun, failUnsentRun, finishRun, leaveUnfinished, markSent, markedRun } from "./tasks.js";
 import { acceptNotes, currentNotes, savingInstruction } from "./team-notes.js";
 import { agentOf, interruptBot, isBusy, isFree, readBot } from "./team.js";
 import { readTone } from "./tone.js";
@@ -19,9 +20,11 @@ export function promptFor(run, request, instructions = ownInstructions(run), not
     request.skill && skillRequest(request.skill),
     request.details,
     request.previous_reply && `Earlier result, from ${request.previous_bot}:\n${request.previous_reply.slice(0, longestReply).toWellFormed()}`,
+    request.last_problem && `The last attempt did not end as done. The user's board says: ${request.last_problem}\nLook at what was already done and continue from there instead of starting again.`,
     request.comment && `The user sent this task back with a comment:\n${request.comment}`,
     notes,
     ...instructions,
+    run.purpose !== "plan" && resultInstruction,
     run.purpose !== "plan" && savingInstruction,
   ].filter(Boolean).join("\n\n");
 }
@@ -46,12 +49,12 @@ async function deliver(run, bot) {
   if (!claimed) return;
   const request = { ...claimed, skill: run.purpose === "plan" ? "" : claimed.skill };
   if (instructions === null) {
-    await failRun(run.id, `No bot reports to ${run.bot}`);
+    await failUnsentRun(run.id, `No bot reports to ${run.bot}`);
     return;
   }
   const problem = await problemWithSkill(run.bot, request.skill);
   if (problem) {
-    await failRun(run.id, problem);
+    await failUnsentRun(run.id, problem);
     return;
   }
   const result = await hc(["send", "--json", "--", bot.address, promptFor(run, request, instructions, notes)]);
@@ -69,27 +72,39 @@ function problemWith(run, turn) {
   return "No answer was found. Check the conversation";
 }
 
+async function keepResult(run, answer) {
+  const { text, result } = splitResult(answer);
+  const reply = await acceptNotes(run, text);
+  if (result === "done") {
+    await finishRun(run.id, reply);
+    return;
+  }
+  await leaveUnfinished(run.id, reply, problemWithResult(run.bot, result));
+}
+
 async function keepAnswer(run, answer) {
   if (run.purpose !== "plan") {
-    await finishRun(run.id, await acceptNotes(run, answer));
+    await keepResult(run, answer);
     return;
   }
   if (run.state === "stopping") {
     await endStoppedRun(run.id);
     return;
   }
-  await receivePlan(run, answer);
+  await receivePlan(run, splitResult(answer).text);
 }
+
+const isComplete = (run, answer) => Boolean(answer) && (run.purpose === "plan" || splitResult(answer).result !== "missing");
 
 async function collect(run, bot, patient) {
   if (!run.switched_from && !isFree(bot) && bot.status !== "offline") return;
   const turn = await turnFor(run, bot);
   const answer = answerOf(turn);
+  if (patient && !run.switched_from && !isComplete(run, answer)) return;
   if (answer) {
     await keepAnswer(run, answer);
     return;
   }
-  if (patient && !run.switched_from) return;
   await failRun(run.id, problemWith(run, turn));
 }
 

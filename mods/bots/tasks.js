@@ -42,13 +42,16 @@ export async function readTasks() {
   const tasks = await query`
   select tasks.id, title, substr(details, 1, 400) as details, tasks.bot, tasks.state, tasks.created_at as time, last.state as run_state, last.problem,
     coalesce(last.ended_at, last.created_at, tasks.created_at) as since,
-    (select substr(reply, 1, 400) from task_runs where task = tasks.id and state = 'answered' order by id desc limit 1) as reply,
+    (select substr(reply, 1, 400) from kept_answers where task = tasks.id order by id desc limit 1) as reply,
+    case when last.state = 'failed' then substr(last.reply, 1, 400) end as unfinished_answer,
+    (select count(*) from task_runs where task = tasks.id and state = 'failed' and sent_at is not null
+      and id > coalesce((select max(id) from task_runs where task = tasks.id and state in ('answered', 'delegated')), 0)) as failed_attempts,
     delegations.id as delegation,
     case when last.state = 'planned' and delegations.state = 'plan' then (select json_group_array(json_object('bot', bot, 'title', title, 'details', details, 'skill', skill))
       from (select * from delegation_items left join delegation_item_skills using (delegation, position) where delegation = delegations.id order by position)) end as plan,
     (select count(*) from subtasks join tasks as part on part.id = subtasks.task where delegation = delegations.id) as parts,
     (select count(*) from subtasks join tasks as part on part.id = subtasks.task where delegation = delegations.id and part.state = 'done') as parts_done,
-    (select json_object('bot', part.bot, 'title', part.title, 'state', part_run.state)
+    (select json_object('bot', part.bot, 'title', part.title, 'state', part_run.state, 'unfinished', case when part_run.reply is not null then part_run.problem end)
       from subtasks join tasks as part on part.id = subtasks.task join task_runs as part_run on part_run.id = (select max(id) from task_runs where task = part.id)
       where delegation = delegations.id and (part.state = 'todo' or (part.state = 'doing' and part_run.state = 'failed')) order by position limit 1) as trouble,
     (select parent.title from subtasks join delegations as origin on origin.id = delegation join tasks as parent on parent.id = origin.task
@@ -62,8 +65,9 @@ export async function readTasks() {
 
 export async function readTask(id) {
   const [task] = await query`
-    select tasks.id, title, details, tasks.bot, tasks.state, last.state as run_state,
-      (select reply from task_runs where task = tasks.id and state = 'answered' order by id desc limit 1) as reply,
+    select tasks.id, title, details, tasks.bot, tasks.state, last.state as run_state, last.problem,
+      (select reply from kept_answers where task = tasks.id order by id desc limit 1) as reply,
+      case when last.state = 'failed' then last.reply end as unfinished_answer,
       coalesce((select skill from task_skills where task = tasks.id), '') as skill
     from tasks left join task_runs as last on last.id = (select max(id) from task_runs where task = tasks.id)
     where tasks.id = ${String(id)}`;
@@ -115,8 +119,8 @@ export async function startTask(id, from, comment = "") {
   const [started] = await query`
     begin immediate;
     insert into task_runs (task, bot, state, comment)
-      select id, bot, 'waiting', coalesce(nullif(${comment}, ''),
-        (select last.comment from task_runs as last where last.id = (select max(id) from task_runs where task = tasks.id) and last.state <> 'answered'), '')
+      select id, bot, 'waiting', trim(coalesce(
+        (select last.comment from task_runs as last where last.id = (select max(id) from task_runs where task = tasks.id) and last.state <> 'answered'), '') || char(10) || ${comment}, char(10))
       from tasks where id = ${String(id)} and state = ${from}
         and not exists (select 1 from task_runs where task = tasks.id and state in ('waiting', 'sending', 'sent', 'stopping', 'planned'))
       returning id;
@@ -175,9 +179,11 @@ export async function claimRun(run) {
   announce();
   const [request] = await query`
     select title, details, current.comment, previous.bot as previous_bot, previous.reply as previous_reply,
+      (select problem from task_runs where task = tasks.id and id < current.id and sent_at is not null
+        and (state in ('answered', 'delegated') or problem is not null) order by id desc limit 1) as last_problem,
       coalesce((select skill from task_skills where task = tasks.id), '') as skill
     from task_runs as current join tasks on tasks.id = current.task
-    left join task_runs as previous on previous.id = (select max(id) from task_runs where task = current.task and state = 'answered')
+    left join kept_answers as previous on previous.id = (select max(id) from kept_answers where task = current.task)
     where current.id = ${String(run.id)}`;
   return request;
 }
@@ -197,10 +203,27 @@ export async function finishRun(id, reply) {
   announce();
 }
 
+export async function leaveUnfinished(id, reply, problem) {
+  await query`
+    begin immediate;
+    update tasks set state = 'todo' where id = (select task from task_runs where id = ${String(id)} and state = 'stopping');
+    update task_runs set state = case state when 'stopping' then 'stopped' else 'failed' end, reply = ${reply}, problem = ${problem},
+      ended_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') where id = ${String(id)} and state in ('sending', 'sent', 'stopping');
+    commit;`;
+  announce();
+}
+
 export async function failRun(id, problem) {
   await query`
     update task_runs set state = 'failed', problem = ${problem}, ended_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
     where id = ${String(id)} and state in ('sending', 'sent')`;
+  announce();
+}
+
+export async function failUnsentRun(id, problem) {
+  await query`
+    update task_runs set state = 'failed', problem = ${problem}, sent_at = null, ended_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+    where id = ${String(id)} and state = 'sending'`;
   announce();
 }
 

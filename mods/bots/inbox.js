@@ -53,7 +53,8 @@ function card(item, { title, text, note, actions, open }) {
 function taskCard(item) {
   const { task, bot } = item;
   const plan = task.plan?.map((part) => `${part.bot}: ${part.title}`).join("\n");
-  return card(item, { title: shortened(task.title, 120), text: plan, note: shortened(noteFor(task, bot) ?? "", 200), actions: actionsFor(task, bot), open: () => (task.plan ? openPlan(task) : openTask(task.id)) });
+  const answer = task.unfinished_answer && shortened(plainPreview(task.unfinished_answer), 110);
+  return card(item, { title: shortened(task.title, 120), text: plan ?? answer, note: shortened(noteFor(task, bot) ?? "", 200), actions: actionsFor(task, bot), open: () => (task.plan ? openPlan(task) : openTask(task.id)) });
 }
 
 function answerCard(item) {

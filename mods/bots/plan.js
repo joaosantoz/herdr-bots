@@ -56,10 +56,11 @@ Use from 1 to ${mostSubtasks} subtasks, titles of up to ${longestTitle} characte
   ];
 }
 
-function shownResult({ bot, title, reply }, limit) {
+function shownResult({ bot, title, reply, marked_by_user }, limit) {
   const text = cleaned(reply ?? "");
   const shown = text.length > limit ? `${text.slice(0, limit).toWellFormed()}…` : text;
-  return `Result from ${bot}, for the subtask ${title}:\n${shown || "The user marked it as done, without an answer."}`;
+  const origin = marked_by_user && shown ? " (the bot did not say it is done, the user marked it as done)" : "";
+  return `Result from ${bot}, for the subtask ${title}${origin}:\n${shown || "The user marked it as done, without an answer."}`;
 }
 
 export function resultInstructions(manager, results, limit) {

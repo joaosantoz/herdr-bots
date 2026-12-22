@@ -20,6 +20,8 @@ const schema = `
   create view if not exists busy_bots as
     select bot from room_deliveries where state in ('sending', 'sent', 'stopping')
     union all select bot from task_runs where state in ('sending', 'sent', 'stopping');
+  create view if not exists kept_answers as
+    select id, task, bot, reply, ended_at from task_runs where state = 'answered' or (reply is not null and problem is not null);
   create table if not exists delegations (id integer primary key autoincrement, task integer not null, state text not null);
   create table if not exists delegation_items (delegation integer not null, position integer not null, bot text not null, title text not null, details text not null,
     primary key (delegation, position));

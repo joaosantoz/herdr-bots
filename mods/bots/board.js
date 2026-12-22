@@ -13,6 +13,7 @@ import { openView } from "./views.js";
 
 const widthForColumns = 760;
 const cardsShown = 40;
+const manyAttempts = 3;
 const columns = [
   { id: "todo", label: "To do", empty: "Nothing to do" },
   { id: "doing", label: "Doing", empty: "Nothing in progress" },
@@ -37,15 +38,20 @@ const troubles = { failed: "didn't finish", stopped: "was stopped" };
 
 function noteForParts({ plan, trouble }) {
   if (plan) return "Plan ready to review";
+  if (trouble?.unfinished) return `${trouble.unfinished}: ${trouble.title}`;
   if (trouble) return `${trouble.bot} ${troubles[trouble.state] ?? "has to start"}: ${trouble.title}`;
   return "Waiting for the subtasks";
+}
+
+function noteForFailure({ failed_attempts, problem }) {
+  return failed_attempts < manyAttempts ? problem : `${failed_attempts} attempts in a row without done. ${problem}`;
 }
 
 export function noteFor(task, bot) {
   if (task.skill_problem) return task.skill_problem;
   if (task.state !== "doing") return null;
   if (task.run_state === "planned") return noteForParts(task);
-  if (task.run_state === "failed") return task.problem;
+  if (task.run_state === "failed") return noteForFailure(task);
   if (task.run_state === "stopping") return "Stopping";
   if (bot.status === "offline") return `${bot.name} is offline`;
   if (bot.status === "blocked") return `${bot.name} needs you`;
@@ -63,12 +69,13 @@ export function actionsFor(task, bot) {
   const move = (label, to) => ({ id: `move-${to}`, label, press: () => moveTask(task.id, task.state, to) });
   const delegate = { id: "delegate", label: "Delegate", press: () => delegateTask(task.id) };
   const canDelegate = task.state === "todo" && !task.parent && directReports(task.bot).length > 0;
-  const chooseSkill = { id: "choose-skill", label: "Choose skill", main: true, press: () => openTask(task.id) };
+  const chooseSkill = { id: "choose-skill", label: "Choose skill", main: true, press: () => openTask(task.id, true) };
+  const sendBack = { id: "send-back", label: "Send back", press: () => openTask(task.id) };
   if (task.skill_problem && task.run_state === "waiting") return [chooseSkill, stop];
   if (task.skill_problem) return [chooseSkill, move("Mark done", "done")];
   if (task.state === "todo") return [start("Start"), ...(canDelegate ? [delegate] : []), move("Mark done", "done")];
-  if (task.state === "done") return [{ id: "send-back", label: "Send back", press: () => openTask(task.id) }, move("Move to To do", "todo")];
-  if (task.run_state === "failed") return [start("Try again"), move("Mark done", "done"), move("Move to To do", "todo")];
+  if (task.state === "done") return [sendBack, move("Move to To do", "todo")];
+  if (task.run_state === "failed") return [start("Try again"), ...(task.unfinished_answer ? [sendBack] : []), move("Mark done", "done"), move("Move to To do", "todo")];
   if (task.run_state === "stopping") return [];
   if (task.plan) return [{ id: "review-plan", label: "Review", main: true, press: () => openPlan(task) }, { ...stop, label: "Discard" }];
   if (task.run_state === "planned") return [stop];
@@ -178,7 +185,7 @@ export class Board {
 
   card(task, bot, column) {
     const colors = theme();
-    const text = plainPreview(column === "done" && task.reply ? task.reply : task.details);
+    const text = plainPreview(task.unfinished_answer || (column === "done" && task.reply) || task.details);
     const note = noteFor(task, bot);
     const actions = actionsFor(task, bot);
     return v_flex()

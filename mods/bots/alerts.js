@@ -19,6 +19,7 @@ function reasonFor({ kind, bot, task }) {
   if (kind === "finished") return "finished a task";
   if (kind === "answer") return "didn't answer in a room";
   if (task.plan) return "has a plan to review";
+  if (task.unfinished_answer) return "has a task that needs you";
   if (task.run_state === "failed") return "didn't finish a task";
   if (bot.status === "offline") return "is offline and has a task";
   return "has a task that needs you";

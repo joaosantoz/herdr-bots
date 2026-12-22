@@ -17,7 +17,7 @@ function findInTasks([first, second, third]) {
   return query`
     with answers as (
       select tasks.id, title, reply, ended_at as time from tasks
-      join task_runs on task_runs.id = (select max(id) from task_runs where task = tasks.id and state = 'answered')
+      join kept_answers on kept_answers.id = (select max(id) from kept_answers where task = tasks.id)
       where tasks.state = 'done' and reply <> ''
     ),
     parts as (

@@ -23,7 +23,7 @@ export class TaskDialog {
     this.saving = false;
     this.title = InputState.new({ placeholder: "Task" });
     this.details = TextareaState.new({ placeholder: "Details (optional)", rows: 6 });
-    this.comment = TextareaState.new({ placeholder: "What should change?", rows: 1 });
+    this.comment = TextareaState.new({ placeholder: "Answer, or say what should change", rows: 1 });
     this.comment.set_auto_grow(1, 4);
     [this.title, this.details, this.comment].forEach((field) => field.on("change", (_event, cx) => this.edited(cx)));
     this.title.on("submit", (_event, cx) => this.save(cx));
@@ -45,7 +45,7 @@ export class TaskDialog {
       this.bot = task.bot;
       this.skill = task.skill;
       this.names = [...new Set([...this.names, task.bot])];
-      this.editing = task.state !== "done" || props()?.showRequest === true;
+      this.editing = (task.state !== "done" && !task.unfinished_answer) || props()?.showRequest === true;
       this.title.set_value(task.title);
       this.details.set_value(task.details);
       if (!this.editing) this.comment.focus();
@@ -110,7 +110,7 @@ export class TaskDialog {
   sendBack(comment, cx) {
     if (!comment) return;
     this.finish(async () => {
-      if (!(await startTask(this.id, "done", comment))) throw new Error("This task is no longer done");
+      if (!(await startTask(this.id, this.task.state, comment))) throw new Error("This task changed meanwhile");
     }, cx);
   }
 
@@ -202,12 +202,13 @@ export class TaskDialog {
   result() {
     const colors = theme();
     const comment = this.comment.value().trim();
-    const text = this.task.reply || this.task.details;
+    const { unfinished_answer, reply, details, problem } = this.task;
     return v_flex()
       .flex_1()
       .min_h(0)
       .gap(14)
-      .child(div().id("task-result").flex_1().min_h(0).overflow_y_scroll().child(markdown(`task-result-${this.id}`, text)))
+      .when(Boolean(unfinished_answer), (element) => element.child(div().flex_none().text_size(12).text_color(colors.blocked).child(problem ?? "")))
+      .child(div().id("task-result").flex_1().min_h(0).overflow_y_scroll().child(markdown(`task-result-${this.id}`, unfinished_answer || reply || details)))
       .when(Boolean(this.error), (element) => element.child(div().flex_none().text_size(12).text_color(colors.blocked).child(this.error ?? "")))
       .child(div().flex_none().child(messageField(this.comment, !this.saving, roundButton("send", "Send back", Boolean(comment) && !this.saving, (cx) => this.sendBack(comment, cx)))));
   }
