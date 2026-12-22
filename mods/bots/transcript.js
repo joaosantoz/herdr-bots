@@ -73,7 +73,7 @@ while ($going && $limit > 0 && $position > 0) {
   }
 }
 print map { "$_\n" } reverse @kept;`;
-const pastedMarks = /^<\/?pasted_content id="[^"]*">\n?/gm;
+const pastedMarks = /^<\/?pasted_content(?: id="[^"]*")?>\n?/gm;
 const roomMarker = /^\[room (\S+) #\d+\]/;
 const handoffMarker = /^\[handoff (.+) to (.+)\]/;
 export const hiddenPrompts = [roomMarker, taskMarker, handoffMarker].map((marker) => marker.source).join("|");
@@ -149,6 +149,7 @@ function toolEvent(block, entry, results) {
     changes: changedLines(answer?.result),
     failed: answer?.failed ?? false,
     detail: [request, answer?.text].filter(Boolean).join("\n\n").slice(0, 3000),
+    ...(block.name === "SendMessage" && typeof input.message === "string" && { sent: { to: String(input.to ?? ""), text: input.message } }),
   };
 }
 
@@ -166,7 +167,7 @@ function assistantItems(entry, results) {
 }
 
 function receivedEvent(entry, sender, detail, received = true) {
-  return [{ kind: "event", id: entry.uuid, time: entry.timestamp, title: `Message from ${sender}`, changes: null, failed: false, detail, received }];
+  return [{ kind: "event", id: entry.uuid, time: entry.timestamp, title: `Message from ${sender}`, changes: null, failed: false, detail, received, ...(received && { message: { from: sender, text: detail.trim() } }) }];
 }
 
 function userItems(entry) {
