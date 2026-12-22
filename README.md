@@ -95,11 +95,26 @@ Click the board icon at the foot of the list, then **+** to write a task and cho
 - Open a done card to read the answer or send it back with a comment.
 - **Stop** interrupts the bot and returns the card to **To do**.
 
+### Skill
+
+When you write or edit a task, you can choose the skill that the bot must use. **None** is the default. The message then tells the bot to load that skill first and to follow it to the end.
+
+- The list shows the skills in the folders that the agent of the bot reads. Each one needs a `SKILL.md` with `name` and `description`, and a folder with the same name.
+- Skills that only you can start, and the ones that come from plugins or from the agent itself, are not listed.
+- If the bot can't find the skill any more, for example after a change of agent, the card says so and nothing is sent. Press **Choose skill** to pick another or **None**.
+
+| Agent | Your skills | Skills in the folder of the bot |
+|---|---|---|
+| Claude Code | `~/.claude/skills` | `.claude/skills` |
+| Devin | `~/.config/devin/skills`, `~/.agents/skills` | `.devin/skills`, `.agents/skills` |
+| Droid | `~/.factory/skills`, `~/.agents/skills` | `.factory/skills` |
+
 ### Delegate
 
 When other bots report to the bot of a card, **Delegate** asks it to split the task among them, in up to 6 subtasks.
 
 - The plan appears on the card. Press **Review** to read, edit, reassign or remove subtasks, then **Approve**. Nothing is sent to the other bots before that.
+- Each subtask can have its own skill. Until you choose, it uses the skill of the first card, when its bot has it. The request for the plan does not name the skill.
 - Each subtask becomes a card, and the first card shows how many are done. An offline bot waits until you start it.
 - When all are done, the manager receives the results and writes the final answer on the first card.
 - If a subtask fails or is stopped, the first card moves to **Needs you** and says which one. Try it again, mark it done or delete it to continue.
