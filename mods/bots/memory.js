@@ -4,6 +4,7 @@ import { exists, readdir } from "fs/promises";
 import { readTextFile, theme, watchFolder } from "herdr";
 import { centered, markdown, messageField, roundButton } from "./pieces.js";
 import { noteRequest, requestStatus } from "./requests.js";
+import { TeamNotes } from "./team-notes-view.js";
 import { botsRoot, memoryPath, readBot, selectedBot } from "./team.js";
 
 const instructionFiles = ["AGENTS.md", "CLAUDE.md"];
@@ -30,6 +31,8 @@ export class MemoryView {
     this.note = InputState.new({ placeholder: "Add something to remember…" });
     this.note.on("submit", (_event, cx) => this.submit(cx));
     this.note.on("change", (_event, cx) => cx.notify());
+    this.teamNotes = new TeamNotes();
+    this.teamNotes.init();
   }
 
   submit(cx) {
@@ -104,10 +107,11 @@ export class MemoryView {
       .pt(12)
       .gap(16)
       .child(this.noteField(bot, enabled))
-      .child(this.documentList(bot));
+      .child(this.documentList(bot, cx));
   }
 
-  documentList(bot) {
+  documentList(bot, cx) {
+    const [own, ...shared] = this.documents;
     return v_flex()
       .id(`memory-${bot.name}`)
       .flex_1()
@@ -115,6 +119,8 @@ export class MemoryView {
       .gap(28)
       .overflow_y_scroll()
       .when(Boolean(this.error), (element) => element.child(centered(div().text_size(13).text_color(theme().blocked).child(this.error ?? ""))))
-      .children(this.documents.map((document) => this.document(document)));
+      .when(Boolean(own), (element) => element.child(this.document(own)))
+      .child(this.teamNotes.render(cx))
+      .children(shared.map((document) => this.document(document)));
   }
 }
