@@ -267,9 +267,11 @@ export class TaskDialog {
     }));
     const kindChoices = kinds.map(({ id, label }) => choiceButton(`kind-${id}`, label, this.isEpic === (id === "epic"), (cx) => this.chooseKind(id, cx)).role("button"));
     const alert = this.error || this.skillProblem() || (this.bot && isGone(this.bot));
-    return v_flex()
+    const fields = v_flex()
+      .id("task-fields")
       .flex_1()
       .min_h(0)
+      .overflow_y_scroll()
       .gap(14)
       .when(this.id === null, (element) => element.child(h_flex().flex_none().gap(8).children(kindChoices)))
       .child(field().child(Input.new(this.title).w_full()))
@@ -286,12 +288,16 @@ export class TaskDialog {
         .child(field().child(Input.new(this.command).w_full()))
         .when(Boolean(this.command.value().trim()), (element) => element.child(field().child(Input.new(this.folder).w_full()))))
       .when(this.isEpic, (element) => element.child(div().flex_none().text_size(12).text_color(colors.muted).child("Lead")))
-      .child(div().id("task-bots").min_h(36).overflow_y_scroll().child(h_flex().flex_wrap().gap(8).children(choices)))
+      .child(h_flex().id("task-bots").flex_none().flex_wrap().gap(8).children(choices))
       .when(Boolean(this.skills) && (!this.isEpic || Boolean(this.task?.skill)), (element) => element.child(this.skillSection()))
-      .when(this.hasSubagents(), (element) => element.child(subagentsSection(this.subagents)))
+      .when(this.hasSubagents(), (element) => element.child(subagentsSection(this.subagents)));
+    return v_flex()
+      .flex_1()
+      .min_h(0)
+      .gap(14)
+      .child(fields)
       .child(h_flex()
         .flex_none()
-        .mt_auto()
         .gap(12)
         .items_center()
         .child(div().flex_1().min_w(0).text_size(12).text_color(alert ? colors.blocked : colors.muted).child(this.hint()))
