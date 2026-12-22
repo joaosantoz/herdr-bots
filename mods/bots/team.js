@@ -69,7 +69,8 @@ async function commandFor(bot) {
   const agent = installed.find((candidate) => candidate.key === wanted);
   if (!agent) throw new Error(`The agent ${wanted} is not installed on this computer`);
   const flags = continueFlags[agent.key];
-  const continues = flags && (await readAgent(agent.key, bot, 60)).length > 0;
+  const fresh = shared("bots.handoffs")?.[bot.name]?.fresh;
+  const continues = flags && !fresh && (await readAgent(agent.key, bot, 60)).length > 0;
   return [...agent.run, ...(continues ? flags : []), ...(await choiceOptions(bot.name, agent.key))];
 }
 

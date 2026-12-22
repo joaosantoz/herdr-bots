@@ -168,10 +168,12 @@ async function readPeriods(name) {
   return [...changes, { previous: agent, time: "9999" }].map((change, index, all) => ({ agent: change.previous, start: all[index - 1]?.time ?? "", end: change.time, change: all[index - 1] }));
 }
 
+const switchTitle = (previous, next) => (previous === next ? "Changed the model" : `Switched from ${previous} to ${next}`);
+
 function handoffEvent(turn) {
   const [message] = turn;
   const [, previous, next] = message.text.match(handoffMarker);
-  return { kind: "event", id: message.id, time: message.time, title: `Switched from ${previous} to ${next}`, changes: null, failed: false, detail: message.text, switched: true };
+  return { kind: "event", id: message.id, time: message.time, title: switchTitle(previous, next), changes: null, failed: false, detail: message.text, switched: true };
 }
 
 function foldedTurn(turn) {
@@ -181,7 +183,7 @@ function foldedTurn(turn) {
 }
 
 function switchEvent({ id, previous, agent, time }) {
-  return { kind: "event", id: `switch-${id}`, time, title: `Switched from ${agentNames[previous] ?? previous} to ${agentNames[agent] ?? agent}`, changes: null, failed: false, detail: "", switched: true };
+  return { kind: "event", id: `switch-${id}`, time, title: switchTitle(agentNames[previous] ?? previous, agentNames[agent] ?? agent), changes: null, failed: false, detail: "", switched: true };
 }
 
 function periodItems({ start, end, change }, items) {

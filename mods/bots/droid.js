@@ -5,6 +5,7 @@ export const droidFolder = () => `${home()}/.factory/sessions`;
 
 export const droidProject = (folder) => `${droidFolder()}/${folder.replaceAll("/", "-")}`;
 
+const mostSessions = 5;
 const lineMarks = { added: "+", removed: "-" };
 
 function parsed(text) {
@@ -44,8 +45,8 @@ export async function readDroidLines(folder, limit) {
   const project = droidProject(folder);
   if (!(await exists(project))) return [];
   const listing = await exec("ls", ["-t", project]);
-  const newest = listing.stdout.split("\n").find((name) => name.endsWith(".jsonl"));
-  if (!newest) return [];
-  const output = await exec("sh", ["-c", 'grep -a \'"type":"message"\' "$1" | tail -n "$2"', "sh", `${project}/${newest}`, String(limit)]);
+  const sessions = listing.stdout.split("\n").filter((name) => name.endsWith(".jsonl")).slice(0, mostSessions).reverse();
+  if (!sessions.length) return [];
+  const output = await exec("sh", ["-c", 'limit=$1; shift; grep -ah \'"type":"message"\' "$@" | tail -n "$limit"', "sh", String(limit), ...sessions.map((name) => `${project}/${name}`)]);
   return output.stdout.split("\n");
 }
