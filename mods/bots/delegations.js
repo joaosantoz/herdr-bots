@@ -3,7 +3,9 @@ import { reportsOf } from "./hierarchy.js";
 import { currentManagers } from "./manager.js";
 import { planInstructions, problemWithPlan, readPlan, resultInstructions } from "./plan.js";
 import { loadProfiles, readProfile } from "./profiles.js";
+import { readSkills, skillProblem, subtaskSkill } from "./skills.js";
 import { announce, failRun } from "./tasks.js";
+import { readBot } from "./team.js";
 
 const longestResult = 6000;
 
@@ -66,25 +68,39 @@ export async function savePlan(task, subtasks) {
     delete from delegation_items where delegation in (select id from open_plan);
     insert into delegation_items (delegation, position, bot, title, details)
       select open_plan.id, key, value ->> 'bot', value ->> 'title', value ->> 'details' from open_plan, json_each(${JSON.stringify(subtasks)});
+    delete from delegation_item_skills where delegation in (select id from open_plan);
+    insert into delegation_item_skills (delegation, position, skill)
+      select open_plan.id, key, value ->> 'skill' from open_plan, json_each(${JSON.stringify(subtasks)}) where value ->> 'skill' is not null;
     select id from open_plan;
     commit;`;
   announce();
   if (!saved) throw new Error("This plan is no longer open");
 }
 
-export async function approvePlan(task, subtasks) {
-  await loadProfiles();
-  const problem = problemWithPlan(subtasks, task.bot, directReports(task.bot));
+async function withSkill(subtask, inherited) {
+  const bot = readBot(subtask.bot);
+  const skills = await readSkills(bot);
+  const skill = subtaskSkill(subtask.skill, inherited, skills);
+  const problem = skillProblem(bot.agent, skill, skills);
   if (problem) throw new Error(problem);
+  return { ...subtask, skill };
+}
+
+export async function approvePlan(task, planned) {
+  await loadProfiles();
+  const problem = problemWithPlan(planned, task.bot, directReports(task.bot));
+  if (problem) throw new Error(problem);
+  const subtasks = await Promise.all(planned.map((subtask) => withSkill(subtask, task.skill)));
   const [approved] = await query`
     begin immediate;
     create temp table approved_items as
       select delegations.id as delegation, key as position, (select seq from sqlite_sequence where name = 'tasks') + 1 + key as task,
-        value ->> 'bot' as bot, value ->> 'title' as title, value ->> 'details' as details
+        value ->> 'bot' as bot, value ->> 'title' as title, value ->> 'details' as details, value ->> 'skill' as skill
       from delegations, json_each(${JSON.stringify(subtasks)})
       where delegations.id = ${String(task.delegation)} and delegations.state = 'plan'
         and exists (select 1 from delegation_runs join task_runs on task_runs.id = run where delegation = delegations.id and task_runs.state = 'planned');
     insert into tasks (id, title, details, bot, state) select task, title, details, bot, 'doing' from approved_items order by position;
+    insert into task_skills (task, skill) select task, skill from approved_items;
     insert into subtasks (task, delegation, position) select task, delegation, position from approved_items;
     insert into task_runs (task, bot, state, comment) select task, bot, 'waiting', '' from approved_items order by position;
     update delegations set state = 'working' where id in (select delegation from approved_items) returning id;
@@ -113,6 +129,7 @@ export async function settleDelegations() {
     begin immediate;
     delete from delegations where task not in (select id from tasks);
     delete from delegation_items where delegation not in (select id from delegations);
+    delete from delegation_item_skills where delegation not in (select id from delegations);
     delete from delegation_runs where run not in (select id from task_runs);
     delete from subtasks where task not in (select id from tasks) or delegation not in (select id from delegations);
     insert into task_runs (task, bot, state, comment)

@@ -1,18 +1,22 @@
 import { div } from "gpui-kit";
 import { Input, InputState, Textarea, TextareaState, h_flex, v_flex } from "gpui-base";
-import { closeOverlay, openOverlay, props, theme } from "herdr";
+import { checking, closeOverlay, openOverlay, props, theme } from "herdr";
 import { approvePlan, directReports, savePlan } from "./delegations.js";
 import { choiceButton, solidButton } from "./pieces.js";
 import { problemWithPlan } from "./plan.js";
+import { skillChoices } from "./skill-choices.js";
+import { readSkills, skillProblem, subtaskSkill } from "./skills.js";
+import { readBot } from "./team.js";
 
 export function openPlan(task) {
-  const { id, title, bot, delegation, plan } = task;
-  openOverlay({ mod: "bots", kind: "dialog", width: 520, height: 560, props: { part: "plan", task: { id, title, bot, delegation, plan }, botsRoot: props()?.botsRoot } });
+  const { id, title, bot, delegation, plan, skill } = task;
+  openOverlay({ mod: "bots", kind: "dialog", width: 520, height: 560, props: { part: "plan", task: { id, title, bot, delegation, plan, skill }, botsRoot: props()?.botsRoot } });
 }
 
 export class PlanDialog {
-  init() {
+  init(cx) {
     this.error = null;
+    this.skills = {};
     this.saving = false;
     this.subtasks = props().task.plan.map((subtask, index) => {
       const title = InputState.new({ placeholder: "Subtask", value: subtask.title });
@@ -20,8 +24,14 @@ export class PlanDialog {
       details.set_auto_grow(2, 8);
       details.set_value(subtask.details);
       [title, details].forEach((field) => field.on("change", (_event, cx) => this.edited(cx)));
-      return { id: index, bot: subtask.bot, title, details };
+      return { id: index, bot: subtask.bot, skill: subtask.skill, title, details };
     });
+    if (checking()) return;
+    directReports(props().task.bot).forEach((name) => cx.spawn(async (cx) => {
+      const skills = await readSkills(readBot(name));
+      this.skills = { ...this.skills, [name]: skills };
+      cx.notify();
+    }));
   }
 
   edited(cx) {
@@ -30,7 +40,7 @@ export class PlanDialog {
   }
 
   values() {
-    return this.subtasks.map(({ bot, title, details }) => ({ bot, title: title.value().replace(/\s+/g, " ").trim(), details: details.value().trim() }));
+    return this.subtasks.map(({ bot, skill, title, details }) => ({ bot, skill, title: title.value().replace(/\s+/g, " ").trim(), details: details.value().trim() }));
   }
 
   finish(change, cx) {
@@ -49,6 +59,10 @@ export class PlanDialog {
       this.saving = false;
       cx.notify();
     });
+  }
+
+  problemWithSkills() {
+    return this.subtasks.map(({ bot, skill }) => this.skills[bot] && skillProblem(readBot(bot).agent, skill, this.skills[bot])).find(Boolean);
   }
 
   remove(subtask, cx) {
@@ -74,8 +88,11 @@ export class PlanDialog {
     const colors = theme();
     const choices = reports.map((name) => choiceButton(`report-${name}`, name, name === subtask.bot, (cx) => {
       subtask.bot = name;
+      subtask.skill = null;
       this.edited(cx);
     }));
+    const skills = this.skills[subtask.bot] ?? [];
+    const skill = subtaskSkill(subtask.skill, props().task.skill, skills);
     return v_flex()
       .id(`subtask-${subtask.id}`)
       .flex_none()
@@ -92,14 +109,20 @@ export class PlanDialog {
         .child(div().flex_1().min_w(0).px(10).py(6).rounded(9).bg(colors.raised).child(Input.new(subtask.title).w_full()))
         .child(this.quietButton("remove-subtask", "Remove", (cx) => this.remove(subtask, cx))))
       .child(div().px(10).py(6).rounded(9).bg(colors.raised).child(Textarea.new(subtask.details).w_full()))
-      .child(h_flex().flex_wrap().gap(6).children(choices));
+      .child(h_flex().flex_wrap().gap(6).children(choices))
+      .when(skills.length > 0 || Boolean(skill), (element) => element
+        .child(div().text_size(12).text_color(colors.muted).child("Skill"))
+        .child(skillChoices(skills, skill, (name, cx) => {
+          subtask.skill = name;
+          this.edited(cx);
+        })));
   }
 
   render() {
     const colors = theme();
     const { task } = props();
     const reports = directReports(task.bot);
-    const problem = this.error ?? problemWithPlan(this.values(), task.bot, reports);
+    const problem = this.error ?? problemWithPlan(this.values(), task.bot, reports) ?? this.problemWithSkills();
     return v_flex()
       .size_full()
       .p(20)
