@@ -2,8 +2,11 @@ import { execFile } from "node:child_process";
 import { mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+const temporaryHome = mkdtempSync(join(realpathSync(tmpdir()), "herdr-bots-"));
 export const world = {
-  home: mkdtempSync(join(realpathSync(tmpdir()), "herdr-bots-")),
+  get home() {
+    return temporaryHome;
+  },
   shared: {},
   bots: {},
   hc: [],
@@ -15,7 +18,7 @@ export const world = {
   beforeExec: null,
   afterExec: null,
 };
-process.on("exit", () => rmSync(world.home, { recursive: true, force: true }));
+process.on("exit", () => rmSync(temporaryHome, { recursive: true, force: true }));
 export const home = () => world.home;
 export const shared = (key) => world.shared[key];
 export const setShared = (key, value) => {

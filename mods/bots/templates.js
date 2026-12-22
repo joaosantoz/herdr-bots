@@ -14,7 +14,10 @@ const textFields = ["role", "description", "model", "effort", "label"];
 
 const templatesRoot = () => `${botsRoot()}/.templates`;
 
-const folderOf = (name) => `${templatesRoot()}/${name}`;
+function folderOf(name) {
+  if (typeof name !== "string" || !name.trim() || name.startsWith(".") || name.includes("/")) throw new Error("Its name can't be used. Rename it.");
+  return `${templatesRoot()}/${name}`;
+}
 
 async function run(command, options) {
   const result = await exec(command, options);
@@ -102,4 +105,4 @@ export async function renameTemplate(name, next) {
   await run("mv", [folderOf(name), folderOf(next)]);
 }
 
-export const deleteTemplate = (name) => run("rm", ["-r", folderOf(name)]);
+export const deleteTemplate = async (name) => run("rm", ["-r", folderOf(name)]);
