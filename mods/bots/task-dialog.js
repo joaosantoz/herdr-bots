@@ -1,9 +1,11 @@
 import { div } from "gpui-kit";
 import { Input, InputState, Textarea, TextareaState, h_flex, v_flex } from "gpui-base";
-import { closeOverlay, props, shared, theme } from "herdr";
+import { checking, closeOverlay, props, shared, theme } from "herdr";
 import { choiceButton, markdown, messageField, roundButton, solidButton, submittedText } from "./pieces.js";
+import { skillChoices } from "./skill-choices.js";
+import { readSkills, skillProblem } from "./skills.js";
 import { changeTask, createTask, deleteTask, isWithBot, readTask, startTask } from "./tasks.js";
-import { selectedBot } from "./team.js";
+import { agentNames, readBot, selectedBot } from "./team.js";
 
 const botNames = () => Object.keys(shared("bots.agents") ?? {}).sort((first, second) => first.localeCompare(second));
 
@@ -13,6 +15,8 @@ export class TaskDialog {
     this.task = null;
     this.names = botNames();
     this.bot = this.names.includes(selectedBot()) ? selectedBot() : this.names[0] ?? null;
+    this.skill = "";
+    this.skills = null;
     this.editing = this.id === null;
     this.error = null;
     this.confirming = false;
@@ -28,6 +32,7 @@ export class TaskDialog {
     });
     if (this.editing) {
       this.title.focus();
+      this.loadSkills(cx);
       return;
     }
     cx.spawn((cx) => this.load(cx));
@@ -38,15 +43,33 @@ export class TaskDialog {
       const task = await readTask(this.id);
       this.task = task;
       this.bot = task.bot;
+      this.skill = task.skill;
       this.names = [...new Set([...this.names, task.bot])];
       this.editing = task.state !== "done" || props()?.showRequest === true;
       this.title.set_value(task.title);
       this.details.set_value(task.details);
       if (!this.editing) this.comment.focus();
+      this.loadSkills(cx);
     } catch (error) {
       this.error = error.message;
     }
     cx.notify();
+  }
+
+  loadSkills(cx) {
+    const name = this.bot;
+    this.skills = null;
+    if (!name || checking()) return;
+    cx.spawn(async (cx) => {
+      const skills = await readSkills(readBot(name));
+      if (this.bot !== name) return;
+      this.skills = skills;
+      cx.notify();
+    });
+  }
+
+  skillProblem() {
+    return this.skills && skillProblem(readBot(this.bot).agent, this.skill, this.skills);
   }
 
   edited(cx) {
@@ -74,12 +97,13 @@ export class TaskDialog {
 
   ready() {
     const loaded = this.id === null || (this.task && !isWithBot(this.task));
-    return Boolean(loaded && this.title.value().trim() && this.bot && !this.saving);
+    const skillReady = !this.skill || (this.skills && !this.skillProblem());
+    return Boolean(loaded && skillReady && this.title.value().trim() && this.bot && !this.saving);
   }
 
   save(cx) {
     if (!this.ready()) return;
-    const task = { title: this.title.value().replace(/\s+/g, " ").trim(), details: this.details.value().trim(), bot: this.bot };
+    const task = { title: this.title.value().replace(/\s+/g, " ").trim(), details: this.details.value().trim(), bot: this.bot, skill: this.skill };
     this.finish(() => (this.id === null ? createTask(task) : changeTask(this.id, task)), cx);
   }
 
@@ -133,6 +157,7 @@ export class TaskDialog {
     if (this.error) return this.error;
     if (this.task && isWithBot(this.task)) return `${this.task.bot} has this task now. Stop it to change it.`;
     if (!this.names.length) return "Create a bot first";
+    if (this.skillProblem()) return `${this.skillProblem()}. Choose another or None.`;
     return "";
   }
 
@@ -141,6 +166,7 @@ export class TaskDialog {
     const field = () => div().flex_none().px(12).py(8).rounded(9).bg(colors.raised).text_size(14).text_color(colors.foreground);
     const choices = this.names.map((name) => choiceButton(`bot-${name}`, name, name === this.bot, (cx) => {
       this.bot = name;
+      this.loadSkills(cx);
       this.edited(cx);
     }));
     return v_flex()
@@ -150,12 +176,26 @@ export class TaskDialog {
       .child(field().child(Input.new(this.title).w_full()))
       .child(field().child(Textarea.new(this.details).w_full()))
       .child(div().id("task-bots").flex_1().min_h(0).overflow_y_scroll().child(h_flex().flex_wrap().gap(8).children(choices)))
+      .when(Boolean(this.skills), (element) => element.child(this.skillSection()))
       .child(h_flex()
         .flex_none()
         .gap(12)
         .items_center()
-        .child(div().flex_1().min_w(0).text_size(12).text_color(this.error ? colors.blocked : colors.muted).child(this.hint()))
+        .child(div().flex_1().min_w(0).text_size(12).text_color(this.error || this.skillProblem() ? colors.blocked : colors.muted).child(this.hint()))
         .child(solidButton("save-task", this.id === null ? "Create" : "Save").opacity(this.ready() ? 1 : 0.4).on_click((_event, cx) => this.save(cx))));
+  }
+
+  skillSection() {
+    const { agent } = readBot(this.bot);
+    const choices = skillChoices(this.skills, this.skill, (name, cx) => {
+      this.skill = name;
+      this.edited(cx);
+    });
+    return v_flex()
+      .flex_none()
+      .gap(8)
+      .child(div().text_size(12).text_color(theme().muted).child(this.skills.length ? "Skill" : `Skill: none found for ${agentNames[agent] ?? agent}`))
+      .when(this.skills.length > 0 || Boolean(this.skill), (element) => element.child(choices));
   }
 
   result() {

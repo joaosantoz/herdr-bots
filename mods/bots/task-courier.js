@@ -1,6 +1,7 @@
 import { hc } from "herdr";
 import { instructionsFor, receivePlan } from "./delegations.js";
 import { markedDelivery } from "./rooms.js";
+import { readSkills, skillProblem, skillRequest } from "./skills.js";
 import { claimRun, endStoppedRun, failRun, finishRun, markSent, markedRun } from "./tasks.js";
 import { agentOf, interruptBot, isBusy, isFree, readBot } from "./team.js";
 import { readAgent } from "./transcript.js";
@@ -14,6 +15,7 @@ const ownInstructions = (run) => [`(You are ${run.bot}. This task comes from the
 export function promptFor(run, request, instructions = ownInstructions(run)) {
   return [
     `[task #${run.id}] ${request.title}`,
+    request.skill && skillRequest(request.skill),
     request.details,
     request.previous_reply && `Earlier result, from ${request.previous_bot}:\n${request.previous_reply.slice(0, longestReply).toWellFormed()}`,
     request.comment && `The user sent this task back with a comment:\n${request.comment}`,
@@ -47,12 +49,24 @@ async function readTurn(run, bot) {
   return turnIn(await readAgent(agent, bot, mostLines), run);
 }
 
+async function problemWithSkill(name, skill) {
+  if (!skill) return null;
+  const bot = { ...readBot(name), agent: await agentOf(name) };
+  return skillProblem(bot.agent, skill, await readSkills(bot)) && `Not sent: the skill ${skill} was not found`;
+}
+
 async function deliver(run, bot) {
   const instructions = run.purpose ? await instructionsFor(run) : undefined;
-  const request = await claimRun(run);
-  if (!request) return;
+  const claimed = await claimRun(run);
+  if (!claimed) return;
+  const request = { ...claimed, skill: run.purpose === "plan" ? "" : claimed.skill };
   if (instructions === null) {
     await failRun(run.id, `No bot reports to ${run.bot}`);
+    return;
+  }
+  const problem = await problemWithSkill(run.bot, request.skill);
+  if (problem) {
+    await failRun(run.id, problem);
     return;
   }
   const result = await hc(["send", "--json", "--", bot.address, promptFor(run, request, instructions)]);

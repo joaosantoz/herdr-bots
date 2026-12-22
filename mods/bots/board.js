@@ -42,6 +42,7 @@ function noteForParts({ plan, trouble }) {
 }
 
 export function noteFor(task, bot) {
+  if (task.skill_problem) return task.skill_problem;
   if (task.state !== "doing") return null;
   if (task.run_state === "planned") return noteForParts(task);
   if (task.run_state === "failed") return task.problem;
@@ -53,7 +54,7 @@ export function noteFor(task, bot) {
 }
 
 export function openTask(id, showRequest = false) {
-  openOverlay({ mod: "bots", kind: "dialog", width: 460, height: 460, props: { part: "task", task: id, showRequest, botsRoot: props()?.botsRoot } });
+  openOverlay({ mod: "bots", kind: "dialog", width: 460, height: 540, props: { part: "task", task: id, showRequest, botsRoot: props()?.botsRoot } });
 }
 
 export function actionsFor(task, bot) {
@@ -62,6 +63,9 @@ export function actionsFor(task, bot) {
   const move = (label, to) => ({ id: `move-${to}`, label, press: () => moveTask(task.id, task.state, to) });
   const delegate = { id: "delegate", label: "Delegate", press: () => delegateTask(task.id) };
   const canDelegate = task.state === "todo" && !task.parent && directReports(task.bot).length > 0;
+  const chooseSkill = { id: "choose-skill", label: "Choose skill", main: true, press: () => openTask(task.id) };
+  if (task.skill_problem && task.run_state === "waiting") return [chooseSkill, stop];
+  if (task.skill_problem) return [chooseSkill, move("Mark done", "done")];
   if (task.state === "todo") return [start("Start"), ...(canDelegate ? [delegate] : []), move("Mark done", "done")];
   if (task.state === "done") return [{ id: "send-back", label: "Send back", press: () => openTask(task.id) }, move("Move to To do", "todo")];
   if (task.run_state === "failed") return [start("Try again"), move("Mark done", "done"), move("Move to To do", "todo")];
@@ -194,8 +198,9 @@ export class Board {
       .child(div().min_w(0).text_size(13).font_semibold().text_color(colors.foreground).child(shortened(task.title, 120)))
       .when(Boolean(text), (element) => element.child(div().min_w(0).text_size(12).text_color(colors.muted).child(shortened(text, 110))))
       .children((task.plan ?? []).map(plannedPart))
+      .when(Boolean(task.skill), (element) => element.child(div().min_w(0).truncate().text_size(11).text_color(colors.muted).child(`Skill: ${task.skill}`)))
       .child(this.botLine(task, bot))
-      .when(Boolean(note), (element) => element.child(div().min_w(0).text_size(12).text_color(column === "attention" ? colors.blocked : colors.muted).child(shortened(note ?? "", 90))))
+      .when(Boolean(note), (element) => element.child(div().min_w(0).text_size(12).text_color(column === "attention" || task.skill_problem ? colors.blocked : colors.muted).child(shortened(note ?? "", 90))))
       .when(actions.length > 0, (element) => element.child(h_flex().flex_wrap().gap(6).children(actions.map(actionButton))));
   }
 

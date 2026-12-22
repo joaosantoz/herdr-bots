@@ -1,11 +1,15 @@
 import { checking, setShared, shared } from "herdr";
 import { query } from "./database.js";
+import { readSkills, skillProblem } from "./skills.js";
+import { readBot } from "./team.js";
 
 export const taskMarker = /^\[task #(\d+)\] (.+)/;
 
-export const tasksVersion = () => shared("bots.tasksVersion") ?? 0;
+const changes = () => shared("bots.tasksVersion") ?? 0;
 
-export const announce = () => setShared("bots.tasksVersion", tasksVersion() + 1);
+export const tasksVersion = () => `${changes()} ${JSON.stringify(shared("bots.agents") ?? {})}`;
+
+export const announce = () => setShared("bots.tasksVersion", changes() + 1);
 
 export const markedRun = (text) => Number(text.match(taskMarker)?.[1] ?? 0);
 
@@ -15,12 +19,23 @@ export const isWithBot = (task) => ["sending", "sent", "stopping", "planned"].in
 
 export function columnOf(task, bot) {
   if (task.state !== "doing") return task.state;
-  if (task.run_state === "failed") return "attention";
+  if (task.run_state === "failed" || task.skill_problem) return "attention";
   if (task.run_state === "stopping") return "doing";
   if (task.run_state === "planned") return task.plan || task.trouble ? "attention" : "doing";
   if (bot.status === "blocked") return "attention";
   if (task.run_state === "waiting" && bot.status === "offline") return "attention";
   return "doing";
+}
+
+async function withSkillProblems(tasks) {
+  const startable = tasks.filter((task) => task.skill && task.state !== "done" && !isWithBot(task));
+  const bots = [...new Set(startable.map((task) => task.bot))].map(readBot);
+  const found = new Map(await Promise.all(bots.map(async (bot) => [bot.name, { agent: bot.agent, skills: await readSkills(bot) }])));
+  return tasks.map((task) => {
+    if (!startable.includes(task)) return { ...task, skill_problem: null };
+    const { agent, skills } = found.get(task.bot);
+    return { ...task, skill_problem: skillProblem(agent, task.skill, skills) };
+  });
 }
 
 export async function readTasks() {
@@ -29,40 +44,48 @@ export async function readTasks() {
     coalesce(last.ended_at, last.created_at, tasks.created_at) as since,
     (select substr(reply, 1, 400) from task_runs where task = tasks.id and state = 'answered' order by id desc limit 1) as reply,
     delegations.id as delegation,
-    case when last.state = 'planned' and delegations.state = 'plan' then (select json_group_array(json_object('bot', bot, 'title', title, 'details', details))
-      from (select * from delegation_items where delegation = delegations.id order by position)) end as plan,
+    case when last.state = 'planned' and delegations.state = 'plan' then (select json_group_array(json_object('bot', bot, 'title', title, 'details', details, 'skill', skill))
+      from (select * from delegation_items left join delegation_item_skills using (delegation, position) where delegation = delegations.id order by position)) end as plan,
     (select count(*) from subtasks join tasks as part on part.id = subtasks.task where delegation = delegations.id) as parts,
     (select count(*) from subtasks join tasks as part on part.id = subtasks.task where delegation = delegations.id and part.state = 'done') as parts_done,
     (select json_object('bot', part.bot, 'title', part.title, 'state', part_run.state)
       from subtasks join tasks as part on part.id = subtasks.task join task_runs as part_run on part_run.id = (select max(id) from task_runs where task = part.id)
       where delegation = delegations.id and (part.state = 'todo' or (part.state = 'doing' and part_run.state = 'failed')) order by position limit 1) as trouble,
     (select parent.title from subtasks join delegations as origin on origin.id = delegation join tasks as parent on parent.id = origin.task
-      where subtasks.task = tasks.id) as parent
+      where subtasks.task = tasks.id) as parent,
+    coalesce((select skill from task_skills where task = tasks.id), '') as skill
   from tasks left join task_runs as last on last.id = (select max(id) from task_runs where task = tasks.id)
     left join delegation_runs on run = last.id left join delegations on delegations.id = delegation_runs.delegation
   order by coalesce(last.ended_at, tasks.created_at) desc, tasks.id desc`;
-  return tasks.map((task) => ({ ...task, plan: JSON.parse(task.plan), trouble: JSON.parse(task.trouble) }));
+  return withSkillProblems(tasks.map((task) => ({ ...task, plan: JSON.parse(task.plan), trouble: JSON.parse(task.trouble) })));
 }
 
 export async function readTask(id) {
   const [task] = await query`
     select tasks.id, title, details, tasks.bot, tasks.state, last.state as run_state,
-      (select reply from task_runs where task = tasks.id and state = 'answered' order by id desc limit 1) as reply
+      (select reply from task_runs where task = tasks.id and state = 'answered' order by id desc limit 1) as reply,
+      coalesce((select skill from task_skills where task = tasks.id), '') as skill
     from tasks left join task_runs as last on last.id = (select max(id) from task_runs where task = tasks.id)
     where tasks.id = ${String(id)}`;
   if (!task) throw new Error("This task no longer exists");
   return task;
 }
 
-export async function createTask({ title, details, bot }) {
-  await query`insert into tasks (title, details, bot, state) values (${title}, ${details}, ${bot}, 'todo')`;
+export async function createTask({ title, details, bot, skill = "" }) {
+  await query`
+    begin immediate;
+    insert into tasks (title, details, bot, state) values (${title}, ${details}, ${bot}, 'todo');
+    insert into task_skills (task, skill) values (last_insert_rowid(), ${skill});
+    commit;`;
   announce();
 }
 
-export async function changeTask(id, { title, details, bot }) {
+export async function changeTask(id, { title, details, bot, skill = "" }) {
   const [changed] = await query`
     begin immediate;
     update task_runs set bot = ${bot} where task = ${String(id)} and state = 'waiting';
+    insert or replace into task_skills (task, skill) select id, ${skill} from tasks
+      where id = ${String(id)} and not exists (select 1 from task_runs where task = tasks.id and state in ('sending', 'sent', 'stopping', 'planned'));
     update tasks set title = ${title}, details = ${details}, bot = ${bot}
       where id = ${String(id)} and not exists (select 1 from task_runs where task = tasks.id and state in ('sending', 'sent', 'stopping', 'planned')) returning id;
     commit;`;
@@ -82,6 +105,7 @@ export async function deleteTask(id) {
     delete from tasks where id = ${String(id)}
       and not exists (select 1 from task_runs where task = tasks.id and state in ('sending', 'sent', 'stopping', 'planned')) returning id;
     delete from task_runs where task = ${String(id)} and not exists (select 1 from tasks where id = ${String(id)});
+    delete from task_skills where task = ${String(id)} and not exists (select 1 from tasks where id = ${String(id)});
     commit;`;
   announce();
   if (!deleted) throw new Error("The bot has this task now. Stop it first");
@@ -150,7 +174,8 @@ export async function claimRun(run) {
   if (!claimed) return null;
   announce();
   const [request] = await query`
-    select title, details, current.comment, previous.bot as previous_bot, previous.reply as previous_reply
+    select title, details, current.comment, previous.bot as previous_bot, previous.reply as previous_reply,
+      coalesce((select skill from task_skills where task = tasks.id), '') as skill
     from task_runs as current join tasks on tasks.id = current.task
     left join task_runs as previous on previous.id = (select max(id) from task_runs where task = current.task and state = 'answered')
     where current.id = ${String(run.id)}`;
