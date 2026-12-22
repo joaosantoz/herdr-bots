@@ -1,0 +1,69 @@
+# herdr-bots
+
+A layout and mod for the Herdr app that show terminal agents as a list of bots, with one conversation for each.
+
+- List with search, last message and status on the avatar
+- Conversation with the bot's replies and actions
+- Permissions and questions answered in the conversation
+- Memory: what each bot saved in its `MEMORY.md`, next to the shared `.md` files
+- Rooms: 2 to 10 bots in one conversation, with a menu of names when you type `@`
+- Unread marks, and pins to keep a conversation at the top
+- Copy a message, or ask the bot to remember it
+- Terminal hidden until you click the monitor icon
+
+## Install
+
+Requires macOS and the Herdr app, opened at least once.
+
+```sh
+git clone https://github.com/joaosantoz/herdr-bots.git
+cd herdr-bots
+./install.sh
+herdr-app do layout.switch --name bots
+```
+
+The script copies only the `bots` layout and mod, and adds missing agents to `programs.json`. The previous version of that file is kept as `programs.json.before`. Other layouts and mods are not changed.
+
+## Rooms
+
+Click **+**, then **New room**.
+
+- `@name` calls one bot, and `@everyone` calls them all.
+- Without a mention, only one bot answers: the last one that spoke, or the first member.
+- A bot can call another with `@name`. The chain stops after a few answers.
+- The button at the top of a room renames it, changes its bots or deletes it. Deleting a room keeps the bots.
+- **Stop** interrupts only the bots that are answering in that room.
+- Rooms share the conversation. Memory stays with each bot.
+
+## Memory
+
+**Remember** on a message, or the field in the memory view, asks the bot to save something. The bot writes the file, not the interface.
+
+A new bot gets an `AGENTS.md` that tells it to keep lasting facts in `MEMORY.md`. Files ending in `.md` directly in `~/botz` appear as shared, but agents only read them if their instructions say so.
+
+## Update
+
+```sh
+git pull
+./install.sh
+```
+
+## Agents in programs.json
+
+If `jq` is not installed, add this to `~/.config/herdr-app/programs.json`:
+
+```json
+{"programs": {"devin": {"name": "Devin", "run": ["devin"]}, "droid": {"name": "Droid", "run": ["droid"]}}}
+```
+
+## Data
+
+Each bot is a folder in `~/botz`. The agent chosen for each one and the rooms are stored in `~/botz/bots.db`. The mod reads the conversations that agents save on this computer and never changes them.
+
+## Status
+
+| Agent | Conversation | Permissions in the conversation |
+|---|---|---|
+| Claude Code | yes | yes |
+| Devin | yes, being tested | yes, being tested |
+| Droid | not yet | not yet |

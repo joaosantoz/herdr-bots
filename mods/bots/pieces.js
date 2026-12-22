@@ -1,0 +1,122 @@
+import { div, svg } from "gpui-kit";
+import { TextView, Textarea, h_flex, v_flex } from "gpui-base";
+import { theme } from "herdr";
+import { shortTime } from "./team.js";
+
+const pauseBetweenTimes = 30 * 60 * 1000;
+
+export const centered = (element) => h_flex().w_full().flex_none().justify_center().px(24).child(element.w_full().max_w(720));
+
+export const markdown = (id, text) => div().min_w(0).text_size(14).text_color(theme().foreground).child(TextView.markdown(id, text).raw_html(false).selectable(true));
+
+export function solidButton(id, label) {
+  const colors = theme();
+  return div()
+    .id(id)
+    .px(16)
+    .py(8)
+    .flex_none()
+    .rounded(10)
+    .bg(colors.solid)
+    .text_color(colors.solid_foreground)
+    .text_size(13)
+    .font_semibold()
+    .cursor_pointer()
+    .hover((style) => style.opacity(0.85))
+    .child(label);
+}
+
+export function choiceButton(id, label, selected, press) {
+  const colors = theme();
+  return div()
+    .id(id)
+    .px(12)
+    .py(6)
+    .rounded(9)
+    .border(1)
+    .border_color(selected ? colors.foreground : colors.border)
+    .text_size(12)
+    .text_color(selected ? colors.foreground : colors.muted)
+    .cursor_pointer()
+    .on_click((_event, cx) => press(cx))
+    .child(label);
+}
+
+export function roundButton(name, label, ready, press) {
+  const colors = theme();
+  return div()
+    .id(name)
+    .size(30)
+    .flex_none()
+    .flex()
+    .items_center()
+    .justify_center()
+    .rounded(15)
+    .bg(ready ? colors.solid : colors.raised)
+    .tooltip(label)
+    .when(ready, (element) => element.cursor_pointer().on_click((_event, cx) => press(cx)))
+    .child(svg(`mods/bots/art/${name}.svg`).size(14).text_color(ready ? colors.solid_foreground : colors.dim));
+}
+
+export function notice(text, button) {
+  const colors = theme();
+  return h_flex()
+    .w_full()
+    .p(12)
+    .pl(16)
+    .gap(12)
+    .items_center()
+    .justify_between()
+    .rounded(16)
+    .bg(colors.raised)
+    .child(div().flex_1().min_w(0).text_size(13).text_color(colors.foreground).child(text))
+    .child(button);
+}
+
+export function bubble(text) {
+  const colors = theme();
+  return h_flex().justify_end().child(div()
+    .max_w("80%")
+    .px(14)
+    .py(9)
+    .rounded(18)
+    .bg(colors.raised)
+    .text_size(14)
+    .text_color(colors.foreground)
+    .child(text));
+}
+
+export function timed(item, previous, content) {
+  const showTime = !previous || new Date(item.time) - new Date(previous.time) > pauseBetweenTimes;
+  return centered(v_flex()
+    .min_w(0)
+    .gap(14)
+    .when(showTime, (element) => element.child(div().w_full().text_center().text_size(11).text_color(theme().dim).child(shortTime(item.time))))
+    .child(content));
+}
+
+export function messageField(state, enabled, button, field = Textarea) {
+  const colors = theme();
+  return h_flex()
+    .w_full()
+    .pl(16)
+    .pr(8)
+    .py(8)
+    .gap(8)
+    .items_end()
+    .rounded(20)
+    .border(1)
+    .border_color(colors.border)
+    .bg(colors.surface)
+    .opacity(enabled ? 1 : 0.5)
+    .child(div().flex_1().min_w(0).py(4).text_size(14).text_color(colors.foreground).child(field.new(state).w_full().disabled(!enabled)))
+    .child(button);
+}
+
+export function submittedText(state) {
+  const value = state.value();
+  const position = state.selected_range().start;
+  const insertedBreak = value[position - 1] === "\n";
+  const text = insertedBreak ? value.slice(0, position - 1) + value.slice(position) : value;
+  return text.trim();
+}

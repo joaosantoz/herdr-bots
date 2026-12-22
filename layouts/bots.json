@@ -1,0 +1,93 @@
+{
+  "id": "root",
+  "type": "row",
+  "children": [
+    {
+      "id": "sidebar",
+      "type": "block",
+      "content": {
+        "mod": "bots",
+        "props": {
+          "part": "list",
+          "botsRoot": "~/botz"
+        }
+      },
+      "size": {
+        "px": 264
+      },
+      "min": 200,
+      "max": 400,
+      "window_drag": true
+    },
+    {
+      "id": "chat",
+      "type": "block",
+      "content": {
+        "mod": "bots",
+        "props": {
+          "part": "chat",
+          "botsRoot": "~/botz"
+        }
+      },
+      "size": {
+        "weight": 1.2
+      },
+      "min": 280
+    },
+    {
+      "id": "panel",
+      "type": "column",
+      "children": [
+        {
+          "id": "panel-header",
+          "type": "block",
+          "content": {
+            "mod": "bots",
+            "props": {
+              "part": "panel",
+              "botsRoot": "~/botz"
+            }
+          },
+          "size": {
+            "px": 52
+          }
+        },
+        {
+          "id": "computer",
+          "type": "block",
+          "content": {
+            "mod": "bots",
+            "props": {
+              "part": "offline"
+            }
+          }
+        }
+      ],
+      "size": {
+        "weight": 0.8
+      },
+      "min": 280,
+      "resizable": false,
+      "hidden": true
+    }
+  ],
+  "title": "Bots",
+  "theme": {
+    "light": "paper",
+    "dark": "graphite"
+  },
+  "terminal_padding": [
+    10,
+    12
+  ],
+  "divider": {
+    "width": 1,
+    "color": "border"
+  },
+  "titlebar": "none",
+  "traffic_lights": [
+    16,
+    16
+  ],
+  "toast": "bots"
+}

@@ -1,0 +1,120 @@
+import { div } from "gpui-kit";
+import { Input, InputState, v_flex } from "gpui-base";
+import { exists, readdir } from "fs/promises";
+import { readTextFile, theme, watchFolder } from "herdr";
+import { centered, markdown, messageField, roundButton } from "./pieces.js";
+import { noteRequest, requestStatus } from "./requests.js";
+import { botsRoot, memoryPath, readBot, selectedBot } from "./team.js";
+
+const instructionFiles = ["AGENTS.md", "CLAUDE.md"];
+
+async function readDocument(title, path) {
+  const text = (await exists(path)) ? (await readTextFile(path)).trim() : "";
+  return { title, path, text };
+}
+
+async function readDocuments(bot) {
+  const entries = await readdir(botsRoot());
+  const shared = entries.filter((name) => name.endsWith(".md") && !instructionFiles.includes(name)).sort();
+  return Promise.all([
+    readDocument(`What ${bot.name} remembers`, memoryPath(bot)),
+    ...shared.map((name) => readDocument(`Shared: ${name}`, `${botsRoot()}/${name}`)),
+  ]);
+}
+
+export class MemoryView {
+  init(ask) {
+    this.ask = ask;
+    this.drafts = {};
+    this.requests = {};
+    this.note = InputState.new({ placeholder: "Add something to remember…" });
+    this.note.on("submit", (_event, cx) => this.submit(cx));
+    this.note.on("change", (_event, cx) => cx.notify());
+  }
+
+  submit(cx) {
+    const text = this.note.value().trim();
+    const message = text && this.ask(this.name, noteRequest(memoryPath(readBot(this.name)), text), cx);
+    if (!message) return;
+    this.note.set_value("");
+    this.requests[this.name] = { message, started: false };
+    cx.notify();
+  }
+
+  followRequests() {
+    Object.entries(this.requests).filter(([, request]) => request.message.state === "sent").forEach(([name, request]) => {
+      const { status } = readBot(name);
+      if (status === "working") request.started = true;
+      if (request.started && ["idle", "done", "offline"].includes(status)) delete this.requests[name];
+    });
+  }
+
+  open(bot, cx) {
+    this.name = bot.name;
+    this.documents = [];
+    this.error = null;
+    cx.spawn(async (cx) => {
+      this.note.set_value(this.drafts[bot.name] ?? "");
+      while (this.name === bot.name && selectedBot() === bot.name) {
+        const changed = watchFolder(botsRoot());
+        await this.load(bot, cx);
+        await changed;
+      }
+      if (this.name === bot.name) this.name = null;
+    });
+  }
+
+  async load(bot, cx) {
+    try {
+      const documents = await readDocuments(bot);
+      if (this.name !== bot.name) return;
+      this.documents = documents;
+      this.error = null;
+    } catch (error) {
+      this.error = `Couldn't read the memory: ${error.message}`;
+    }
+    cx.notify();
+  }
+
+  document({ title, path, text }) {
+    const colors = theme();
+    return centered(v_flex()
+      .min_w(0)
+      .gap(8)
+      .child(div().text_size(12).font_semibold().text_color(colors.muted).child(title))
+      .child(text ? markdown(path, text) : div().text_size(13).text_color(colors.dim).child("Nothing saved yet")));
+  }
+
+  noteField(bot, enabled) {
+    const request = this.requests[bot.name];
+    const ready = enabled && Boolean(this.note.value().trim());
+    return centered(v_flex()
+      .id("memory-note")
+      .gap(6)
+      .child(messageField(this.note, enabled, roundButton("send", "Ask to remember", ready, (cx) => this.submit(cx)), Input))
+      .when(Boolean(request), (element) => element.child(div().px(16).text_size(12).text_color(theme().muted).child(requestStatus(bot.name, request?.message.state, bot.status)))));
+  }
+
+  render(bot, enabled, cx) {
+    if (this.name === bot.name) this.drafts[bot.name] = this.note.value();
+    if (this.name !== bot.name) this.open(bot, cx);
+    return v_flex()
+      .flex_1()
+      .min_h(0)
+      .pt(12)
+      .gap(16)
+      .child(this.noteField(bot, enabled))
+      .child(this.documentList(bot));
+  }
+
+  documentList(bot) {
+    return v_flex()
+      .id(`memory-${bot.name}`)
+      .flex_1()
+      .min_h(0)
+      .gap(28)
+      .overflow_y_scroll()
+      .when(Boolean(this.error), (element) => element.child(centered(div().text_size(13).text_color(theme().blocked).child(this.error ?? ""))))
+      .children(this.documents.map((document) => this.document(document)));
+  }
+}

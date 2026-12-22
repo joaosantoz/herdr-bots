@@ -1,0 +1,33 @@
+const longestQuote = 1000;
+const visibleCharacter = /[\u{1f1e6}-\u{1f1ff}]{2}|[\s\S](?:[\p{M}\u{1f3fb}-\u{1f3ff}\u{e0020}-\u{e007f}]|\u200d[\s\S])*/gu;
+const controlCharacters = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/g;
+
+const cleaned = (text) => text.replace(/\r\n?/g, "\n").replace(controlCharacters, "").trim();
+
+const quoted = (text) => text.split("\n").map((line) => `> ${line}`.trimEnd()).join("\n");
+
+export function beginningOf(text, limit) {
+  let length = 0;
+  const kept = (text.match(visibleCharacter) ?? []).filter((character) => {
+    length += character.length;
+    return length <= limit;
+  });
+  return kept.join("").trimEnd();
+}
+
+export const noteRequest = (path, text) => `Save this in ${path}, in one short line:\n\n${quoted(cleaned(text))}`;
+
+export function messageRequest(path, text) {
+  const message = cleaned(text);
+  if (message.length <= longestQuote) return noteRequest(path, message);
+  return `Save this in ${path}, in one short line. It is only the beginning of a longer message:\n\n${quoted(`${beginningOf(message, longestQuote)}…`)}`;
+}
+
+export function requestStatus(name, messageState, botStatus) {
+  if (messageState === "waiting") return `Will be sent when ${name} is ready`;
+  if (messageState === "sending") return `Sending to ${name}`;
+  if (messageState === "failed") return "May not have arrived. Check the conversation";
+  if (botStatus === "working") return `Sent. ${name} is working on it`;
+  if (botStatus === "blocked") return `Sent. ${name} needs you`;
+  return `Sent to ${name}`;
+}

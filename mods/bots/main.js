@@ -1,0 +1,22 @@
+import { View } from "gpui-kit";
+import { props } from "herdr";
+import { Conversation } from "./conversation.js";
+import { CreateDialog } from "./create.js";
+import { BotsList } from "./list.js";
+import { BotNotice } from "./notice.js";
+import { BotsPanel, OfflineComputer } from "./panel.js";
+import { RoomSettings } from "./settings.js";
+
+const parts = { list: BotsList, chat: Conversation, panel: BotsPanel, offline: OfflineComputer, create: CreateDialog, settings: RoomSettings, notice: BotNotice };
+
+export default class Bots extends View {
+  init(_props, cx) {
+    const Part = parts[props()?.part ?? (props()?.overlay ? "notice" : "list")];
+    this.part = new Part();
+    this.part.init?.(cx);
+  }
+
+  render(cx) {
+    return this.part.render(cx);
+  }
+}

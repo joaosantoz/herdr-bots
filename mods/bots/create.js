@@ -1,0 +1,198 @@
+import { div } from "gpui-kit";
+import { Input, InputState, h_flex, v_flex } from "gpui-base";
+import { closeOverlay, exec, knownAgents, props, theme, writeTextFile } from "herdr";
+import { query } from "./database.js";
+import { choiceButton } from "./pieces.js";
+import { createRoom } from "./rooms.js";
+import { botsRoot, readBot, selectBot, selectRoom, startBot } from "./team.js";
+
+export const folderName = (text) => text.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim().replace(/[^a-z0-9_-]+/g, "-").replace(/^[-_]+|-+$/g, "").slice(0, 32);
+
+export const fewestMembers = 2;
+export const mostMembers = 10;
+
+const instructionsFor = (name) => `# ${name}
+
+Your memory is the file ./MEMORY.md, in the same folder as this one. Read it at the start of every conversation.
+
+When you learn something that will still matter in another conversation, such as a preference, a fact about the work or a decision, save it in that file right away:
+
+- One short fact per line.
+- Rewrite the line when the fact changes, and delete it when it no longer holds.
+- Never save passwords, keys or other secrets.
+- Use only this file for memory. If you have a built-in memory somewhere else, even with the same file name, do not use it.
+`;
+
+export function form(input, choices, error, hint, ready, label, create) {
+  const colors = theme();
+  return v_flex()
+    .flex_1()
+    .min_h(0)
+    .gap(14)
+    .child(div().flex_none().px(12).py(8).rounded(9).bg(colors.raised).text_size(14).text_color(colors.foreground).child(Input.new(input).w_full()))
+    .child(div().id("choices").flex_1().min_h(0).overflow_y_scroll().child(h_flex().flex_wrap().gap(8).children(choices)))
+    .child(h_flex()
+      .flex_none()
+      .gap(12)
+      .items_center()
+      .child(div().flex_1().min_w(0).text_size(12).text_color(error ? colors.blocked : colors.dim).child(error ?? hint))
+      .child(div()
+        .id("create")
+        .px(16)
+        .py(8)
+        .flex_none()
+        .rounded(10)
+        .bg(ready ? colors.solid : colors.raised)
+        .text_size(13)
+        .font_semibold()
+        .text_color(ready ? colors.solid_foreground : colors.dim)
+        .when(ready, (element) => element.cursor_pointer().on_click((_event, cx) => create(cx)))
+        .child(label)));
+}
+
+class CreateBot {
+  init(cx) {
+    this.agents = [];
+    this.agent = null;
+    this.error = null;
+    this.creating = false;
+    this.name = InputState.new({ placeholder: "Name" });
+    this.name.on("change", (_event, cx) => {
+      this.error = null;
+      cx.notify();
+    });
+    this.name.on("submit", (_event, cx) => this.create(cx));
+    this.name.focus();
+    cx.spawn(async (cx) => {
+      this.agents = (await knownAgents()).filter((agent) => agent.installed);
+      this.agent = this.agents[0]?.key ?? null;
+      this.error = this.agent ? null : "No agent is installed on this computer";
+      cx.notify();
+    });
+  }
+
+  create(cx) {
+    const name = folderName(this.name.value());
+    if (!name || !this.agent || this.creating) return;
+    this.creating = true;
+    const overlay = props().overlay;
+    cx.spawn(async (cx) => {
+      this.error = await this.save(name);
+      this.creating = false;
+      cx.notify();
+      if (this.error) return;
+      selectBot(name);
+      await startBot(readBot(name));
+      closeOverlay(overlay);
+    });
+  }
+
+  async save(name) {
+    const folder = `${botsRoot()}/${name}`;
+    const created = await exec("mkdir", [folder]);
+    if (created.code !== 0) return `There is already a bot named ${name}`;
+    try {
+      await writeTextFile(`${folder}/AGENTS.md`, instructionsFor(name), null);
+      await writeTextFile(`${folder}/CLAUDE.md`, "@AGENTS.md\n@MEMORY.md\n", null);
+      await writeTextFile(`${folder}/MEMORY.md`, "", null);
+      await query`insert or replace into bots (name, agent) values (${name}, ${this.agent})`;
+      return null;
+    } catch (error) {
+      await exec("rm", ["-r", folder]);
+      return `Couldn't save the bot: ${error.message}`;
+    }
+  }
+
+  render() {
+    const typed = this.name.value().trim();
+    const name = folderName(typed);
+    const ready = Boolean(name && this.agent && !this.creating);
+    const hint = name && name !== typed ? `It will be named ${name}` : "Then explain the job in the conversation.";
+    const choices = this.agents.map((agent) => choiceButton(`agent-${agent.key}`, agent.name, agent.key === this.agent, (cx) => {
+      this.agent = agent.key;
+      cx.notify();
+    }));
+    return form(this.name, choices.length > 1 ? choices : [], this.error, hint, ready, "Create", (cx) => this.create(cx));
+  }
+}
+
+class CreateRoom {
+  init(cx) {
+    this.members = [];
+    this.error = null;
+    this.creating = false;
+    this.name = InputState.new({ placeholder: "Room name" });
+    this.name.on("change", (_event, cx) => {
+      this.error = null;
+      cx.notify();
+    });
+    this.name.on("submit", (_event, cx) => this.create(cx));
+  }
+
+  ready() {
+    return Boolean(folderName(this.name.value()) && this.members.length >= fewestMembers && this.members.length <= mostMembers && !this.creating);
+  }
+
+  create(cx) {
+    if (!this.ready()) return;
+    const name = folderName(this.name.value());
+    const overlay = props().overlay;
+    this.creating = true;
+    cx.spawn(async (cx) => {
+      try {
+        await createRoom(name, this.members);
+        selectRoom(name);
+        closeOverlay(overlay);
+      } catch (error) {
+        this.error = error.message;
+      }
+      this.creating = false;
+      cx.notify();
+    });
+  }
+
+  toggle(name, cx) {
+    this.members = this.members.includes(name) ? this.members.filter((member) => member !== name) : [...this.members, name];
+    cx.notify();
+  }
+
+  render() {
+    const choices = (props().names ?? []).map((name) => choiceButton(`member-${name}`, name, this.members.includes(name), (cx) => this.toggle(name, cx)));
+    return form(this.name, choices, this.error, `Choose ${fewestMembers} to ${mostMembers} bots`, this.ready(), "Create", (cx) => this.create(cx));
+  }
+}
+
+export class CreateDialog {
+  init(cx) {
+    this.forms = { bot: new CreateBot(), room: new CreateRoom() };
+    this.kind = "bot";
+    this.forms.room.init(cx);
+    this.forms.bot.init(cx);
+  }
+
+  tab(kind, label) {
+    const colors = theme();
+    return div()
+      .id(`create-${kind}`)
+      .cursor_pointer()
+      .text_size(15)
+      .font_semibold()
+      .text_color(kind === this.kind ? colors.foreground : colors.dim)
+      .on_click((_event, cx) => {
+        this.kind = kind;
+        this.forms[kind].name.focus();
+        cx.notify();
+      })
+      .child(label);
+  }
+
+  render() {
+    return v_flex()
+      .size_full()
+      .p(20)
+      .gap(14)
+      .bg(theme().popover)
+      .child(h_flex().flex_none().gap(16).child(this.tab("bot", "New bot")).child(this.tab("room", "New room")))
+      .child(this.forms[this.kind].render());
+  }
+}

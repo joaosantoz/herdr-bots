@@ -1,0 +1,4 @@
+{
+  "place": "none",
+  "palette": [{ "title": "Open Bots layout", "command": "layout.switch", "args": { "name": "bots" }, "words": "bots team chat agents" }]
+}

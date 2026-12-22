@@ -1,0 +1,296 @@
+import { div, svg } from "gpui-kit";
+import { Input, InputState, h_flex, v_flex } from "gpui-base";
+import { readdir } from "fs/promises";
+import { checking, exec, layouts, openOverlay, props, run, setShared, shared, spaces, theme, watchFolder, window } from "herdr";
+import { avatar } from "./avatar.js";
+import { compareConversations, conversationKey, isUnread, togglePinned, updatedRead } from "./conversations.js";
+import { RoomCourier } from "./courier.js";
+import { readRooms, roomsVersion } from "./rooms.js";
+import { botsRoot, readBot, selectBot, selectRoom, selectedBot, selectedRoom, shortTime, statusLabels, writesSilently } from "./team.js";
+import { readTranscript, transcriptsChanged } from "./transcript.js";
+
+const stopWindowDrag = (_event, cx) => cx.stop_propagation();
+
+const plainPreview = (text) => text.replace(/[*_`#>]/g, "").replace(/\s+/g, " ").trim().slice(0, 120);
+
+const pinnedKeys = () => shared("bots.pinned") ?? [];
+
+const mainLayout = () => (layouts().includes("main-uso") ? "main-uso" : "main");
+
+function roomAvatar([first, second]) {
+  return div()
+    .relative()
+    .size(40)
+    .flex_none()
+    .child(div().absolute().left(0).top(0).child(avatar(first, 26)))
+    .child(div().absolute().left(14).top(14).child(avatar(second, 26)));
+}
+
+function footerButton(id) {
+  const colors = theme();
+  return h_flex()
+    .id(id)
+    .h(36)
+    .px(12)
+    .gap(10)
+    .flex_none()
+    .items_center()
+    .rounded(9)
+    .text_size(13)
+    .text_color(colors.muted)
+    .cursor_pointer()
+    .hover((style) => style.bg(colors.hover).text_color(colors.foreground))
+    .on_mouse_down("left", stopWindowDrag);
+}
+
+function openCreate(names) {
+  openOverlay({ mod: "bots", kind: "dialog", width: 400, height: 330, props: { part: "create", names, botsRoot: props()?.botsRoot } });
+}
+
+export class BotsList {
+  init(cx) {
+    this.names = [];
+    this.last = {};
+    this.rooms = [];
+    this.version = roomsVersion();
+    this.courier = new RoomCourier();
+    this.courier.init(cx);
+    this.error = null;
+    this.hovered = null;
+    this.search = InputState.new({ placeholder: "Search" });
+    this.search.on("change", (_event, cx) => cx.notify());
+    cx.spawn((cx) => this.followFolders(cx));
+    cx.spawn((cx) => this.followMessages(cx));
+    this.silentWrites = false;
+    cx.timer.every(1500, (cx) => {
+      const pending = this.silentWrites;
+      this.silentWrites = this.names.some((name) => writesSilently(readBot(name)));
+      if (pending || this.silentWrites) cx.spawn((cx) => this.loadMessages(cx));
+    });
+  }
+
+  async followFolders(cx) {
+    if (!checking()) await exec("mkdir", ["-p", botsRoot()]);
+    await this.load(cx);
+    while (!this.error) {
+      await watchFolder(botsRoot());
+      await this.load(cx);
+    }
+  }
+
+  async followMessages(cx) {
+    for (;;) {
+      await transcriptsChanged([botsRoot()]);
+      await this.loadMessages(cx);
+    }
+  }
+
+  async load(cx) {
+    try {
+      const entries = await readdir(botsRoot(), { withFileTypes: true });
+      this.names = entries.filter((entry) => entry.isDirectory() && !entry.name.startsWith(".")).map((entry) => entry.name);
+      this.error = null;
+    } catch (error) {
+      this.names = [];
+      this.error = String(error);
+    }
+    await this.loadMessages(cx);
+  }
+
+  async loadMessages(cx) {
+    const found = await Promise.all(this.names.map(async (name) => {
+      const items = await readTranscript(this.bot(name), 60);
+      return [name, items.filter((item) => item.kind !== "event").at(-1) ?? this.last[name]];
+    }));
+    this.last = Object.fromEntries(found);
+    await this.loadRooms(cx);
+    const [first] = this.names.map((name) => this.bot(name)).sort(compareConversations);
+    const known = selectedRoom() ? this.rooms.some((room) => room.name === selectedRoom()) : this.names.includes(selectedBot());
+    if (!known) selectBot(first?.name ?? null);
+    cx.notify();
+  }
+
+  async loadRooms(cx) {
+    this.rooms = await readRooms();
+    cx.notify();
+  }
+
+  followRooms(cx) {
+    if (this.version === roomsVersion()) return;
+    this.version = roomsVersion();
+    cx.spawn((cx) => this.loadRooms(cx));
+  }
+
+  room({ name, members, last }) {
+    const bots = members.map(readBot);
+    const blocked = bots.some((bot) => bot.status === "blocked");
+    const preview = last.text && { time: last.time, text: last.sender ? `${last.sender}: ${last.text}` : last.text };
+    return {
+      name,
+      bots,
+      room: true,
+      pinned: pinnedKeys().includes(conversationKey({ name, room: true })),
+      status: blocked ? "blocked" : "idle",
+      action: members.join(", "),
+      last: { ...(preview || { time: last.time, text: members.join(", ") }), received: Boolean(last.sender) },
+    };
+  }
+
+  bot(name) {
+    const last = this.last[name];
+    return { ...readBot(name), pinned: pinnedKeys().includes(conversationKey({ name })), last: last && { ...last, received: last.kind === "reply" } };
+  }
+
+  readTimes(conversations) {
+    const read = shared("bots.read") ?? {};
+    const loaded = conversations.filter((conversation) => conversation.room || conversation.name in this.last);
+    const updated = updatedRead(read, loaded, window()?.visible ? shared("bots.selected") : null);
+    if (updated !== read) setShared("bots.read", updated);
+    return updated;
+  }
+
+  hover(key, hovered, cx) {
+    if (!hovered && this.hovered !== key) return;
+    this.hovered = hovered ? key : null;
+    cx.notify();
+  }
+
+  togglePin(key, cx) {
+    this.hovered = null;
+    setShared("bots.pinned", togglePinned(pinnedKeys(), key));
+    cx.notify();
+  }
+
+  pinButton(conversation) {
+    const colors = theme();
+    const key = conversationKey(conversation);
+    return div()
+      .id(`pin-${key}`)
+      .role("button")
+      .accessibility_label(`${conversation.pinned ? "Unpin" : "Pin"} ${conversation.name}`)
+      .size(18)
+      .flex_none()
+      .flex()
+      .items_center()
+      .justify_center()
+      .rounded(5)
+      .cursor_pointer()
+      .tooltip(conversation.pinned ? "Unpin" : "Pin to the top")
+      .hover((style) => style.bg(colors.raised))
+      .on_mouse_down("left", stopWindowDrag)
+      .on_click((_event, cx) => {
+        cx.stop_propagation();
+        this.togglePin(key, cx);
+      })
+      .child(svg("mods/bots/art/pin.svg").size(12).text_color(colors.dim));
+  }
+
+  row(bot, read) {
+    const colors = theme();
+    const key = conversationKey(bot);
+    const unread = isUnread(bot, read);
+    const showPin = bot.pinned || this.hovered === key;
+    const selected = bot.name === (bot.room ? selectedRoom() : selectedBot());
+    return h_flex()
+      .id(`${bot.room ? "room" : "bot"}-${bot.name}`)
+      .h(60)
+      .px(10)
+      .gap(12)
+      .flex_none()
+      .items_center()
+      .rounded(10)
+      .when(selected, (element) => element.bg(colors.selected))
+      .hover((style) => style.bg(colors.hover))
+      .tooltip(bot.action ?? statusLabels[bot.status])
+      .on_mouse_down("left", stopWindowDrag)
+      .on_hover((hovered, cx) => this.hover(key, hovered, cx))
+      .on_click(() => (bot.room ? selectRoom(bot.name) : selectBot(bot.name)))
+      .child(bot.room ? roomAvatar(bot.bots) : avatar(bot, 40))
+      .child(v_flex()
+        .flex_1()
+        .min_w(0)
+        .gap(2)
+        .child(h_flex()
+          .gap(8)
+          .items_center()
+          .child(div().flex_1().min_w(0).truncate().text_size(14).font_medium().when(unread, (element) => element.font_bold()).text_color(colors.foreground).child(bot.name))
+          .when(!bot.last && showPin, (element) => element.child(this.pinButton(bot)))
+          .when(Boolean(bot.last), (element) => element.child(div().flex_none().text_size(11).text_color(colors.dim).child(shortTime(bot.last.time)))))
+        .when(Boolean(bot.last), (element) => element.child(h_flex()
+          .h(20)
+          .gap(6)
+          .items_center()
+          .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(colors.muted).child(plainPreview(bot.last.text)))
+          .when(unread, (line) => line.child(div().id(`unread-${key}`).role("image").accessibility_label("Unread").size(8).flex_none().rounded(4).bg(colors.accent)))
+          .when(showPin, (line) => line.child(this.pinButton(bot))))));
+  }
+
+  emptyMessage(found) {
+    if (this.error) return `Couldn't open ${botsRoot()}`;
+    if (!this.names.length) return "No bots yet";
+    if (!found.length) return "Nothing with that name";
+    return null;
+  }
+
+  render(cx) {
+    const colors = theme();
+    const query = this.search.value().trim().toLowerCase();
+    this.followRooms(cx);
+    const bots = [...this.names.map((name) => this.bot(name)), ...this.rooms.map((room) => this.room(room))].sort(compareConversations);
+    const read = this.readTimes(bots);
+    const found = bots.filter((bot) => bot.name.toLowerCase().includes(query));
+    const message = this.emptyMessage(found);
+    if (spaces().some((space) => space.id === "bots" && !space.named)) run("space.rename", { id: "bots", name: "Bots" });
+    return v_flex()
+      .size_full()
+      .bg(colors.chrome)
+      .px(8)
+      .pt(44)
+      .pb(8)
+      .gap(8)
+      .child(h_flex().w_full().flex_none().gap(6).child(h_flex()
+        .id("search")
+        .flex_1()
+        .min_w(0)
+        .h(34)
+        .px(10)
+        .gap(8)
+        .items_center()
+        .rounded(9)
+        .bg(colors.raised)
+        .text_size(13)
+        .on_mouse_down("left", stopWindowDrag)
+        .child(svg("mods/workspace-chrome/search.svg").size(14).flex_none().text_color(colors.dim))
+        .child(div().flex_1().min_w(0).child(Input.new(this.search).w_full().text_color(colors.foreground))))
+        .child(div()
+          .id("new-bot")
+          .size(34)
+          .flex_none()
+          .flex()
+          .items_center()
+          .justify_center()
+          .rounded(9)
+          .cursor_pointer()
+          .tooltip("New bot or room")
+          .hover((style) => style.bg(colors.hover))
+          .on_mouse_down("left", stopWindowDrag)
+          .on_click(() => openCreate(this.names))
+          .child(svg("mods/workspace-chrome/plus.svg").size(16).text_color(colors.muted))))
+      .child(v_flex()
+        .id("bots")
+        .flex_1()
+        .min_h(0)
+        .gap(2)
+        .overflow_y_scroll()
+        .children(found.map((bot) => this.row(bot, read)))
+        .when(Boolean(message), (element) => element.child(div().p(12).text_size(13).text_color(colors.muted).child(message ?? ""))))
+      .child(h_flex()
+        .flex_none()
+        .items_center()
+        .child(footerButton("switch-layout")
+          .tooltip("Back to the main layout")
+          .on_click(() => run("layout.switch", { name: mainLayout() }))
+          .child(svg("mods/workspace-chrome/layers.svg").size(15).flex_none())
+          .child("Herdr")));
+  }
+}

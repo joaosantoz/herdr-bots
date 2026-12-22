@@ -1,0 +1,66 @@
+import { home } from "herdr";
+import { exists } from "fs/promises";
+import { readFrom } from "./database.js";
+
+export const devinFolder = () => `${home()}/.local/share/devin/cli`;
+export const devinDatabase = () => `${devinFolder()}/sessions.db`;
+
+const isoTime = (value) => new Date(value > 1e11 ? value : value * 1000).toISOString();
+
+function toolText(content) {
+  return (content ?? []).map((part) => part.content?.text ?? part.newText ?? "").filter(Boolean).join("\n");
+}
+
+function toolEvent(tool, time) {
+  const call = { ...tool.call, ...Object.fromEntries(Object.entries(tool.update ?? {}).filter(([, value]) => value !== null)) };
+  const input = call.rawInput ? JSON.stringify(call.rawInput, null, 2) : "";
+  return {
+    kind: "event",
+    id: tool.id,
+    time,
+    title: call.title ?? "Used a tool",
+    changes: null,
+    failed: call.status === "failed",
+    detail: [input, toolText(call.content)].filter(Boolean).join("\n\n").slice(0, 3000),
+  };
+}
+
+function messageItems(row) {
+  const time = isoTime(row.time);
+  const id = `devin-${row.id}`;
+  const text = (row.text ?? "").trim();
+  if (row.role === "user") return row.typed && text ? [{ kind: "mine", id, time, text }] : [];
+  if (row.role !== "assistant") return [];
+  const events = JSON.parse(row.tools).map((tool) => toolEvent(tool, time));
+  return text ? [{ kind: "reply", id, time, text }, ...events] : events;
+}
+
+export async function readDevin(folder, limit) {
+  if (!(await exists(devinDatabase()))) return [];
+  const rows = await readFrom(devinDatabase())`
+    with recursive session as (
+      select id, main_chain_id from sessions
+      where working_directory = ${folder} and hidden = 0
+      order by last_activity_at desc limit 1
+    ),
+    nodes as (select * from message_nodes where session_id = (select id from session)),
+    chain(node_id, parent_node_id, depth) as (
+      select node_id, parent_node_id, 0 from nodes
+      where node_id = coalesce((select main_chain_id from session), (select max(node_id) from nodes))
+      union all
+      select nodes.node_id, nodes.parent_node_id, depth + 1 from chain
+      join nodes on nodes.node_id = chain.parent_node_id
+      where depth < cast(${String(limit)} as integer)
+    )
+    select nodes.node_id as id, nodes.created_at as time,
+      json_extract(chat_message, '$.role') as role,
+      case json_type(chat_message, '$.content') when 'text' then json_extract(chat_message, '$.content') end as text,
+      json_extract(chat_message, '$.metadata.is_user_input') as typed,
+      (select json_group_array(json_object('id', tool_call_id, 'call', json(tool_call_json), 'update', json(tool_call_update_json)))
+        from tool_call_state
+        where session_id = nodes.session_id and instr(nodes.chat_message, tool_call_id) > 0) as tools
+    from chain join nodes using (node_id)
+    where json_valid(chat_message)
+    order by depth desc`;
+  return rows.flatMap(messageItems);
+}

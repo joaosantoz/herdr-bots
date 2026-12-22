@@ -1,0 +1,226 @@
+import { div } from "gpui-kit";
+import { ScrollHandle, TextareaState, h_flex, v_flex } from "gpui-base";
+import { notify, theme } from "herdr";
+import { avatar } from "./avatar.js";
+import { MentionMenu } from "./mention-menu.js";
+import { bubble, centered, markdown, messageField, notice, roundButton, solidButton, submittedText, timed } from "./pieces.js";
+import { changeDelivery, mentionedBots, postMessage, readDeliveries, readMessages, roomChange, roomMembers, roomsVersion, stopRoom } from "./rooms.js";
+import { settingsButton } from "./settings.js";
+import { readBot, selectBot, selectedRoom, startBot } from "./team.js";
+
+export class RoomChat {
+  init(cx) {
+    this.name = null;
+    this.drafts = {};
+    this.change = roomChange().version;
+    this.sending = false;
+    this.noticeCount = 0;
+    this.scroll = ScrollHandle.new();
+    this.message = TextareaState.new({ placeholder: "Message, or @name to choose who answers", rows: 1 });
+    this.message.set_auto_grow(1, 8);
+    this.message.on("submit", (event, cx) => {
+      if (event.shift || this.mentions.acceptOnEnter(cx)) return;
+      this.send(submittedText(this.message), cx);
+    });
+    this.message.on("change", (_event, cx) => {
+      this.mentions.refresh(cx);
+      cx.notify();
+    });
+    this.mentions = new MentionMenu(this.message, () => roomMembers(this.name));
+  }
+
+  follow(name, cx) {
+    const version = roomsVersion();
+    if (this.name === name && this.version === version) return;
+    const opened = this.name !== name;
+    if (opened) {
+      this.messages = [];
+      this.deliveries = [];
+      this.loaded = false;
+      this.error = null;
+    }
+    this.name = name;
+    this.version = version;
+    cx.spawn(async (cx) => {
+      if (opened) {
+        this.mentions.forget();
+        this.message.set_value(this.drafts[name] ?? "");
+        this.message.focus();
+      }
+      await this.load(name, cx);
+    });
+  }
+
+  followChange() {
+    const { version, from, to } = roomChange();
+    if (version === this.change) return;
+    this.change = version;
+    const draft = this.name === from ? this.message.value() : this.drafts[from];
+    delete this.drafts[from];
+    if (to) this.drafts[to] = draft;
+    if (this.name === from) this.name = to;
+  }
+
+  stop(cx) {
+    const name = this.name;
+    cx.spawn(async () => {
+      try {
+        await stopRoom(name);
+      } catch (error) {
+        notify({ title: "Couldn't stop the room", body: error.message, level: "error" });
+      }
+    });
+  }
+
+  buttons(stoppable) {
+    const text = this.message.value().trim();
+    return h_flex()
+      .flex_none()
+      .gap(6)
+      .when(stoppable, (element) => element.child(roundButton("stop", "Stop", true, (cx) => this.stop(cx))))
+      .when(!stoppable || Boolean(text), (element) => element.child(roundButton("send", "Send", Boolean(text), (cx) => this.send(text, cx))));
+  }
+
+  atEnd() {
+    return this.scroll.offset().y + this.scroll.viewport_size().height >= this.scroll.content_size().height - 24;
+  }
+
+  async load(name, cx) {
+    try {
+      const [messages, deliveries] = await Promise.all([readMessages(name), readDeliveries(name)]);
+      if (this.name !== name) return;
+      const follow = !this.loaded || this.sending || this.atEnd();
+      this.sending = false;
+      this.messages = messages;
+      this.deliveries = deliveries;
+      this.loaded = true;
+      this.error = null;
+      if (follow) this.scroll.scroll_to_item(messages.length);
+    } catch (error) {
+      this.error = `Couldn't read the room: ${error.message}`;
+    }
+    cx.notify();
+  }
+
+  keepEndVisible(notices) {
+    if (notices.length > this.noticeCount && this.atEnd()) this.scroll.scroll_to_item(this.messages.length);
+    this.noticeCount = notices.length;
+  }
+
+  recipients(text, members) {
+    const mentioned = mentionedBots(text, members);
+    if (mentioned.length) return mentioned;
+    const last = this.messages.findLast((message) => members.includes(message.sender));
+    return [last?.sender ?? members[0]];
+  }
+
+  send(text, cx) {
+    const members = roomMembers(this.name);
+    if (!text || !this.loaded || !members.length) return;
+    const name = this.name;
+    this.mentions.forget();
+    this.message.set_value("");
+    this.sending = true;
+    cx.spawn(async (cx) => {
+      try {
+        await postMessage(name, "", text, 0, this.recipients(text, members));
+      } catch (error) {
+        if (this.name === name) this.message.set_value(text);
+        notify({ title: "Couldn't send the message", body: error.message, level: "error" });
+      }
+      cx.notify();
+    });
+  }
+
+  row(message, previous) {
+    if (!message.sender) return timed(message, previous, bubble(message.text));
+    return timed(message, previous, h_flex()
+      .id(`message-${message.id}`)
+      .min_w(0)
+      .gap(12)
+      .items_start()
+      .child(avatar(readBot(message.sender), 28))
+      .child(v_flex()
+        .flex_1()
+        .min_w(0)
+        .gap(4)
+        .child(div().text_size(12).font_semibold().text_color(theme().muted).child(message.sender))
+        .child(markdown(`room-message-${message.id}`, message.text))));
+  }
+
+  activity(bot) {
+    const label = bot.status === "working" ? bot.action ?? "Working" : "Waiting";
+    return centered(h_flex()
+      .gap(10)
+      .items_center()
+      .child(avatar(bot, 28))
+      .child(div().flex_1().min_w(0).truncate().text_size(13).text_color(theme().muted).child(`${bot.name} · ${label}`)));
+  }
+
+  notices(waiting, failed) {
+    const offline = waiting.filter((bot) => bot.status === "offline");
+    const blocked = waiting.filter((bot) => bot.status === "blocked");
+    return [
+      ...(offline.length ? [notice(`${offline.map((bot) => bot.name).join(", ")} ${offline.length === 1 ? "is" : "are"} offline`, solidButton("start-members", "Start").on_click((_event, cx) => cx.spawn(() => Promise.all(offline.map(startBot)))))] : []),
+      ...blocked.map((bot) => notice(`${bot.name} needs you`, solidButton(`open-${bot.name}`, "Open").on_click(() => selectBot(bot.name)))),
+      ...failed.map((delivery) => notice(`${delivery.bot} didn't answer`, solidButton(`retry-${delivery.id}`, "Try again").on_click((_event, cx) => cx.spawn(() => changeDelivery(delivery.id, "waiting"))))),
+    ];
+  }
+
+  empty(members) {
+    const colors = theme();
+    return v_flex()
+      .flex_1()
+      .items_center()
+      .justify_center()
+      .gap(14)
+      .child(h_flex().gap(8).flex_wrap().justify_center().children(members.map((member) => avatar(readBot(member), 48))))
+      .child(div().text_size(13).text_color(colors.muted).child("@name calls one bot, @everyone calls them all"));
+  }
+
+  timeline(active) {
+    return v_flex()
+      .id(`room-${this.name}`)
+      .flex_1()
+      .min_h(0)
+      .gap(18)
+      .pt(12)
+      .overflow_y_scroll()
+      .track_scroll(this.scroll)
+      .children(this.messages.map((message, index) => this.row(message, this.messages[index - 1])))
+      .child(v_flex().min_h(1).flex_none().gap(8).children(active.map((bot) => this.activity(bot))));
+  }
+
+  render(cx) {
+    const colors = theme();
+    const name = selectedRoom();
+    this.followChange();
+    if (this.name && this.name === name) this.drafts[name] = this.message.value();
+    this.follow(name, cx);
+    const members = roomMembers(name);
+    const open = this.deliveries.filter((delivery) => delivery.state !== "failed");
+    const waiting = [...new Set(open.map((delivery) => delivery.bot))].map(readBot);
+    const active = waiting.filter((bot) => !["offline", "blocked"].includes(bot.status));
+    const failed = this.deliveries.filter((delivery) => delivery.state === "failed");
+    const notices = this.notices(waiting, failed);
+    this.keepEndVisible(notices);
+    return v_flex()
+      .size_full()
+      .bg(colors.background)
+      .child(h_flex()
+        .h(52)
+        .px(18)
+        .gap(10)
+        .flex_none()
+        .items_center()
+        .child(div().flex_none().text_size(15).font_semibold().text_color(colors.foreground).child(name))
+        .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(colors.muted).child(members.join(", ")))
+        .child(settingsButton(name)))
+      .child(this.loaded && !this.messages.length ? this.empty(members) : this.timeline(active))
+      .child(centered(v_flex()
+        .gap(8)
+        .when(Boolean(this.error), (element) => element.child(div().text_size(12).text_color(colors.blocked).child(this.error ?? "")))
+        .children(notices)
+        .child(this.mentions.render(messageField(this.message, true, this.buttons(open.length > 0))))).pt(12).pb(18));
+  }
+}
