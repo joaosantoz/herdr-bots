@@ -1,0 +1,88 @@
+import { exec, notify, setShared, shared, window } from "herdr";
+import { choiceButton } from "./pieces.js";
+import { beginningOf, cleaned } from "./requests.js";
+import { roomMembers } from "./rooms.js";
+import { selectedBot, selectedRoom } from "./team.js";
+import { openView } from "./views.js";
+
+const longestName = 40;
+const mostLines = 4;
+const script = ["on run argv", "display notification (item 2 of argv) with title (item 1 of argv)", "end run"].flatMap((line) => ["-e", line]);
+
+const keyOf = (item) => `${item.id} ${item.since}`;
+
+const hasExactStart = (item) => item.kind === "question" || item.kind === "finished";
+
+const alertsAreOn = () => shared("bots.alerts") !== false;
+
+export function alertsButton() {
+  const enabled = alertsAreOn();
+  return choiceButton("alerts", enabled ? "Alerts on" : "Alerts off", enabled, () => setShared("bots.alerts", !enabled))
+    .role("button")
+    .tooltip("macOS alerts when a bot needs you or finishes a task");
+}
+
+function reasonFor({ kind, bot, task }) {
+  if (kind === "question") return "needs a permission or an answer";
+  if (kind === "finished") return "finished a task";
+  if (kind === "answer") return "didn't answer in a room";
+  if (task.plan) return "has a plan to review";
+  if (task.run_state === "failed") return "didn't finish a task";
+  if (bot.status === "offline") return "is offline and has a task";
+  return "has a task that needs you";
+}
+
+function isOnScreen({ kind, bot, answer }) {
+  if (!window()?.visible) return false;
+  const view = openView();
+  if (view === "inbox") return kind !== "finished";
+  if (view === "board") return kind === "task" || kind === "finished";
+  if (view !== "chat") return false;
+  if (kind === "answer") return selectedRoom() === answer.room;
+  if (selectedRoom()) return kind === "question" && roomMembers(selectedRoom()).includes(bot.name);
+  return selectedBot() === bot.name;
+}
+
+function lineFor(item) {
+  return `${beginningOf(cleaned(item.bot.name).replace(/\s+/g, " "), longestName)} ${reasonFor(item)}`;
+}
+
+async function send(items) {
+  const title = items.length > 1 ? `Herdr bots (${items.length})` : "Herdr bots";
+  const others = items.length - mostLines;
+  const body = [...items.slice(0, mostLines).map(lineFor), ...(others > 0 ? [`and ${others} more`] : [])].join("\n");
+  try {
+    const result = await exec("osascript", [...script, "--", title, body]);
+    if (result.code !== 0) throw new Error(result.stderr);
+  } catch {
+    notify({ title, body });
+  }
+}
+
+export class Alerts {
+  constructor(waiting) {
+    this.waiting = waiting;
+    this.startedAt = Date.now();
+    this.known = null;
+    this.arrived = [];
+  }
+
+  isNew(item) {
+    return !this.known.has(keyOf(item)) && (!hasExactStart(item) || item.since > this.startedAt);
+  }
+
+  follow(cx) {
+    this.waiting.follow(cx);
+    if (!this.waiting.loaded) return;
+    const items = [...this.waiting.items(), ...this.waiting.finished];
+    this.known ??= new Set(items.filter((item) => !hasExactStart(item)).map(keyOf));
+    const fresh = items.filter((item) => this.isNew(item));
+    const missed = fresh.filter((item) => alertsAreOn() && !isOnScreen(item));
+    fresh.filter((item) => !missed.includes(item)).forEach((item) => this.known.add(keyOf(item)));
+    const settled = missed.some((item) => this.arrived.includes(keyOf(item)));
+    this.arrived = missed.map(keyOf);
+    if (!settled) return;
+    this.arrived.forEach((key) => this.known.add(key));
+    cx.spawn(() => send(missed));
+  }
+}

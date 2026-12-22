@@ -2,6 +2,7 @@ import { div, svg } from "gpui-kit";
 import { Input, InputState, h_flex, v_flex } from "gpui-base";
 import { readdir } from "fs/promises";
 import { checking, exec, layouts, openOverlay, props, run, setShared, settings, shared, spaces, theme, watchFolder, window } from "herdr";
+import { Alerts } from "./alerts.js";
 import { avatar } from "./avatar.js";
 import { loadChoices } from "./choices.js";
 import { compareConversations, conversationKey, isUnread, togglePinned, updatedRead } from "./conversations.js";
@@ -62,6 +63,7 @@ export class BotsList {
     this.rooms = [];
     this.version = roomsVersion();
     this.waiting = new Waiting();
+    this.alerts = new Alerts(this.waiting);
     this.width = widthForLayoutName;
     this.courier = new RoomCourier();
     this.courier.init(cx);
@@ -79,6 +81,7 @@ export class BotsList {
     cx.spawn((cx) => this.followMessages(cx));
     this.silentWrites = false;
     cx.timer.every(1500, (cx) => {
+      this.alerts.follow(cx);
       const pending = this.silentWrites;
       this.silentWrites = this.names.some((name) => writesSilently(readBot(name)));
       if (pending || this.silentWrites) cx.spawn((cx) => this.loadMessages(cx));

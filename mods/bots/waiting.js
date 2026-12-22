@@ -6,8 +6,6 @@ import { readBot } from "./team.js";
 
 const currentVersion = () => `${roomsVersion()} ${tasksVersion()}`;
 
-const readOpenTasks = async () => (await readTasks()).filter((task) => task.state === "doing");
-
 const readFailedAnswers = () => query`
   select failed.id, failed.room, failed.bot, asked.sender, substr(asked.text, 1, 400) as text, coalesce(failed.sent_at, asked.created_at) as since
   from room_deliveries as failed join room_messages as asked on asked.id = failed.message_id
@@ -24,11 +22,16 @@ export function gather(bots, tasks, answers) {
   ].sort((first, second) => first.since - second.since || first.id.localeCompare(second.id));
 }
 
+const finishedByBot = (tasks) => tasks
+  .filter((task) => task.state === "done" && task.run_state === "answered" && !task.parent)
+  .map((task) => ({ kind: "finished", id: `finished-${task.id}`, bot: { name: task.bot }, since: Date.parse(task.since) }));
+
 export class Waiting {
   constructor() {
     this.version = null;
     this.tasks = [];
     this.answers = [];
+    this.finished = [];
     this.loaded = false;
     this.error = null;
   }
@@ -39,9 +42,10 @@ export class Waiting {
     this.version = version;
     cx.spawn(async (cx) => {
       try {
-        const [tasks, answers] = await Promise.all([readOpenTasks(), readFailedAnswers()]);
+        const [tasks, answers] = await Promise.all([readTasks(), readFailedAnswers()]);
         if (this.version !== version) return;
-        this.tasks = tasks;
+        this.tasks = tasks.filter((task) => task.state === "doing");
+        this.finished = finishedByBot(tasks);
         this.answers = answers;
         this.loaded = true;
         this.error = null;
