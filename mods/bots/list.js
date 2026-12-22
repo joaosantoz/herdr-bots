@@ -49,7 +49,7 @@ function footerButton(id) {
     .on_mouse_down("left", stopWindowDrag);
 }
 
-function openCreate(names) {
+export function openCreate(names) {
   openOverlay({ mod: "bots", kind: "dialog", width: 400, height: 330, props: { part: "create", names, botsRoot: props()?.botsRoot } });
 }
 

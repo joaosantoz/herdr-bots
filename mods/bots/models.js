@@ -8,7 +8,7 @@ const levelLabel = (level) => levelNames[level] ?? level.charAt(0).toUpperCase()
 
 const withDefault = (label, levels) => [{ id: "", label: "Default", name: label }, ...levels.map((level) => ({ id: level, label: levelLabel(level), name: `${label} ${levelLabel(level)}` }))];
 
-const unchanged = { id: "", label: "Default", levels: [{ id: "", label: "Default", name: "" }] };
+export const unchanged = { id: "", label: "Default", levels: [{ id: "", label: "Default", name: "" }] };
 
 const helpFor = (help, option) => help.match(new RegExp(`--${option} <[\\s\\S]*?(?=\\n\\s+-)`))?.[0] ?? "";
 
