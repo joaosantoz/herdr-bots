@@ -47,5 +47,5 @@ export const recruiter = (agent) => ({
   instructions: `${instructionsFor(recruiterName)}${job}`,
   agent,
   choice: { model: "", effort: "", label: "" },
-  profile: { role: "CHRO", description: "Interviews you and hires new bots", color: "ansi3", body: "0", extra: "4" },
+  profile: { role: "CHRO", description: "Interviews the user and hires new bots", color: "ansi3", body: "0", extra: "4" },
 });
