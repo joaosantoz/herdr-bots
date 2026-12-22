@@ -11,3 +11,11 @@ test("the recruiter is a valid bot", () => {
   assert.deepEqual(readSettings(JSON.stringify({ ...profile, agent, ...choice })), { agent, choice, profile });
   assert.doesNotMatch(instructions, /undefined/);
 });
+
+test("the recruiter hires by job, confirms before writing and gives no personality", () => {
+  const { instructions } = recruiter("claude");
+  for (const item of ["Job", "Input and output", "First move", "Limits", "Where it works", "Done when", "How to answer"]) assert.ok(instructions.includes(`\n- ${item}: `), item);
+  assert.match(instructions, /wait for the user to confirm before you write/);
+  assert.match(instructions, /Do not write a personality/);
+  assert.doesNotMatch(instructions, /voice|playful/i);
+});

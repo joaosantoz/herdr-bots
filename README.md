@@ -105,7 +105,7 @@ Press the name of a bot to open its profile, then **Save as template** or **Dupl
 
 ## Bot Resources
 
-The list starts with **Bot Resources**, a bot that interviews you and hires other bots, each with one job, one voice and clear limits. It is created the first time you open the layout, with the first agent installed on the computer, and stays offline until you press **Start**.
+The list starts with **Bot Resources**, a bot that interviews you and hires other bots, each with one job, clear limits and a way to prove that the work is done. It does not give them a personality: a trait that changes the work becomes a rule. It is created the first time you open the layout, with the first agent installed on the computer, and stays offline until you press **Start**.
 
 - It is a bot like the others: its folder is `~/botz/bot-resources`, and you can change its agent, profile and `AGENTS.md`.
 - It is created only once. If you delete its folder, it doesn't come back. To have it again, run `sqlite3 ~/botz/bots.db "delete from default_bots"` and open the layout again.
