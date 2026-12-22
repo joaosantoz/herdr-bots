@@ -10,7 +10,69 @@ import { agentNames, botsRoot } from "./team.js";
 
 const projectsFolder = () => `${home()}/.claude/projects`;
 export const projectFolder = (folder) => `${projectsFolder()}/${folder.replace(/[^a-zA-Z0-9]/g, "-")}`;
-const readMessages = 'grep -aE \'"type":"(user|assistant|queued_command)"\' "$1" | tail -n "$2"';
+const newestMessages = String.raw`
+use strict;
+my ($path, $limit) = @ARGV;
+my ($block, $message_space, $step_space, $longest) = (1_048_576, 4_000_000, 2_000_000, 3000);
+my $character = qr/[^"\\\x80-\xff]|\\u[0-9a-fA-F]{4}|\\.|[\xc0-\xff][\x80-\xbf]*|[\x80-\xbf]/s;
+my @kept;
+
+sub closing_quote {
+  my ($line, $from) = @_;
+  while ((my $quote = index($$line, '"', $from)) >= 0) {
+    my $before = $quote - 1;
+    $before-- while substr($$line, $before, 1) eq "\\";
+    return $quote if ($quote - 1 - $before) % 2 == 0;
+    $from = $quote + 1;
+  }
+  return -1;
+}
+
+sub with_short_values {
+  my $line = shift;
+  my ($short, $from) = ("", 0);
+  while ((my $open = index($line, '"', $from)) >= 0) {
+    my $close = closing_quote(\$line, $open + 1);
+    last if $close < 0;
+    my $value = substr($line, $open + 1, $close - $open - 1);
+    ($value) = substr($value, 0, $longest * 6) =~ /^((?:$character){0,$longest})/ if length $value > $longest;
+    $short .= substr($line, $from, $open - $from) . "\"$value\"";
+    $from = $close + 1;
+  }
+  return $short . substr($line, $from);
+}
+
+sub reads_on {
+  my $line = shift;
+  return 1 unless $line =~ /"type":"(?:user|assistant|queued_command)"/;
+  $limit--;
+  $line =~ s/"data":"[A-Za-z0-9+\/=]*"/"data":""/g;
+  my $is_step = index($line, '"tool_use_id":') >= 0 || (index($line, '"type":"tool_use"') >= 0 && index($line, '"type":"text"') < 0);
+  if ($is_step) {
+    return 1 if $step_space < 0;
+    $line = with_short_values($line) if length $line > $longest;
+    return 1 if ($step_space -= length $line) < 0;
+  } else {
+    return 0 if ($message_space -= length $line) < 0 && @kept;
+  }
+  push @kept, $line;
+  return 1;
+}
+
+open(my $file, "<", $path) or exit;
+my ($position, $rest, $going) = (-s $file, "", 1);
+while ($going && $limit > 0 && $position > 0) {
+  my $size = $position < $block ? $position : $block;
+  $position -= $size;
+  seek $file, $position, 0;
+  read $file, my $text, $size;
+  my @lines = split /\n/, $text . $rest, -1;
+  $rest = $position > 0 ? shift @lines : "";
+  while ($going && $limit > 0 && @lines) {
+    $going = reads_on(pop @lines);
+  }
+}
+print map { "$_\n" } reverse @kept;`;
 const pastedMarks = /^<\/?pasted_content id="[^"]*">\n?/gm;
 const roomMarker = /^\[room (\S+) #\d+\]/;
 const handoffMarker = /^\[handoff (.+) to (.+)\]/;
@@ -159,7 +221,7 @@ export const claudeTranscript = async (bot) => (await liveTranscript(bot)) ?? (a
 async function readClaude(bot, lines) {
   const path = await claudeTranscript(bot);
   if (!path) return [];
-  const output = await exec("sh", ["-c", readMessages, "sh", path, String(lines)]);
+  const output = await exec("perl", ["-e", newestMessages, path, String(lines)]);
   return parsers.claude(output.stdout.split("\n"));
 }
 
