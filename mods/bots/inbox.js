@@ -1,0 +1,179 @@
+import { div, svg } from "gpui-kit";
+import { TextareaState, h_flex, v_flex } from "gpui-base";
+import { notify, theme } from "herdr";
+import { avatar } from "./avatar.js";
+import { actionButton, actionsFor, ageOf, noteFor, openTask, shortened } from "./board.js";
+import { plainPreview } from "./list.js";
+import { centered, messageField, notice, roundButton, solidButton, submittedText } from "./pieces.js";
+import { questionCard } from "./question-card.js";
+import { changeDelivery } from "./rooms.js";
+import { stopTask } from "./tasks.js";
+import { selectBot, selectRoom, startBot } from "./team.js";
+import { openView } from "./views.js";
+import { Waiting } from "./waiting.js";
+
+async function retryAnswer(answer) {
+  try {
+    await changeDelivery(answer.id, "waiting");
+  } catch (error) {
+    notify({ title: `Couldn't ask ${answer.bot} again`, body: error.message, level: "error" });
+  }
+}
+
+function answerActions(answer, bot) {
+  const retry = { id: "retry", label: "Try again", main: bot.status !== "offline", press: () => retryAnswer(answer) };
+  if (bot.status !== "offline") return [retry];
+  return [{ id: "start-bot", label: `Start ${bot.name}`, main: true, press: () => startBot(bot) }, retry];
+}
+
+function card(item, { title, text, note, actions, open }) {
+  const colors = theme();
+  return v_flex()
+    .id(item.id)
+    .w_full()
+    .p(14)
+    .gap(8)
+    .rounded(16)
+    .bg(colors.raised)
+    .cursor_pointer()
+    .hover((style) => style.bg(colors.hover))
+    .on_click(() => open())
+    .child(h_flex()
+      .gap(8)
+      .items_center()
+      .child(avatar(item.bot, 22))
+      .child(div().flex_1().min_w(0).truncate().text_size(13).font_semibold().text_color(colors.foreground).child(title))
+      .child(div().flex_none().text_size(11).text_color(colors.dim).child(ageOf(item.since))))
+    .when(Boolean(text), (element) => element.child(div().min_w(0).text_size(12).text_color(colors.muted).child(text ?? "")))
+    .when(Boolean(note), (element) => element.child(div().min_w(0).text_size(12).text_color(colors.blocked).child(note ?? "")))
+    .child(h_flex().flex_wrap().gap(6).children(actions.map(actionButton)));
+}
+
+function taskCard(item) {
+  const { task, bot } = item;
+  return card(item, { title: shortened(task.title, 120), note: shortened(noteFor(task, bot) ?? "", 200), actions: actionsFor(task, bot), open: () => openTask(task.id) });
+}
+
+function answerCard(item) {
+  const { answer, bot } = item;
+  return card(item, {
+    title: `${bot.name} didn't answer in ${answer.room}`,
+    text: shortened(plainPreview(answer.sender ? `${answer.sender}: ${answer.text}` : answer.text), 110),
+    note: bot.status === "offline" ? `${bot.name} is offline` : null,
+    actions: answerActions(answer, bot),
+    open: () => selectRoom(answer.room),
+  });
+}
+
+function heldTask(task) {
+  const colors = theme();
+  return h_flex()
+    .id(`held-${task.id}`)
+    .px(14)
+    .gap(10)
+    .items_center()
+    .child(div()
+      .id("title")
+      .flex_1()
+      .min_w(0)
+      .truncate()
+      .text_size(12)
+      .text_color(colors.muted)
+      .cursor_pointer()
+      .tooltip("Open the task")
+      .hover((style) => style.text_color(colors.foreground))
+      .on_click(() => openTask(task.id))
+      .child(task.title))
+    .child(actionButton({ id: "stop", label: "Stop", press: () => stopTask(task.id) }));
+}
+
+export class Inbox {
+  init(cx, questions) {
+    this.questions = questions;
+    this.waiting = new Waiting();
+    this.fields = {};
+    cx.timer.every(60000, (cx) => {
+      if (openView() === "inbox") cx.notify();
+    });
+  }
+
+  fieldFor(name) {
+    if (this.fields[name]) return this.fields[name];
+    const field = TextareaState.new({ placeholder: "Type another answer", rows: 1 });
+    field.set_auto_grow(1, 8);
+    field.on("submit", (event, cx) => {
+      if (!event.shift) this.write(name, submittedText(field), cx);
+    });
+    field.on("change", (_event, cx) => cx.notify());
+    this.fields[name] = field;
+    return field;
+  }
+
+  write(name, text, cx) {
+    const item = this.waiting.items().find((candidate) => candidate.kind === "question" && candidate.bot.name === name);
+    const option = item ? this.questions.freeOption(item.bot) : -1;
+    if (!text || option < 0) return;
+    const field = this.fields[name];
+    field.set_value("");
+    this.questions.answer(item.bot, option, text, cx, () => field.set_value(text));
+  }
+
+  questionItem({ bot, tasks }, cx) {
+    const question = this.questions.follow(bot, cx);
+    const open = () => selectBot(bot.name);
+    if (!question) return v_flex().gap(8).child(notice(`${bot.name} needs you`, solidButton(`open-${bot.name}`, "Open").on_click(open))).children(tasks.map(heldTask));
+    const free = question.options.some((option) => option.free);
+    return v_flex()
+      .gap(8)
+      .child(questionCard(bot, question, { label: "Open conversation", press: open }, (index, cx) => this.questions.answer(bot, index, null, cx)))
+      .when(free, (element) => element.child(this.answerField(bot)))
+      .children(tasks.map(heldTask));
+  }
+
+  answerField(bot) {
+    const field = this.fieldFor(bot.name);
+    const text = field.value().trim();
+    const enabled = this.questions.freeOption(bot) >= 0;
+    return div().id(`field-${bot.name}`).child(messageField(field, enabled, roundButton("send", "Send", enabled && Boolean(text), (cx) => this.write(bot.name, text, cx))));
+  }
+
+  item(item, cx) {
+    if (item.kind === "question") return this.questionItem(item, cx);
+    return item.kind === "task" ? taskCard(item) : answerCard(item);
+  }
+
+  empty() {
+    const colors = theme();
+    return v_flex()
+      .flex_1()
+      .items_center()
+      .justify_center()
+      .gap(14)
+      .child(svg("mods/bots/art/inbox.svg").size(40).text_color(colors.dim))
+      .child(div().text_size(13).text_color(colors.muted).child("Nothing waits for you"));
+  }
+
+  body(items, cx) {
+    if (this.waiting.loaded && !items.length) return this.empty();
+    return v_flex()
+      .id("inbox-items")
+      .flex_1()
+      .min_h(0)
+      .gap(14)
+      .pt(4)
+      .pb(18)
+      .overflow_y_scroll()
+      .children(items.map((item) => centered(this.item(item, cx))));
+  }
+
+  render(cx) {
+    const colors = theme();
+    this.waiting.follow(cx);
+    return v_flex()
+      .size_full()
+      .bg(colors.background)
+      .child(h_flex().h(52).px(18).flex_none().items_center().child(div().text_size(15).font_semibold().text_color(colors.foreground).child("Inbox")))
+      .when(Boolean(this.waiting.error), (element) => element.child(div().px(18).pb(8).flex_none().text_size(12).text_color(colors.blocked).child(this.waiting.error ?? "")))
+      .child(this.body(this.waiting.items(), cx));
+  }
+}

@@ -1,7 +1,7 @@
 import { div, svg } from "gpui-kit";
 import { Input, InputState, h_flex, v_flex } from "gpui-base";
 import { readdir } from "fs/promises";
-import { checking, exec, layouts, openOverlay, props, run, setShared, shared, spaces, theme, watchFolder, window } from "herdr";
+import { checking, exec, layouts, openOverlay, props, run, setShared, settings, shared, spaces, theme, watchFolder, window } from "herdr";
 import { avatar } from "./avatar.js";
 import { loadChoices } from "./choices.js";
 import { compareConversations, conversationKey, isUnread, togglePinned, updatedRead } from "./conversations.js";
@@ -11,6 +11,9 @@ import { readRooms, roomsVersion } from "./rooms.js";
 import { botsRoot, loadAgents, readBot, selectBot, selectRoom, selectedBot, selectedRoom, shortTime, statusLabels, writesSilently } from "./team.js";
 import { readTranscript, transcriptsChanged } from "./transcript.js";
 import { viewButtons } from "./views.js";
+import { Waiting } from "./waiting.js";
+
+const widthForLayoutName = 250;
 
 const stopWindowDrag = (_event, cx) => cx.stop_propagation();
 
@@ -56,6 +59,8 @@ export class BotsList {
     this.last = {};
     this.rooms = [];
     this.version = roomsVersion();
+    this.waiting = new Waiting();
+    this.width = widthForLayoutName;
     this.courier = new RoomCourier();
     this.courier.init(cx);
     this.error = null;
@@ -240,12 +245,18 @@ export class BotsList {
     const colors = theme();
     const query = this.search.value().trim().toLowerCase();
     this.followRooms(cx);
+    this.waiting.follow(cx);
     const bots = [...this.names.map((name) => this.bot(name)), ...this.rooms.map((room) => this.room(room))].sort(compareConversations);
     const read = this.readTimes(bots);
     const found = bots.filter((bot) => bot.name.toLowerCase().includes(query));
     const message = this.emptyMessage(found);
     if (spaces().some((space) => space.id === "bots" && !space.named)) run("space.rename", { id: "bots", name: "Bots" });
     return v_flex()
+      .id("list")
+      .on_size_change((size, cx) => {
+        this.width = size.width / (settings().zoom || 1);
+        cx.notify();
+      })
       .size_full()
       .bg(colors.chrome)
       .px(8)
@@ -292,11 +303,11 @@ export class BotsList {
         .flex_none()
         .items_center()
         .justify_between()
-        .children(viewButtons())
+        .children(viewButtons({ inbox: this.waiting.items().length }))
         .child(footerButton("switch-layout")
           .tooltip("Back to the main layout")
           .on_click(() => run("layout.switch", { name: mainLayout() }))
           .child(svg("mods/workspace-chrome/layers.svg").size(15).flex_none())
-          .child("Herdr")));
+          .when(this.width >= widthForLayoutName, (element) => element.child("Herdr"))));
   }
 }

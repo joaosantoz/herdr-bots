@@ -18,20 +18,20 @@ const columns = [
   { id: "done", label: "Done", empty: "Nothing done yet" },
 ];
 
-function ageOf(time) {
-  const minutes = Math.max(0, Math.floor((Date.now() - Date.parse(time)) / 60000));
+export function ageOf(time) {
+  const minutes = Math.max(0, Math.floor((Date.now() - new Date(time)) / 60000));
   if (minutes < 1) return "now";
   if (minutes < 60) return `${minutes}m`;
   if (minutes < 1440) return `${Math.floor(minutes / 60)}h`;
   return `${Math.floor(minutes / 1440)}d`;
 }
 
-function shortened(text, limit) {
+export function shortened(text, limit) {
   const start = beginningOf(text, limit);
   return start.length < text.trimEnd().length ? `${start}…` : start;
 }
 
-function noteFor(task, bot) {
+export function noteFor(task, bot) {
   if (task.state !== "doing") return null;
   if (task.run_state === "failed") return task.problem;
   if (task.run_state === "stopping") return "Stopping";
@@ -41,11 +41,11 @@ function noteFor(task, bot) {
   return bot.action ?? "Working";
 }
 
-function openTask(id) {
+export function openTask(id) {
   openOverlay({ mod: "bots", kind: "dialog", width: 460, height: 460, props: { part: "task", task: id, botsRoot: props()?.botsRoot } });
 }
 
-function actionsFor(task, bot) {
+export function actionsFor(task, bot) {
   const start = (label) => ({ id: "start", label, main: true, press: () => startTask(task.id, task.state) });
   const stop = { id: "stop", label: "Stop", press: () => stopTask(task.id) };
   const move = (label, to) => ({ id: `move-${to}`, label, press: () => moveTask(task.id, task.state, to) });
@@ -66,7 +66,7 @@ async function perform(action) {
   }
 }
 
-function actionButton(action) {
+export function actionButton(action) {
   const colors = theme();
   return div()
     .id(action.id)
