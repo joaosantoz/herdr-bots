@@ -16,7 +16,7 @@ const readFailedAnswers = () => query`
 export function gather(bots, tasks, answers) {
   const blocked = bots.filter((bot) => bot.status === "blocked");
   const isHeld = (task) => !["failed", "planned"].includes(task.run_state) && blocked.some((bot) => bot.name === task.bot);
-  const attention = tasks.filter((task) => columnOf(task, readBot(task.bot)) === "attention");
+  const attention = tasks.filter((task) => columnOf(task, readBot(task.bot)) === "attention" && task.trouble?.state !== "failed");
   return [
     ...blocked.map((bot) => ({ kind: "question", id: `question-${bot.name}`, bot, since: bot.since ?? 0, tasks: attention.filter((task) => task.bot === bot.name && isHeld(task)) })),
     ...attention.filter((task) => !isHeld(task)).map((task) => ({ kind: "task", id: `task-${task.id}`, bot: readBot(task.bot), since: Date.parse(task.since), task })),
