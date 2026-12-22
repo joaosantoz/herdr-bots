@@ -13,6 +13,7 @@ A layout and mod for the Herdr app that show terminal agents as a list of bots, 
 - Team: who reports to whom, with the live status of each bot
 - Board: tasks for the bots, moved by what the bots are really doing
 - Inbox: everything that waits for you, answered in one place
+- Alerts: a macOS notification when a bot needs you or finishes a task
 - Templates: make a new bot from one that already works
 - Usage: what each bot used today, in the last 7 days and in total, by agent and model
 - Unread marks, and pins to keep a conversation at the top
@@ -112,6 +113,16 @@ Click the inbox icon at the foot of the list. The number on it says how many thi
 - Tasks that need you keep their reason and actions. A task held by a question appears under that question.
 - Room answers that failed have **Try again**, until your next message in that room.
 - Nothing is approved for you.
+
+### Alerts
+
+A macOS notification appears when a bot needs a permission or an answer, a task needs you, a room answer fails or a task finishes. **Alerts on**, at the top of the Inbox, turns them off.
+
+- An alert says only which bot and what kind of thing, never the text of a message, command or file. Things that arrive together share one alert.
+- There is no alert for what is already on screen, for what was waiting when you opened this layout, or for a finished subtask.
+- Alerts need Herdr open in the `bots` layout. The window can be hidden, minimized or covered. In another layout, or with Herdr closed, there are none, and what started in the meantime is only in the Inbox or on the board.
+- macOS shows them as coming from **Script Editor**, because mods can't send notifications as Herdr. If none appear, allow Script Editor in **System Settings > Notifications** and in your Focus.
+- Pressing an alert doesn't open the bot. Open the Inbox in Herdr.
 
 ## Usage
 
