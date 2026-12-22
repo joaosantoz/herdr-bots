@@ -1,6 +1,7 @@
 import { div } from "gpui-kit";
 import { Input, InputState, Textarea, TextareaState, h_flex, v_flex } from "gpui-base";
 import { home, theme } from "herdr";
+import { openAgent } from "./agent.js";
 import { avatar, drawing } from "./avatar.js";
 import { descriptionRequest, descriptionTurn } from "./description.js";
 import { lookChoices, lookOf, surprisingLook, unchosenLook } from "./look.js";
@@ -10,6 +11,7 @@ import { requestStatus } from "./requests.js";
 import { roomsOf } from "./rooms.js";
 import { agentNames, selectRoom } from "./team.js";
 import { openDuplicate, openSaveTemplate } from "./template-dialog.js";
+import { accountLimits, limitWarning, reachedLimit, usageSection } from "./usage-view.js";
 
 const partTitles = { color: "Color", body: "Body", extra: "Accessory" };
 
@@ -51,6 +53,20 @@ function detail(label, content) {
 function sample(part, option, look) {
   if (part === "color") return div().size(24).rounded(12).bg(theme()[option.id]);
   return div().relative().size(40).child(drawing(look, "open", 40));
+}
+
+function agentDetail(bot) {
+  const colors = theme();
+  const warning = limitWarning(bot);
+  const agent = agentNames[bot.agent] ?? bot.agent;
+  if (!warning) return agent;
+  return h_flex()
+    .flex_wrap()
+    .gap(10)
+    .items_center()
+    .child(agent)
+    .child(div().min_w(0).text_color(colors.blocked).child([warning, reachedLimit(bot)?.text].filter(Boolean).join(" · ")))
+    .child(choiceButton("profile-change-agent", "Change agent", false, () => openAgent(bot)));
 }
 
 export class ProfileView {
@@ -166,7 +182,8 @@ export class ProfileView {
       .child(choiceButton("duplicate", "Duplicate", false, () => openDuplicate(bot.name)));
     return v_flex()
       .gap(10)
-      .child(detail("Agent", agentNames[bot.agent] ?? bot.agent))
+      .child(detail("Agent", agentDetail(bot)))
+      .child(detail("Limits", accountLimits(bot)))
       .child(detail("Folder", bot.folder.startsWith(`${home()}/`) ? bot.folder.replace(home(), "~") : bot.folder))
       .child(detail("Rooms", rooms.length ? buttons : "None"))
       .child(detail("Reuse", reuse));
@@ -213,6 +230,7 @@ export class ProfileView {
           .child(inputBox(Textarea.new(this.description)))
           .when(Boolean(describing), (element) => element.child(describing))))
         .child(centered(this.details(bot)))
+        .child(centered(usageSection(bot.name)))
         .child(centered(this.look(look, profile)).pb(8)))
       .when(Object.keys(draft).length > 0, (element) => element.child(this.unsavedNotice()));
   }

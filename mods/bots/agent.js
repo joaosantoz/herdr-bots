@@ -6,13 +6,17 @@ import { changeBot } from "./handoff.js";
 import { listModels } from "./models.js";
 import { choiceButton, solidButton } from "./pieces.js";
 import { agentNames, readBot } from "./team.js";
+import { limitWarning } from "./usage-view.js";
 
 const searchableModels = 12;
+
+export const openAgent = (bot) => openOverlay({ mod: "bots", kind: "dialog", width: 480, height: 520, props: { part: "agent", bot: bot.name, botsRoot: props()?.botsRoot } });
 
 export function agentButton(bot) {
   const colors = theme();
   const agent = agentNames[bot.agent] ?? bot.agent;
   const { label } = readChoice(bot.name, bot.agent);
+  const warning = limitWarning(bot);
   return div()
     .id("change-agent")
     .px(8)
@@ -22,11 +26,11 @@ export function agentButton(bot) {
     .rounded(7)
     .cursor_pointer()
     .text_size(12)
-    .text_color(colors.muted)
+    .text_color(warning ? colors.blocked : colors.muted)
     .tooltip("Change agent, model and thinking")
     .hover((style) => style.bg(colors.hover).text_color(colors.foreground))
-    .on_click(() => openOverlay({ mod: "bots", kind: "dialog", width: 480, height: 520, props: { part: "agent", bot: bot.name, botsRoot: props()?.botsRoot } }))
-    .child(label ? `${agent} · ${label}` : agent);
+    .on_click(() => openAgent(bot))
+    .child([agent, label, warning].filter(Boolean).join(" · "));
 }
 
 function effectOf(bot, agent) {

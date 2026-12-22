@@ -10,6 +10,7 @@ import { loadProfiles } from "./profiles.js";
 import { readRooms, roomsVersion } from "./rooms.js";
 import { botsRoot, loadAgents, readBot, selectBot, selectRoom, selectedBot, selectedRoom, shortTime, statusLabels, writesSilently } from "./team.js";
 import { readTranscript, transcriptsChanged } from "./transcript.js";
+import { UsageReader } from "./usage.js";
 import { viewButtons } from "./views.js";
 import { Waiting } from "./waiting.js";
 
@@ -63,6 +64,8 @@ export class BotsList {
     this.width = widthForLayoutName;
     this.courier = new RoomCourier();
     this.courier.init(cx);
+    this.usage = new UsageReader();
+    this.usage.init(cx);
     this.error = null;
     this.hovered = null;
     this.search = InputState.new({ placeholder: "Search" });
@@ -112,6 +115,7 @@ export class BotsList {
       return [name, items.filter((item) => item.kind !== "event").at(-1) ?? this.last[name]];
     }));
     this.last = Object.fromEntries(found);
+    this.usage.follow(this.names);
     await this.loadRooms(cx);
     const [first] = this.names.map((name) => this.bot(name)).sort(compareConversations);
     const known = selectedRoom() ? this.rooms.some((room) => room.name === selectedRoom()) : this.names.includes(selectedBot());
