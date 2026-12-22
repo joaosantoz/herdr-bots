@@ -3,7 +3,7 @@ import { exists } from "fs/promises";
 import { compactionEvent } from "./conversations.js";
 import { query } from "./database.js";
 import { devinDatabase, devinFolder, readDevin } from "./devin.js";
-import { droidEntry, droidFolder, droidProject, readDroidLines } from "./droid.js";
+import { droidEntries, droidFolder, droidProject, readDroidLines } from "./droid.js";
 import { markedTitle, readRuns, taskMarker } from "./tasks.js";
 import { agentNames, agentOf, botsRoot } from "./team.js";
 
@@ -162,7 +162,7 @@ async function readClaude(bot, lines) {
 
 export const parsers = {
   claude: (lines) => parseEntries(lines.map(parseLine).map(messageEntry)),
-  droid: (lines) => parseEntries(lines.map(droidEntry)),
+  droid: (lines) => parseEntries(droidEntries(lines)),
 };
 
 const readers = {

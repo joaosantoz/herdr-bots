@@ -27,8 +27,7 @@ function readableBlock(block) {
   return { ...block, content: block.model_content };
 }
 
-export function droidEntry(line) {
-  const entry = parsed(line);
+function readableEntry(entry) {
   if (entry?.type !== "message" || entry.message.visibility === "llm_only") return null;
   const content = entry.message.content.filter((block) => !block.text?.startsWith("<system-reminder>"));
   return {
@@ -41,12 +40,33 @@ export function droidEntry(line) {
   };
 }
 
-export async function readDroidLines(folder, limit) {
+const callsTools = (entry) => entry.message.content.some((block) => block.type === "tool_use");
+
+export function droidEntries(lines) {
+  let working = false;
+  let last = null;
+  return lines.map(parsed).map((line) => {
+    if (line?.type === "agent_turn_outcome" && last?.notice) last.problem = line.reason !== "completed";
+    if (line?.type === "agent_turn_outcome" || line?.type === "session_start") working = false;
+    const entry = readableEntry(line);
+    if (!entry) return null;
+    last = { ...entry, queued: working };
+    if (entry.type === "assistant") working = callsTools(entry);
+    if (entry.type === "user" && !entry.notice && entry.message.content.length) working = true;
+    return last;
+  });
+}
+
+export async function droidSessions(folder) {
   const project = droidProject(folder);
   if (!(await exists(project))) return [];
   const listing = await exec("ls", ["-t", project]);
-  const sessions = listing.stdout.split("\n").filter((name) => name.endsWith(".jsonl")).slice(0, mostSessions).reverse();
+  return listing.stdout.split("\n").filter((name) => name.endsWith(".jsonl")).slice(0, mostSessions).map((name) => `${project}/${name}`);
+}
+
+export async function readDroidLines(folder, limit) {
+  const sessions = (await droidSessions(folder)).reverse();
   if (!sessions.length) return [];
-  const output = await exec("sh", ["-c", 'limit=$1; shift; grep -ah \'"type":"message"\' "$@" | tail -n "$limit"', "sh", String(limit), ...sessions.map((name) => `${project}/${name}`)]);
+  const output = await exec("sh", ["-c", 'limit=$1; shift; grep -ah \'"type":"message"\' "$@" | tail -n "$limit"', "sh", String(limit), ...sessions]);
   return output.stdout.split("\n");
 }
