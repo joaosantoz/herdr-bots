@@ -103,15 +103,15 @@ function assistantItems(entry, results) {
   });
 }
 
-function receivedEvent(entry, sender, detail) {
-  return [{ kind: "event", id: entry.uuid, time: entry.timestamp, title: `Message from ${sender}`, changes: null, failed: false, detail, received: true }];
+function receivedEvent(entry, sender, detail, received = true) {
+  return [{ kind: "event", id: entry.uuid, time: entry.timestamp, title: `Message from ${sender}`, changes: null, failed: false, detail, received }];
 }
 
 function userItems(entry) {
   const text = plainText(entry.message.content).replace(pastedMarks, "").trim();
   if (entry.notice) return noticeEvent(entry, text);
   if (entry.isCompactSummary) return [compactionEvent(entry.uuid, entry.timestamp)];
-  if (entry.origin?.kind === "peer") return receivedEvent(entry, entry.origin.name ?? "another bot", entry.origin.body ?? text);
+  if (entry.origin?.kind === "peer") return receivedEvent(entry, entry.origin.name ?? "another bot", entry.origin.body ?? text, !entry.origin.handback);
   const terminalMessage = text.match(/^<hc from="([^"]*)"[^>]*>([\s\S]*?)(?:<\/hc>)?$/);
   if (terminalMessage) return receivedEvent(entry, terminalMessage[1], terminalMessage[2]);
   if (entry.isMeta || !text || /^<[a-z-]+>/.test(text)) return [];
