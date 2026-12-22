@@ -6,6 +6,9 @@ export const droidFolder = () => `${home()}/.factory/sessions`;
 export const droidProject = (folder) => `${droidFolder()}/${folder.replaceAll("/", "-")}`;
 
 const mostSessions = 5;
+const cleanEndings = ["completed", "spec_handoff"];
+const interruptions = { cancelled: "Interrupted before the end", process_exit: "Droid closed before the end" };
+const ownSessions = 'cd "$1" && ls -t | grep "[.]jsonl$" | while IFS= read -r name; do head -n 1 "$name" | grep -q \'"callingSessionId":"[^"]\' || printf "%s\\n" "$name"; done | head -n "$2"';
 const lineMarks = { added: "+", removed: "-" };
 
 function parsed(text) {
@@ -42,12 +45,19 @@ function readableEntry(entry) {
 
 const callsTools = (entry) => entry.message.content.some((block) => block.type === "tool_use");
 
+function brokenEnding({ reason, turnId }, last) {
+  const text = interruptions[reason] ?? `Droid stopped: ${String(reason).replaceAll("_", " ")}`;
+  return { type: "user", uuid: `${turnId}-end`, timestamp: last.timestamp, notice: true, problem: true, queued: false, message: { content: [{ type: "text", text }] } };
+}
+
 export function droidEntries(lines) {
   let working = false;
   let last = null;
   return lines.map(parsed).map((line) => {
-    if (line?.type === "agent_turn_outcome" && last?.notice) last.problem = line.reason !== "completed";
     if (line?.type === "agent_turn_outcome" || line?.type === "session_start") working = false;
+    const isBroken = line?.type === "agent_turn_outcome" && last && !cleanEndings.includes(line.reason);
+    if (isBroken && last.notice) last.problem = true;
+    if (isBroken && !last.notice) return brokenEnding(line, last);
     const entry = readableEntry(line);
     if (!entry) return null;
     last = { ...entry, queued: working };
@@ -60,8 +70,8 @@ export function droidEntries(lines) {
 export async function droidSessions(folder) {
   const project = droidProject(folder);
   if (!(await exists(project))) return [];
-  const listing = await exec("ls", ["-t", project]);
-  return listing.stdout.split("\n").filter((name) => name.endsWith(".jsonl")).slice(0, mostSessions).map((name) => `${project}/${name}`);
+  const listing = await exec("sh", ["-c", ownSessions, "sh", project, String(mostSessions)]);
+  return listing.stdout.split("\n").filter(Boolean).map((name) => `${project}/${name}`);
 }
 
 export async function readDroidLines(folder, limit) {
