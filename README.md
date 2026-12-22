@@ -77,7 +77,7 @@ Click the agent name at the top of a conversation. The lists come from the agent
 
 Press the name of a bot to open its profile, then **Save as template** or **Duplicate**.
 
-- A template keeps `AGENTS.md`, role, description, look, agent, model and thinking. It does not keep memory, conversation, rooms, tasks or manager.
+- A template keeps `AGENTS.md`, role, how other bots see it, look, agent, model and thinking. It does not keep memory, conversation, rooms, tasks or manager.
 - `AGENTS.md` is shown before saving, so you can remove personal details. The original bot does not change.
 - Templates appear in **New bot**. Choose one to use, rename or delete it.
 - Each template is a folder in `~/botz/.templates` with `AGENTS.md` and `template.json`. Copy the folder to use it on another computer.
