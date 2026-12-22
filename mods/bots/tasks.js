@@ -70,7 +70,13 @@ export async function changeTask(id, { title, details, bot }) {
   if (!changed) throw new Error("The bot has this task now. Stop it first");
 }
 
+const readNeededResult = (id) => query`
+  select 1 from subtasks join tasks on tasks.id = subtasks.task join delegations on delegations.id = delegation
+  where subtasks.task = ${String(id)} and tasks.state = 'done' and (delegations.state = 'working'
+    or exists (select 1 from delegation_runs join task_runs on task_runs.id = run where delegation = delegations.id and purpose = 'final' and task_runs.state = 'waiting'))`;
+
 export async function deleteTask(id) {
+  if ((await readNeededResult(id)).length) throw new Error("The delegated task still needs this result");
   const [deleted] = await query`
     begin immediate;
     delete from tasks where id = ${String(id)}
