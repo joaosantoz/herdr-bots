@@ -23,8 +23,11 @@ export class PlanDialog {
       const details = TextareaState.new({ placeholder: "Details (optional)", rows: 2 });
       details.set_auto_grow(2, 8);
       details.set_value(subtask.details);
-      [title, details].forEach((field) => field.on("change", (_event, cx) => this.edited(cx)));
-      return { id: index, bot: subtask.bot, skill: subtask.skill, title, details };
+      const condition = TextareaState.new({ placeholder: "How to check that it is finished (optional)", rows: 1 });
+      condition.set_auto_grow(1, 3);
+      condition.set_value(subtask.done_when ?? "");
+      [title, details, condition].forEach((field) => field.on("change", (_event, cx) => this.edited(cx)));
+      return { id: index, bot: subtask.bot, skill: subtask.skill, title, details, condition };
     });
     if (checking()) return;
     directReports(props().task.bot).forEach((name) => cx.spawn(async (cx) => {
@@ -40,7 +43,7 @@ export class PlanDialog {
   }
 
   values() {
-    return this.subtasks.map(({ bot, skill, title, details }) => ({ bot, skill, title: title.value().replace(/\s+/g, " ").trim(), details: details.value().trim() }));
+    return this.subtasks.map(({ bot, skill, title, details, condition }) => ({ bot, skill, title: title.value().replace(/\s+/g, " ").trim(), details: details.value().trim(), done_when: condition.value().trim() }));
   }
 
   finish(change, cx) {
@@ -109,6 +112,8 @@ export class PlanDialog {
         .child(div().flex_1().min_w(0).px(10).py(6).rounded(9).bg(colors.raised).child(Input.new(subtask.title).w_full()))
         .child(this.quietButton("remove-subtask", "Remove", (cx) => this.remove(subtask, cx))))
       .child(div().px(10).py(6).rounded(9).bg(colors.raised).child(Textarea.new(subtask.details).w_full()))
+      .child(div().text_size(12).text_color(colors.muted).child("Done when"))
+      .child(div().px(10).py(6).rounded(9).bg(colors.raised).child(Textarea.new(subtask.condition).w_full()))
       .child(h_flex().flex_wrap().gap(6).children(choices))
       .when(skills.length > 0 || Boolean(skill), (element) => element
         .child(div().text_size(12).text_color(colors.muted).child("Skill"))

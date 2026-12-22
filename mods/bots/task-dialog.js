@@ -23,9 +23,11 @@ export class TaskDialog {
     this.saving = false;
     this.title = InputState.new({ placeholder: "Task" });
     this.details = TextareaState.new({ placeholder: "Details (optional)", rows: 6 });
+    this.condition = TextareaState.new({ placeholder: "How to check that it is finished (optional)", rows: 1 });
+    this.condition.set_auto_grow(1, 3);
     this.comment = TextareaState.new({ placeholder: "Answer, or say what should change", rows: 1 });
     this.comment.set_auto_grow(1, 4);
-    [this.title, this.details, this.comment].forEach((field) => field.on("change", (_event, cx) => this.edited(cx)));
+    [this.title, this.details, this.condition, this.comment].forEach((field) => field.on("change", (_event, cx) => this.edited(cx)));
     this.title.on("submit", (_event, cx) => this.save(cx));
     this.comment.on("submit", (event, cx) => {
       if (!event.shift) this.sendBack(submittedText(this.comment), cx);
@@ -48,6 +50,7 @@ export class TaskDialog {
       this.editing = (task.state !== "done" && !task.unfinished_answer) || props()?.showRequest === true;
       this.title.set_value(task.title);
       this.details.set_value(task.details);
+      this.condition.set_value(task.done_when);
       if (!this.editing) this.comment.focus();
       this.loadSkills(cx);
     } catch (error) {
@@ -103,7 +106,7 @@ export class TaskDialog {
 
   save(cx) {
     if (!this.ready()) return;
-    const task = { title: this.title.value().replace(/\s+/g, " ").trim(), details: this.details.value().trim(), bot: this.bot, skill: this.skill };
+    const task = { title: this.title.value().replace(/\s+/g, " ").trim(), details: this.details.value().trim(), done_when: this.condition.value().trim(), bot: this.bot, skill: this.skill };
     this.finish(() => (this.id === null ? createTask(task) : changeTask(this.id, task)), cx);
   }
 
@@ -175,6 +178,11 @@ export class TaskDialog {
       .gap(14)
       .child(field().child(Input.new(this.title).w_full()))
       .child(field().child(Textarea.new(this.details).w_full()))
+      .child(v_flex()
+        .flex_none()
+        .gap(8)
+        .child(div().text_size(12).text_color(colors.muted).child("Done when"))
+        .child(field().child(Textarea.new(this.condition).w_full())))
       .child(div().id("task-bots").min_h(0).overflow_y_scroll().child(h_flex().flex_wrap().gap(8).children(choices)))
       .when(Boolean(this.skills), (element) => element.child(this.skillSection()))
       .child(h_flex()

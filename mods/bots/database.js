@@ -29,6 +29,8 @@ const schema = `
   create table if not exists subtasks (task integer primary key, delegation integer not null, position integer not null);
   create table if not exists task_skills (task integer primary key, skill text not null);
   create table if not exists delegation_item_skills (delegation integer not null, position integer not null, skill text not null, primary key (delegation, position));
+  create table if not exists task_conditions (task integer primary key, done_when text not null);
+  create table if not exists delegation_item_conditions (delegation integer not null, position integer not null, done_when text not null, primary key (delegation, position));
   create table if not exists usage_responses (agent text not null, id text not null, bot text not null, source text not null, model text not null, time text,
     input integer, written integer, cached integer, output integer, primary key (agent, id));
   create index if not exists usage_responses_of_bot on usage_responses (bot, agent, time);

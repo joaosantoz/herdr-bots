@@ -47,8 +47,8 @@ export async function readTasks() {
     (select count(*) from task_runs where task = tasks.id and state = 'failed' and sent_at is not null
       and id > coalesce((select max(id) from task_runs where task = tasks.id and state in ('answered', 'delegated')), 0)) as failed_attempts,
     delegations.id as delegation,
-    case when last.state = 'planned' and delegations.state = 'plan' then (select json_group_array(json_object('bot', bot, 'title', title, 'details', details, 'skill', skill))
-      from (select * from delegation_items left join delegation_item_skills using (delegation, position) where delegation = delegations.id order by position)) end as plan,
+    case when last.state = 'planned' and delegations.state = 'plan' then (select json_group_array(json_object('bot', bot, 'title', title, 'details', details, 'skill', skill, 'done_when', coalesce(done_when, '')))
+      from (select * from delegation_items left join delegation_item_skills using (delegation, position) left join delegation_item_conditions using (delegation, position) where delegation = delegations.id order by position)) end as plan,
     (select count(*) from subtasks join tasks as part on part.id = subtasks.task where delegation = delegations.id) as parts,
     (select count(*) from subtasks join tasks as part on part.id = subtasks.task where delegation = delegations.id and part.state = 'done') as parts_done,
     (select json_object('bot', part.bot, 'title', part.title, 'state', part_run.state, 'unfinished', case when part_run.reply is not null then part_run.problem end)
@@ -56,7 +56,8 @@ export async function readTasks() {
       where delegation = delegations.id and (part.state = 'todo' or (part.state = 'doing' and part_run.state = 'failed')) order by position limit 1) as trouble,
     (select parent.title from subtasks join delegations as origin on origin.id = delegation join tasks as parent on parent.id = origin.task
       where subtasks.task = tasks.id) as parent,
-    coalesce((select skill from task_skills where task = tasks.id), '') as skill
+    coalesce((select skill from task_skills where task = tasks.id), '') as skill,
+    coalesce((select done_when from task_conditions where task = tasks.id), '') as done_when
   from tasks left join task_runs as last on last.id = (select max(id) from task_runs where task = tasks.id)
     left join delegation_runs on run = last.id left join delegations on delegations.id = delegation_runs.delegation
   order by coalesce(last.ended_at, tasks.created_at) desc, tasks.id desc`;
@@ -68,27 +69,31 @@ export async function readTask(id) {
     select tasks.id, title, details, tasks.bot, tasks.state, last.state as run_state, last.problem,
       (select reply from kept_answers where task = tasks.id order by id desc limit 1) as reply,
       case when last.state = 'failed' then last.reply end as unfinished_answer,
-      coalesce((select skill from task_skills where task = tasks.id), '') as skill
+      coalesce((select skill from task_skills where task = tasks.id), '') as skill,
+      coalesce((select done_when from task_conditions where task = tasks.id), '') as done_when
     from tasks left join task_runs as last on last.id = (select max(id) from task_runs where task = tasks.id)
     where tasks.id = ${String(id)}`;
   if (!task) throw new Error("This task no longer exists");
   return task;
 }
 
-export async function createTask({ title, details, bot, skill = "" }) {
+export async function createTask({ title, details, bot, skill = "", done_when = "" }) {
   await query`
     begin immediate;
     insert into tasks (title, details, bot, state) values (${title}, ${details}, ${bot}, 'todo');
     insert into task_skills (task, skill) values (last_insert_rowid(), ${skill});
+    insert into task_conditions (task, done_when) select max(id), ${done_when} from tasks;
     commit;`;
   announce();
 }
 
-export async function changeTask(id, { title, details, bot, skill = "" }) {
+export async function changeTask(id, { title, details, bot, skill = "", done_when = "" }) {
   const [changed] = await query`
     begin immediate;
     update task_runs set bot = ${bot} where task = ${String(id)} and state = 'waiting';
     insert or replace into task_skills (task, skill) select id, ${skill} from tasks
+      where id = ${String(id)} and not exists (select 1 from task_runs where task = tasks.id and state in ('sending', 'sent', 'stopping', 'planned'));
+    insert or replace into task_conditions (task, done_when) select id, ${done_when} from tasks
       where id = ${String(id)} and not exists (select 1 from task_runs where task = tasks.id and state in ('sending', 'sent', 'stopping', 'planned'));
     update tasks set title = ${title}, details = ${details}, bot = ${bot}
       where id = ${String(id)} and not exists (select 1 from task_runs where task = tasks.id and state in ('sending', 'sent', 'stopping', 'planned')) returning id;
@@ -110,6 +115,7 @@ export async function deleteTask(id) {
       and not exists (select 1 from task_runs where task = tasks.id and state in ('sending', 'sent', 'stopping', 'planned')) returning id;
     delete from task_runs where task = ${String(id)} and not exists (select 1 from tasks where id = ${String(id)});
     delete from task_skills where task = ${String(id)} and not exists (select 1 from tasks where id = ${String(id)});
+    delete from task_conditions where task = ${String(id)} and not exists (select 1 from tasks where id = ${String(id)});
     commit;`;
   announce();
   if (!deleted) throw new Error("The bot has this task now. Stop it first");
@@ -181,7 +187,8 @@ export async function claimRun(run) {
     select title, details, current.comment, previous.bot as previous_bot, previous.reply as previous_reply,
       (select problem from task_runs where task = tasks.id and id < current.id and sent_at is not null
         and (state in ('answered', 'delegated') or problem is not null) order by id desc limit 1) as last_problem,
-      coalesce((select skill from task_skills where task = tasks.id), '') as skill
+      coalesce((select skill from task_skills where task = tasks.id), '') as skill,
+      coalesce((select done_when from task_conditions where task = tasks.id), '') as done_when
     from task_runs as current join tasks on tasks.id = current.task
     left join kept_answers as previous on previous.id = (select max(id) from kept_answers where task = current.task)
     where current.id = ${String(run.id)}`;

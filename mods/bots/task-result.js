@@ -14,7 +14,7 @@ export const resultInstruction = `(Your final answer must also have one line in 
 RESULT: done
 RESULT: needs you
 RESULT: not finished
-Write done only when all that this message asks is finished. A review or a test that finds problems is done. Write needs you when you can't go on without an answer, a decision or an access from the user, and say what you need. Write not finished in any other case, also when something still runs in the background, and say what is missing. The app reads this line and takes it out. A TEAM NOTE line can come before or after it.)`;
+Write done only when all that this message asks is finished and what it says under "Done when", if anything, is true. A review or a test that finds problems is done. Write needs you when you can't go on without an answer, a decision or an access from the user, and say what you need. Write not finished in any other case, also when something still runs in the background, and say what is missing. The app reads this line and takes it out. A TEAM NOTE line can come before or after it.)`;
 
 export function splitResult(answer) {
   const lines = answer.split(/\r?\n/);

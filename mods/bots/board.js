@@ -204,6 +204,7 @@ export class Board {
       .when(Boolean(task.parent), (element) => element.child(div().min_w(0).truncate().text_size(11).text_color(colors.dim).child(task.parent ?? "")))
       .child(div().min_w(0).text_size(13).font_semibold().text_color(colors.foreground).child(shortened(task.title, 120)))
       .when(Boolean(text), (element) => element.child(div().min_w(0).text_size(12).text_color(colors.muted).child(shortened(text, 110))))
+      .when(Boolean(task.done_when), (element) => element.child(div().min_w(0).text_size(11).text_color(colors.muted).child(shortened(`Done when: ${task.done_when}`, 110))))
       .children((task.plan ?? []).map(plannedPart))
       .when(Boolean(task.skill), (element) => element.child(div().min_w(0).truncate().text_size(11).text_color(colors.muted).child(`Skill: ${task.skill}`)))
       .child(this.botLine(task, bot))

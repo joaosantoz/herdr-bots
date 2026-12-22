@@ -55,6 +55,9 @@ export async function receivePlan(run, answer) {
     insert or replace into delegation_items (delegation, position, bot, title, details)
       select ${String(run.delegation)}, key, value ->> 'bot', value ->> 'title', value ->> 'details' from json_each(${JSON.stringify(subtasks)})
       where exists (select 1 from task_runs where id = ${String(run.id)} and state in ('sending', 'sent'));
+    insert or replace into delegation_item_conditions (delegation, position, done_when)
+      select ${String(run.delegation)}, key, value ->> 'done_when' from json_each(${JSON.stringify(subtasks)})
+      where exists (select 1 from task_runs where id = ${String(run.id)} and state in ('sending', 'sent'));
     update task_runs set state = 'planned', reply = ${answer}, ended_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
       where id = ${String(run.id)} and state in ('sending', 'sent');
     commit;`;
@@ -72,6 +75,9 @@ export async function savePlan(task, subtasks) {
     delete from delegation_item_skills where delegation in (select id from open_plan);
     insert into delegation_item_skills (delegation, position, skill)
       select open_plan.id, key, value ->> 'skill' from open_plan, json_each(${JSON.stringify(subtasks)}) where value ->> 'skill' is not null;
+    delete from delegation_item_conditions where delegation in (select id from open_plan);
+    insert into delegation_item_conditions (delegation, position, done_when)
+      select open_plan.id, key, value ->> 'done_when' from open_plan, json_each(${JSON.stringify(subtasks)}) where value ->> 'done_when' is not null;
     select id from open_plan;
     commit;`;
   announce();
@@ -96,12 +102,14 @@ export async function approvePlan(task, planned) {
     begin immediate;
     create temp table approved_items as
       select delegations.id as delegation, key as position, (select seq from sqlite_sequence where name = 'tasks') + 1 + key as task,
-        value ->> 'bot' as bot, value ->> 'title' as title, value ->> 'details' as details, value ->> 'skill' as skill
+        value ->> 'bot' as bot, value ->> 'title' as title, value ->> 'details' as details, value ->> 'skill' as skill,
+        coalesce(value ->> 'done_when', '') as done_when
       from delegations, json_each(${JSON.stringify(subtasks)})
       where delegations.id = ${String(task.delegation)} and delegations.state = 'plan'
         and exists (select 1 from delegation_runs join task_runs on task_runs.id = run where delegation = delegations.id and task_runs.state = 'planned');
     insert into tasks (id, title, details, bot, state) select task, title, details, bot, 'doing' from approved_items order by position;
     insert into task_skills (task, skill) select task, skill from approved_items;
+    insert into task_conditions (task, done_when) select task, done_when from approved_items;
     insert into subtasks (task, delegation, position) select task, delegation, position from approved_items;
     insert into task_runs (task, bot, state, comment) select task, bot, 'waiting', '' from approved_items order by position;
     update delegations set state = 'working' where id in (select delegation from approved_items) returning id;
@@ -131,6 +139,7 @@ export async function settleDelegations() {
     delete from delegations where task not in (select id from tasks);
     delete from delegation_items where delegation not in (select id from delegations);
     delete from delegation_item_skills where delegation not in (select id from delegations);
+    delete from delegation_item_conditions where delegation not in (select id from delegations);
     delete from delegation_runs where run not in (select id from task_runs);
     delete from subtasks where task not in (select id from tasks) or delegation not in (select id from delegations);
     insert into task_runs (task, bot, state, comment)

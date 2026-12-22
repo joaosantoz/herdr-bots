@@ -19,6 +19,7 @@ export function promptFor(run, request, instructions = ownInstructions(run), not
     `[task #${run.id}] ${request.title}`,
     request.skill && skillRequest(request.skill),
     request.details,
+    request.done_when && `Done when:\n${request.done_when}`,
     request.previous_reply && `Earlier result, from ${request.previous_bot}:\n${request.previous_reply.slice(0, longestReply).toWellFormed()}`,
     request.last_problem && `The last attempt did not end as done. The user's board says: ${request.last_problem}\nLook at what was already done and continue from there instead of starting again.`,
     request.comment && `The user sent this task back with a comment:\n${request.comment}`,
