@@ -7,6 +7,7 @@ import { arrange, canReportTo, cardAt, cardSize, reportsOf } from "./hierarchy.j
 import { currentManagers, openManager, saveManager, teamNames } from "./manager.js";
 import { readProfile } from "./profiles.js";
 import { readBot, selectBot, statusLabels } from "./team.js";
+import { todayText } from "./usage-view.js";
 
 const shortestDrag = 6;
 
@@ -155,6 +156,7 @@ export class TeamView {
     const bot = readBot(name);
     const { role } = readProfile(name);
     const reports = reportsOf(managers, name);
+    const usage = todayText(name);
     return this.frame(card)
       .cursor_pointer()
       .hover((style) => style.bg(colors.hover))
@@ -174,7 +176,8 @@ export class TeamView {
           .gap(6)
           .items_center()
           .child(div().size(6).flex_none().rounded(3).bg(colors[statusColors[bot.status]] ?? colors.dim))
-          .child(div().flex_1().min_w(0).truncate().text_size(11).text_color(colors.dim).child(statusText(bot)))))
+          .child(div().flex_1().min_w(0).truncate().text_size(11).text_color(colors.dim).child(statusText(bot))))
+        .when(Boolean(usage), (element) => element.child(div().truncate().text_size(11).text_color(colors.dim).child(usage ?? ""))))
       .when(this.hovered === name && !this.drag?.point, (element) => element.child(v_flex()
         .flex_none()
         .gap(2)

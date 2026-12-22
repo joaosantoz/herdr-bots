@@ -1,4 +1,4 @@
-export const cardSize = { width: 220, height: 72 };
+export const cardSize = { width: 220, height: 88 };
 
 const margin = 24;
 const levelGap = 44;
