@@ -53,7 +53,7 @@ function footerButton(id) {
 }
 
 export function openCreate(names) {
-  openOverlay({ mod: "bots", kind: "dialog", width: 400, height: 330, props: { part: "create", names, botsRoot: props()?.botsRoot } });
+  openOverlay({ mod: "bots", kind: "dialog", width: 400, height: 390, props: { part: "create", names, botsRoot: props()?.botsRoot } });
 }
 
 export class BotsList {

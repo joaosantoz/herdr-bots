@@ -1,5 +1,5 @@
 import { div } from "gpui-kit";
-import { Input, InputState, h_flex, v_flex } from "gpui-base";
+import { Input, InputState, Textarea, TextareaState, h_flex, v_flex } from "gpui-base";
 import { closeOverlay, exec, knownAgents, openOverlay, props, theme, writeTextFile } from "herdr";
 import { saveChoice } from "./choices.js";
 import { recruiterName } from "./hiring.js";
@@ -15,8 +15,10 @@ export const folderName = (text) => text.normalize("NFD").replace(/[\u0300-\u036
 export const fewestMembers = 2;
 export const mostMembers = 10;
 
-export const instructionsFor = (name) => `# ${name}
+export const instructionsFor = (name, job = "") => `# ${name}
 
+You are ${name}, one of the user's bots. When someone asks who you are or what you do, answer as ${name}. Name the program or the model that runs you only when asked about it.
+${job && `\n## Job\n\n${job}\n\n## Memory\n`}
 Your memory is the file ./MEMORY.md, in the same folder as this one. Read it at the start of every conversation.
 
 When you learn something that will still matter in another conversation, such as a preference, a fact about the work or a decision, save it in that file right away:
@@ -28,16 +30,18 @@ When you learn something that will still matter in another conversation, such as
 `;
 
 export function openRoomWith(names, manager, reports) {
-  openOverlay({ mod: "bots", kind: "dialog", width: 400, height: 330, props: { part: "create", names, room: folderName(`${manager}-team`), members: [manager, ...reports], botsRoot: props()?.botsRoot } });
+  openOverlay({ mod: "bots", kind: "dialog", width: 400, height: 390, props: { part: "create", names, room: folderName(`${manager}-team`), members: [manager, ...reports], botsRoot: props()?.botsRoot } });
 }
 
-export function form(input, choices, error, hint, ready, label, create) {
+const inputBox = (element) => div().flex_none().px(12).py(8).rounded(9).bg(theme().raised).text_size(14).text_color(theme().foreground).child(element.w_full());
+
+export function form(fields, choices, error, hint, ready, label, create) {
   const colors = theme();
   return v_flex()
     .flex_1()
     .min_h(0)
     .gap(14)
-    .child(div().flex_none().px(12).py(8).rounded(9).bg(colors.raised).text_size(14).text_color(colors.foreground).child(Input.new(input).w_full()))
+    .children(fields.map(inputBox))
     .child(div().id("choices").flex_1().min_h(0).overflow_y_scroll().child(h_flex().flex_wrap().gap(8).children(choices)))
     .child(h_flex()
       .flex_none()
@@ -92,6 +96,8 @@ class CreateBot {
     });
     this.name.on("submit", (_event, cx) => this.create(cx));
     this.name.focus();
+    this.job = TextareaState.new({ placeholder: "What does it do? (optional)", rows: 2 });
+    this.job.set_auto_grow(2, 4);
     cx.spawn(async (cx) => {
       try {
         this.agents = (await knownAgents()).filter((agent) => agent.installed && agentNames[agent.key]);
@@ -148,8 +154,10 @@ class CreateBot {
     if (!name || !this.agent || this.creating) return;
     this.creating = true;
     const overlay = props().overlay;
+    const job = this.job.value().trim();
+    const profile = job ? { description: job } : undefined;
     cx.spawn(async (cx) => {
-      this.error = await createBot(name, { agent: this.agent });
+      this.error = await createBot(name, { agent: this.agent, instructions: instructionsFor(name, job), profile });
       this.creating = false;
       cx.notify();
       if (!this.error) closeOverlay(overlay);
@@ -160,12 +168,12 @@ class CreateBot {
     const typed = this.name.value().trim();
     const name = folderName(typed);
     const ready = Boolean(name && this.agent && !this.creating);
-    const hint = name && name !== typed ? `It will be named ${name}` : "Then explain the job in the conversation.";
+    const hint = name && name !== typed ? `It will be named ${name}` : "You can change it later in its AGENTS.md.";
     const choices = this.agents.map((agent) => choiceButton(`agent-${agent.key}`, agent.name, agent.key === this.agent, (cx) => {
       this.agent = agent.key;
       cx.notify();
     }));
-    return form(this.name, [...(choices.length > 1 ? choices : []), ...this.templateChoices(), ...this.suggestion()], this.error, hint, ready, "Create", (cx) => this.create(cx));
+    return form([Input.new(this.name), Textarea.new(this.job)], [...(choices.length > 1 ? choices : []), ...this.templateChoices(), ...this.suggestion()], this.error, hint, ready, "Create", (cx) => this.create(cx));
   }
 }
 
@@ -211,7 +219,7 @@ class CreateRoom {
 
   render() {
     const choices = (props().names ?? []).map((name) => choiceButton(`member-${name}`, name, this.members.includes(name), (cx) => this.toggle(name, cx)));
-    return form(this.name, choices, this.error, `Choose ${fewestMembers} to ${mostMembers} bots`, this.ready(), "Create", (cx) => this.create(cx));
+    return form([Input.new(this.name)], choices, this.error, `Choose ${fewestMembers} to ${mostMembers} bots`, this.ready(), "Create", (cx) => this.create(cx));
   }
 }
 

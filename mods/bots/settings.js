@@ -1,5 +1,5 @@
 import { div, svg } from "gpui-kit";
-import { InputState, h_flex, v_flex } from "gpui-base";
+import { Input, InputState, h_flex, v_flex } from "gpui-base";
 import { readdir } from "fs/promises";
 import { closeOverlay, openOverlay, props, theme } from "herdr";
 import { fewestMembers, folderName, form, mostMembers } from "./create.js";
@@ -129,6 +129,6 @@ export class RoomSettings {
         .justify_between()
         .child(div().text_size(15).font_semibold().text_color(theme().foreground).child("Room settings"))
         .child(this.removeButton()))
-      .child(form(this.name, choices, this.error, hint, this.ready(), "Save", (cx) => this.save(cx)));
+      .child(form([Input.new(this.name)], choices, this.error, hint, this.ready(), "Save", (cx) => this.save(cx)));
   }
 }

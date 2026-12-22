@@ -28,7 +28,7 @@ Ask a bot that writes code which repositories it works on, and check that each f
 
 Show the complete AGENTS.md and wait for approval. Then create the folder ../<name>/ with:
 
-- AGENTS.md: the heading, the same text about memory that opens this file, the job, the limits and the voice.
+- AGENTS.md: the heading, the line that says who the bot is and the text about memory, both as in this file, then the job, the limits and the voice.
 - MEMORY.md: empty.
 - CLAUDE.md: two lines, @AGENTS.md and @MEMORY.md.
 

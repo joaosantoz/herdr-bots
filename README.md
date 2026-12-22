@@ -34,6 +34,14 @@ herdr-app do layout.switch --name bots
 
 The script copies only the `bots` layout and mod, and adds missing agents to `programs.json`. The previous version of that file is kept as `programs.json.before`. Other layouts and mods are not changed.
 
+## New bot
+
+Click **+** and give it a name.
+
+- **What does it do?** is optional. The app writes it as the job in the bot's `AGENTS.md`, and as **How other bots see it** in its profile.
+- Every new bot is told its own name, so it doesn't introduce itself as the agent that runs it. Bots that already exist don't change: add that line to their `AGENTS.md` if you want it.
+- To change the job later, edit `AGENTS.md`. The profile is separate, and the bot itself doesn't receive it.
+
 ## Rooms
 
 Click **+**, then **New room**.
