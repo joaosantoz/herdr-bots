@@ -1,6 +1,9 @@
 import { BotsChat } from "./chat.js";
 import { RoomChat } from "./room.js";
 import { selectedRoom } from "./team.js";
+import { openView } from "./views.js";
+
+const screens = {};
 
 export class Conversation {
   init(cx) {
@@ -8,9 +11,16 @@ export class Conversation {
     this.room = new RoomChat();
     this.chat.init(cx);
     this.room.init(cx);
+    this.screens = Object.fromEntries(Object.entries(screens).map(([id, Screen]) => [id, new Screen()]));
+    Object.values(this.screens).forEach((screen) => screen.init(cx));
   }
 
   render(cx) {
+    const screen = this.screens[openView()];
+    if (screen) {
+      this.chat.deliverWaiting(cx);
+      return screen.render(cx);
+    }
     if (!selectedRoom()) return this.chat.render(cx);
     this.chat.deliverWaiting(cx);
     return this.room.render(cx);

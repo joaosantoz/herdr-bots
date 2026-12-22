@@ -1,8 +1,10 @@
 import { div, svg } from "gpui-kit";
 import { ScrollHandle, TextareaState, h_flex, v_flex } from "gpui-base";
 import { hc, notify, run, settings, theme } from "herdr";
+import { agentButton } from "./agent.js";
 import { withActions } from "./actions.js";
 import { avatar } from "./avatar.js";
+import { awaitsHandoff } from "./handoff.js";
 import { MemoryView } from "./memory.js";
 import { bubble, centered, markdown, messageField, notice, roundButton, solidButton, submittedText, timed } from "./pieces.js";
 import { answerQuestion, waitForQuestion } from "./question.js";
@@ -189,7 +191,7 @@ export class BotsChat {
     Object.keys(this.outgoing).forEach((name) => {
       const bot = readBot(name);
       const message = this.outgoing[name].find((candidate) => candidate.state !== "sent");
-      if (message?.state !== "waiting" || bot.status === "starting" || !this.canWrite(bot)) return;
+      if (message?.state !== "waiting" || bot.status === "starting" || awaitsHandoff(name) || !this.canWrite(bot)) return;
       message.state = "sending";
       message.sentAt = Date.now();
       cx.spawn((cx) => this.deliver(bot, message, cx));
@@ -444,7 +446,7 @@ export class BotsChat {
         .text_size(13)
         .text_color(colors.foreground)
         .child(text))
-      .child(v_flex().gap(6).children(options.map((option, index) => option.free ? null : this.optionButton(bot, option, index)).filter(Boolean)))
+      .child(v_flex().gap(6).children(options.map((option, index) => option.free || option.hidden ? null : this.optionButton(bot, option, index)).filter(Boolean)))
       .when(options.some((option) => option.free), (element) => element.child(div().text_size(12).text_color(colors.muted).child("Or type another answer below.")));
   }
 
@@ -479,7 +481,13 @@ export class BotsChat {
       .flex_none()
       .items_center()
       .justify_between()
-      .child(div().flex_1().min_w(0).truncate().text_size(15).font_semibold().text_color(colors.foreground).child(bot.name))
+      .child(h_flex()
+        .flex_1()
+        .min_w(0)
+        .gap(4)
+        .items_center()
+        .child(div().min_w(0).truncate().text_size(15).font_semibold().text_color(colors.foreground).child(bot.name))
+        .child(agentButton(bot)))
       .child(h_flex().flex_none().gap(4)
         .child(this.headerButton("toggle-memory", this.showMemory ? "Back to the conversation" : "Memory", "file-text", this.showMemory ? colors.foreground : colors.muted, (cx) => {
           this.showMemory = !this.showMemory;

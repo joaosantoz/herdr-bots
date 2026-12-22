@@ -28,16 +28,19 @@ function plainRows(lines, cursor) {
   return rows;
 }
 
+const optionLabel = (text) => text.replace(/\s+←[^→]*→\s+/, " · ").replace(/\s{2,}/g, " · ");
+
 function readOption(lines, row, nextRow) {
   const text = withoutCursor(lines[row]).trim().replace(/^\d+\. /, "");
   const checkbox = text.match(/^\[([^\]])\] /);
-  const label = checkbox ? text.slice(checkbox[0].length) : text;
+  const label = optionLabel(checkbox ? text.slice(checkbox[0].length) : text);
   const description = lines.slice(row + 1, nextRow).filter((line) => indentation(line) > indentation(lines[row])).map((line) => line.trim()).join(" ");
   return {
     label,
     description,
     checked: checkbox ? checkbox[1] !== " " : null,
     free: label.startsWith("Type something"),
+    hidden: label === "Bypass mode",
     current: cursorMark.test(lines[row]),
   };
 }
@@ -63,7 +66,33 @@ export function parseQuestion(screen) {
   return { text, options, signature: JSON.stringify([text, options.map(({ label, checked }) => [label, checked])]) };
 }
 
+const observeScreen = 'hc attach --observe "$1" & observer=$!; sleep 0.4; kill $observer';
+const styles = /\x1b\[[\d;]*m/g;
+const selectedOption = /^(?:\x1b\[[\d;]*m|\s)*│(?:\x1b\[[\d;]*m)*\x1b\[1m/;
+
+export function parseBoxedQuestion(output) {
+  const rows = output.slice(output.lastIndexOf("\x1b[2J") + 4).split("\r\n");
+  const lines = rows.map((row) => row.replace(styles, "").trimEnd());
+  const footer = lines.findLastIndex((line) => /navigate\s+Enter select/.test(line));
+  const bottom = lines.findLastIndex((line, index) => index < footer && /^\s*╰/.test(line));
+  const top = lines.findLastIndex((line, index) => index < bottom && /^\s*╭/.test(line));
+  if (top < 0) return null;
+  const start = lines.findLastIndex((line, index) => index < top && !line.trim()) + 1;
+  const text = lines.slice(start, top).map((line) => line.trim()).join("\n");
+  const options = rows.slice(top + 1, bottom).map((row, index) => ({
+    label: lines[top + 1 + index].replace(/^\s*│|│$/g, "").trim(),
+    description: "",
+    checked: null,
+    free: false,
+    hidden: false,
+    current: selectedOption.test(row),
+  }));
+  if (options.filter((option) => option.current).length !== 1) return null;
+  return { text, options, signature: JSON.stringify([text, options.map((option) => option.label)]) };
+}
+
 async function readQuestion(bot) {
+  if (bot.agent === "droid") return parseBoxedQuestion((await exec("sh", ["-c", observeScreen, "sh", bot.address])).stdout);
   const result = await hc(["read", "--json", "--lines", "0", "--", bot.address]);
   if (result.code !== 0) throw new Error(result.stderr.trim());
   return parseQuestion(JSON.parse(result.stdout).text);

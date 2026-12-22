@@ -1,13 +1,16 @@
 import { readTextFile, exec, home, terminals, watchFolder } from "herdr";
 import { exists } from "fs/promises";
+import { query } from "./database.js";
 import { devinDatabase, devinFolder, readDevin } from "./devin.js";
-import { agentOf, botsRoot } from "./team.js";
+import { droidEntry, droidFolder, droidProject, readDroidLines } from "./droid.js";
+import { agentNames, agentOf, botsRoot } from "./team.js";
 
 const projectsFolder = () => `${home()}/.claude/projects`;
 const projectFolder = (folder) => `${projectsFolder()}/${folder.replace(/[^a-zA-Z0-9]/g, "-")}`;
 const readMessages = 'grep -aE \'"type":"(user|assistant|queued_command)"\' "$1" | tail -n "$2"';
 const pastedMarks = /^<\/?pasted_content id="[^"]*">\n?/gm;
 const roomMarker = /^\[room (\S+) #\d+\]/;
+const handoffMarker = /^\[handoff (.+) to (.+)\]/;
 const fileName = (path) => String(path ?? "").split("/").pop();
 const quietTools = ["ToolSearch", "ListAgents", "TodoWrite", "TaskCreate", "TaskUpdate"];
 
@@ -17,6 +20,11 @@ const toolTitles = {
   MultiEdit: (input) => `Edited ${fileName(input.file_path)}`,
   Write: (input) => `Wrote ${fileName(input.file_path)}`,
   Bash: (input) => input.description ?? "Ran a command",
+  Create: (input) => `Wrote ${fileName(input.file_path)}`,
+  ApplyPatch: () => "Edited files",
+  Execute: (input) => input.summary ?? "Ran a command",
+  LS: () => "Listed files",
+  FetchUrl: (input) => `Opened ${input.url}`,
   Grep: () => "Searched in files",
   Glob: () => "Searched for files",
   WebSearch: (input) => `Searched the web for “${input.query}”`,
@@ -92,6 +100,7 @@ function receivedEvent(entry, sender, detail) {
 
 function userItems(entry) {
   const text = plainText(entry.message.content).replace(pastedMarks, "").trim();
+  if (entry.notice) return [{ kind: "event", id: entry.uuid, time: entry.timestamp, title: text.split("\n", 1)[0], changes: null, failed: false, detail: text }];
   if (entry.origin?.kind === "peer") return receivedEvent(entry, entry.origin.name ?? "another bot", entry.origin.body ?? text);
   const terminalMessage = text.match(/^<hc from="([^"]*)"[^>]*>([\s\S]*?)(?:<\/hc>)?$/);
   if (terminalMessage) return receivedEvent(entry, terminalMessage[1], terminalMessage[2]);
@@ -107,8 +116,8 @@ function toolResults(entries) {
   return new Map(blocks.map(({ block, result }) => [block.tool_use_id, { result, failed: block.is_error === true, text: plainText(block.content) }]));
 }
 
-export function parseTranscript(text) {
-  const entries = text.split("\n").map(parseLine).map(messageEntry).filter((entry) => entry?.message && !entry.isSidechain);
+export function parseEntries(found) {
+  const entries = found.filter((entry) => entry?.message && !entry.isSidechain);
   const results = toolResults(entries);
   return entries.flatMap((entry) => {
     if (entry.type === "assistant") return assistantItems(entry, results);
@@ -133,12 +142,52 @@ async function newestTranscript(bot) {
   return newest ? `${folder}/${newest}` : null;
 }
 
-export async function readTurns(bot, lines) {
-  if ((await agentOf(bot.name)) === "devin") return readDevin(bot.folder, lines);
+async function readClaude(bot, lines) {
   const path = (await liveTranscript(bot)) ?? (await newestTranscript(bot));
   if (!path) return [];
   const output = await exec("sh", ["-c", readMessages, "sh", path, String(lines)]);
-  return parseTranscript(output.stdout);
+  return parseEntries(output.stdout.split("\n").map(parseLine).map(messageEntry));
+}
+
+const readers = {
+  claude: readClaude,
+  devin: (bot, lines) => readDevin(bot.folder, lines),
+  droid: async (bot, lines) => parseEntries((await readDroidLines(bot.folder, lines)).map(droidEntry)),
+};
+
+export const readAgent = async (agent, bot, lines) => (await readers[agent]?.(bot, lines)) ?? [];
+
+export const readTurns = async (bot, lines) => readAgent(await agentOf(bot.name), bot, lines);
+
+async function readPeriods(name) {
+  const [{ agent, switches }] = await query`
+    select coalesce((select agent from bots where name = ${name}), 'claude') as agent,
+      (select json_group_array(json_object('id', id, 'previous', previous, 'agent', agent, 'time', created_at))
+        from (select * from bot_switches where bot = ${name} order by id)) as switches`;
+  const changes = JSON.parse(switches);
+  return [...changes, { previous: agent, time: "9999" }].map((change, index, all) => ({ agent: change.previous, start: all[index - 1]?.time ?? "", end: change.time, change: all[index - 1] }));
+}
+
+function handoffEvent(turn) {
+  const [message] = turn;
+  const [, previous, next] = message.text.match(handoffMarker);
+  return { kind: "event", id: message.id, time: message.time, title: `Switched from ${previous} to ${next}`, changes: null, failed: false, detail: message.text, switched: true };
+}
+
+function foldedTurn(turn) {
+  if (turn[0].kind === "mine" && roomMarker.test(turn[0].text)) return [roomEvent(turn)];
+  if (turn[0].kind === "mine" && handoffMarker.test(turn[0].text)) return [handoffEvent(turn)];
+  return turn;
+}
+
+function switchEvent({ id, previous, agent, time }) {
+  return { kind: "event", id: `switch-${id}`, time, title: `Switched from ${agentNames[previous] ?? previous} to ${agentNames[agent] ?? agent}`, changes: null, failed: false, detail: "", switched: true };
+}
+
+function periodItems({ start, end, change }, items) {
+  const found = foldedTurns(items.filter((item) => item.time >= start && item.time < end));
+  if (!change || found.some((item) => item.switched)) return found;
+  return [switchEvent(change), ...found];
 }
 
 function roomEvent(turn) {
@@ -148,24 +197,31 @@ function roomEvent(turn) {
   return { kind: "event", id: message.id, time: message.time, title: `${reply ? "Answered in" : "Message from"} the room ${room}`, changes: null, failed: false, detail: reply?.text ?? message.text };
 }
 
-export async function readTranscript(bot, lines) {
-  const turns = (await readTurns(bot, lines)).reduce((found, item) => {
+function foldedTurns(items) {
+  const turns = items.reduce((found, item) => {
     if (item.kind === "mine" || !found.length) return [...found, [item]];
     found.at(-1).push(item);
     return found;
   }, []);
-  return turns.flatMap((turn) => (turn[0].kind === "mine" && roomMarker.test(turn[0].text) ? [roomEvent(turn)] : turn));
+  return turns.flatMap(foldedTurn);
+}
+
+export async function readTranscript(bot, lines) {
+  const periods = await readPeriods(bot.name);
+  const agents = [...new Set(periods.map((period) => period.agent))];
+  const items = Object.fromEntries(await Promise.all(agents.map(async (agent) => [agent, await readAgent(agent, bot, lines)])));
+  return periods.flatMap((period) => periodItems(period, items[period.agent]));
 }
 
 async function existingFolders() {
-  const folders = [projectsFolder(), devinFolder()];
+  const folders = [projectsFolder(), devinFolder(), droidFolder()];
   const found = await Promise.all(folders.map(exists));
   return [botsRoot(), ...folders.filter((_folder, index) => found[index])];
 }
 
 export async function transcriptsChanged(folders) {
-  const watched = [...folders.map(projectFolder), devinDatabase()];
-  const relevant = (path) => watched.some((prefix) => path.startsWith(prefix)) || [projectsFolder(), devinFolder()].includes(path);
+  const watched = [...folders.map(projectFolder), ...folders.map(droidProject), devinDatabase()];
+  const relevant = (path) => watched.some((prefix) => path.startsWith(prefix)) || [projectsFolder(), devinFolder(), droidFolder()].includes(path);
   for (;;) {
     const watches = (await existingFolders()).map((folder) => watchFolder(folder));
     const changed = await Promise.race(watches);

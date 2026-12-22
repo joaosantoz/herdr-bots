@@ -4,7 +4,7 @@ import { closeOverlay, exec, knownAgents, props, theme, writeTextFile } from "he
 import { query } from "./database.js";
 import { choiceButton } from "./pieces.js";
 import { createRoom } from "./rooms.js";
-import { botsRoot, readBot, selectBot, selectRoom, startBot } from "./team.js";
+import { botsRoot, readBot, saveAgent, selectBot, selectRoom, startBot } from "./team.js";
 
 export const folderName = (text) => text.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim().replace(/[^a-z0-9_-]+/g, "-").replace(/^[-_]+|-+$/g, "").slice(0, 32);
 
@@ -95,7 +95,7 @@ class CreateBot {
       await writeTextFile(`${folder}/AGENTS.md`, instructionsFor(name), null);
       await writeTextFile(`${folder}/CLAUDE.md`, "@AGENTS.md\n@MEMORY.md\n", null);
       await writeTextFile(`${folder}/MEMORY.md`, "", null);
-      await query`insert or replace into bots (name, agent) values (${name}, ${this.agent})`;
+      await saveAgent(name, this.agent);
       return null;
     } catch (error) {
       await exec("rm", ["-r", folder]);

@@ -5,9 +5,11 @@ import { checking, exec, layouts, openOverlay, props, run, setShared, shared, sp
 import { avatar } from "./avatar.js";
 import { compareConversations, conversationKey, isUnread, togglePinned, updatedRead } from "./conversations.js";
 import { RoomCourier } from "./courier.js";
+import { loadProfiles } from "./profiles.js";
 import { readRooms, roomsVersion } from "./rooms.js";
-import { botsRoot, readBot, selectBot, selectRoom, selectedBot, selectedRoom, shortTime, statusLabels, writesSilently } from "./team.js";
+import { botsRoot, loadAgents, readBot, selectBot, selectRoom, selectedBot, selectedRoom, shortTime, statusLabels, writesSilently } from "./team.js";
 import { readTranscript, transcriptsChanged } from "./transcript.js";
+import { viewButtons } from "./views.js";
 
 const stopWindowDrag = (_event, cx) => cx.stop_propagation();
 
@@ -98,6 +100,7 @@ export class BotsList {
   }
 
   async loadMessages(cx) {
+    await Promise.all([loadAgents(this.names), loadProfiles()]);
     const found = await Promise.all(this.names.map(async (name) => {
       const items = await readTranscript(this.bot(name), 60);
       return [name, items.filter((item) => item.kind !== "event").at(-1) ?? this.last[name]];
@@ -106,7 +109,7 @@ export class BotsList {
     await this.loadRooms(cx);
     const [first] = this.names.map((name) => this.bot(name)).sort(compareConversations);
     const known = selectedRoom() ? this.rooms.some((room) => room.name === selectedRoom()) : this.names.includes(selectedBot());
-    if (!known) selectBot(first?.name ?? null);
+    if (!known) setShared("bots.selected", first?.name ?? null);
     cx.notify();
   }
 
@@ -287,6 +290,8 @@ export class BotsList {
       .child(h_flex()
         .flex_none()
         .items_center()
+        .justify_between()
+        .children(viewButtons())
         .child(footerButton("switch-layout")
           .tooltip("Back to the main layout")
           .on_click(() => run("layout.switch", { name: mainLayout() }))

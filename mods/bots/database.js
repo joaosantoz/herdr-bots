@@ -8,7 +8,10 @@ const schema = `
   create table if not exists room_messages (id integer primary key, room text not null, sender text not null, text text not null,
     depth integer not null, created_at text not null default (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')));
   create table if not exists room_deliveries (id integer primary key, room text not null, bot text not null, message_id integer not null,
-    state text not null, sent_at text);`;
+    state text not null, sent_at text);
+  create table if not exists bot_switches (id integer primary key, bot text not null, previous text not null, agent text not null,
+    created_at text not null default (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')));
+  create table if not exists bot_profiles (bot text primary key, role text, description text, reports_to text, color text, body text, extra text);`;
 
 function quoted(value) {
   const hexadecimal = encodeURIComponent(value).replace(/%([0-9A-F]{2})|(.)/g, (_match, code, letter) => code ?? letter.charCodeAt(0).toString(16).padStart(2, "0"));

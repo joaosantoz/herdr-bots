@@ -1,4 +1,5 @@
-import { hc } from "herdr";
+import { hc, shared } from "herdr";
+import { awaitsHandoff, deliverHandoff } from "./handoff.js";
 import { changeDelivery, claimDelivery, markedDelivery, markerFor, mentionedBots, postAnswer, readOpenDeliveries, readUnseen, roomsVersion } from "./rooms.js";
 import { interruptBot, readBot } from "./team.js";
 import { readTurns } from "./transcript.js";
@@ -76,10 +77,22 @@ export class RoomCourier {
     this.running = false;
     this.busy = new Set();
     this.stops = new Map();
+    this.handing = new Set();
     cx.timer.every(1000, (cx) => {
+      this.followHandoffs(cx);
       if (this.running || (!this.pending && this.version === roomsVersion())) return;
       this.running = true;
       cx.spawn(() => this.advance());
+    });
+  }
+
+  followHandoffs(cx) {
+    Object.keys(shared("bots.handoffs") ?? {}).filter((name) => !this.handing.has(name)).map(readBot).filter(isFree).forEach((bot) => {
+      this.handing.add(bot.name);
+      cx.spawn(async () => {
+        await deliverHandoff(bot);
+        this.handing.delete(bot.name);
+      });
     });
   }
 
@@ -109,7 +122,7 @@ export class RoomCourier {
     try {
       if (delivery.state === "stopping") await stop(delivery, bot, Date.now() - this.stops.get(delivery.id) < patience);
       if (delivery.state === "sending" || delivery.state === "sent") await collect(delivery, bot);
-      if (delivery.state === "waiting" && isFree(bot)) await deliver(delivery, bot);
+      if (delivery.state === "waiting" && isFree(bot) && !awaitsHandoff(bot.name)) await deliver(delivery, bot);
     } finally {
       this.busy.delete(delivery.bot);
     }

@@ -1,6 +1,7 @@
 import { agents, hc, home, knownAgents, notify, props, setShared, shared, terminals, window } from "herdr";
 import { query } from "./database.js";
-import { readTranscript } from "./transcript.js";
+import { readAgent } from "./transcript.js";
+import { openView, showView } from "./views.js";
 
 export const statusLabels = {
   working: "Working",
@@ -11,6 +12,10 @@ export const statusLabels = {
   offline: "Offline",
 };
 
+export const agentNames = { claude: "Claude Code", devin: "Devin", droid: "Droid" };
+
+const continueFlags = { claude: ["--continue"], devin: ["--continue"], droid: ["--resume", "--last"] };
+
 export const botsRoot = () => String(props()?.botsRoot ?? "~/botz").replace(/^~/, home());
 
 const selected = () => shared("bots.selected") ?? "";
@@ -19,25 +24,42 @@ export const selectedBot = () => (selected().startsWith("#") ? null : selected()
 
 export const selectedRoom = () => (selected().startsWith("#") ? selected().slice(1) : null);
 
-export const selectRoom = (name) => setShared("bots.selected", `#${name}`);
+function select(key) {
+  setShared("bots.selected", key);
+  if (openView() !== "chat") showView("chat");
+}
 
-export const selectBot = (name) => setShared("bots.selected", name);
+export const selectRoom = (name) => select(`#${name}`);
+
+export const selectBot = (name) => select(name);
 
 export function readBot(name) {
   const folder = `${botsRoot()}/${name}`;
   const terminal = terminals().find((candidate) => candidate.state === "live" && candidate.name === name && candidate.cwd === folder);
-  if (!terminal) return { name, folder, address: null, status: "offline", action: null };
+  const savedAgent = shared("bots.agents")?.[name] ?? "claude";
+  if (!terminal) return { name, folder, agent: savedAgent, address: null, status: "offline", action: null };
   const agent = agents().find((candidate) => candidate.address === terminal.address);
   const reported = agent?.status ?? terminal.status ?? "starting";
   const status = reported === "error" ? "blocked" : reported;
-  return { name, folder, address: terminal.address, status, app: terminal.report?.app ?? null, action: terminal.report?.msg ?? null };
+  return { name, folder, agent: savedAgent, address: terminal.address, status, action: terminal.report?.msg ?? null };
 }
 
-export const writesSilently = (bot) => bot.app === "devin" && bot.status === "working" && window()?.visible !== false;
+export const writesSilently = (bot) => bot.agent === "devin" && bot.status === "working" && window()?.visible !== false;
 
 export async function agentOf(name) {
   const [saved] = await query`select agent from bots where name = ${name}`;
   return saved?.agent ?? "claude";
+}
+
+export async function saveAgent(name, agent) {
+  await query`insert or replace into bots (name, agent) values (${name}, ${agent})`;
+  setShared("bots.agents", { ...shared("bots.agents"), [name]: agent });
+}
+
+export async function loadAgents(names) {
+  const saved = Object.fromEntries((await query`select name, agent from bots`).map((row) => [row.name, row.agent]));
+  const agents = Object.fromEntries(names.map((name) => [name, saved[name] ?? "claude"]));
+  if (JSON.stringify(agents) !== JSON.stringify(shared("bots.agents"))) setShared("bots.agents", agents);
 }
 
 async function commandFor(bot) {
@@ -45,8 +67,9 @@ async function commandFor(bot) {
   const wanted = await agentOf(bot.name);
   const agent = installed.find((candidate) => candidate.key === wanted);
   if (!agent) throw new Error(`The agent ${wanted} is not installed on this computer`);
-  const continues = agent.key === "claude" && (await readTranscript(bot, 60)).length > 0;
-  return continues ? [...agent.run, "--continue"] : agent.run;
+  const flags = continueFlags[agent.key];
+  const continues = flags && (await readAgent(agent.key, bot, 60)).length > 0;
+  return continues ? [...agent.run, ...flags] : agent.run;
 }
 
 export async function startBot(bot) {

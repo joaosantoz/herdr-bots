@@ -1,13 +1,14 @@
 import { View } from "gpui-kit";
 import { props } from "herdr";
 import { Conversation } from "./conversation.js";
+import { AgentDialog } from "./agent.js";
 import { CreateDialog } from "./create.js";
 import { BotsList } from "./list.js";
 import { BotNotice } from "./notice.js";
 import { BotsPanel, OfflineComputer } from "./panel.js";
 import { RoomSettings } from "./settings.js";
 
-const parts = { list: BotsList, chat: Conversation, panel: BotsPanel, offline: OfflineComputer, create: CreateDialog, settings: RoomSettings, notice: BotNotice };
+const parts = { list: BotsList, chat: Conversation, panel: BotsPanel, offline: OfflineComputer, create: CreateDialog, settings: RoomSettings, agent: AgentDialog, notice: BotNotice };
 
 export default class Bots extends View {
   init(_props, cx) {
