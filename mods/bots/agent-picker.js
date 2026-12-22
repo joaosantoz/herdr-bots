@@ -39,6 +39,7 @@ export class AgentPicker extends AgentDialog {
   problem() {
     const agent = agentLabel(this.agent);
     if (this.loading || this.chosen()) return null;
+    if (!this.agents.length && this.error) return this.error;
     if (!this.installed()) return `${agent} is not available on this computer. Choose another agent.`;
     return this.error ?? `${agent} no longer offers ${this.choice.label || this.choice.model || this.choice.effort}. Choose another model.`;
   }

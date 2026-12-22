@@ -92,9 +92,13 @@ class CreateBot {
     this.name.on("submit", (_event, cx) => this.create(cx));
     this.name.focus();
     cx.spawn(async (cx) => {
-      this.agents = (await knownAgents()).filter((agent) => agent.installed && agentNames[agent.key]);
-      this.agent = this.agents[0]?.key ?? null;
-      this.error = this.agent ? null : "No agent is installed on this computer";
+      try {
+        this.agents = (await knownAgents()).filter((agent) => agent.installed && agentNames[agent.key]);
+        this.agent = this.agents[0]?.key ?? null;
+        this.error = this.agent ? null : "No agent is installed on this computer";
+      } catch (error) {
+        this.error = `Couldn't check the installed agents: ${error.message}`;
+      }
       cx.notify();
     });
     cx.spawn((cx) => this.loadTemplates(cx));

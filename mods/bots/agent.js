@@ -55,7 +55,14 @@ export class AgentDialog {
     this.search.on("change", (_event, cx) => cx.notify());
     if (checking()) return;
     cx.spawn(async (cx) => {
-      this.agents = (await knownAgents()).filter((agent) => agent.installed && agentNames[agent.key]);
+      try {
+        this.agents = (await knownAgents()).filter((agent) => agent.installed && agentNames[agent.key]);
+      } catch (error) {
+        this.error = `Couldn't check the installed agents: ${error.message}`;
+        this.loading = false;
+        cx.notify();
+        return;
+      }
       await this.loadModels(cx);
     });
   }
