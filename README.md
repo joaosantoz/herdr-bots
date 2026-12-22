@@ -80,15 +80,6 @@ Click the board icon at the foot of the list, then **+** to write a task and cho
 - Open a done card to read the answer or send it back with a comment.
 - **Stop** interrupts the bot and returns the card to **To do**.
 
-## Inbox
-
-Click the inbox icon at the foot of the list. The number on it says how many things wait for you, and the oldest comes first.
-
-- Permissions and questions have the same card as in the conversation. Answer in either place.
-- Tasks that need you keep their reason and actions. A task held by a question appears under that question.
-- Room answers that failed have **Try again**, until your next message in that room.
-- Nothing is approved for you.
-
 ### Delegate
 
 When other bots report to the bot of a card, **Delegate** asks it to split the task among them, in up to 6 subtasks.
@@ -98,6 +89,15 @@ When other bots report to the bot of a card, **Delegate** asks it to split the t
 - When all are done, the manager receives the results and writes the final answer on the first card.
 - If a subtask fails or is stopped, the first card moves to **Needs you** and says which one. Try it again, mark it done or delete it to continue.
 - **Stop** on the first card stops all its subtasks. A subtask can't be delegated again.
+
+## Inbox
+
+Click the inbox icon at the foot of the list. The number on it says how many things wait for you, and the oldest comes first.
+
+- Permissions and questions have the same card as in the conversation. Answer in either place.
+- Tasks that need you keep their reason and actions. A task held by a question appears under that question.
+- Room answers that failed have **Try again**, until your next message in that room.
+- Nothing is approved for you.
 
 ## Usage
 
