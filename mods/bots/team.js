@@ -15,6 +15,8 @@ export const statusLabels = {
 
 export const agentNames = { claude: "Claude Code", devin: "Devin", droid: "Droid" };
 
+const onlyWaits = /^\d+ .+ still running$/;
+
 const continueFlags = { claude: ["--continue"], devin: ["--continue"], droid: ["--resume", "--last"] };
 
 export const botsRoot = () => String(props()?.botsRoot ?? "~/botz").replace(/^~/, home());
@@ -41,8 +43,10 @@ export function readBot(name) {
   if (!terminal) return { name, folder, agent: savedAgent, address: null, status: "offline", since: null, action: null };
   const agent = agents().find((candidate) => candidate.address === terminal.address);
   const reported = agent?.status ?? terminal.status ?? "starting";
-  const status = reported === "error" ? "blocked" : reported;
-  return { name, folder, agent: savedAgent, address: terminal.address, status, since: agent?.since ?? null, action: terminal.report?.msg ?? null };
+  const action = terminal.report?.msg ?? null;
+  const rests = savedAgent === "claude" && reported === "working" && onlyWaits.test(action ?? "");
+  const status = { error: "blocked", working: rests ? "idle" : "working" }[reported] ?? reported;
+  return { name, folder, agent: savedAgent, address: terminal.address, status, since: agent?.since ?? null, action };
 }
 
 export const isFree = (bot) => bot.status === "idle" || bot.status === "done";
