@@ -1,4 +1,5 @@
 import { checking, hc, shared } from "herdr";
+import { settleDelegations } from "./delegations.js";
 import { awaitsHandoff, deliverHandoff } from "./handoff.js";
 import { changeDelivery, claimDelivery, markedDelivery, markerFor, mentionedBots, postAnswer, readOpenDeliveries, readUnseen, roomsVersion } from "./rooms.js";
 import { taskSteps } from "./task-courier.js";
@@ -115,7 +116,9 @@ export class RoomCourier {
   async nextDeliveries() {
     const busy = [...this.busy];
     try {
-      this.version = workVersion();
+      const version = workVersion();
+      if (this.version !== version) await settleDelegations();
+      this.version = version;
       const open = inOrder((await Promise.all([readOpenDeliveries(), readOpenRuns()])).flat());
       this.pending = open.length > 0;
       const stopping = open.filter((delivery) => delivery.state === "stopping" && !busy.includes(delivery.bot));

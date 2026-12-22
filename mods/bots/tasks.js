@@ -5,28 +5,43 @@ const taskMarker = /^\[task #(\d+)\] (.+)/;
 
 export const tasksVersion = () => shared("bots.tasksVersion") ?? 0;
 
-const announce = () => setShared("bots.tasksVersion", tasksVersion() + 1);
+export const announce = () => setShared("bots.tasksVersion", tasksVersion() + 1);
 
 export const markedRun = (text) => Number(text.match(taskMarker)?.[1] ?? 0);
 
 export const markedTitle = (text) => text.match(taskMarker)?.[2] ?? null;
 
-export const isWithBot = (task) => ["sending", "sent", "stopping"].includes(task.run_state);
+export const isWithBot = (task) => ["sending", "sent", "stopping", "planned"].includes(task.run_state);
 
 export function columnOf(task, bot) {
   if (task.state !== "doing") return task.state;
   if (task.run_state === "failed") return "attention";
   if (task.run_state === "stopping") return "doing";
+  if (task.run_state === "planned") return task.plan || task.trouble ? "attention" : "doing";
   if (bot.status === "blocked") return "attention";
   if (task.run_state === "waiting" && bot.status === "offline") return "attention";
   return "doing";
 }
 
-export const readTasks = () => query`
+export async function readTasks() {
+  const tasks = await query`
   select tasks.id, title, substr(details, 1, 400) as details, tasks.bot, tasks.state, tasks.created_at as time, last.state as run_state, last.problem,
-    (select substr(reply, 1, 400) from task_runs where task = tasks.id and state = 'answered' order by id desc limit 1) as reply
+    (select substr(reply, 1, 400) from task_runs where task = tasks.id and state = 'answered' order by id desc limit 1) as reply,
+    delegations.id as delegation,
+    case when last.state = 'planned' and delegations.state = 'plan' then (select json_group_array(json_object('bot', bot, 'title', title, 'details', details))
+      from (select * from delegation_items where delegation = delegations.id order by position)) end as plan,
+    (select count(*) from subtasks join tasks as part on part.id = subtasks.task where delegation = delegations.id) as parts,
+    (select count(*) from subtasks join tasks as part on part.id = subtasks.task where delegation = delegations.id and part.state = 'done') as parts_done,
+    (select json_object('bot', part.bot, 'title', part.title, 'state', part_run.state)
+      from subtasks join tasks as part on part.id = subtasks.task join task_runs as part_run on part_run.id = (select max(id) from task_runs where task = part.id)
+      where delegation = delegations.id and (part.state = 'todo' or (part.state = 'doing' and part_run.state = 'failed')) order by position limit 1) as trouble,
+    (select parent.title from subtasks join delegations as origin on origin.id = delegation join tasks as parent on parent.id = origin.task
+      where subtasks.task = tasks.id) as parent
   from tasks left join task_runs as last on last.id = (select max(id) from task_runs where task = tasks.id)
+    left join delegation_runs on run = last.id left join delegations on delegations.id = delegation_runs.delegation
   order by coalesce(last.ended_at, tasks.created_at) desc, tasks.id desc`;
+  return tasks.map((task) => ({ ...task, plan: JSON.parse(task.plan), trouble: JSON.parse(task.trouble) }));
+}
 
 export async function readTask(id) {
   const [task] = await query`
@@ -48,7 +63,7 @@ export async function changeTask(id, { title, details, bot }) {
     begin immediate;
     update task_runs set bot = ${bot} where task = ${String(id)} and state = 'waiting';
     update tasks set title = ${title}, details = ${details}, bot = ${bot}
-      where id = ${String(id)} and not exists (select 1 from task_runs where task = tasks.id and state in ('sending', 'sent', 'stopping')) returning id;
+      where id = ${String(id)} and not exists (select 1 from task_runs where task = tasks.id and state in ('sending', 'sent', 'stopping', 'planned')) returning id;
     commit;`;
   announce();
   if (!changed) throw new Error("The bot has this task now. Stop it first");
@@ -58,7 +73,7 @@ export async function deleteTask(id) {
   const [deleted] = await query`
     begin immediate;
     delete from tasks where id = ${String(id)}
-      and not exists (select 1 from task_runs where task = tasks.id and state in ('sending', 'sent', 'stopping')) returning id;
+      and not exists (select 1 from task_runs where task = tasks.id and state in ('sending', 'sent', 'stopping', 'planned')) returning id;
     delete from task_runs where task = ${String(id)} and not exists (select 1 from tasks where id = ${String(id)});
     commit;`;
   announce();
@@ -72,8 +87,12 @@ export async function startTask(id, from, comment = "") {
       select id, bot, 'waiting', coalesce(nullif(${comment}, ''),
         (select last.comment from task_runs as last where last.id = (select max(id) from task_runs where task = tasks.id) and last.state <> 'answered'), '')
       from tasks where id = ${String(id)} and state = ${from}
-        and not exists (select 1 from task_runs where task = tasks.id and state in ('waiting', 'sending', 'sent', 'stopping'))
+        and not exists (select 1 from task_runs where task = tasks.id and state in ('waiting', 'sending', 'sent', 'stopping', 'planned'))
       returning id;
+    insert or ignore into delegation_runs (run, delegation, purpose)
+      select current.id, delegation, purpose from task_runs as current
+        join delegation_runs on run = (select max(id) from task_runs where task = current.task and id < current.id)
+      where current.task = ${String(id)} and current.state = 'waiting' and ${from} = 'doing';
     update tasks set state = 'doing' where id = ${String(id)} and exists (select 1 from task_runs where task = tasks.id and state = 'waiting');
     commit;`;
   announce();
@@ -83,25 +102,31 @@ export async function startTask(id, from, comment = "") {
 export async function moveTask(id, from, to) {
   await query`
     update tasks set state = ${to} where id = ${String(id)} and state = ${from}
-      and not exists (select 1 from task_runs where task = tasks.id and state in ('waiting', 'sending', 'sent', 'stopping'))`;
+      and not exists (select 1 from task_runs where task = tasks.id and state in ('waiting', 'sending', 'sent', 'stopping', 'planned'))`;
   announce();
 }
 
 export async function stopTask(id) {
   await query`
     begin immediate;
-    update task_runs set ended_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), state = case state when 'waiting' then 'stopped' else 'stopping' end
-      where task = ${String(id)} and state in ('waiting', 'sending', 'sent');
+    update task_runs set ended_at = coalesce(ended_at, strftime('%Y-%m-%dT%H:%M:%fZ', 'now')), state = case when state in ('waiting', 'planned') then 'stopped' else 'stopping' end
+      where state in ('waiting', 'sending', 'sent', 'planned') and (task = ${String(id)}
+        or task in (select subtasks.task from subtasks join delegations on delegations.id = delegation where delegations.task = ${String(id)} and state = 'working'));
     update tasks set state = 'todo' where id = ${String(id)} and state = 'doing'
       and (select state from task_runs where task = tasks.id order by id desc limit 1) = 'stopped';
+    update tasks set state = 'todo' where state = 'doing'
+      and id in (select subtasks.task from subtasks join delegations on delegations.id = delegation where delegations.task = ${String(id)} and state = 'working')
+      and (select state from task_runs where task = tasks.id order by id desc limit 1) in ('stopped', 'failed');
+    update delegations set state = 'ended' where task = ${String(id)} and state = 'working';
     commit;`;
   announce();
 }
 
 export const readOpenRuns = () => query`
   select id, 'task' as kind, bot, state, sent_at, created_at,
-    (select previous from bot_switches where bot_switches.bot = task_runs.bot and bot_switches.created_at >= task_runs.sent_at order by bot_switches.id limit 1) as switched_from
-  from task_runs where state in ('waiting', 'sending', 'sent', 'stopping') order by id`;
+    (select previous from bot_switches where bot_switches.bot = task_runs.bot and bot_switches.created_at >= task_runs.sent_at order by bot_switches.id limit 1) as switched_from,
+    delegation, purpose
+  from task_runs left join delegation_runs on run = task_runs.id where state in ('waiting', 'sending', 'sent', 'stopping') order by id`;
 
 export async function readRuns(bot) {
   if (checking()) return [];

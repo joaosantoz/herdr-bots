@@ -1,4 +1,5 @@
 import { hc } from "herdr";
+import { instructionsFor, receivePlan } from "./delegations.js";
 import { markedDelivery } from "./rooms.js";
 import { claimRun, endStoppedRun, failRun, finishRun, markSent, markedRun } from "./tasks.js";
 import { agentOf, interruptBot, isBusy, isFree, readBot } from "./team.js";
@@ -8,13 +9,15 @@ const usualLines = 400;
 const mostLines = 2000;
 const longestReply = 6000;
 
-export function promptFor(run, request) {
+const ownInstructions = (run) => [`(You are ${run.bot}. This task comes from the user's board. Your final answer to this message is kept on the card, so end with the result.)`];
+
+export function promptFor(run, request, instructions = ownInstructions(run)) {
   return [
     `[task #${run.id}] ${request.title}`,
     request.details,
     request.previous_reply && `Earlier result, from ${request.previous_bot}:\n${request.previous_reply.slice(0, longestReply).toWellFormed()}`,
     request.comment && `The user sent this task back with a comment:\n${request.comment}`,
-    `(You are ${run.bot}. This task comes from the user's board. Your final answer to this message is kept on the card, so end with the result.)`,
+    ...instructions,
   ].filter(Boolean).join("\n\n");
 }
 
@@ -45,9 +48,14 @@ async function readTurn(run, bot) {
 }
 
 async function deliver(run, bot) {
+  const instructions = run.purpose ? await instructionsFor(run) : undefined;
   const request = await claimRun(run);
   if (!request) return;
-  const result = await hc(["send", "--json", "--", bot.address, promptFor(run, request)]);
+  if (instructions === null) {
+    await failRun(run.id, `No bot reports to ${run.bot}`);
+    return;
+  }
+  const result = await hc(["send", "--json", "--", bot.address, promptFor(run, request, instructions)]);
   if (result.code === 0) {
     await markSent(run.id);
     return;
@@ -61,11 +69,23 @@ function problemWith(run, turn) {
   return "No answer was found. Check the conversation";
 }
 
+async function keepAnswer(run, answer) {
+  if (run.purpose !== "plan") {
+    await finishRun(run.id, answer);
+    return;
+  }
+  if (run.state === "stopping") {
+    await endStoppedRun(run.id);
+    return;
+  }
+  await receivePlan(run, answer);
+}
+
 async function collect(run, bot, patient) {
   if (!run.switched_from && !isFree(bot) && bot.status !== "offline") return;
   const turn = await readTurn(run, bot);
   if (turn?.answer) {
-    await finishRun(run.id, turn.answer);
+    await keepAnswer(run, turn.answer);
     return;
   }
   if (patient && !run.switched_from) return;
@@ -76,7 +96,7 @@ async function stop(run, bot, patient) {
   const turn = await readTurn(run, bot);
   const busy = isBusy(readBot(bot.name));
   if (turn?.answer && (!turn.current || !busy || run.switched_from)) {
-    await finishRun(run.id, turn.answer);
+    await keepAnswer(run, turn.answer);
     return;
   }
   const reachable = Boolean(bot.address) && !run.switched_from;
