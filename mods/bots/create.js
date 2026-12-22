@@ -1,8 +1,9 @@
 import { div } from "gpui-kit";
 import { Input, InputState, h_flex, v_flex } from "gpui-base";
 import { closeOverlay, exec, knownAgents, openOverlay, props, theme, writeTextFile } from "herdr";
-import { query } from "./database.js";
+import { saveChoice } from "./choices.js";
 import { choiceButton } from "./pieces.js";
+import { saveProfile } from "./profiles.js";
 import { createRoom } from "./rooms.js";
 import { agentNames, botsRoot, readBot, saveAgent, selectBot, selectRoom, startBot } from "./team.js";
 
@@ -54,6 +55,26 @@ export function form(input, choices, error, hint, ready, label, create) {
         .child(label)));
 }
 
+export async function createBot(name, { agent, instructions = instructionsFor(name), profile, choice }) {
+  const folder = `${botsRoot()}/${name}`;
+  const created = await exec("mkdir", [folder]);
+  if (created.code !== 0) return `There is already a bot named ${name}`;
+  try {
+    await writeTextFile(`${folder}/AGENTS.md`, instructions, null);
+    await writeTextFile(`${folder}/CLAUDE.md`, "@AGENTS.md\n@MEMORY.md\n", null);
+    await writeTextFile(`${folder}/MEMORY.md`, "", null);
+    if (profile) await saveProfile(name, { ...profile, reports_to: null });
+    if (choice) await saveChoice(name, agent, choice);
+    await saveAgent(name, agent);
+  } catch (error) {
+    await exec("rm", ["-r", folder]);
+    return `Couldn't save the bot: ${error.message}`;
+  }
+  selectBot(name);
+  await startBot(readBot(name));
+  return null;
+}
+
 class CreateBot {
   init(cx) {
     this.agents = [];
@@ -81,30 +102,11 @@ class CreateBot {
     this.creating = true;
     const overlay = props().overlay;
     cx.spawn(async (cx) => {
-      this.error = await this.save(name);
+      this.error = await createBot(name, { agent: this.agent });
       this.creating = false;
       cx.notify();
-      if (this.error) return;
-      selectBot(name);
-      await startBot(readBot(name));
-      closeOverlay(overlay);
+      if (!this.error) closeOverlay(overlay);
     });
-  }
-
-  async save(name) {
-    const folder = `${botsRoot()}/${name}`;
-    const created = await exec("mkdir", [folder]);
-    if (created.code !== 0) return `There is already a bot named ${name}`;
-    try {
-      await writeTextFile(`${folder}/AGENTS.md`, instructionsFor(name), null);
-      await writeTextFile(`${folder}/CLAUDE.md`, "@AGENTS.md\n@MEMORY.md\n", null);
-      await writeTextFile(`${folder}/MEMORY.md`, "", null);
-      await saveAgent(name, this.agent);
-      return null;
-    } catch (error) {
-      await exec("rm", ["-r", folder]);
-      return `Couldn't save the bot: ${error.message}`;
-    }
   }
 
   render() {
