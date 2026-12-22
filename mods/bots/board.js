@@ -2,8 +2,10 @@ import { div, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { checking, notify, openOverlay, props, settings, theme } from "herdr";
 import { avatar } from "./avatar.js";
+import { approvePlan, delegateTask, directReports } from "./delegations.js";
 import { plainPreview } from "./list.js";
 import { solidButton } from "./pieces.js";
+import { openPlan } from "./plan-dialog.js";
 import { beginningOf } from "./requests.js";
 import { columnOf, moveTask, readTasks, startTask, stopTask, tasksVersion } from "./tasks.js";
 import { readBot, selectBot, startBot } from "./team.js";
@@ -31,8 +33,17 @@ export function shortened(text, limit) {
   return start.length < text.trimEnd().length ? `${start}…` : start;
 }
 
+const troubles = { failed: "didn't finish", stopped: "was stopped" };
+
+function noteForParts({ plan, trouble }) {
+  if (plan) return "Plan ready to approve";
+  if (trouble) return `${trouble.bot} ${troubles[trouble.state] ?? "has to start"}: ${trouble.title}`;
+  return "Waiting for the subtasks";
+}
+
 export function noteFor(task, bot) {
   if (task.state !== "doing") return null;
+  if (task.run_state === "planned") return noteForParts(task);
   if (task.run_state === "failed") return task.problem;
   if (task.run_state === "stopping") return "Stopping";
   if (bot.status === "offline") return `${bot.name} is offline`;
@@ -49,10 +60,14 @@ export function actionsFor(task, bot) {
   const start = (label) => ({ id: "start", label, main: true, press: () => startTask(task.id, task.state) });
   const stop = { id: "stop", label: "Stop", press: () => stopTask(task.id) };
   const move = (label, to) => ({ id: `move-${to}`, label, press: () => moveTask(task.id, task.state, to) });
-  if (task.state === "todo") return [start("Start"), move("Mark done", "done")];
+  const delegate = { id: "delegate", label: "Delegate", press: () => delegateTask(task.id) };
+  const canDelegate = task.state === "todo" && !task.parent && directReports(task.bot).length > 0;
+  if (task.state === "todo") return [start("Start"), ...(canDelegate ? [delegate] : []), move("Mark done", "done")];
   if (task.state === "done") return [{ id: "send-back", label: "Send back", press: () => openTask(task.id) }, move("Move to To do", "todo")];
   if (task.run_state === "failed") return [start("Try again"), move("Mark done", "done"), move("Move to To do", "todo")];
   if (task.run_state === "stopping") return [];
+  if (task.plan) return [{ id: "approve", label: "Approve", main: true, press: () => approvePlan(task, task.plan) }, { id: "edit-plan", label: "Edit", press: () => openPlan(task) }, { ...stop, label: "Discard" }];
+  if (task.run_state === "planned") return [stop];
   if (bot.status === "blocked") return [{ id: "open", label: "Open", main: true, press: () => selectBot(bot.name) }, stop];
   if (bot.status === "offline") return [{ id: "start-bot", label: `Start ${bot.name}`, main: true, press: () => startBot(bot) }, stop];
   return [stop];
@@ -86,6 +101,18 @@ export function actionButton(action) {
       if (event.click_count < 2) cx.spawn(() => perform(action));
     })
     .child(action.label);
+}
+
+function plannedPart({ bot, title }, index) {
+  const colors = theme();
+  return h_flex()
+    .id(`planned-${index}`)
+    .gap(8)
+    .items_center()
+    .text_size(12)
+    .tooltip(`${bot}: ${title}`)
+    .child(avatar(readBot(bot), 18))
+    .child(div().flex_1().min_w(0).truncate().text_color(colors.foreground).child(title));
 }
 
 export class Board {
@@ -141,6 +168,7 @@ export class Board {
         })
         .child(avatar(bot, 22))
         .child(div().min_w(0).truncate().text_size(12).child(bot.name)))
+      .when(task.state === "doing" && task.parts > 0, (element) => element.child(div().flex_none().text_size(11).text_color(colors.muted).child(`${task.parts_done} of ${task.parts}`)))
       .child(div().flex_none().text_size(11).text_color(colors.dim).child(ageOf(task.time)));
   }
 
@@ -161,9 +189,11 @@ export class Board {
       .bg(colors.surface)
       .cursor_pointer()
       .hover((style) => style.bg(colors.raised))
-      .on_click(() => openTask(task.id))
+      .on_click(() => (task.plan ? openPlan(task) : openTask(task.id)))
+      .when(Boolean(task.parent), (element) => element.child(div().min_w(0).truncate().text_size(11).text_color(colors.dim).child(task.parent ?? "")))
       .child(div().min_w(0).text_size(13).font_semibold().text_color(colors.foreground).child(shortened(task.title, 120)))
       .when(Boolean(text), (element) => element.child(div().min_w(0).text_size(12).text_color(colors.muted).child(shortened(text, 110))))
+      .children((task.plan ?? []).map(plannedPart))
       .child(this.botLine(task, bot))
       .when(Boolean(note), (element) => element.child(div().min_w(0).text_size(12).text_color(column === "attention" ? colors.blocked : colors.muted).child(shortened(note ?? "", 90))))
       .when(actions.length > 0, (element) => element.child(h_flex().flex_wrap().gap(6).children(actions.map(actionButton))));
