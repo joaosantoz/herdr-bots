@@ -3,6 +3,7 @@ import { instructionsFor, receivePlan } from "./delegations.js";
 import { beginningOf, cleaned } from "./requests.js";
 import { readSkills, skillProblem, skillRequest } from "./skills.js";
 import { claimRun, endStoppedRun, failRun, finishRun, markSent, markedRun } from "./tasks.js";
+import { acceptNotes, currentNotes, savingInstruction } from "./team-notes.js";
 import { agentOf, interruptBot, isBusy, isFree, readBot } from "./team.js";
 import { readTone } from "./tone.js";
 import { readTurn } from "./turns.js";
@@ -12,14 +13,16 @@ const longestProblem = 300;
 
 const ownInstructions = (run) => [`(You are ${run.bot}. This task comes from the user's board. Your final answer to this message is kept on the card, so end with the result.)`, readTone().instruction];
 
-export function promptFor(run, request, instructions = ownInstructions(run)) {
+export function promptFor(run, request, instructions = ownInstructions(run), notes = null) {
   return [
     `[task #${run.id}] ${request.title}`,
     request.skill && skillRequest(request.skill),
     request.details,
     request.previous_reply && `Earlier result, from ${request.previous_bot}:\n${request.previous_reply.slice(0, longestReply).toWellFormed()}`,
     request.comment && `The user sent this task back with a comment:\n${request.comment}`,
+    notes,
     ...instructions,
+    run.purpose !== "plan" && savingInstruction,
   ].filter(Boolean).join("\n\n");
 }
 
@@ -38,6 +41,7 @@ async function problemWithSkill(name, skill) {
 
 async function deliver(run, bot) {
   const instructions = run.purpose ? await instructionsFor(run) : undefined;
+  const notes = await currentNotes();
   const claimed = await claimRun(run);
   if (!claimed) return;
   const request = { ...claimed, skill: run.purpose === "plan" ? "" : claimed.skill };
@@ -50,7 +54,7 @@ async function deliver(run, bot) {
     await failRun(run.id, problem);
     return;
   }
-  const result = await hc(["send", "--json", "--", bot.address, promptFor(run, request, instructions)]);
+  const result = await hc(["send", "--json", "--", bot.address, promptFor(run, request, instructions, notes)]);
   if (result.code === 0) {
     await markSent(run.id);
     return;
@@ -67,7 +71,7 @@ function problemWith(run, turn) {
 
 async function keepAnswer(run, answer) {
   if (run.purpose !== "plan") {
-    await finishRun(run.id, answer);
+    await finishRun(run.id, await acceptNotes(run, answer));
     return;
   }
   if (run.state === "stopping") {
