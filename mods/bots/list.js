@@ -14,7 +14,7 @@ import { viewButtons } from "./views.js";
 
 const stopWindowDrag = (_event, cx) => cx.stop_propagation();
 
-const plainPreview = (text) => text.replace(/[*_`#>]/g, "").replace(/\s+/g, " ").trim().slice(0, 120);
+export const plainPreview = (text) => text.replace(/[*_`#>]/g, "").replace(/\s+/g, " ").trim().slice(0, 120);
 
 const pinnedKeys = () => shared("bots.pinned") ?? [];
 

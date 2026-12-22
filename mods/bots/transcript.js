@@ -3,6 +3,7 @@ import { exists } from "fs/promises";
 import { query } from "./database.js";
 import { devinDatabase, devinFolder, readDevin } from "./devin.js";
 import { droidEntry, droidFolder, droidProject, readDroidLines } from "./droid.js";
+import { markedTitle, readRuns } from "./tasks.js";
 import { agentNames, agentOf, botsRoot } from "./team.js";
 
 const projectsFolder = () => `${home()}/.claude/projects`;
@@ -52,7 +53,7 @@ function parseLine(line) {
 function messageEntry(entry) {
   if (entry?.attachment?.type !== "queued_command") return entry;
   const { prompt, origin, isMeta } = entry.attachment;
-  return { ...entry, type: "user", origin, isMeta, message: { content: prompt } };
+  return { ...entry, type: "user", queued: true, origin, isMeta, message: { content: prompt } };
 }
 
 function plainText(content) {
@@ -95,7 +96,7 @@ function assistantItems(entry, results) {
 }
 
 function receivedEvent(entry, sender, detail) {
-  return [{ kind: "event", id: entry.uuid, time: entry.timestamp, title: `Message from ${sender}`, changes: null, failed: false, detail }];
+  return [{ kind: "event", id: entry.uuid, time: entry.timestamp, title: `Message from ${sender}`, changes: null, failed: false, detail, received: true }];
 }
 
 function userItems(entry) {
@@ -106,7 +107,7 @@ function userItems(entry) {
   if (terminalMessage) return receivedEvent(entry, terminalMessage[1], terminalMessage[2]);
   if (entry.isMeta || !text || /^<[a-z-]+>/.test(text)) return [];
   if (text.startsWith("[Request interrupted")) return [{ kind: "event", id: entry.uuid, time: entry.timestamp, title: "Interrupted by you", changes: null, failed: false, detail: "" }];
-  return [{ kind: "mine", id: entry.uuid, time: entry.timestamp, text }];
+  return [{ kind: "mine", id: entry.uuid, time: entry.timestamp, text, queued: entry.queued === true }];
 }
 
 function toolResults(entries) {
@@ -176,7 +177,9 @@ function handoffEvent(turn) {
   return { kind: "event", id: message.id, time: message.time, title: switchTitle(previous, next), changes: null, failed: false, detail: message.text, switched: true };
 }
 
-function foldedTurn(turn) {
+function foldedTurn(turn, runs) {
+  if (turn[0].kind !== "mine") return cutTurn(turn, runs);
+  if (markedTitle(turn[0].text)) return [taskEvent(turn[0], turn, markedTitle(turn[0].text))];
   if (turn[0].kind === "mine" && roomMarker.test(turn[0].text)) return [roomEvent(turn)];
   if (turn[0].kind === "mine" && handoffMarker.test(turn[0].text)) return [handoffEvent(turn)];
   return turn;
@@ -186,8 +189,8 @@ function switchEvent({ id, previous, agent, time }) {
   return { kind: "event", id: `switch-${id}`, time, title: switchTitle(agentNames[previous] ?? previous, agentNames[agent] ?? agent), changes: null, failed: false, detail: "", switched: true };
 }
 
-function periodItems({ start, end, change }, items) {
-  const found = foldedTurns(items.filter((item) => item.time >= start && item.time < end));
+function periodItems({ start, end, change }, items, runs) {
+  const found = foldedTurns(items.filter((item) => item.time >= start && item.time < end), runs);
   if (!change || found.some((item) => item.switched)) return found;
   return [switchEvent(change), ...found];
 }
@@ -199,20 +202,33 @@ function roomEvent(turn) {
   return { kind: "event", id: message.id, time: message.time, title: `${reply ? "Answered in" : "Message from"} the room ${room}`, changes: null, failed: false, detail: reply?.text ?? message.text };
 }
 
-function foldedTurns(items) {
+function taskEvent({ id, time }, items, title) {
+  const reply = items.findLast((item) => item.kind === "reply");
+  return { kind: "event", id, time, title: `${reply ? "Worked on" : "Received"} the task ${title}`, changes: null, failed: false, detail: reply?.text ?? items[0].text ?? "" };
+}
+
+function cutTurn(turn, runs) {
+  const run = runs.find((candidate) => candidate.start <= turn[0].time && turn[0].time < candidate.end);
+  if (!run) return turn;
+  return [taskEvent({ id: `task-run-${run.id}`, time: turn[0].time }, turn, run.title)];
+}
+
+function foldedTurns(items, runs) {
   const turns = items.reduce((found, item) => {
     if (item.kind === "mine" || !found.length) return [...found, [item]];
     found.at(-1).push(item);
     return found;
   }, []);
-  return turns.flatMap(foldedTurn);
+  return turns.flatMap((turn) => foldedTurn(turn, runs));
 }
 
 export async function readTranscript(bot, lines) {
   const periods = await readPeriods(bot.name);
   const agents = [...new Set(periods.map((period) => period.agent))];
   const items = Object.fromEntries(await Promise.all(agents.map(async (agent) => [agent, await readAgent(agent, bot, lines)])));
-  return periods.flatMap((period) => periodItems(period, items[period.agent]));
+  const isCut = Object.values(items).some((found) => found.length && found[0].kind !== "mine");
+  const runs = isCut ? await readRuns(bot.name) : [];
+  return periods.flatMap((period) => periodItems(period, items[period.agent], runs));
 }
 
 async function existingFolders() {

@@ -12,7 +12,14 @@ const schema = `
   create table if not exists bot_switches (id integer primary key, bot text not null, previous text not null, agent text not null,
     created_at text not null default (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')));
   create table if not exists bot_profiles (bot text primary key, role text, description text, reports_to text, color text, body text, extra text);
-  create table if not exists bot_models (bot text not null, agent text not null, model text not null, effort text not null, label text not null, primary key (bot, agent));`;
+  create table if not exists bot_models (bot text not null, agent text not null, model text not null, effort text not null, label text not null, primary key (bot, agent));
+  create table if not exists tasks (id integer primary key autoincrement, title text not null, details text not null, bot text not null, state text not null,
+    created_at text not null default (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')));
+  create table if not exists task_runs (id integer primary key autoincrement, task integer not null, bot text not null, state text not null,
+    comment text not null, reply text, problem text, created_at text not null default (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')), sent_at text, ended_at text);
+  create view if not exists busy_bots as
+    select bot from room_deliveries where state in ('sending', 'sent', 'stopping')
+    union all select bot from task_runs where state in ('sending', 'sent', 'stopping');`;
 
 function quoted(value) {
   const hexadecimal = encodeURIComponent(value).replace(/%([0-9A-F]{2})|(.)/g, (_match, code, letter) => code ?? letter.charCodeAt(0).toString(16).padStart(2, "0"));

@@ -8,8 +8,9 @@ import { ManagerDialog } from "./manager.js";
 import { BotNotice } from "./notice.js";
 import { BotsPanel, OfflineComputer } from "./panel.js";
 import { RoomSettings } from "./settings.js";
+import { TaskDialog } from "./task-dialog.js";
 
-const parts = { list: BotsList, chat: Conversation, panel: BotsPanel, offline: OfflineComputer, create: CreateDialog, settings: RoomSettings, agent: AgentDialog, manager: ManagerDialog, notice: BotNotice };
+const parts = { list: BotsList, chat: Conversation, panel: BotsPanel, offline: OfflineComputer, create: CreateDialog, settings: RoomSettings, agent: AgentDialog, manager: ManagerDialog, task: TaskDialog, notice: BotNotice };
 
 export default class Bots extends View {
   init(_props, cx) {

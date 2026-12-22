@@ -5,6 +5,7 @@ import { setShared, shared, theme } from "herdr";
 export const views = [
   { id: "chat", label: "Conversations", icon: "mods/workspace-chrome/square-pen.svg" },
   { id: "team", label: "Team", icon: "mods/bots/art/team.svg" },
+  { id: "board", label: "Board", icon: "mods/bots/art/board.svg" },
 ];
 
 export const openView = () => shared("bots.view") ?? "chat";

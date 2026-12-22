@@ -1,0 +1,312 @@
+import { div, svg } from "gpui-kit";
+import { h_flex, v_flex } from "gpui-base";
+import { checking, notify, openOverlay, props, settings, theme } from "herdr";
+import { avatar } from "./avatar.js";
+import { plainPreview } from "./list.js";
+import { solidButton } from "./pieces.js";
+import { beginningOf } from "./requests.js";
+import { columnOf, moveTask, readTasks, startTask, stopTask, tasksVersion } from "./tasks.js";
+import { readBot, selectBot, startBot } from "./team.js";
+import { openView } from "./views.js";
+
+const widthForColumns = 760;
+const cardsShown = 40;
+const columns = [
+  { id: "todo", label: "To do", empty: "Nothing to do" },
+  { id: "doing", label: "Doing", empty: "Nothing in progress" },
+  { id: "attention", label: "Needs you", empty: "Nothing needs you" },
+  { id: "done", label: "Done", empty: "Nothing done yet" },
+];
+
+function ageOf(time) {
+  const minutes = Math.max(0, Math.floor((Date.now() - Date.parse(time)) / 60000));
+  if (minutes < 1) return "now";
+  if (minutes < 60) return `${minutes}m`;
+  if (minutes < 1440) return `${Math.floor(minutes / 60)}h`;
+  return `${Math.floor(minutes / 1440)}d`;
+}
+
+function shortened(text, limit) {
+  const start = beginningOf(text, limit);
+  return start.length < text.trimEnd().length ? `${start}…` : start;
+}
+
+function noteFor(task, bot) {
+  if (task.state !== "doing") return null;
+  if (task.run_state === "failed") return task.problem;
+  if (task.run_state === "stopping") return "Stopping";
+  if (bot.status === "offline") return `${bot.name} is offline`;
+  if (bot.status === "blocked") return `${bot.name} needs you`;
+  if (task.run_state === "waiting") return `Waiting for ${bot.name}`;
+  return bot.action ?? "Working";
+}
+
+function openTask(id) {
+  openOverlay({ mod: "bots", kind: "dialog", width: 460, height: 460, props: { part: "task", task: id, botsRoot: props()?.botsRoot } });
+}
+
+function actionsFor(task, bot) {
+  const start = (label) => ({ id: "start", label, main: true, press: () => startTask(task.id, task.state) });
+  const stop = { id: "stop", label: "Stop", press: () => stopTask(task.id) };
+  const move = (label, to) => ({ id: `move-${to}`, label, press: () => moveTask(task.id, task.state, to) });
+  if (task.state === "todo") return [start("Start"), move("Mark done", "done")];
+  if (task.state === "done") return [{ id: "send-back", label: "Send back", press: () => openTask(task.id) }, move("Move to To do", "todo")];
+  if (task.run_state === "failed") return [start("Try again"), move("Mark done", "done"), move("Move to To do", "todo")];
+  if (task.run_state === "stopping") return [];
+  if (bot.status === "blocked") return [{ id: "open", label: "Open", main: true, press: () => selectBot(bot.name) }, stop];
+  if (bot.status === "offline") return [{ id: "start-bot", label: `Start ${bot.name}`, main: true, press: () => startBot(bot) }, stop];
+  return [stop];
+}
+
+async function perform(action) {
+  try {
+    await action.press();
+  } catch (error) {
+    notify({ title: "Couldn't change the task", body: error.message, level: "error" });
+  }
+}
+
+function actionButton(action) {
+  const colors = theme();
+  return div()
+    .id(action.id)
+    .px(10)
+    .py(4)
+    .flex_none()
+    .rounded(7)
+    .border(1)
+    .border_color(action.main ? colors.foreground : colors.border)
+    .text_size(12)
+    .text_color(action.main ? colors.foreground : colors.muted)
+    .role("button")
+    .cursor_pointer()
+    .hover((style) => style.bg(colors.hover).text_color(colors.foreground))
+    .on_click((event, cx) => {
+      cx.stop_propagation();
+      if (event.click_count < 2) cx.spawn(() => perform(action));
+    })
+    .child(action.label);
+}
+
+export class Board {
+  init(cx) {
+    this.tasks = [];
+    this.version = null;
+    this.loaded = false;
+    this.error = null;
+    this.width = 0;
+    this.column = "todo";
+    this.shown = {};
+    cx.timer.every(60000, (cx) => {
+      if (openView() === "board") cx.notify();
+    });
+  }
+
+  follow(cx) {
+    if (checking() || this.version === tasksVersion()) return;
+    this.version = tasksVersion();
+    const version = this.version;
+    cx.spawn(async (cx) => {
+      try {
+        const tasks = await readTasks();
+        if (this.version !== version) return;
+        this.tasks = tasks;
+        this.loaded = true;
+        this.error = null;
+      } catch (error) {
+        this.error = `Couldn't read the tasks: ${error.message}`;
+      }
+      cx.notify();
+    });
+  }
+
+  botLine(task, bot) {
+    const colors = theme();
+    return h_flex()
+      .gap(8)
+      .items_center()
+      .child(h_flex()
+        .id("bot")
+        .flex_1()
+        .min_w(0)
+        .gap(8)
+        .items_center()
+        .text_color(colors.muted)
+        .cursor_pointer()
+        .tooltip("Open the conversation")
+        .hover((style) => style.text_color(colors.foreground))
+        .on_click((_event, cx) => {
+          cx.stop_propagation();
+          selectBot(bot.name);
+        })
+        .child(avatar(bot, 22))
+        .child(div().min_w(0).truncate().text_size(12).child(bot.name)))
+      .child(div().flex_none().text_size(11).text_color(colors.dim).child(ageOf(task.time)));
+  }
+
+  card(task, bot, column) {
+    const colors = theme();
+    const text = plainPreview(column === "done" && task.reply ? task.reply : task.details);
+    const note = noteFor(task, bot);
+    const actions = actionsFor(task, bot);
+    return v_flex()
+      .id(`task-${task.id}`)
+      .w_full()
+      .flex_none()
+      .p(12)
+      .gap(8)
+      .rounded(12)
+      .border(1)
+      .border_color(colors.border)
+      .bg(colors.surface)
+      .cursor_pointer()
+      .hover((style) => style.bg(colors.raised))
+      .on_click(() => openTask(task.id))
+      .child(div().min_w(0).text_size(13).font_semibold().text_color(colors.foreground).child(shortened(task.title, 120)))
+      .when(Boolean(text), (element) => element.child(div().min_w(0).text_size(12).text_color(colors.muted).child(shortened(text, 110))))
+      .child(this.botLine(task, bot))
+      .when(Boolean(note), (element) => element.child(div().min_w(0).text_size(12).text_color(column === "attention" ? colors.blocked : colors.muted).child(shortened(note ?? "", 90))))
+      .when(actions.length > 0, (element) => element.child(h_flex().flex_wrap().gap(6).children(actions.map(actionButton))));
+  }
+
+  cards(column, found) {
+    const colors = theme();
+    const limit = this.shown[column.id] ?? cardsShown;
+    const message = this.loaded && !found.length ? column.empty : null;
+    return v_flex()
+      .id(`cards-${column.id}`)
+      .flex_1()
+      .min_h(0)
+      .gap(8)
+      .pb(18)
+      .overflow_y_scroll()
+      .children(found.slice(0, limit).map(({ task, bot }) => this.card(task, bot, column.id)))
+      .when(found.length > limit, (element) => element.child(div()
+        .id("show-more")
+        .flex_none()
+        .py(6)
+        .text_center()
+        .text_size(12)
+        .text_color(colors.muted)
+        .cursor_pointer()
+        .hover((style) => style.text_color(colors.foreground))
+        .on_click((_event, cx) => {
+          this.shown[column.id] = limit + cardsShown;
+          cx.notify();
+        })
+        .child("Show more")))
+      .when(Boolean(message), (element) => element.child(div().py(6).text_size(12).text_color(colors.dim).child(message ?? "")));
+  }
+
+  heading(column, count, selected) {
+    const colors = theme();
+    const alert = column.id === "attention" && count > 0;
+    return h_flex()
+      .flex_none()
+      .gap(6)
+      .items_center()
+      .text_size(12)
+      .child(div().font_semibold().text_color(selected ? colors.foreground : colors.muted).child(column.label))
+      .child(div().text_color(alert ? colors.blocked : colors.dim).child(String(count)));
+  }
+
+  tab(column, count) {
+    const colors = theme();
+    const selected = column.id === this.column;
+    return div()
+      .id(`column-${column.id}`)
+      .px(9)
+      .py(6)
+      .flex_none()
+      .rounded(8)
+      .role("button")
+      .cursor_pointer()
+      .when(selected, (element) => element.bg(colors.selected))
+      .hover((style) => style.bg(colors.hover))
+      .on_click((_event, cx) => this.showColumn(column.id, cx))
+      .child(this.heading(column, count, selected));
+  }
+
+  showColumn(id, cx) {
+    this.column = id;
+    cx.notify();
+  }
+
+  allColumns(groups) {
+    return h_flex()
+      .flex_1()
+      .min_h(0)
+      .px(18)
+      .gap(14)
+      .items_stretch()
+      .children(groups.map(({ column, found }) => v_flex()
+        .flex_1()
+        .min_w(0)
+        .h_full()
+        .gap(10)
+        .child(this.heading(column, found.length, true))
+        .child(this.cards(column, found))));
+  }
+
+  oneColumn(groups) {
+    const { column, found } = groups.find((group) => group.column.id === this.column);
+    return v_flex()
+      .flex_1()
+      .min_h(0)
+      .px(18)
+      .gap(12)
+      .child(h_flex().flex_none().flex_wrap().gap(4).children(groups.map((group) => this.tab(group.column, group.found.length))))
+      .child(this.cards(column, found));
+  }
+
+  empty() {
+    return v_flex()
+      .flex_1()
+      .items_center()
+      .justify_center()
+      .gap(14)
+      .child(svg("mods/bots/art/board.svg").size(40).text_color(theme().dim))
+      .child(div().text_size(13).text_color(theme().muted).child("No tasks yet"))
+      .child(solidButton("first-task", "New task").on_click(() => openTask(null)));
+  }
+
+  body() {
+    if (this.loaded && !this.tasks.length) return this.empty();
+    const placed = this.tasks.map((task) => ({ task, bot: readBot(task.bot) }));
+    const groups = columns.map((column) => ({ column, found: placed.filter(({ task, bot }) => columnOf(task, bot) === column.id) }));
+    return this.width >= widthForColumns ? this.allColumns(groups) : this.oneColumn(groups);
+  }
+
+  render(cx) {
+    const colors = theme();
+    this.follow(cx);
+    return v_flex()
+      .id("board")
+      .size_full()
+      .bg(colors.background)
+      .on_size_change((size, cx) => {
+        this.width = size.width / (settings().zoom || 1);
+        cx.notify();
+      })
+      .child(h_flex()
+        .h(52)
+        .px(18)
+        .flex_none()
+        .items_center()
+        .justify_between()
+        .child(div().text_size(15).font_semibold().text_color(colors.foreground).child("Board"))
+        .child(div()
+          .id("new-task")
+          .p(7)
+          .rounded(8)
+          .role("button")
+          .accessibility_label("New task")
+          .tooltip("New task")
+          .cursor_pointer()
+          .hover((style) => style.bg(colors.hover))
+          .on_click(() => openTask(null))
+          .child(svg("mods/workspace-chrome/plus.svg").size(17).text_color(colors.muted))))
+      .when(Boolean(this.error), (element) => element.child(div().px(18).pb(8).flex_none().text_size(12).text_color(colors.blocked).child(this.error ?? "")))
+      .child(this.body());
+  }
+}

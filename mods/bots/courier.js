@@ -1,13 +1,16 @@
-import { hc, shared } from "herdr";
+import { checking, hc, shared } from "herdr";
 import { awaitsHandoff, deliverHandoff } from "./handoff.js";
 import { changeDelivery, claimDelivery, markedDelivery, markerFor, mentionedBots, postAnswer, readOpenDeliveries, readUnseen, roomsVersion } from "./rooms.js";
-import { interruptBot, readBot } from "./team.js";
+import { taskSteps } from "./task-courier.js";
+import { readOpenRuns, tasksVersion } from "./tasks.js";
+import { interruptBot, isBusy, isFree, readBot } from "./team.js";
 import { readTurns } from "./transcript.js";
 
 const deepestAnswer = 3;
 const patience = 20000;
-const isFree = (bot) => bot.status === "idle" || bot.status === "done";
-const isBusy = (bot) => bot.status === "working" || bot.status === "blocked";
+const workVersion = () => `${roomsVersion()} ${tasksVersion()}`;
+const keyOf = (delivery) => `${delivery.kind}-${delivery.id}`;
+const placeInLine = (delivery) => ["stopping", "sending", "sent", "waiting"].indexOf(delivery.state);
 
 function promptFor(delivery, messages) {
   const { room, members } = messages[0];
@@ -70,6 +73,12 @@ async function stop(delivery, bot, patient) {
   await changeDelivery(delivery.id, "stopped");
 }
 
+const steps = { room: { deliver, collect, stop }, task: taskSteps };
+
+export function inOrder(deliveries) {
+  return deliveries.toSorted((first, second) => placeInLine(first) - placeInLine(second) || Date.parse(first.created_at) - Date.parse(second.created_at));
+}
+
 export class RoomCourier {
   init(cx) {
     this.version = null;
@@ -77,10 +86,12 @@ export class RoomCourier {
     this.running = false;
     this.busy = new Set();
     this.stops = new Map();
+    this.settled = new Map();
     this.handing = new Set();
+    if (checking()) return;
     cx.timer.every(1000, (cx) => {
       this.followHandoffs(cx);
-      if (this.running || (!this.pending && this.version === roomsVersion())) return;
+      if (this.running || (!this.pending && this.version === workVersion())) return;
       this.running = true;
       cx.spawn(() => this.advance());
     });
@@ -104,11 +115,12 @@ export class RoomCourier {
   async nextDeliveries() {
     const busy = [...this.busy];
     try {
-      this.version = roomsVersion();
-      const open = await readOpenDeliveries();
+      this.version = workVersion();
+      const open = inOrder((await Promise.all([readOpenDeliveries(), readOpenRuns()])).flat());
       this.pending = open.length > 0;
       const stopping = open.filter((delivery) => delivery.state === "stopping" && !busy.includes(delivery.bot));
-      this.stops = new Map(stopping.map((delivery) => [delivery.id, this.stops.get(delivery.id) ?? Date.now()]));
+      this.stops = new Map(stopping.map((delivery) => [keyOf(delivery), this.stops.get(keyOf(delivery)) ?? Date.now()]));
+      this.settled = new Map(open.map(keyOf).filter((key) => this.settled.has(key)).map((key) => [key, this.settled.get(key)]));
       const first = open.filter((delivery, index) => open.findIndex((candidate) => candidate.bot === delivery.bot) === index);
       return first.filter((delivery) => !busy.includes(delivery.bot));
     } finally {
@@ -116,12 +128,23 @@ export class RoomCourier {
     }
   }
 
+  isSettling(delivery, bot) {
+    const key = keyOf(delivery);
+    if (!isFree(bot) && bot.status !== "offline") {
+      this.settled.delete(key);
+      return true;
+    }
+    if (!this.settled.has(key)) this.settled.set(key, Date.now());
+    return Date.now() - this.settled.get(key) < patience;
+  }
+
   async step(delivery) {
     const bot = readBot(delivery.bot);
+    const { deliver, collect, stop } = steps[delivery.kind];
     this.busy.add(delivery.bot);
     try {
-      if (delivery.state === "stopping") await stop(delivery, bot, Date.now() - this.stops.get(delivery.id) < patience);
-      if (delivery.state === "sending" || delivery.state === "sent") await collect(delivery, bot);
+      if (delivery.state === "stopping") await stop(delivery, bot, Date.now() - this.stops.get(keyOf(delivery)) < patience);
+      if (delivery.state === "sending" || delivery.state === "sent") await collect(delivery, bot, this.isSettling(delivery, bot));
       if (delivery.state === "waiting" && isFree(bot) && !awaitsHandoff(bot.name)) await deliver(delivery, bot);
     } finally {
       this.busy.delete(delivery.bot);

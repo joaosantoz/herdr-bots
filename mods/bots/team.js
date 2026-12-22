@@ -45,6 +45,10 @@ export function readBot(name) {
   return { name, folder, agent: savedAgent, address: terminal.address, status, action: terminal.report?.msg ?? null };
 }
 
+export const isFree = (bot) => bot.status === "idle" || bot.status === "done";
+
+export const isBusy = (bot) => bot.status === "working" || bot.status === "blocked";
+
 export const writesSilently = (bot) => bot.agent === "devin" && bot.status === "working" && window()?.visible !== false;
 
 export async function agentOf(name) {
@@ -74,12 +78,23 @@ async function commandFor(bot) {
   return [...agent.run, ...(continues ? flags : []), ...(await choiceOptions(bot.name, agent.key))];
 }
 
+async function explainEarlyExit(bot, address) {
+  await hc(["wait", "--json", "--timeout", "10", "--", address]);
+  const state = await hc(["get", "--json", "--", address]);
+  if (state.code !== 0 || !JSON.parse(state.stdout).exit_code) return;
+  const screen = await hc(["read", "--json", "--lines", "20", "--", address]);
+  if (screen.code !== 0) return;
+  const reason = JSON.parse(screen.stdout).text.split("\n").findLast((line) => line.trim());
+  notify({ title: `${bot.name} closed right after starting`, body: reason?.trim() ?? "", level: "error" });
+}
+
 export async function startBot(bot) {
   if (bot.address) return;
   try {
     const command = await commandFor(bot);
     const result = await hc(["run", "--json", "--bg", "--no-parent", "--name", bot.name, "--cwd", bot.folder, "--label", "herdr.space=bots", "--", ...command]);
     if (result.code !== 0) throw new Error(result.stderr.trim());
+    explainEarlyExit(bot, JSON.parse(result.stdout).address);
   } catch (error) {
     notify({ title: `Couldn't start ${bot.name}`, body: error.message, level: "error" });
   }

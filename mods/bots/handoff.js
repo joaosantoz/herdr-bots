@@ -2,7 +2,8 @@ import { hc, notify, setShared, shared } from "herdr";
 import { readChoice, sameChoice, saveChoice } from "./choices.js";
 import { query } from "./database.js";
 import { failDeliveriesOf } from "./rooms.js";
-import { agentNames, saveAgent, startBot } from "./team.js";
+import { failRunsOf } from "./tasks.js";
+import { agentNames, isBusy, saveAgent, startBot } from "./team.js";
 import { readTranscript } from "./transcript.js";
 
 const longestHistory = 12000;
@@ -32,7 +33,7 @@ export async function changeBot(bot, agent, choice) {
   const fresh = agent === "droid" && !sameChoice(choice, readChoice(bot.name, agent));
   await saveChoice(bot.name, agent, choice);
   if (fresh || agent !== bot.agent) await switchAgent(bot, agent, fresh);
-  await failDeliveriesOf(bot.name);
+  if (isBusy(bot)) await Promise.all([failDeliveriesOf(bot.name), failRunsOf(bot.name)]);
   if (bot.address) await startBot({ ...bot, agent, address: null });
 }
 

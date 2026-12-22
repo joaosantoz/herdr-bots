@@ -1,0 +1,163 @@
+import { checking, setShared, shared } from "herdr";
+import { query } from "./database.js";
+
+const taskMarker = /^\[task #(\d+)\] (.+)/;
+
+export const tasksVersion = () => shared("bots.tasksVersion") ?? 0;
+
+const announce = () => setShared("bots.tasksVersion", tasksVersion() + 1);
+
+export const markedRun = (text) => Number(text.match(taskMarker)?.[1] ?? 0);
+
+export const markedTitle = (text) => text.match(taskMarker)?.[2] ?? null;
+
+export const isWithBot = (task) => ["sending", "sent", "stopping"].includes(task.run_state);
+
+export function columnOf(task, bot) {
+  if (task.state !== "doing") return task.state;
+  if (task.run_state === "failed") return "attention";
+  if (task.run_state === "stopping") return "doing";
+  if (bot.status === "blocked") return "attention";
+  if (task.run_state === "waiting" && bot.status === "offline") return "attention";
+  return "doing";
+}
+
+export const readTasks = () => query`
+  select tasks.id, title, substr(details, 1, 400) as details, tasks.bot, tasks.state, tasks.created_at as time, last.state as run_state, last.problem,
+    (select substr(reply, 1, 400) from task_runs where task = tasks.id and state = 'answered' order by id desc limit 1) as reply
+  from tasks left join task_runs as last on last.id = (select max(id) from task_runs where task = tasks.id)
+  order by coalesce(last.ended_at, tasks.created_at) desc, tasks.id desc`;
+
+export async function readTask(id) {
+  const [task] = await query`
+    select tasks.id, title, details, tasks.bot, tasks.state, last.state as run_state,
+      (select reply from task_runs where task = tasks.id and state = 'answered' order by id desc limit 1) as reply
+    from tasks left join task_runs as last on last.id = (select max(id) from task_runs where task = tasks.id)
+    where tasks.id = ${String(id)}`;
+  if (!task) throw new Error("This task no longer exists");
+  return task;
+}
+
+export async function createTask({ title, details, bot }) {
+  await query`insert into tasks (title, details, bot, state) values (${title}, ${details}, ${bot}, 'todo')`;
+  announce();
+}
+
+export async function changeTask(id, { title, details, bot }) {
+  const [changed] = await query`
+    begin immediate;
+    update task_runs set bot = ${bot} where task = ${String(id)} and state = 'waiting';
+    update tasks set title = ${title}, details = ${details}, bot = ${bot}
+      where id = ${String(id)} and not exists (select 1 from task_runs where task = tasks.id and state in ('sending', 'sent', 'stopping')) returning id;
+    commit;`;
+  announce();
+  if (!changed) throw new Error("The bot has this task now. Stop it first");
+}
+
+export async function deleteTask(id) {
+  const [deleted] = await query`
+    begin immediate;
+    delete from tasks where id = ${String(id)}
+      and not exists (select 1 from task_runs where task = tasks.id and state in ('sending', 'sent', 'stopping')) returning id;
+    delete from task_runs where task = ${String(id)} and not exists (select 1 from tasks where id = ${String(id)});
+    commit;`;
+  announce();
+  if (!deleted) throw new Error("The bot has this task now. Stop it first");
+}
+
+export async function startTask(id, from, comment = "") {
+  const [started] = await query`
+    begin immediate;
+    insert into task_runs (task, bot, state, comment)
+      select id, bot, 'waiting', coalesce(nullif(${comment}, ''),
+        (select last.comment from task_runs as last where last.id = (select max(id) from task_runs where task = tasks.id) and last.state <> 'answered'), '')
+      from tasks where id = ${String(id)} and state = ${from}
+        and not exists (select 1 from task_runs where task = tasks.id and state in ('waiting', 'sending', 'sent', 'stopping'))
+      returning id;
+    update tasks set state = 'doing' where id = ${String(id)} and exists (select 1 from task_runs where task = tasks.id and state = 'waiting');
+    commit;`;
+  announce();
+  return Boolean(started);
+}
+
+export async function moveTask(id, from, to) {
+  await query`
+    update tasks set state = ${to} where id = ${String(id)} and state = ${from}
+      and not exists (select 1 from task_runs where task = tasks.id and state in ('waiting', 'sending', 'sent', 'stopping'))`;
+  announce();
+}
+
+export async function stopTask(id) {
+  await query`
+    begin immediate;
+    update task_runs set ended_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), state = case state when 'waiting' then 'stopped' else 'stopping' end
+      where task = ${String(id)} and state in ('waiting', 'sending', 'sent');
+    update tasks set state = 'todo' where id = ${String(id)} and state = 'doing'
+      and (select state from task_runs where task = tasks.id order by id desc limit 1) = 'stopped';
+    commit;`;
+  announce();
+}
+
+export const readOpenRuns = () => query`
+  select id, 'task' as kind, bot, state, sent_at, created_at,
+    (select previous from bot_switches where bot_switches.bot = task_runs.bot and bot_switches.created_at >= task_runs.sent_at order by bot_switches.id limit 1) as switched_from
+  from task_runs where state in ('waiting', 'sending', 'sent', 'stopping') order by id`;
+
+export async function readRuns(bot) {
+  if (checking()) return [];
+  return query`
+    select task_runs.id, title, sent_at as start, coalesce(ended_at, '9999') as end from task_runs join tasks on tasks.id = task
+    where task_runs.bot = ${bot} and sent_at is not null order by task_runs.id desc limit 50`;
+}
+
+export async function claimRun(run) {
+  const [claimed] = await query`
+    update task_runs set state = 'sending', sent_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+    where id = ${String(run.id)} and bot = ${run.bot} and state = 'waiting' and bot not in (select bot from busy_bots) returning id`;
+  if (!claimed) return null;
+  announce();
+  const [request] = await query`
+    select title, details, current.comment, previous.bot as previous_bot, previous.reply as previous_reply
+    from task_runs as current join tasks on tasks.id = current.task
+    left join task_runs as previous on previous.id = (select max(id) from task_runs where task = current.task and state = 'answered')
+    where current.id = ${String(run.id)}`;
+  return request;
+}
+
+export async function markSent(id) {
+  await query`update task_runs set state = 'sent' where id = ${String(id)} and state = 'sending'`;
+  announce();
+}
+
+export async function finishRun(id, reply) {
+  await query`
+    begin immediate;
+    update tasks set state = 'done' where id = (select task from task_runs where id = ${String(id)} and state in ('sending', 'sent', 'stopping'));
+    update task_runs set state = 'answered', reply = ${reply}, ended_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+      where id = ${String(id)} and state in ('sending', 'sent', 'stopping');
+    commit;`;
+  announce();
+}
+
+export async function failRun(id, problem) {
+  await query`
+    update task_runs set state = 'failed', problem = ${problem}, ended_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+    where id = ${String(id)} and state in ('sending', 'sent')`;
+  announce();
+}
+
+export async function failRunsOf(bot) {
+  await query`
+    update task_runs set state = 'failed', problem = 'The agent changed before the end', ended_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+    where bot = ${bot} and state in ('sending', 'sent')`;
+  announce();
+}
+
+export async function endStoppedRun(id) {
+  await query`
+    begin immediate;
+    update tasks set state = 'todo' where id = (select task from task_runs where id = ${String(id)} and state = 'stopping');
+    update task_runs set state = 'stopped', ended_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') where id = ${String(id)} and state = 'stopping';
+    commit;`;
+  announce();
+}
