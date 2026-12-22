@@ -63,9 +63,15 @@ async function followFile({ path, size }, source, pattern, save) {
   }
 }
 
+async function startedIn(path, folder) {
+  const { stdout } = await exec("grep", ["-m", "1", "-o", '"cwd":"[^"]*"', path]);
+  return stdout.split("\n")[0] === `"cwd":${JSON.stringify(folder)}`;
+}
+
 async function readClaude(name, folder, sources) {
   for (const file of await listFiles(projectFolder(folder), "*.jsonl")) {
-    await followFile(file, sources.get(file.path), claudeLines, async (lines, position) => {
+    const isOwn = sources.has(file.path) || (await startedIn(file.path, folder));
+    if (isOwn) await followFile(file, sources.get(file.path), claudeLines, async (lines, position) => {
       const { responses, limits } = parseClaudeUsage(lines);
       await saveResponses("claude", name, file.path, responses);
       await saveLimits("claude", name, limits);
