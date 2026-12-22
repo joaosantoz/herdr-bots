@@ -5,6 +5,8 @@ import { saveChoice } from "./choices.js";
 import { choiceButton } from "./pieces.js";
 import { saveProfile } from "./profiles.js";
 import { createRoom } from "./rooms.js";
+import { openTemplate } from "./template-dialog.js";
+import { templateNames } from "./templates.js";
 import { agentNames, botsRoot, readBot, saveAgent, selectBot, selectRoom, startBot } from "./team.js";
 
 export const folderName = (text) => text.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim().replace(/[^a-z0-9_-]+/g, "-").replace(/^[-_]+|-+$/g, "").slice(0, 32);
@@ -79,6 +81,7 @@ class CreateBot {
   init(cx) {
     this.agents = [];
     this.agent = null;
+    this.templates = [];
     this.error = null;
     this.creating = false;
     this.name = InputState.new({ placeholder: "Name" });
@@ -94,6 +97,31 @@ class CreateBot {
       this.error = this.agent ? null : "No agent is installed on this computer";
       cx.notify();
     });
+    cx.spawn((cx) => this.loadTemplates(cx));
+  }
+
+  async loadTemplates(cx) {
+    try {
+      this.templates = await templateNames();
+    } catch (error) {
+      this.error = `Couldn't read the templates: ${error.message}`;
+    }
+    cx.notify();
+  }
+
+  startFrom(template) {
+    const { overlay, names } = props();
+    openTemplate(template, names);
+    closeOverlay(overlay);
+  }
+
+  templateChoices() {
+    if (!this.templates.length) return [];
+    return [
+      div().w_full().text_size(12).text_color(theme().muted).child("Start from"),
+      choiceButton("empty", "Empty", true, () => {}),
+      ...this.templates.map((template) => choiceButton(`template-${template}`, template, false, () => this.startFrom(template))),
+    ];
   }
 
   create(cx) {
@@ -118,7 +146,7 @@ class CreateBot {
       this.agent = agent.key;
       cx.notify();
     }));
-    return form(this.name, choices.length > 1 ? choices : [], this.error, hint, ready, "Create", (cx) => this.create(cx));
+    return form(this.name, [...(choices.length > 1 ? choices : []), ...this.templateChoices()], this.error, hint, ready, "Create", (cx) => this.create(cx));
   }
 }
 
