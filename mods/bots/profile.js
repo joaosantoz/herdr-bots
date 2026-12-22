@@ -9,6 +9,7 @@ import { readProfile, saveProfile } from "./profiles.js";
 import { requestStatus } from "./requests.js";
 import { roomsOf } from "./rooms.js";
 import { agentNames, selectRoom } from "./team.js";
+import { openDuplicate, openSaveTemplate } from "./template-dialog.js";
 
 const partTitles = { color: "Color", body: "Body", extra: "Accessory" };
 
@@ -158,11 +159,17 @@ export class ProfileView {
   details(bot) {
     const rooms = roomsOf(bot.name);
     const buttons = h_flex().flex_wrap().gap(6).children(rooms.map((room) => choiceButton(`profile-room-${room}`, room, false, () => selectRoom(room))));
+    const reuse = h_flex()
+      .flex_wrap()
+      .gap(6)
+      .child(choiceButton("save-as-template", "Save as template", false, () => openSaveTemplate(bot.name)))
+      .child(choiceButton("duplicate", "Duplicate", false, () => openDuplicate(bot.name)));
     return v_flex()
       .gap(10)
       .child(detail("Agent", agentNames[bot.agent] ?? bot.agent))
       .child(detail("Folder", bot.folder.startsWith(`${home()}/`) ? bot.folder.replace(home(), "~") : bot.folder))
-      .child(detail("Rooms", rooms.length ? buttons : "None"));
+      .child(detail("Rooms", rooms.length ? buttons : "None"))
+      .child(detail("Reuse", reuse));
   }
 
   unsavedNotice() {
