@@ -1,5 +1,6 @@
 import { Board } from "./board.js";
 import { BotsChat } from "./chat.js";
+import { Questions } from "./questions.js";
 import { RoomChat } from "./room.js";
 import { selectedRoom } from "./team.js";
 import { TeamView } from "./team-view.js";
@@ -9,12 +10,13 @@ const screens = { team: TeamView, board: Board };
 
 export class Conversation {
   init(cx) {
+    const questions = new Questions();
     this.chat = new BotsChat();
     this.room = new RoomChat();
-    this.chat.init(cx);
+    this.chat.init(cx, questions);
     this.room.init(cx);
     this.screens = Object.fromEntries(Object.entries(screens).map(([id, Screen]) => [id, new Screen()]));
-    Object.values(this.screens).forEach((screen) => screen.init(cx));
+    Object.values(this.screens).forEach((screen) => screen.init(cx, questions));
   }
 
   render(cx) {

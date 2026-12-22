@@ -1,0 +1,65 @@
+import { div } from "gpui-kit";
+import { h_flex, v_flex } from "gpui-base";
+import { theme } from "herdr";
+import { isAnswering } from "./questions.js";
+
+function optionButton(option, index, enabled, answer) {
+  const colors = theme();
+  const mark = option.checked ? "✓" : "";
+  return h_flex()
+    .id(`option-${index}`)
+    .w_full()
+    .px(12)
+    .py(8)
+    .gap(10)
+    .items_center()
+    .rounded(10)
+    .border(1)
+    .border_color(option.checked ? colors.foreground : colors.border)
+    .when(enabled, (element) => element
+      .cursor_pointer()
+      .hover((style) => style.bg(colors.hover))
+      .on_click((event, cx) => {
+        if (event.click_count < 2) answer(index, cx);
+      }))
+    .child(v_flex()
+      .flex_1()
+      .min_w(0)
+      .child(div().text_size(13).text_color(colors.foreground).child(option.label))
+      .when(Boolean(option.description), (element) => element.child(div().text_size(12).text_color(colors.muted).child(option.description))))
+    .when(option.checked !== null, (element) => element.child(div().w(16).flex_none().text_size(13).text_color(colors.foreground).child(mark)));
+}
+
+export function questionCard(bot, { text, options }, link, answer) {
+  const colors = theme();
+  const enabled = !isAnswering(bot);
+  return v_flex()
+    .id(`question-${bot.name}`)
+    .w_full()
+    .p(14)
+    .gap(10)
+    .rounded(16)
+    .bg(colors.raised)
+    .opacity(enabled ? 1 : 0.6)
+    .child(h_flex()
+      .justify_between()
+      .items_center()
+      .child(div().text_size(13).font_semibold().text_color(colors.foreground).child(`${bot.name} needs you`))
+      .child(div()
+        .id("question-link")
+        .cursor_pointer()
+        .text_size(12)
+        .text_color(colors.muted)
+        .hover((style) => style.text_color(colors.foreground))
+        .on_click(() => link.press())
+        .child(link.label)))
+    .child(div()
+      .id("question-text")
+      .max_h(220)
+      .overflow_y_scroll()
+      .text_size(13)
+      .text_color(colors.foreground)
+      .child(text))
+    .child(v_flex().gap(6).children(options.map((option, index) => option.free || option.hidden ? null : optionButton(option, index, enabled, answer)).filter(Boolean)))
+    .when(options.some((option) => option.free), (element) => element.child(div().text_size(12).text_color(colors.muted).child("Or type another answer below.")));
+}

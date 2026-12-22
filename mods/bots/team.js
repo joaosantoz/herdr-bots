@@ -38,11 +38,11 @@ export function readBot(name) {
   const folder = `${botsRoot()}/${name}`;
   const terminal = terminals().find((candidate) => candidate.state === "live" && candidate.name === name && candidate.cwd === folder);
   const savedAgent = shared("bots.agents")?.[name] ?? "claude";
-  if (!terminal) return { name, folder, agent: savedAgent, address: null, status: "offline", action: null };
+  if (!terminal) return { name, folder, agent: savedAgent, address: null, status: "offline", since: null, action: null };
   const agent = agents().find((candidate) => candidate.address === terminal.address);
   const reported = agent?.status ?? terminal.status ?? "starting";
   const status = reported === "error" ? "blocked" : reported;
-  return { name, folder, agent: savedAgent, address: terminal.address, status, action: terminal.report?.msg ?? null };
+  return { name, folder, agent: savedAgent, address: terminal.address, status, since: agent?.since ?? null, action: terminal.report?.msg ?? null };
 }
 
 export const isFree = (bot) => bot.status === "idle" || bot.status === "done";

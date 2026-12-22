@@ -10,7 +10,7 @@ import { MemoryView } from "./memory.js";
 import { bubble, centered, markdown, messageField, notice, roundButton, solidButton, submittedText, timed } from "./pieces.js";
 import { ProfileView, describeButton } from "./profile.js";
 import { readProfile } from "./profiles.js";
-import { answerQuestion, waitForQuestion } from "./question.js";
+import { questionCard } from "./question-card.js";
 import { messageRequest } from "./requests.js";
 import { interruptBot, memoryPath, readBot, selectedBot, startBot, statusLabels, writesSilently } from "./team.js";
 import { readTranscript, transcriptsChanged } from "./transcript.js";
@@ -45,16 +45,14 @@ function openTerminal(bot) {
 }
 
 export class BotsChat {
-  init(cx) {
+  init(cx, questions) {
+    this.questions = questions;
     this.name = null;
     this.items = [];
     this.loaded = false;
     this.drafts = {};
     this.outgoing = {};
-    this.question = null;
-    this.questionKey = null;
     this.status = null;
-    this.answering = false;
     this.error = null;
     this.expanded = new Set();
     this.hovered = null;
@@ -112,6 +110,7 @@ export class BotsChat {
     this.loaded = false;
     this.error = null;
     this.showProfile = false;
+    this.questions.retry(name);
     this.message.focus();
     cx.spawn(async (cx) => {
       this.message.set_value(this.drafts[name] ?? "");
@@ -130,7 +129,7 @@ export class BotsChat {
 
   send(text, cx) {
     const bot = readBot(this.name);
-    const freeOption = this.freeOption(bot);
+    const freeOption = this.questions.freeOption(bot);
     if (text && freeOption >= 0) {
       this.message.set_value("");
       this.answer(bot, freeOption, text, cx);
@@ -234,41 +233,13 @@ export class BotsChat {
     return ["starting", "idle", "working", "done"].includes(bot.status);
   }
 
-  freeOption(bot) {
-    if (bot.status !== "blocked" || this.answering) return -1;
-    return this.question?.options.findIndex((option) => option.free) ?? -1;
-  }
-
-  followQuestion(bot, cx) {
-    const key = bot.status === "blocked" ? `${bot.address} ${bot.action}` : null;
-    if (key === this.questionKey) return;
-    this.questionKey = key;
-    this.question = null;
-    if (!key) return;
-    cx.spawn(async (cx) => {
-      const question = await waitForQuestion(bot);
-      if (this.questionKey !== key) return;
-      this.question = question;
-      this.scroll.scroll_to_item(this.items.length + this.outgoingOf(bot.name).length);
-      cx.notify();
-    });
+  scrollToEnd(name) {
+    if (this.name === name) this.scroll.scroll_to_item(this.items.length + this.outgoingOf(name).length);
   }
 
   answer(bot, index, text, cx) {
-    if (this.answering) return;
-    const key = this.questionKey;
-    this.answering = true;
-    cx.notify();
-    cx.spawn(async (cx) => {
-      try {
-        const question = await answerQuestion(bot, this.question, index, text);
-        if (this.questionKey === key) this.question = question;
-      } catch (error) {
-        if (text && this.name === bot.name) this.message.set_value(text);
-        notify({ title: `Couldn't answer ${bot.name}`, body: error.message, level: "error" });
-      }
-      this.answering = false;
-      cx.notify();
+    this.questions.answer(bot, index, text, cx, () => {
+      if (text && this.name === bot.name) this.message.set_value(text);
     });
   }
 
@@ -426,71 +397,13 @@ export class BotsChat {
       .child(div().min_h(1).flex_none().when(active, (element) => element.child(this.activity(bot))));
   }
 
-  optionButton(bot, option, index) {
-    const colors = theme();
-    const mark = option.checked ? "✓" : "";
-    return h_flex()
-      .id(`option-${index}`)
-      .w_full()
-      .px(12)
-      .py(8)
-      .gap(10)
-      .items_center()
-      .rounded(10)
-      .border(1)
-      .border_color(option.checked ? colors.foreground : colors.border)
-      .when(!this.answering, (element) => element
-        .cursor_pointer()
-        .hover((style) => style.bg(colors.hover))
-        .on_click((_event, cx) => this.answer(bot, index, null, cx)))
-      .child(v_flex()
-        .flex_1()
-        .min_w(0)
-        .child(div().text_size(13).text_color(colors.foreground).child(option.label))
-        .when(Boolean(option.description), (element) => element.child(div().text_size(12).text_color(colors.muted).child(option.description))))
-      .when(option.checked !== null, (element) => element.child(div().w(16).flex_none().text_size(13).text_color(colors.foreground).child(mark)));
-  }
-
-  questionCard(bot) {
-    const colors = theme();
-    const { text, options } = this.question;
-    return v_flex()
-      .w_full()
-      .p(14)
-      .gap(10)
-      .rounded(16)
-      .bg(colors.raised)
-      .opacity(this.answering ? 0.6 : 1)
-      .child(h_flex()
-        .justify_between()
-        .items_center()
-        .child(div().text_size(13).font_semibold().text_color(colors.foreground).child(`${bot.name} needs you`))
-        .child(div()
-          .id("open-terminal")
-          .cursor_pointer()
-          .text_size(12)
-          .text_color(colors.muted)
-          .hover((style) => style.text_color(colors.foreground))
-          .on_click(() => openTerminal(bot))
-          .child("Open terminal")))
-      .child(div()
-        .id("question-text")
-        .max_h(220)
-        .overflow_y_scroll()
-        .text_size(13)
-        .text_color(colors.foreground)
-        .child(text))
-      .child(v_flex().gap(6).children(options.map((option, index) => option.free || option.hidden ? null : this.optionButton(bot, option, index)).filter(Boolean)))
-      .when(options.some((option) => option.free), (element) => element.child(div().text_size(12).text_color(colors.muted).child("Or type another answer below.")));
-  }
-
-  blockedNotice(bot) {
-    if (this.question) return this.questionCard(bot);
+  blockedNotice(bot, question) {
+    if (question) return questionCard(bot, question, { label: "Open terminal", press: () => openTerminal(bot) }, (index, cx) => this.answer(bot, index, null, cx));
     return notice(`${bot.name} needs you`, solidButton("open-terminal", "Open terminal").on_click(() => openTerminal(bot)));
   }
 
   composer(bot) {
-    const enabled = this.canWrite(bot) || this.freeOption(bot) >= 0;
+    const enabled = this.canWrite(bot) || this.questions.freeOption(bot) >= 0;
     const written = Boolean(this.message.value().trim());
     const ready = enabled && written;
     const stoppable = bot.status === "working" && !written;
@@ -498,12 +411,12 @@ export class BotsChat {
     return messageField(this.message, enabled, button);
   }
 
-  footer(bot) {
+  footer(bot, question) {
     if (bot.status === "offline") return notice(`${bot.name} is offline`, solidButton("start", "Start").on_click((_event, cx) => cx.spawn(() => startBot(bot))));
     return v_flex()
       .gap(8)
       .when(Boolean(this.error), (element) => element.child(div().text_size(12).text_color(theme().blocked).child(`Couldn't read the conversation: ${this.error}`)))
-      .when(bot.status === "blocked", (element) => element.child(this.blockedNotice(bot)))
+      .when(bot.status === "blocked", (element) => element.child(this.blockedNotice(bot, question)))
       .child(this.composer(bot));
   }
 
@@ -582,11 +495,11 @@ export class BotsChat {
     this.deliverWaiting(cx);
     this.memory.followRequests();
     const bot = readBot(name);
-    this.followQuestion(bot, cx);
+    const question = this.questions.follow(bot, cx, () => this.scrollToEnd(name));
     this.followStatus(bot, cx);
     return root
       .child(this.header(bot))
       .child(this.body(bot, cx))
-      .child(centered(this.footer(bot)).pt(12).pb(18));
+      .child(centered(this.footer(bot, question)).pt(12).pb(18));
   }
 }
