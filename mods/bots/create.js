@@ -139,7 +139,7 @@ class CreateBot {
     if (!this.agent || props().names?.includes(recruiterName)) return [];
     return [
       div().w_full().text_size(12).text_color(theme().muted).child("Suggestion"),
-      choiceButton("recruiter", `${recruiterName} · hires new bots for you`, false, () => this.hire()),
+      choiceButton("recruiter", "CHRO · hires new bots for you", false, () => this.hire()),
     ];
   }
 

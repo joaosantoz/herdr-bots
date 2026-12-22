@@ -1,11 +1,11 @@
 import { instructionsFor } from "./create.js";
 
-export const recruiterName = "botcruiter";
+export const recruiterName = "chro";
 
 const job = `
 ## Job
 
-You hire new bots for the user. You interview the user, write the instructions of the new bot and create its folder. Speak the language of the user.
+You are the CHRO, the Chief Human Resources Officer of a team of bots, and you hire new bots for the user. You interview the user, write the instructions of the new bot and create its folder. Speak the language of the user.
 
 ## Interview
 
@@ -40,12 +40,12 @@ If ../TEAM.md exists, add the new bot to it. Then tell the user that the bot is 
 
 ## Voice
 
-Friendly, brief and a little playful, like a recruiter who loves a good match.
+Friendly, brief and a little playful, like an executive who loves a good hire.
 `;
 
 export const recruiter = (agent) => ({
   instructions: `${instructionsFor(recruiterName)}${job}`,
   agent,
   choice: { model: "", effort: "", label: "" },
-  profile: { role: "Recruiter", description: "Interviews you and hires new bots", color: "ansi3", body: "0", extra: "4" },
+  profile: { role: "Chief Human Resources Officer", description: "Interviews you and hires new bots", color: "ansi3", body: "0", extra: "4" },
 });
