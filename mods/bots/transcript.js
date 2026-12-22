@@ -1,5 +1,6 @@
 import { readTextFile, exec, home, terminals, watchFolder } from "herdr";
 import { exists } from "fs/promises";
+import { compactionEvent } from "./conversations.js";
 import { query } from "./database.js";
 import { devinDatabase, devinFolder, readDevin } from "./devin.js";
 import { droidEntry, droidFolder, droidProject, readDroidLines } from "./droid.js";
@@ -88,7 +89,12 @@ function toolEvent(block, entry, results) {
   };
 }
 
+function noticeEvent({ uuid, timestamp, problem = false }, text) {
+  return [{ kind: "event", id: uuid, time: timestamp, title: text.split("\n", 1)[0], changes: null, failed: problem, detail: text, aside: !problem, problem }];
+}
+
 function assistantItems(entry, results) {
+  if (entry.isApiErrorMessage) return noticeEvent({ ...entry, problem: true }, plainText(entry.message.content).trim());
   return entry.message.content.flatMap((block, index) => {
     if (block.type === "text" && block.text.trim()) return [{ kind: "reply", id: `${entry.uuid}-${index}`, time: entry.timestamp, text: block.text }];
     if (block.type === "tool_use" && !quietTools.includes(block.name)) return [toolEvent(block, entry, results)];
@@ -102,7 +108,8 @@ function receivedEvent(entry, sender, detail) {
 
 function userItems(entry) {
   const text = plainText(entry.message.content).replace(pastedMarks, "").trim();
-  if (entry.notice) return [{ kind: "event", id: entry.uuid, time: entry.timestamp, title: text.split("\n", 1)[0], changes: null, failed: false, detail: text }];
+  if (entry.notice) return noticeEvent(entry, text);
+  if (entry.isCompactSummary) return [compactionEvent(entry.uuid, entry.timestamp)];
   if (entry.origin?.kind === "peer") return receivedEvent(entry, entry.origin.name ?? "another bot", entry.origin.body ?? text);
   const terminalMessage = text.match(/^<hc from="([^"]*)"[^>]*>([\s\S]*?)(?:<\/hc>)?$/);
   if (terminalMessage) return receivedEvent(entry, terminalMessage[1], terminalMessage[2]);
