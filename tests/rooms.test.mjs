@@ -1,0 +1,470 @@
+import "./support/register.mjs";
+import test, { after, beforeEach } from "node:test";
+import assert from "node:assert/strict";
+import { mkdirSync, rmSync, writeFileSync, appendFileSync, readdirSync } from "node:fs";
+const { world } = await import("herdr");
+const { find, press, texts } = await import("gpui-kit");
+const source = "../mods/bots/";
+const rooms = await import(source + "rooms.js");
+const { query } = await import(source + "database.js");
+const { RoomCourier } = await import(source + "courier.js");
+const { RoomChat } = await import(source + "room.js");
+const { RoomSettings } = await import(source + "settings.js");
+const { selectRoom } = await import(source + "team.js");
+
+const tasks = [];
+const cx = {
+  notify() {},
+  spawn(task) {
+    const run = task(cx);
+    tasks.push(run);
+    return run;
+  },
+  timer: { every() {} },
+};
+const settle = async () => {
+  while (tasks.length) await tasks.shift();
+};
+const transcript = (bot) => `${world.home}/.claude/projects/${`${world.home}/botz/${bot}`.replace(/[^a-zA-Z0-9]/g, "-")}`;
+const write = (bot, type, text, time = new Date()) =>
+  appendFileSync(
+    `${transcript(bot)}/s.jsonl`,
+    `${JSON.stringify({ type, uuid: String(Math.random()), timestamp: time.toISOString(), message: { content: type === "user" ? text : [{ type: "text", text }] } })}\n`,
+  );
+const states = async () => Object.fromEntries((await query`select id, state from room_deliveries order by id`).map((row) => [row.id, row.state]));
+const messages = () => query`select room, sender, text from room_messages order by id`;
+const sends = () => world.hc.filter(([name]) => name === "send");
+const interrupts = () => world.hc.filter(([name]) => name === "interrupt").map((args) => args.at(-1));
+const arrive = (args) => {
+  if (args[0] === "send") {
+    const bot = args[3].slice(2);
+    world.bots[bot] = "working";
+    write(bot, "user", args[4]);
+  }
+};
+let courier;
+
+beforeEach(async () => {
+  rmSync(world.home, { recursive: true, force: true });
+  for (const bot of ["editor", "reviewer", "tester"]) {
+    mkdirSync(`${world.home}/botz/${bot}`, { recursive: true });
+    mkdirSync(transcript(bot), { recursive: true });
+  }
+  Object.assign(world, {
+    shared: {},
+    bots: { editor: "idle", reviewer: "idle", tester: "idle" },
+    hc: [],
+    onHc: arrive,
+    notified: [],
+    closed: [],
+    opened: [],
+    beforeExec: null,
+    afterExec: null,
+    props: { botsRoot: "~/botz" },
+  });
+  courier = new RoomCourier();
+  courier.init(cx);
+  await rooms.createRoom("one", ["editor", "reviewer"]);
+  await rooms.readRooms();
+  selectRoom("one");
+});
+after(() => rmSync(world.home, { recursive: true, force: true }));
+
+test("a normal answer is posted once and its mention creates a delivery", async () => {
+  await rooms.postMessage("one", "", "hi", 0, ["editor"]);
+  await courier.advance();
+  assert.match(sends()[0][4], /^\[room one #1\]\n\nUser: hi\n\n\(You are editor, in the room one with the user and reviewer\./);
+  write("editor", "assistant", "hello @reviewer and @editor");
+  world.bots.editor = "done";
+  await courier.advance();
+  assert.deepEqual((await messages()).at(-1), { room: "one", sender: "editor", text: "hello @reviewer and @editor" });
+  assert.deepEqual(await states(), { 1: "answered", 2: "waiting" });
+  const [{ message_id, depth }] =
+    await query`select message_id, depth from room_deliveries join room_messages on room_messages.id = message_id where room_deliveries.id = 2`;
+  assert.deepEqual([message_id, depth], [2, 1]);
+});
+
+test("rename keeps everything; an answer to the old marker lands in the new name", async () => {
+  await rooms.postMessage("one", "", "hi", 0, ["editor"]);
+  await courier.advance();
+  await rooms.changeRoom("one", "two", ["editor", "reviewer"]);
+  assert.equal(world.shared["bots.selected"], "#two");
+  assert.deepEqual(world.shared["bots.rooms"], { two: ["editor", "reviewer"] });
+  write("editor", "assistant", "hello");
+  world.bots.editor = "idle";
+  await courier.advance();
+  assert.deepEqual(
+    (await messages()).map((row) => [row.room, row.text]),
+    [
+      ["two", "hi"],
+      ["two", "hello"],
+    ],
+  );
+  assert.deepEqual(await states(), { 1: "answered" });
+});
+
+test("rename at every database step of delivering and collecting", async () => {
+  for (let step = 1; step <= 7; step += 1) {
+    const before = `r${step}`;
+    const next = `n${step}`;
+    await rooms.createRoom(before, ["editor", "reviewer"]);
+    world.bots.editor = "idle";
+    await rooms.postMessage(before, "", `question ${step}`, 0, ["editor"]);
+    let count = 0;
+    world.beforeExec = async () => {
+      count += 1;
+      if (count !== step) return;
+      world.beforeExec = null;
+      await rooms.changeRoom(before, next, ["editor", "reviewer"]);
+    };
+    await courier.advance();
+    write("editor", "assistant", `answer ${step}`);
+    world.bots.editor = "idle";
+    await courier.advance();
+    world.beforeExec = null;
+    const texts = (await messages()).filter((row) => [before, next].includes(row.room));
+    const name = texts[0].room;
+    assert.equal(count >= step ? next : before, name);
+    assert.deepEqual(
+      texts,
+      [
+        { room: name, sender: "", text: `question ${step}` },
+        { room: name, sender: "editor", text: `answer ${step}` },
+      ],
+      `step ${step}`,
+    );
+    assert.ok(sends().at(-1)[4].includes(`User: question ${step}`), `step ${step}`);
+  }
+});
+
+test("rename to an existing name is refused and changes nothing", async () => {
+  await rooms.createRoom("two", ["editor", "tester"]);
+  const before = await query`select * from room_members`;
+  await assert.rejects(rooms.changeRoom("one", "two", ["editor", "tester"]), /There is already a room named two/);
+  assert.deepEqual(await query`select * from room_members`, before);
+  world.beforeExec = async (sql) => {
+    if (sql.includes("begin")) {
+      world.beforeExec = null;
+      await rooms.createRoom("three", ["editor", "reviewer"]);
+    }
+  };
+  await assert.rejects(rooms.changeRoom("one", "three", ["reviewer", "tester"]), /UNIQUE/);
+  assert.equal((await query`select * from room_members where room = 'one'`).length, 2);
+  await assert.rejects(rooms.changeRoom("gone", "four", ["editor", "reviewer"]), /no longer exists/);
+});
+
+test("removing a member closes its open and failed deliveries and drops its late text", async () => {
+  await rooms.postMessage("one", "", "hi", 0, ["editor", "reviewer"]);
+  await courier.advance();
+  await rooms.changeRoom("one", "one", ["reviewer", "tester"]);
+  const open = await query`select bot, state from room_deliveries order by bot`;
+  assert.deepEqual(open, [
+    { bot: "editor", state: "removed" },
+    { bot: "reviewer", state: "sent" },
+  ]);
+  write("editor", "assistant", "late");
+  write("reviewer", "assistant", "@editor @tester go");
+  Object.assign(world.bots, { editor: "idle", reviewer: "idle" });
+  await courier.advance();
+  await courier.advance();
+  assert.deepEqual(
+    (await messages()).map((row) => row.sender),
+    ["", "reviewer"],
+  );
+  assert.deepEqual(await query`select bot from room_deliveries where message_id = 2`, [{ bot: "tester" }]);
+  assert.deepEqual(interrupts(), []);
+});
+
+test("a member removed while its answer is being collected posts nothing", async () => {
+  await rooms.postMessage("one", "", "hi", 0, ["editor"]);
+  await courier.advance();
+  write("editor", "assistant", "late");
+  world.bots.editor = "idle";
+  world.beforeExec = async (sql) => {
+    if (sql.includes("'answered'")) {
+      world.beforeExec = null;
+      await rooms.changeRoom("one", "one", ["reviewer", "tester"]);
+    }
+  };
+  await courier.advance();
+  assert.deepEqual(
+    (await messages()).map((row) => row.sender),
+    [""],
+  );
+  assert.deepEqual(await states(), { 1: "removed" });
+});
+
+test("delete clears the database, keeps folders, selects a bot, and nothing late comes back", async () => {
+  await rooms.createRoom("two", ["editor", "reviewer"]);
+  await rooms.postMessage("two", "", "keep", 0, ["reviewer"]);
+  await rooms.postMessage("one", "", "hi", 0, ["editor"]);
+  await courier.advance();
+  selectRoom("one");
+  await rooms.deleteRoom("one", "editor");
+  assert.equal(world.shared["bots.selected"], "editor");
+  write("editor", "assistant", "late");
+  world.bots.editor = "idle";
+  await courier.advance();
+  assert.deepEqual(
+    (await messages()).map((row) => row.room),
+    ["two"],
+  );
+  assert.deepEqual(await query`select name from rooms`, [{ name: "two" }]);
+  assert.equal((await query`select * from room_deliveries where room = 'one'`).length, 0);
+  assert.deepEqual(
+    readdirSync(`${world.home}/botz`).filter((name) => !name.startsWith("bots.db")),
+    ["editor", "reviewer", "tester"],
+  );
+  await assert.rejects(rooms.postMessage("one", "", "x", 0, ["editor"]), /no longer exists/);
+});
+
+test("a reused delivery number never takes the answer of a deleted room", async () => {
+  await rooms.postMessage("one", "", "old", 0, ["editor"]);
+  await courier.advance();
+  await rooms.deleteRoom("one", null);
+  rmSync(`${transcript("editor")}/s.jsonl`);
+  write("editor", "user", "[room one #1]\n\nUser: old", new Date(Date.now() - 5000));
+  write("editor", "assistant", "old answer", new Date(Date.now() - 4000));
+  world.bots.editor = "idle";
+  world.onHc = null;
+  await rooms.createRoom("one", ["editor", "reviewer"]);
+  await rooms.postMessage("one", "", "new", 0, ["editor"]);
+  await courier.advance();
+  await courier.advance();
+  assert.deepEqual(await states(), { 1: "sent" });
+  assert.equal((await messages()).length, 1);
+});
+
+test("stop cancels waiting, interrupts only bots on this room's turn", async () => {
+  await rooms.createRoom("two", ["tester", "reviewer"]);
+  world.bots.reviewer = "working";
+  await rooms.postMessage("one", "", "hi", 0, ["editor", "reviewer"]);
+  await rooms.postMessage("two", "", "other", 0, ["tester"]);
+  await courier.advance();
+  await rooms.stopRoom("one");
+  assert.deepEqual(await rooms.readDeliveries("one"), []);
+  write("editor", "assistant", "partial");
+  await courier.advance();
+  assert.deepEqual(interrupts(), ["t-editor"]);
+  assert.equal(world.hc.filter(([name]) => name === "keys").length, 0);
+  assert.deepEqual(await states(), { 1: "stopped", 2: "stopped", 3: "sent" });
+  write("editor", "assistant", "late");
+  world.bots.editor = "idle";
+  await courier.advance();
+  assert.deepEqual(
+    (await messages()).map((row) => row.sender),
+    ["", ""],
+  );
+  assert.deepEqual(await rooms.readDeliveries("one"), []);
+});
+
+test("stop clears the prompt left in the field when the turn had not begun", async () => {
+  await rooms.postMessage("one", "", "hi", 0, ["editor"]);
+  await courier.advance();
+  await rooms.stopRoom("one");
+  await courier.advance();
+  assert.deepEqual(interrupts(), ["t-editor"]);
+  assert.equal(world.hc.filter(([name]) => name === "keys").length, 1);
+});
+
+test("stop leaves a bot alone when it moved on to its own conversation", async () => {
+  await rooms.postMessage("one", "", "hi", 0, ["editor"]);
+  await courier.advance();
+  write("editor", "assistant", "answer");
+  write("editor", "user", "a private question");
+  await rooms.stopRoom("one");
+  await courier.advance();
+  assert.deepEqual(interrupts(), []);
+  assert.deepEqual(await states(), { 1: "stopped" });
+  assert.equal((await messages()).length, 1);
+});
+
+test("stop during the send interrupts after the prompt arrives", async () => {
+  await rooms.postMessage("one", "", "hi", 0, ["editor"]);
+  world.onHc = async (args) => {
+    if (args[0] !== "send") return;
+    await rooms.stopRoom("one");
+    assert.deepEqual(await courier.nextDeliveries(), []);
+  };
+  await courier.advance();
+  assert.deepEqual(await states(), { 1: "stopping" });
+  await courier.advance();
+  assert.deepEqual(interrupts(), []);
+  assert.deepEqual(await states(), { 1: "stopping" });
+  arrive(sends()[0]);
+  await courier.advance();
+  assert.deepEqual(interrupts(), ["t-editor"]);
+  assert.deepEqual(await states(), { 1: "stopped" });
+});
+
+test("stop, delete or removal before the send keeps the prompt from going out", async () => {
+  const actions = [() => rooms.stopRoom("one"), () => rooms.changeRoom("one", "one", ["reviewer", "tester"]), () => rooms.deleteRoom("one", null)];
+  for (const action of actions) {
+    for (const moment of ["set state = 'sending'", "current.state"]) {
+      await rooms.deleteRoom("one", null);
+      await rooms.createRoom("one", ["editor", "reviewer"]);
+      await rooms.postMessage("one", "", "hi", 0, ["editor"]);
+      world.beforeExec = async (sql) => {
+        if (sql.includes(moment)) {
+          world.beforeExec = null;
+          await action();
+        }
+      };
+      await courier.advance();
+      assert.equal(world.beforeExec, null);
+      assert.equal(sends().length, 0);
+      const left = Object.values(await states())[0];
+      assert.ok(["stopped", "removed", undefined].includes(left), left);
+    }
+  }
+});
+
+test("a stop with no trace of the prompt ends after the patience", async () => {
+  world.onHc = null;
+  await rooms.postMessage("one", "", "hi", 0, ["editor"]);
+  await courier.advance();
+  await rooms.stopRoom("one");
+  await courier.advance();
+  assert.deepEqual(await states(), { 1: "stopping" });
+  courier.stops.set([...courier.stops.keys()][0], Date.now() - 21000);
+  await courier.advance();
+  assert.deepEqual(await states(), { 1: "stopped" });
+  assert.deepEqual(interrupts(), []);
+});
+
+test("a stop is not held up by another bot's slow send", async () => {
+  let release;
+  world.onHc = (args) => {
+    if (args[0] === "send" && args[3] === "t-reviewer")
+      return new Promise((resolve) => {
+        release = resolve;
+      });
+    arrive(args);
+  };
+  await rooms.postMessage("one", "", "hi", 0, ["editor", "reviewer"]);
+  const slow = courier.advance();
+  while (!release || (await states())[1] !== "sent") await new Promise((resolve) => setTimeout(resolve, 10));
+  await rooms.stopRoom("one");
+  await courier.advance();
+  assert.deepEqual(interrupts(), ["t-editor"]);
+  assert.deepEqual(await states(), { 1: "stopped", 2: "stopping" });
+  release();
+  await slow;
+});
+
+test("a failed delivery can be retried and a stopped one cannot", async () => {
+  await rooms.postMessage("one", "", "hi", 0, ["editor"]);
+  world.bots.editor = "idle";
+  await courier.advance();
+  await rooms.changeDelivery(1, "failed");
+  await rooms.changeDelivery(1, "waiting");
+  assert.deepEqual(await states(), { 1: "waiting" });
+  await rooms.stopRoom("one");
+  await rooms.changeDelivery(1, "waiting");
+  await rooms.changeDelivery(1, "failed");
+  assert.deepEqual(await states(), { 1: "stopped" });
+});
+
+test("reading rooms while one is renamed never returns the old list", async () => {
+  world.afterExec = async (sql) => {
+    if (sql.includes("left join")) {
+      world.afterExec = null;
+      await rooms.changeRoom("one", "two", ["editor", "reviewer"]);
+    }
+  };
+  assert.deepEqual(
+    (await rooms.readRooms()).map((room) => room.name),
+    ["two"],
+  );
+  assert.deepEqual(world.shared["bots.rooms"], { two: ["editor", "reviewer"] });
+});
+
+test("the open room keeps its draft through a rename and loses it on delete", async () => {
+  const chat = new RoomChat();
+  chat.init(cx);
+  chat.render(cx);
+  await settle();
+  chat.message.type("unfinished", cx);
+  await rooms.changeRoom("one", "two", ["editor", "reviewer"]);
+  chat.render(cx);
+  await settle();
+  assert.deepEqual([chat.name, chat.message.value()], ["two", "unfinished"]);
+  await rooms.createRoom("three", ["editor", "reviewer"]);
+  selectRoom("three");
+  chat.render(cx);
+  await settle();
+  assert.equal(chat.message.value(), "");
+  selectRoom("two");
+  chat.render(cx);
+  await settle();
+  assert.equal(chat.message.value(), "unfinished");
+  await rooms.deleteRoom("two", "editor");
+  await rooms.createRoom("two", ["editor", "reviewer"]);
+  selectRoom("two");
+  chat.render(cx);
+  await settle();
+  assert.equal(chat.message.value(), "");
+});
+
+test("the stop button follows open deliveries and removed members keep their messages", async () => {
+  const chat = new RoomChat();
+  chat.init(cx);
+  await rooms.postMessage("one", "", "hi", 0, ["editor"]);
+  await courier.advance();
+  write("editor", "assistant", "from editor");
+  world.bots.editor = "idle";
+  await courier.advance();
+  await rooms.postMessage("one", "", "again", 0, ["reviewer"]);
+  chat.render(cx);
+  await settle();
+  let view = chat.render(cx);
+  assert.ok(find(view, "stop") && !find(view, "send"));
+  chat.message.type("draft", cx);
+  view = chat.render(cx);
+  assert.ok(find(view, "stop") && find(view, "send"));
+  press(view, "stop", cx);
+  await settle();
+  await rooms.changeRoom("one", "one", ["reviewer", "tester"]);
+  chat.render(cx);
+  await settle();
+  view = chat.render(cx);
+  assert.ok(!find(view, "stop"));
+  assert.ok(texts(view).includes("from editor") && texts(view).includes("editor"));
+  assert.ok(find(view, "avatar-editor-28"));
+  press(view, "room-settings", cx);
+  assert.deepEqual(world.opened[0].props, { part: "settings", room: "one", botsRoot: "~/botz" });
+});
+
+test("the dialog removes a member without a folder, renames, and deletes on the second press", async () => {
+  await rooms.createRoom("old", ["editor", "ghost"]);
+  await rooms.readRooms();
+  selectRoom("old");
+  world.props = { botsRoot: "~/botz", room: "old", overlay: "o1" };
+  let dialog = new RoomSettings();
+  dialog.init(cx);
+  await settle();
+  press(dialog.render(), "member-ghost", cx);
+  assert.equal(dialog.ready(), false);
+  press(dialog.render(), "member-tester", cx);
+  dialog.name.type("one", cx);
+  press(dialog.render(), "create", cx);
+  await settle();
+  assert.equal(dialog.error, "There is already a room named one");
+  dialog.name.type("New Name", cx);
+  press(dialog.render(), "create", cx);
+  await settle();
+  assert.deepEqual(world.closed, ["o1"]);
+  assert.deepEqual(world.shared["bots.rooms"]["new-name"], ["editor", "tester"]);
+  world.props = { ...world.props, room: "new-name" };
+  dialog = new RoomSettings();
+  dialog.init(cx);
+  await settle();
+  press(dialog.render(), "delete-room", cx);
+  press(dialog.render(), "delete-room", cx, { click_count: 2 });
+  await settle();
+  assert.equal((await query`select name from rooms where name = 'new-name'`).length, 1);
+  press(dialog.render(), "delete-room", cx);
+  await settle();
+  assert.equal((await query`select name from rooms where name = 'new-name'`).length, 0);
+  assert.equal(world.shared["bots.selected"], "editor");
+});

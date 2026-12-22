@@ -1,0 +1,47 @@
+export const world = { shared: { "bots.selected": "editor" }, terminals: [], agents: [], sent: [], transcript: "", hold: null, code: 0 };
+export const home = () => "/h",
+  props = () => ({ botsRoot: "/h/b" }),
+  shared = (k) => world.shared[k],
+  setShared = (k, v) => {
+    world.shared[k] = v;
+  };
+export const terminals = () => world.terminals,
+  agents = () => world.agents,
+  settings = () => ({}),
+  theme = () => new Proxy({}, { get: () => "#000" });
+export const hc = async (a) => {
+  world.sent.push(a);
+  if (world.hold) await world.hold;
+  return { code: world.code, stdout: '{"text":""}', stderr: "x" };
+};
+export const exec = async (c, a) => {
+  if (c === "sqlite3")
+    return {
+      code: 0,
+      stdout: a.some((part) => part.includes("json_group_array(json_object('id', id")) ? JSON.stringify([{ agent: "claude", switches: "[]" }]) : "[]",
+    };
+  if (c === "ls") return { stdout: "s.jsonl" };
+  if (c === "sh") return { stdout: world.transcript };
+  return { stdout: "" };
+};
+export const readTextFile = async () => "",
+  notify = () => {},
+  run = () => {},
+  knownAgents = async () => [],
+  window = () => ({}),
+  layout = () => ({}),
+  checking = () => false;
+export const watchFolder = () => {
+  const p = new Promise(() => {});
+  p.cancel = () => {};
+  return p;
+};
+export const exists = async (p) => !p.includes("devin"),
+  readdir = async () => ["AGENTS.md", "TEAM.md"];
+export const closeOverlay = () => {},
+  openOverlay = () => {};
+export const writeTextFile = async () => {};
+
+export const layouts = () => ["main"];
+
+export const spaces = () => [];

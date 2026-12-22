@@ -1,0 +1,63 @@
+import { execFile } from "node:child_process";
+import { mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+export const world = {
+  home: mkdtempSync(join(realpathSync(tmpdir()), "herdr-bots-")),
+  shared: {},
+  bots: {},
+  hc: [],
+  onHc: null,
+  props: { botsRoot: "~/botz" },
+  notified: [],
+  closed: [],
+  opened: [],
+  beforeExec: null,
+  afterExec: null,
+};
+process.on("exit", () => rmSync(world.home, { recursive: true, force: true }));
+export const home = () => world.home;
+export const shared = (key) => world.shared[key];
+export const setShared = (key, value) => {
+  world.shared[key] = value;
+};
+export const props = () => world.props;
+export const checking = () => false;
+export const terminals = () =>
+  Object.entries(world.bots)
+    .filter(([, status]) => status !== "offline")
+    .map(([name]) => ({ state: "live", name, cwd: `${home()}/botz/${name}`, address: `t-${name}`, report: { msg: world.reports?.[name] ?? null } }));
+export const agents = () => Object.entries(world.bots).map(([name, status]) => ({ address: `t-${name}`, status, since: world.since?.[name] ?? null }));
+export const window = () => world.window ?? { visible: true };
+export const notify = (message) => world.notified.push(message);
+export const theme = () => new Proxy({}, { get: (_target, key) => String(key) });
+export const settings = () => ({});
+export const run = () => null;
+export const spaces = () => [];
+export const layout = () => ({});
+export const knownAgents = async () => [];
+export const openOverlay = (spec) => world.opened.push(spec);
+export const closeOverlay = (id) => world.closed.push(id);
+export const writeTextFile = async () => null;
+export const readTextFile = async (path) => readFileSync(path, "utf8");
+export const watchFolder = () => new Promise(() => {});
+export async function hc(args) {
+  world.hc.push(args);
+  await world.onHc?.(args);
+  return { code: 0, stdout: "{}", stderr: "" };
+}
+export async function exec(command, args, options = {}) {
+  if (command === "osascript") return world.osascript(args);
+  const sql = args.at(-1);
+  if (command === "sqlite3") await world.beforeExec?.(sql);
+  const result = await new Promise((resolve, reject) =>
+    execFile(command, args, { ...options, maxBuffer: 8 * 1024 * 1024 }, (error, stdout, stderr) => {
+      if (typeof error?.code === "string") reject(error);
+      resolve({ code: error?.killed ? 124 : (error?.code ?? 0), stdout, stderr });
+    }),
+  );
+  if (command === "sqlite3") await world.afterExec?.(sql);
+  return result;
+}
+
+export const layouts = () => ["main"];

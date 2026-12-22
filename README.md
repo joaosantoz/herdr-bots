@@ -265,6 +265,15 @@ If `jq` is not installed, add this to `~/.config/herdr-app/programs.json`:
 
 Each bot is a folder in `~/botz`. The agent and model chosen for each one, the rooms, the tasks and the team notes are stored in `~/botz/bots.db`. The model for Droid is also written to `~/botz/.droid`, because Droid reads it from a file. The mod reads the conversations that agents save on this computer and never changes them.
 
+## Tests
+
+```sh
+./tests/run.sh
+herdr-app check mods/bots
+```
+
+The tests need Node 22.15 or later and `sqlite3`. They install nothing, start no agent and use temporary folders instead of `~/botz`. The Herdr app is replaced by the small stand-ins in `tests/support`, so also open the app to check what a change looks like. To run one file: `node --test tests/rooms.test.mjs`.
+
 ## Status
 
 | Agent | Conversation | Permissions in the conversation |

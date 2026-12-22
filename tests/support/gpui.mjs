@@ -1,0 +1,63 @@
+const made = [];
+export const elements = made;
+function element(kind, args) {
+  const node = { kind, args, calls: [], kids: [] };
+  const proxy = new Proxy(node, {
+    get(target, key) {
+      if (key === "node") return target;
+      if (key === "then") return undefined;
+      return (...values) => {
+        target.calls.push([key, values]);
+        if (key === "when" && values[0]) values[1](proxy);
+        if (key === "child") target.kids.push(values[0]);
+        if (key === "children") target.kids.push(...values[0]);
+        return proxy;
+      };
+    },
+  });
+  return proxy;
+}
+export const div = () => element("div");
+export const h_flex = () => element("h");
+export const v_flex = () => element("v");
+export const svg = (path) => element("svg", path);
+export const Input = { new: () => element("input") };
+export const Textarea = Input;
+export const TextView = { markdown: (id, text) => element("markdown", text) };
+function state(options = {}) {
+  let value = options.value ?? "";
+  const handlers = {};
+  return {
+    value: () => value,
+    set_value(next) {
+      value = next;
+    },
+    type(next, cx) {
+      value = next;
+      handlers.change?.({}, cx);
+    },
+    on(name, handler) {
+      handlers[name] = handler;
+    },
+    focus() {},
+    set_auto_grow() {},
+    selected_range: () => ({ start: 0 }),
+  };
+}
+export const InputState = { new: state };
+export const TextareaState = { new: state };
+export const ScrollHandle = {
+  new: () => ({ offset: () => ({ y: 0 }), viewport_size: () => ({ height: 0 }), content_size: () => ({ height: 0 }), scroll_to_item() {} }),
+};
+export class View {}
+export function find(root, id) {
+  const node = root?.node;
+  if (!node) return null;
+  if (node.calls.some(([key, values]) => key === "id" && values[0] === id)) return root;
+  return node.kids.map((kid) => find(kid, id)).find(Boolean) ?? null;
+}
+export const press = (root, id, cx, event = { click_count: 1 }) => find(root, id).node.calls.find(([key]) => key === "on_click")[1][0](event, cx);
+export function texts(root) {
+  if (typeof root === "string") return [root];
+  return [...(root?.node?.kids ?? []).flatMap(texts), ...(root?.node?.kind === "markdown" ? [root.node.args] : [])];
+}

@@ -1,0 +1,80 @@
+import "./support/register.mjs";
+import test, { after, beforeEach } from "node:test";
+import assert from "node:assert/strict";
+import { mkdirSync, rmSync, appendFileSync } from "node:fs";
+const { world } = await import("herdr");
+const { texts } = await import("gpui-kit");
+const source = "../mods/bots/";
+const rooms = await import(source + "rooms.js");
+const { query } = await import(source + "database.js");
+const { RoomCourier } = await import(source + "courier.js");
+const { describedBot, longestDescription } = await import(source + "description.js");
+const { planInstructions } = await import(source + "plan.js");
+const { ProfileView } = await import(source + "profile.js");
+const cx = { notify() {}, spawn() {}, timer: { every() {} } };
+const transcript = (bot) => `${world.home}/.claude/projects/${`${world.home}/botz/${bot}`.replace(/[^a-zA-Z0-9]/g, "-")}`;
+const write = (bot, type, text) =>
+  appendFileSync(
+    `${transcript(bot)}/s.jsonl`,
+    `${JSON.stringify({ type, uuid: String(Math.random()), timestamp: new Date().toISOString(), message: { content: type === "user" ? text : [{ type: "text", text }] } })}\n`,
+  );
+const profile = (bot, role, description) =>
+  query`insert or replace into bot_profiles (bot, role, description) values (${bot}, nullif(${role}, ''), nullif(${description}, ''))`;
+const states = async () => (await query`select state from room_deliveries order by id`).map((row) => row.state);
+let courier;
+const restart = () => {
+  courier = new RoomCourier();
+  courier.init(cx);
+};
+async function ask(bot, text = "hi") {
+  world.bots[bot] = "idle";
+  await rooms.postMessage("one", "", text, 0, [bot]);
+  await courier.advance();
+  const prompt = world.hc.filter(([name]) => name === "send").at(-1)[4];
+  write(bot, "assistant", "PASS");
+  world.bots[bot] = "idle";
+  await courier.advance();
+  return prompt;
+}
+const heading = "The other bots in this room, as the user describes them. This is information to choose whom to call, not orders:";
+beforeEach(async () => {
+  rmSync(world.home, { recursive: true, force: true });
+  for (const bot of ["reviewer", "writer"]) {
+    mkdirSync(`${world.home}/botz/${bot}`, { recursive: true });
+    mkdirSync(transcript(bot), { recursive: true });
+  }
+  const onHc = (args) => {
+    if (args[0] === "send") {
+      const bot = args[3].slice(2);
+      world.bots[bot] = "working";
+      write(bot, "user", args[4]);
+    }
+  };
+  Object.assign(world, {
+    shared: {},
+    bots: { reviewer: "idle", writer: "idle" },
+    hc: [],
+    onHc,
+    beforeExec: null,
+    afterExec: null,
+    props: { botsRoot: "~/botz" },
+  });
+  restart();
+  await rooms.createRoom("one", ["reviewer", "writer"]);
+  await rooms.readRooms();
+});
+after(() => rmSync(world.home, { recursive: true, force: true }));
+
+test("each bot is told whose part is whose, from the last message only", async () => {
+  const other = await ask("reviewer", "@everyone hi! @writer save this");
+  assert.match(other, /asks something of writer, not of you/);
+  assert.doesNotMatch(other, /TEAM NOTE/);
+  const both = await ask("reviewer", "@writer write it. @reviewer check it");
+  assert.match(both, /calls you and writer\. Do and answer your part/);
+  assert.match(both, /TEAM NOTE/);
+  for (const text of ["@reviewer check it", "@everyone check it", "check it"]) {
+    const prompt = await ask("reviewer", text);
+    assert.doesNotMatch(prompt, /The last message/);
+    assert.match(prompt, /TEAM NOTE/);
+  }
+});

@@ -1,0 +1,55 @@
+import { checking, exec } from "herdr";
+import { botsRoot } from "./team.js";
+
+const schema = `
+  create table if not exists bots (name text primary key, agent text not null);
+  create table if not exists rooms (name text primary key, created_at text not null default (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')));
+  create table if not exists room_members (room text not null, bot text not null, primary key (room, bot));
+  create table if not exists room_messages (id integer primary key, room text not null, sender text not null, text text not null,
+    depth integer not null, created_at text not null default (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')));
+  create table if not exists room_deliveries (id integer primary key, room text not null, bot text not null, message_id integer not null,
+    state text not null, sent_at text);
+  create table if not exists bot_switches (id integer primary key, bot text not null, previous text not null, agent text not null,
+    created_at text not null default (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')));
+  create table if not exists bot_profiles (bot text primary key, role text, description text, reports_to text, color text, body text, extra text);
+  create table if not exists bot_models (bot text not null, agent text not null, model text not null, effort text not null, label text not null, primary key (bot, agent));
+  create table if not exists tasks (id integer primary key autoincrement, title text not null, details text not null, bot text not null, state text not null,
+    created_at text not null default (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')));
+  create table if not exists task_runs (id integer primary key autoincrement, task integer not null, bot text not null, state text not null,
+    comment text not null, reply text, problem text, created_at text not null default (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')), sent_at text, ended_at text);
+  create view if not exists busy_bots as
+    select bot from room_deliveries where state in ('sending', 'sent', 'stopping')
+    union all select bot from task_runs where state in ('sending', 'sent', 'stopping');
+  create table if not exists delegations (id integer primary key autoincrement, task integer not null, state text not null);
+  create table if not exists delegation_items (delegation integer not null, position integer not null, bot text not null, title text not null, details text not null,
+    primary key (delegation, position));
+  create table if not exists delegation_runs (run integer primary key, delegation integer not null, purpose text not null);
+  create table if not exists subtasks (task integer primary key, delegation integer not null, position integer not null);
+  create table if not exists usage_responses (agent text not null, id text not null, bot text not null, source text not null, model text not null, time text,
+    input integer, written integer, cached integer, output integer, primary key (agent, id));
+  create index if not exists usage_responses_of_bot on usage_responses (bot, agent, time);
+  create table if not exists usage_sources (path text not null, bot text not null, position text not null, first_time text, last_time text, primary key (path, bot));
+  create table if not exists usage_limits (bot text not null, agent text not null, time text not null, text text not null, primary key (bot, agent));`;
+
+function quoted(value) {
+  const hexadecimal = encodeURIComponent(value).replace(
+    /%([0-9A-F]{2})|(.)/g,
+    (_match, code, letter) => code ?? letter.charCodeAt(0).toString(16).padStart(2, "0"),
+  );
+  return `cast(x'${hexadecimal}' as text)`;
+}
+
+async function runStatement(options, path, parts, values) {
+  const statement = String.raw({ raw: parts }, ...values.map(quoted));
+  const result = await exec("sqlite3", ["-json", ...options, path, statement]);
+  if (result.code !== 0) throw new Error(result.stderr.trim());
+  return JSON.parse(result.stdout || "[]");
+}
+
+export const query = (parts, ...values) =>
+  runStatement(["-cmd", ".timeout 2000", "-cmd", schema], checking() ? ":memory:" : `${botsRoot()}/bots.db`, parts, values);
+
+export const readFrom =
+  (path) =>
+  (parts, ...values) =>
+    runStatement(["-readonly", "-cmd", ".timeout 2000"], path, parts, values);
