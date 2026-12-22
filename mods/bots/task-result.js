@@ -1,6 +1,7 @@
 import { resemblesNote } from "./team-notes.js";
 
 const resultLine = /^RESULT: (done|needs you|not finished)$/;
+const folderLine = /^FOLDER: (\/.+)$/;
 const resemblesResult = /^\W*RESULT\W*:/;
 const onlyResult = "This answer had only its result.";
 const problems = {
@@ -23,7 +24,8 @@ export function splitResult(answer) {
   if (!found.length) return { text: answer, result: "missing" };
   const result = found.length === 1 && lines[found[0]].trimEnd().match(resultLine)?.[1];
   if (!result) return { text: answer, result: "unreadable" };
-  return { text: lines.filter((_line, index) => index !== found[0]).join("\n").trim() || onlyResult, result };
+  const folder = lines.slice(0, found[0]).findLast((line) => line.trim())?.trimEnd().match(folderLine)?.[1] ?? null;
+  return { text: lines.filter((_line, index) => index !== found[0]).join("\n").trim() || onlyResult, result, folder };
 }
 
 export const problemWithResult = (bot, result) => `${bot} ${problems[result]}`;

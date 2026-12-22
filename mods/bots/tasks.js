@@ -124,6 +124,7 @@ export async function deleteTask(id) {
       and not exists (select 1 from task_runs where task = tasks.id and state in ('sending', 'sent', 'stopping', 'planned')) returning id;
     delete from task_runs where task = ${String(id)} and not exists (select 1 from tasks where id = ${String(id)});
     delete from task_skills where task = ${String(id)} and not exists (select 1 from tasks where id = ${String(id)});
+    delete from task_checks where task = ${String(id)} and not exists (select 1 from tasks where id = ${String(id)});
     delete from epics where task = ${String(id)} and not exists (select 1 from tasks where id = ${String(id)});
     delete from task_needs where ${String(id)} in (task, needs) and not exists (select 1 from tasks where id = ${String(id)});
     delete from task_conditions where task = ${String(id)} and not exists (select 1 from tasks where id = ${String(id)});
@@ -176,7 +177,7 @@ export async function stopTask(id) {
 }
 
 export const readOpenRuns = () => query`
-  select id, 'task' as kind, bot, state, sent_at, created_at,
+  select id, task, 'task' as kind, bot, state, sent_at, created_at,
     (select previous from bot_switches where bot_switches.bot = task_runs.bot and bot_switches.created_at >= task_runs.sent_at order by bot_switches.id limit 1) as switched_from,
     delegation, purpose
   from task_runs left join delegation_runs on run = task_runs.id where state in ('waiting', 'sending', 'sent', 'stopping') order by id`;

@@ -3,6 +3,7 @@ import { instructionsFor, receivePlan } from "./delegations.js";
 import { beginningOf, cleaned } from "./requests.js";
 import { readSkills, skillProblem, skillRequest } from "./skills.js";
 import { problemWithResult, resultInstruction, splitResult } from "./task-result.js";
+import { checkInstruction, checkResult, readCheck } from "./task-check.js";
 import { claimRun, endStoppedRun, failRun, failUnsentRun, finishRun, leaveUnfinished, markSent, markedRun } from "./tasks.js";
 import { acceptNotes, currentNotes, savingInstruction } from "./team-notes.js";
 import { agentOf, interruptBot, isBusy, isFree, readBot } from "./team.js";
@@ -25,6 +26,7 @@ export function promptFor(run, request, instructions = ownInstructions(run), not
     request.comment && `The user sent this task back with a comment:\n${request.comment}`,
     notes,
     ...instructions,
+    run.purpose !== "plan" && request.check && checkInstruction(request.check),
     run.purpose !== "plan" && resultInstruction,
     run.purpose !== "plan" && savingInstruction,
   ].filter(Boolean).join("\n\n");
@@ -48,7 +50,7 @@ async function deliver(run, bot) {
   const notes = await currentNotes();
   const claimed = await claimRun(run);
   if (!claimed) return;
-  const request = { ...claimed, skill: run.purpose === "plan" ? "" : claimed.skill };
+  const request = { ...claimed, skill: run.purpose === "plan" ? "" : claimed.skill, check: await readCheck(run.task) };
   if (instructions === null) {
     await failUnsentRun(run.id, `No bot reports to ${run.bot}`);
     return;
@@ -74,13 +76,15 @@ function problemWith(run, turn) {
 }
 
 async function keepResult(run, answer) {
-  const { text, result } = splitResult(answer);
-  const reply = await acceptNotes(run, text);
-  if (result === "done") {
-    await finishRun(run.id, reply);
+  const { text, result, folder } = splitResult(answer);
+  const check = result === "done" ? await checkResult(run.task, folder) : null;
+  const reply = [await acceptNotes(run, text), check?.report].filter(Boolean).join("\n\n");
+  const problem = result === "done" ? check?.problem : problemWithResult(run.bot, result);
+  if (problem) {
+    await leaveUnfinished(run.id, reply, problem);
     return;
   }
-  await leaveUnfinished(run.id, reply, problemWithResult(run.bot, result));
+  await finishRun(run.id, reply);
 }
 
 async function keepAnswer(run, answer) {
