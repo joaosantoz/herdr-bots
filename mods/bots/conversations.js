@@ -1,5 +1,7 @@
 const timeOf = (message) => Date.parse(message?.time) || 0;
 
+export const compactionEvent = (id, time) => ({ kind: "event", id, time, title: "Summarized the earlier conversation", changes: null, failed: false, detail: "", aside: true });
+
 export const conversationKey = ({ name, room }) => (room ? `#${name}` : name);
 
 export function compareConversations(first, second) {

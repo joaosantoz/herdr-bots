@@ -1,5 +1,6 @@
 import { home } from "herdr";
 import { exists } from "fs/promises";
+import { compactionEvent } from "./conversations.js";
 import { readFrom } from "./database.js";
 
 export const devinFolder = () => `${home()}/.local/share/devin/cli`;
@@ -29,6 +30,7 @@ function messageItems(row) {
   const time = isoTime(row.time);
   const id = `devin-${row.id}`;
   const text = (row.text ?? "").trim();
+  if (row.compacted) return [compactionEvent(id, time)];
   if (row.role === "user") return row.typed && text ? [{ kind: "mine", id, time, text }] : [];
   if (row.role !== "assistant") return [];
   const events = JSON.parse(row.tools).map((tool) => toolEvent(tool, time));
@@ -44,12 +46,12 @@ export async function readDevin(folder, limit, session = "", node = "") {
       order by last_activity_at desc limit 1
     ),
     nodes as (select * from message_nodes where session_id = (select id from session)),
-    chain(node_id, parent_node_id, depth) as (
-      select node_id, parent_node_id, 0 from nodes
+    chain(node_id, previous, depth) as (
+      select node_id, coalesce(json_extract(metadata, '$.summarized_from'), parent_node_id), 0 from nodes
       where node_id = coalesce((select main_chain_id from session), (select max(node_id) from nodes))
       union all
-      select nodes.node_id, nodes.parent_node_id, depth + 1 from chain
-      join nodes on nodes.node_id = chain.parent_node_id
+      select nodes.node_id, coalesce(json_extract(nodes.metadata, '$.summarized_from'), nodes.parent_node_id), depth + 1 from chain
+      join nodes on nodes.node_id = previous
       where depth < cast(${String(limit)} as integer) or ${node} <> ''
     ),
     shown as (
@@ -59,6 +61,7 @@ export async function readDevin(folder, limit, session = "", node = "") {
       json_extract(chat_message, '$.role') as role,
       case json_type(chat_message, '$.content') when 'text' then json_extract(chat_message, '$.content') end as text,
       json_extract(chat_message, '$.metadata.is_user_input') as typed,
+      json_extract(metadata, '$.summarized_from') is not null as compacted,
       (select json_group_array(json_object('id', tool_call_id, 'call', json(tool_call_json), 'update', json(tool_call_update_json)))
         from tool_call_state
         where session_id = nodes.session_id and instr(nodes.chat_message, tool_call_id) > 0) as tools
@@ -75,18 +78,18 @@ export async function findInDevin(folder, [first, second, third], hiddenPrompts,
       select id, coalesce(main_chain_id, (select max(node_id) from message_nodes where session_id = sessions.id)) as last_node from sessions
       where working_directory = ${folder} and hidden = 0
     ),
-    chain(session_id, node_id, parent_node_id) as (
-      select session_id, node_id, parent_node_id from found_sessions join message_nodes on session_id = id and node_id = last_node
+    chain(session_id, node_id, previous) as (
+      select session_id, node_id, coalesce(json_extract(message_nodes.metadata, '$.summarized_from'), parent_node_id) from found_sessions join message_nodes on session_id = id and node_id = last_node
       union
-      select nodes.session_id, nodes.node_id, nodes.parent_node_id from chain
-      join message_nodes as nodes on nodes.session_id = chain.session_id and nodes.node_id = chain.parent_node_id
+      select nodes.session_id, nodes.node_id, coalesce(json_extract(nodes.metadata, '$.summarized_from'), nodes.parent_node_id) from chain
+      join message_nodes as nodes on nodes.session_id = chain.session_id and nodes.node_id = previous
     ),
     messages as materialized (
       select session_id, node_id, created_at as time, json_extract(chat_message, '$.role') as role,
         json_extract(chat_message, '$.metadata.is_user_input') as typed,
         case json_type(chat_message, '$.content') when 'text' then trim(json_extract(chat_message, '$.content'), char(9, 10, 13, 32)) end as text
       from chain join message_nodes using (session_id, node_id)
-      where json_valid(chat_message)
+      where json_valid(chat_message) and json_extract(metadata, '$.summarized_from') is null
     ),
     turns as (
       select *, sum(role = 'user' and typed and text <> '') over (partition by session_id order by node_id) as turn from messages
