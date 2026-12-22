@@ -11,7 +11,7 @@ import { openPlan } from "./plan-dialog.js";
 import { beginningOf } from "./requests.js";
 import { runningNote } from "./subagents-view.js";
 import { isChecking } from "./task-check.js";
-import { columnOf, isHeld, moveTask, readTasks, startTask, stopTask, tasksVersion } from "./tasks.js";
+import { columnOf, mostCheckReturns, isHeld, moveTask, readTasks, startTask, stopTask, tasksVersion } from "./tasks.js";
 import { readBot, selectBot, startBot } from "./team.js";
 import { openView } from "./views.js";
 
@@ -70,8 +70,9 @@ export function noteFor(task, bot) {
   if (isHeld(task)) return waitsNote(task);
   if (bot.status === "offline") return `${bot.name} is offline`;
   if (bot.status === "blocked") return `${bot.name} needs you`;
-  if (task.run_state === "waiting") return `Waiting for ${bot.name}`;
-  return isChecking(task.id) ? "Running the check" : bot.action ?? "Working";
+  const fixing = task.check_return ? `The check failed, trying again (${task.check_return} of ${mostCheckReturns}). ` : "";
+  if (task.run_state === "waiting") return `${fixing}Waiting for ${bot.name}`;
+  return isChecking(task.id) ? "Running the check" : `${fixing}${bot.action ?? "Working"}`;
 }
 
 const openDialog = (values) => openOverlay({ mod: "bots", kind: "dialog", width: 520, height: 600, props: { part: "task", ...values, botsRoot: props()?.botsRoot } });

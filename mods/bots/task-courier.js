@@ -6,15 +6,21 @@ import { readSkills, skillProblem, skillRequest } from "./skills.js";
 import { hasOpenSubagents, readRunSubagents } from "./subagents.js";
 import { problemWithResult, resultInstruction, splitResult } from "./task-result.js";
 import { checkInstruction, checkResult, readCheck } from "./task-check.js";
-import { claimRun, endStoppedRun, failRun, failUnsentRun, finishRun, leaveUnfinished, markSent, markedRun } from "./tasks.js";
+import { claimRun, endStoppedRun, failRun, failUnsentRun, finishRun, leaveUnfinished, markSent, markedRun, returnToBot } from "./tasks.js";
 import { acceptNotes, currentNotes, savingInstruction } from "./team-notes.js";
 import { agentOf, interruptBot, isBusy, isFree, readBot } from "./team.js";
 import { readTone } from "./tone.js";
 import { readTurn } from "./turns.js";
 
 const longestReply = 6000;
+const longestEnd = 3500;
 const longestProblem = 300;
 const timeToWake = 20000;
+
+function shortened(reply) {
+  if (reply.length <= longestReply) return reply;
+  return `${reply.slice(0, longestReply - longestEnd).toWellFormed()}\n[...]\n${reply.slice(-longestEnd).toWellFormed()}`;
+}
 
 const ownInstructions = (run, request) => [
   `(You are ${run.bot}. This task comes from the user's board. Your final answer to this message is kept on the card, so end with the result.)`,
@@ -30,7 +36,7 @@ export function promptFor(run, request, instructions = ownInstructions(run, requ
     request.details,
     request.done_when && `Done when:\n${request.done_when}`,
     ...neededResults(request.needed_results ?? []),
-    request.previous_reply && `Earlier result, from ${request.previous_bot}:\n${request.previous_reply.slice(0, longestReply).toWellFormed()}`,
+    request.previous_reply && `Earlier result, from ${request.previous_bot}:\n${shortened(request.previous_reply)}`,
     request.last_problem && `The last attempt did not end as done. The user's board says: ${request.last_problem}\nLook at what was already done and continue from there instead of starting again.`,
     request.comment && `The user sent this task back with a comment:\n${request.comment}`,
     notes,
@@ -91,6 +97,7 @@ async function keepResult(run, answer) {
   const check = result === "done" ? await checkResult(run.task, folder) : null;
   const reply = [kept, check?.report].filter(Boolean).join("\n\n");
   const problem = result === "done" ? check?.problem : problemWithResult(run.bot, result);
+  if (check?.failed && (await returnToBot(run.id, reply, problem))) return;
   if (problem) {
     await leaveUnfinished(run.id, reply, problem);
     return;

@@ -15,6 +15,8 @@ export const markedRun = (text) => Number(text.match(taskMarker)?.[1] ?? 0);
 
 export const markedTitle = (text) => text.match(taskMarker)?.[2] ?? null;
 
+export const mostCheckReturns = 3;
+
 export const isHeld = (task) => task.run_state === "waiting" && task.waits_for.length > 0;
 
 export const isWithBot = (task) => ["sending", "sent", "stopping", "planned"].includes(task.run_state);
@@ -50,6 +52,7 @@ export async function readTasks() {
     (select count(*) from task_runs where task = tasks.id and state = 'failed' and sent_at is not null
       and id > coalesce((select max(id) from task_runs where task = tasks.id and state in ('answered', 'delegated')), 0)) as failed_attempts,
     delegations.id as delegation, delegation_runs.purpose,
+    (select count(*) from check_returns where task = tasks.id and exists (select 1 from check_returns where run = last.id)) as check_return,
     case when last.state = 'planned' and delegations.state = 'plan' then (select json_group_array(json_object('bot', bot, 'title', title, 'details', details, 'skill', skill, 'done_when', coalesce(done_when, ''),
         'waits_for', (select json_group_array(needs) from (select needs from delegation_item_needs as needed where needed.delegation = item.delegation and needed.position = item.position order by needs))))
       from (select * from delegation_items left join delegation_item_skills using (delegation, position) left join delegation_item_conditions using (delegation, position) where delegation = delegations.id order by position) as item) end as plan,
@@ -134,6 +137,7 @@ export async function deleteTask(id) {
     delete from task_runs where task = ${String(id)} and not exists (select 1 from tasks where id = ${String(id)});
     delete from task_skills where task = ${String(id)} and not exists (select 1 from tasks where id = ${String(id)});
     delete from task_checks where task = ${String(id)} and not exists (select 1 from tasks where id = ${String(id)});
+    delete from check_returns where task = ${String(id)} and not exists (select 1 from tasks where id = ${String(id)});
     delete from epics where task = ${String(id)} and not exists (select 1 from tasks where id = ${String(id)});
     delete from task_needs where ${String(id)} in (task, needs) and not exists (select 1 from tasks where id = ${String(id)});
     delete from task_conditions where task = ${String(id)} and not exists (select 1 from tasks where id = ${String(id)});
@@ -247,6 +251,21 @@ export async function leaveUnfinished(id, reply, problem) {
       ended_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') where id = ${String(id)} and state in ('sending', 'sent', 'stopping');
     commit;`;
   announce();
+}
+
+export async function returnToBot(id, reply, problem) {
+  const [returned] = await query`
+    begin immediate;
+    create temp table returned as select id, task, bot, comment from task_runs where id = ${String(id)} and state in ('sending', 'sent')
+      and (select count(*) from check_returns where task = task_runs.task) < ${String(mostCheckReturns)};
+    update task_runs set state = 'failed', reply = ${reply}, problem = ${problem}, ended_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') where id in (select id from returned);
+    insert into task_runs (task, bot, state, comment) select task, bot, 'waiting', comment from returned;
+    insert into check_returns (run, task) select last_insert_rowid(), task from returned;
+    insert into delegation_runs (run, delegation, purpose) select (select max(run) from check_returns), delegation, purpose from delegation_runs where run in (select id from returned);
+    select id from returned;
+    commit;`;
+  announce();
+  return Boolean(returned);
 }
 
 export async function failRun(id, problem) {

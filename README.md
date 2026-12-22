@@ -132,7 +132,9 @@ When a bot splits its task among subagents of its own agent, the card says how m
 
 A task can have a command, such as `npm test`, and the folder where it runs. When the bot says that the task is done, the app runs the command, and the card moves to **Done** only if it passes.
 
-- If it fails, the card moves to **Needs you** with the end of the output. **Try again** sends that output to the bot.
+- If it fails, the app sends the end of the output back to the bot, which tries again. It does this at most 3 times for each task, and the card shows which time it is.
+- After that, the card moves to **Needs you**. **Try again** sends the output to the bot once more.
+- If the command can't run at all, the card moves to **Needs you** right away.
 - If the bot worked in another git worktree of the same repository, it says which, and the check runs there. Any other folder is refused.
 - Only you write the command. It runs in your login shell, with your permissions, and has 10 minutes to end.
 - The check runs only while Herdr shows the `bots` layout. If you leave in the middle, it runs again when you come back.
