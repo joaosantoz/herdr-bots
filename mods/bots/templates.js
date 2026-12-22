@@ -43,8 +43,10 @@ export function readSettings(text) {
   const settings = parsed(text);
   if (!settings || typeof settings !== "object" || Array.isArray(settings)) throw new Error(`${settingsFile} is not a template`);
   if (typeof settings.agent !== "string" || !agentPattern.test(settings.agent)) throw new Error(`${settingsFile} has no valid agent`);
-  const wrongText = textFields.find((field) => typeof (settings[field] ?? "") !== "string" || (settings[field] ?? "").length > longestField);
+  const wrongText = textFields.find((field) => typeof (settings[field] ?? "") !== "string");
   if (wrongText) throw new Error(`${settingsFile} has an invalid ${wrongText}`);
+  const longText = textFields.find((field) => (settings[field] ?? "").length > longestField);
+  if (longText) throw new Error(`The ${longText} is longer than ${longestField} characters`);
   const wrongLook = Object.keys(lookChoices).find((part) => (settings[part] ?? null) !== null && !lookChoices[part].some((option) => option.id === settings[part]));
   if (wrongLook) throw new Error(`${settingsFile} has an invalid ${wrongLook}`);
   return {
@@ -81,12 +83,14 @@ async function refuseTaken(name) {
 
 export async function saveTemplate(name, { instructions, agent, choice, profile }) {
   const folder = folderOf(name);
+  const settings = `${JSON.stringify({ ...profile, agent, ...choice }, null, 2)}\n`;
+  readSettings(settings);
   await refuseTaken(name);
   await run("mkdir", ["-p", templatesRoot()]);
   await run("mkdir", [folder]);
   try {
     await writeTextFile(`${folder}/${instructionsFile}`, instructions, null);
-    await writeTextFile(`${folder}/${settingsFile}`, `${JSON.stringify({ ...profile, agent, ...choice }, null, 2)}\n`, null);
+    await writeTextFile(`${folder}/${settingsFile}`, settings, null);
   } catch (error) {
     await run("rm", ["-r", folder]);
     throw error;
