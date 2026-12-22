@@ -1,0 +1,212 @@
+import { div } from "gpui-kit";
+import { Input, InputState, Textarea, TextareaState, h_flex, v_flex } from "gpui-base";
+import { home, theme } from "herdr";
+import { avatar, drawing } from "./avatar.js";
+import { descriptionRequest, descriptionTurn } from "./description.js";
+import { lookChoices, lookOf, surprisingLook, unchosenLook } from "./look.js";
+import { centered, choiceButton, notice, solidButton } from "./pieces.js";
+import { readProfile, saveProfile } from "./profiles.js";
+import { requestStatus } from "./requests.js";
+import { roomsOf } from "./rooms.js";
+import { agentNames, selectRoom } from "./team.js";
+
+const partTitles = { color: "Color", body: "Body", extra: "Accessory" };
+
+export const describeButton = (bot, press) => choiceButton("describe", `Ask ${bot.name} to describe its job`, false, press);
+
+function unsavedFields(name, draft) {
+  const profile = readProfile(name);
+  return Object.fromEntries(Object.entries(draft).filter(([field, value]) => (value ?? "").trim() !== (profile[field] ?? "").trim()));
+}
+
+function quietButton(id, label, press) {
+  const colors = theme();
+  return div()
+    .id(id)
+    .flex_none()
+    .cursor_pointer()
+    .text_size(12)
+    .text_color(colors.muted)
+    .hover((style) => style.text_color(colors.foreground))
+    .on_click((_event, cx) => press(cx))
+    .child(label);
+}
+
+function inputBox(element) {
+  const colors = theme();
+  return div().px(12).py(8).rounded(9).bg(colors.raised).text_size(14).text_color(colors.foreground).child(element.w_full());
+}
+
+function detail(label, content) {
+  const colors = theme();
+  return h_flex()
+    .gap(12)
+    .items_center()
+    .text_size(13)
+    .child(div().w(80).flex_none().text_color(colors.muted).child(label))
+    .child(div().flex_1().min_w(0).text_color(colors.foreground).child(content));
+}
+
+function sample(part, option, look) {
+  if (part === "color") return div().size(24).rounded(12).bg(theme()[option.id]);
+  return div().relative().size(40).child(drawing(look, "open", 40));
+}
+
+export class ProfileView {
+  init(ask) {
+    this.ask = ask;
+    this.name = null;
+    this.drafts = {};
+    this.saving = false;
+    this.error = null;
+    this.role = InputState.new({ placeholder: "Role" });
+    this.description = TextareaState.new({ placeholder: "What this bot does", rows: 2 });
+    this.description.set_auto_grow(2, 8);
+    this.role.on("change", (_event, cx) => this.change({ role: this.role.value() }, cx));
+    this.role.on("submit", (_event, cx) => this.save(cx));
+    this.description.on("change", (_event, cx) => this.change({ description: this.description.value() }, cx));
+  }
+
+  open(name, cx) {
+    this.name = name;
+    this.fill(this.unsaved(), cx);
+  }
+
+  fill(draft, cx) {
+    this.error = null;
+    this.drafts[this.name] = draft;
+    const { role, description } = { ...readProfile(this.name), ...draft };
+    this.role.set_value(role ?? "");
+    this.description.set_value(description ?? "");
+    cx.notify();
+  }
+
+  change(changes, cx) {
+    this.error = null;
+    this.drafts[this.name] = unsavedFields(this.name, { ...this.unsaved(), ...changes });
+    cx.notify();
+  }
+
+  unsaved() {
+    return unsavedFields(this.name, this.drafts[this.name] ?? {});
+  }
+
+  save(cx) {
+    const name = this.name;
+    const draft = this.unsaved();
+    if (this.saving || !Object.keys(draft).length) return;
+    this.saving = true;
+    cx.notify();
+    cx.spawn(async (cx) => {
+      try {
+        await saveProfile(name, Object.fromEntries(Object.entries(draft).map(([field, value]) => [field, value?.trim() ?? null])));
+        this.drafts[name] = unsavedFields(name, this.drafts[name]);
+      } catch (error) {
+        if (this.name === name) this.error = `Couldn't save the profile: ${error.message}`;
+      }
+      this.saving = false;
+      cx.notify();
+    });
+  }
+
+  describing(bot, enabled, items, outgoing) {
+    if (this.description.value().trim()) return null;
+    const waiting = outgoing.findLast((message) => message.text === descriptionRequest);
+    const { current, answer } = descriptionTurn(items);
+    const answering = current && ["working", "blocked"].includes(bot.status);
+    if (waiting || answering) return div().text_size(12).text_color(theme().muted).child(requestStatus(bot.name, waiting?.state ?? "sent", bot.status));
+    if (answer) return h_flex().child(choiceButton("use-answer", `Use ${bot.name}'s answer`, false, (cx) => this.fill({ ...this.unsaved(), description: answer }, cx)));
+    if (!enabled) return null;
+    return h_flex().child(describeButton(bot, (cx) => this.ask(bot.name, cx)));
+  }
+
+  choice(part, option, look) {
+    const colors = theme();
+    const selected = look[part] === option.id;
+    return div()
+      .id(`${part}-${option.id}`)
+      .p(4)
+      .rounded(part === "color" ? 18 : 12)
+      .border(2)
+      .border_color(selected ? colors.foreground : colors.background)
+      .cursor_pointer()
+      .role("button")
+      .accessibility_label(selected ? `${option.label}, selected` : option.label)
+      .tooltip(option.label)
+      .when(!selected, (element) => element.hover((style) => style.border_color(colors.border)))
+      .on_click((_event, cx) => this.change({ [part]: option.id }, cx))
+      .child(sample(part, option, { ...look, [part]: option.id }));
+  }
+
+  look(look, profile) {
+    const colors = theme();
+    const chosen = Object.keys(unchosenLook).some((part) => profile[part]);
+    return v_flex()
+      .gap(14)
+      .child(h_flex()
+        .gap(16)
+        .items_center()
+        .child(div().flex_1().text_size(14).font_semibold().text_color(colors.foreground).child("Look"))
+        .child(quietButton("surprise", "Surprise me", (cx) => this.change(surprisingLook(look), cx)))
+        .when(chosen, (element) => element.child(quietButton("reset-look", "Reset", (cx) => this.change(unchosenLook, cx)))))
+      .children(Object.entries(lookChoices).map(([part, options]) => v_flex()
+        .gap(6)
+        .child(div().text_size(12).text_color(colors.muted).child(partTitles[part]))
+        .child(h_flex().flex_wrap().gap(6).children(options.map((option) => this.choice(part, option, look))))));
+  }
+
+  details(bot) {
+    const rooms = roomsOf(bot.name);
+    const buttons = h_flex().flex_wrap().gap(6).children(rooms.map((room) => choiceButton(`profile-room-${room}`, room, false, () => selectRoom(room))));
+    return v_flex()
+      .gap(10)
+      .child(detail("Agent", agentNames[bot.agent] ?? bot.agent))
+      .child(detail("Folder", bot.folder.startsWith(`${home()}/`) ? bot.folder.replace(home(), "~") : bot.folder))
+      .child(detail("Rooms", rooms.length ? buttons : "None"));
+  }
+
+  unsavedNotice() {
+    const buttons = h_flex()
+      .flex_none()
+      .gap(14)
+      .items_center()
+      .when(!this.saving, (element) => element.child(quietButton("discard-profile", "Discard", (cx) => this.fill({}, cx))))
+      .child(solidButton("save-profile", this.saving ? "Saving" : "Save").on_click((_event, cx) => this.save(cx)));
+    return centered(notice(this.error ?? "Unsaved changes", buttons)).pt(12);
+  }
+
+  render(bot, enabled, items, outgoing) {
+    const colors = theme();
+    const draft = this.unsaved();
+    const profile = { ...readProfile(bot.name), ...draft };
+    const look = lookOf(bot.name, profile);
+    const describing = this.describing(bot, enabled, items, outgoing);
+    return v_flex()
+      .flex_1()
+      .min_h(0)
+      .child(v_flex()
+        .id(`profile-${bot.name}`)
+        .flex_1()
+        .min_h(0)
+        .pt(12)
+        .gap(28)
+        .overflow_y_scroll()
+        .child(centered(h_flex()
+          .gap(20)
+          .items_center()
+          .child(avatar(bot, 96, look))
+          .child(v_flex()
+            .flex_1()
+            .min_w(0)
+            .gap(8)
+            .child(div().truncate().text_size(18).font_semibold().text_color(colors.foreground).child(bot.name))
+            .child(inputBox(Input.new(this.role))))))
+        .child(centered(v_flex()
+          .gap(8)
+          .child(inputBox(Textarea.new(this.description)))
+          .when(Boolean(describing), (element) => element.child(describing))))
+        .child(centered(this.details(bot)))
+        .child(centered(this.look(look, profile)).pb(8)))
+      .when(Object.keys(draft).length > 0, (element) => element.child(this.unsavedNotice()));
+  }
+}

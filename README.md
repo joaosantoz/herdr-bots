@@ -6,6 +6,7 @@ A layout and mod for the Herdr app that show terminal agents as a list of bots, 
 - Conversation with the bot's replies and actions
 - Permissions and questions answered in the conversation
 - Memory: what each bot saved in its `MEMORY.md`, next to the shared `.md` files
+- Profile: press the name of a bot to write its role and description, and to choose its color, body and accessory
 - Rooms: 2 to 10 bots in one conversation, with a menu of names when you type `@`
 - Agent, model and thinking level of each bot, changed from the top of the conversation
 - Unread marks, and pins to keep a conversation at the top

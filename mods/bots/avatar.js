@@ -1,8 +1,10 @@
 import { div, svg } from "gpui-kit";
 import { theme, window } from "herdr";
+import { lookOf } from "./look.js";
+import { readProfile } from "./profiles.js";
 
-const bodyColors = ["ansi1", "ansi2", "ansi3", "ansi4", "ansi5", "ansi6"];
 const eyesFor = { working: "working", blocked: "blocked", done: "done", offline: "offline" };
+const mustache = "11";
 const motionFor = {
   idle: { from: 0, to: 0.015, period: 4200 },
   starting: { from: 0, to: 0.03, period: 1800 },
@@ -10,28 +12,25 @@ const motionFor = {
   blocked: { from: 0.03, to: -0.09, period: 380 },
 };
 
-function numberFrom(name) {
-  const total = [...name].reduce((sum, letter) => Math.imul(sum ^ letter.codePointAt(0), 16777619), 2166136261);
-  const mixed = Math.imul(total ^ (total >>> 15), 2246822507);
-  return (mixed ^ (mixed >>> 13)) >>> 0;
-}
-
 function layer(file, size, color) {
   return div().absolute().left(0).top(0).child(svg(`mods/bots/art/${file}.svg`).size(size).text_color(color));
 }
 
-export function avatar(bot, size) {
+export function drawing(look, eyes, size) {
   const colors = theme();
-  const seed = numberFrom(bot.name);
-  const motion = motionFor[bot.status];
-  const figure = div()
+  return div()
     .absolute()
     .left(0)
     .top(0)
     .size(size)
-    .child(layer(`body-${seed % 5}`, size, colors[bodyColors[(seed >>> 8) % bodyColors.length]]))
-    .child(layer(`eyes-${eyesFor[bot.status] ?? "open"}`, size, colors.background))
-    .child(layer(`extra-${(seed >>> 17) % 8}`, size, colors.foreground));
+    .child(layer(`body-${look.body}`, size, colors[look.color]))
+    .child(layer(`eyes-${eyes}`, size, colors.background))
+    .when(look.extra !== "none", (element) => element.child(layer(`extra-${look.extra}`, size, look.extra === mustache ? colors.background : colors.foreground)));
+}
+
+export function avatar(bot, size, look = lookOf(bot.name, readProfile(bot.name))) {
+  const motion = motionFor[bot.status];
+  const figure = drawing(look, eyesFor[bot.status] ?? "open", size);
   return div()
     .id(`avatar-${bot.name}-${size}`)
     .relative()

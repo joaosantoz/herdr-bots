@@ -4,9 +4,12 @@ import { hc, notify, run, settings, theme } from "herdr";
 import { agentButton } from "./agent.js";
 import { withActions } from "./actions.js";
 import { avatar } from "./avatar.js";
+import { descriptionRequest } from "./description.js";
 import { awaitsHandoff } from "./handoff.js";
 import { MemoryView } from "./memory.js";
 import { bubble, centered, markdown, messageField, notice, roundButton, solidButton, submittedText, timed } from "./pieces.js";
+import { ProfileView, describeButton } from "./profile.js";
+import { readProfile } from "./profiles.js";
 import { answerQuestion, waitForQuestion } from "./question.js";
 import { messageRequest } from "./requests.js";
 import { interruptBot, memoryPath, readBot, selectedBot, startBot, statusLabels, writesSilently } from "./team.js";
@@ -59,6 +62,9 @@ export class BotsChat {
     this.memory = new MemoryView();
     this.memory.init((name, text, cx) => this.request(name, text, null, cx));
     this.showMemory = false;
+    this.profile = new ProfileView();
+    this.profile.init((name, cx) => this.askDescription(name, cx));
+    this.showProfile = false;
     this.scroll = ScrollHandle.new();
     this.message = TextareaState.new({ placeholder: "Message", rows: 1 });
     this.message.set_auto_grow(1, 8);
@@ -105,6 +111,7 @@ export class BotsChat {
     this.items = [];
     this.loaded = false;
     this.error = null;
+    this.showProfile = false;
     this.message.focus();
     cx.spawn(async (cx) => {
       this.message.set_value(this.drafts[name] ?? "");
@@ -131,6 +138,7 @@ export class BotsChat {
     }
     if (!text || !this.canWrite(bot)) return;
     this.showMemory = false;
+    this.showProfile = false;
     this.message.set_value("");
     this.enqueue(bot.name, text, null);
     this.scroll.scroll_to_item(this.items.length + this.outgoing[bot.name].length);
@@ -150,6 +158,18 @@ export class BotsChat {
     if (follow) this.scroll.scroll_to_item(this.items.length + this.outgoing[name].length);
     cx.notify();
     return message;
+  }
+
+  askDescription(name, cx) {
+    if (this.outgoingOf(name).some((message) => message.text === descriptionRequest)) return;
+    this.request(name, descriptionRequest, null, cx);
+  }
+
+  toggleProfile(cx) {
+    this.showProfile = !this.showProfile;
+    this.showMemory = false;
+    if (this.showProfile) this.profile.open(this.name, cx);
+    cx.notify();
   }
 
   requestAbout(name, item) {
@@ -368,14 +388,28 @@ export class BotsChat {
 
   empty(bot) {
     const colors = theme();
+    const { role, description } = readProfile(bot.name);
+    const summary = role ?? (description ? null : "No conversation yet");
     return v_flex()
       .flex_1()
+      .min_h(0)
+      .px(24)
       .items_center()
       .justify_center()
       .gap(14)
       .child(avatar(bot, 88))
       .child(div().text_size(16).font_semibold().text_color(colors.foreground).child(bot.name))
-      .child(div().text_size(13).text_color(colors.muted).child("No conversation yet"));
+      .when(Boolean(summary), (element) => element.child(div().max_w(420).text_center().text_size(13).text_color(colors.muted).child(summary ?? "")))
+      .when(Boolean(description), (element) => element.child(div()
+        .id("empty-description")
+        .max_w(420)
+        .max_h(200)
+        .overflow_y_scroll()
+        .text_center()
+        .text_size(13)
+        .text_color(colors.foreground)
+        .child(description ?? "")))
+      .when(!description && this.canWrite(bot), (element) => element.child(describeButton(bot, (cx) => this.askDescription(bot.name, cx))));
   }
 
   timeline(bot) {
@@ -486,14 +520,38 @@ export class BotsChat {
         .min_w(0)
         .gap(4)
         .items_center()
-        .child(div().min_w(0).truncate().text_size(15).font_semibold().text_color(colors.foreground).child(bot.name))
+        .child(this.profileButton(bot))
         .child(agentButton(bot)))
       .child(h_flex().flex_none().gap(4)
         .child(this.headerButton("toggle-memory", this.showMemory ? "Back to the conversation" : "Memory", "file-text", this.showMemory ? colors.foreground : colors.muted, (cx) => {
           this.showMemory = !this.showMemory;
+          this.showProfile = false;
           cx.notify();
         }))
         .child(this.headerButton("toggle-computer", "Show or hide the computer", "monitor", bot.status === "working" ? colors.working : colors.muted, () => run("layout.toggle", { id: "panel" }))));
+  }
+
+  profileButton(bot) {
+    const colors = theme();
+    const { role } = readProfile(bot.name);
+    return h_flex()
+      .id("toggle-profile")
+      .min_w(0)
+      .ml(-6)
+      .px(6)
+      .py(4)
+      .gap(8)
+      .items_center()
+      .rounded(8)
+      .cursor_pointer()
+      .role("button")
+      .accessibility_label(`Profile of ${bot.name}`)
+      .tooltip(this.showProfile ? "Back to the conversation" : "Profile")
+      .hover((style) => style.bg(colors.hover))
+      .on_click((_event, cx) => this.toggleProfile(cx))
+      .child(avatar(bot, 26))
+      .child(div().min_w(0).truncate().text_size(15).font_semibold().text_color(colors.foreground).child(bot.name))
+      .when(Boolean(role), (element) => element.child(div().min_w(0).truncate().text_size(12).text_color(colors.muted).child(role ?? "")));
   }
 
   headerButton(id, label, icon, color, press) {
@@ -510,6 +568,7 @@ export class BotsChat {
 
   body(bot, cx) {
     if (this.showMemory) return this.memory.render(bot, this.canWrite(bot), cx);
+    if (this.showProfile) return this.profile.render(bot, this.canWrite(bot), this.items, this.outgoingOf(bot.name));
     if (this.loaded && !this.items.length && !this.outgoingOf(bot.name).length) return this.empty(bot);
     return this.timeline(bot);
   }

@@ -16,6 +16,8 @@ export const roomsVersion = () => shared("bots.roomsVersion") ?? 0;
 
 export const roomMembers = (room) => shared("bots.rooms")?.[room] ?? [];
 
+export const roomsOf = (bot) => Object.entries(shared("bots.rooms") ?? {}).filter(([, members]) => members.includes(bot)).map(([room]) => room).sort();
+
 const announce = () => setShared("bots.roomsVersion", roomsVersion() + 1);
 
 export const markerFor = (room, delivery) => `[room ${room} #${delivery}]`;
