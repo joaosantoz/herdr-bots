@@ -3,6 +3,7 @@ import { botsRoot } from "./team.js";
 
 const schema = `
   create table if not exists bots (name text primary key, agent text not null);
+  create table if not exists default_bots (name text primary key);
   create table if not exists rooms (name text primary key, created_at text not null default (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')));
   create table if not exists room_members (room text not null, bot text not null, primary key (room, bot));
   create table if not exists room_messages (id integer primary key, room text not null, sender text not null, text text not null,
