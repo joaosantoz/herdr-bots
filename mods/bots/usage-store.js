@@ -7,9 +7,13 @@ const batches = (rows) => Array.from({ length: Math.ceil(rows.length / mostRows)
 export async function saveResponses(agent, bot, source, responses) {
   for (const rows of batches(responses)) {
     await query`
-      insert or replace into usage_responses (agent, id, bot, source, model, time, input, written, cached, output)
+      insert into usage_responses (agent, id, bot, source, model, time, input, written, cached, output)
       select ${agent}, value ->> 'id', ${bot}, ${source}, value ->> 'model', value ->> 'time', value ->> 'input', value ->> 'written', value ->> 'cached', value ->> 'output'
-      from json_each(${JSON.stringify(rows)})`;
+      from json_each(${JSON.stringify(rows)}) where true
+      on conflict (agent, id) do update set bot = excluded.bot, source = excluded.source, model = excluded.model, time = excluded.time,
+        input = excluded.input, written = excluded.written, cached = excluded.cached, output = excluded.output
+      where (bot, source, model, time, input, written, cached, output)
+        is not (excluded.bot, excluded.source, excluded.model, excluded.time, excluded.input, excluded.written, excluded.cached, excluded.output)`;
   }
 }
 
@@ -28,8 +32,10 @@ export async function readSources(bot) {
 
 export async function saveSource(bot, { path, position, first_time, last_time }) {
   await query`
-    insert or replace into usage_sources (path, bot, position, first_time, last_time)
-    values (${path}, ${bot}, ${String(position)}, nullif(${first_time ?? ""}, ''), nullif(${last_time ?? ""}, ''))`;
+    insert into usage_sources (path, bot, position, first_time, last_time)
+    values (${path}, ${bot}, ${String(position)}, nullif(${first_time ?? ""}, ''), nullif(${last_time ?? ""}, ''))
+    on conflict (path, bot) do update set position = excluded.position, first_time = excluded.first_time, last_time = excluded.last_time
+    where (position, first_time, last_time) is not (excluded.position, excluded.first_time, excluded.last_time)`;
 }
 
 export async function readTurnTotals(source) {
