@@ -22,7 +22,7 @@ export class TaskDialog {
     this.confirming = false;
     this.saving = false;
     this.title = InputState.new({ placeholder: "Task" });
-    this.details = TextareaState.new({ placeholder: "Details (optional)", rows: 6 });
+    this.details = TextareaState.new({ placeholder: "Details (optional)", rows: 4 });
     this.condition = TextareaState.new({ placeholder: "How to check that it is finished (optional)", rows: 1 });
     this.condition.set_auto_grow(1, 3);
     this.comment = TextareaState.new({ placeholder: "Answer, or say what should change", rows: 1 });
@@ -183,7 +183,7 @@ export class TaskDialog {
         .gap(8)
         .child(div().text_size(12).text_color(colors.muted).child("Done when"))
         .child(field().child(Textarea.new(this.condition).w_full())))
-      .child(div().id("task-bots").min_h(0).overflow_y_scroll().child(h_flex().flex_wrap().gap(8).children(choices)))
+      .child(div().id("task-bots").min_h(36).overflow_y_scroll().child(h_flex().flex_wrap().gap(8).children(choices)))
       .when(Boolean(this.skills), (element) => element.child(this.skillSection()))
       .child(h_flex()
         .flex_none()
