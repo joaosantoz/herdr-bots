@@ -18,7 +18,7 @@ function groupEvents(items) {
   return items.reduce((groups, item) => {
     const last = groups.at(-1);
     if (item.kind !== "event") return [...groups, item];
-    if (last?.kind !== "events") return [...groups, { kind: "events", id: `group-${item.id}`, time: item.time, events: [item] }];
+    if (last?.kind !== "events" || item.switched || last.events[0].switched) return [...groups, { kind: "events", id: `group-${item.id}`, time: item.time, events: [item] }];
     return [...groups.slice(0, -1), { ...last, events: [...last.events, item] }];
   }, []);
 }

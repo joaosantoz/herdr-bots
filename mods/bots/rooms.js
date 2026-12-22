@@ -166,6 +166,11 @@ export async function claimDelivery(delivery) {
   return Boolean(claimed);
 }
 
+export async function failDeliveriesOf(bot) {
+  await query`update room_deliveries set state = 'failed' where bot = ${bot} and state in ('sending', 'sent')`;
+  announce();
+}
+
 export async function changeDelivery(id, state) {
   await query`
     update room_deliveries set state = ${state}

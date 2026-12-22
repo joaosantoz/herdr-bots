@@ -1,5 +1,6 @@
 import { hc, notify, setShared, shared } from "herdr";
 import { query } from "./database.js";
+import { failDeliveriesOf } from "./rooms.js";
 import { agentNames, saveAgent, startBot } from "./team.js";
 import { readTranscript } from "./transcript.js";
 
@@ -25,12 +26,13 @@ export async function changeAgent(bot, agent) {
   }
   await query`insert into bot_switches (bot, previous, agent) values (${bot.name}, ${previous}, ${agent})`;
   await saveAgent(bot.name, agent);
+  await failDeliveriesOf(bot.name);
   setShared("bots.handoffs", { ...handoffs(), [bot.name]: previous });
   if (bot.address) await startBot({ ...bot, agent, address: null });
 }
 
 function historyLine(bot, item) {
-  if (item.kind === "event") return `(${item.title})`;
+  if (item.kind === "event") return `(${item.title}${item.failed ? ": failed" : ""})`;
   const text = item.text.length > longestMessage ? `${item.text.slice(0, longestMessage).toWellFormed()}…` : item.text;
   return `${item.kind === "mine" ? "User" : bot.name}: ${text}`;
 }
