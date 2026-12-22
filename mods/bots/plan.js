@@ -5,6 +5,7 @@ export const longestTitle = 120;
 export const longestDetails = 2000;
 
 const fence = /^```[a-z]*\n([\s\S]*)\n```$/;
+const repeatedMarks = /\nEND\n+PLAN\n+(?=BOT: )/g;
 
 export function problemWithPlan(subtasks, manager, reports) {
   if (!subtasks.length) return "Keep at least one subtask";
@@ -33,7 +34,7 @@ export function readPlan(answer, manager, reports) {
   const lines = (text.match(fence)?.[1] ?? text).trim().split("\n").map((line) => line.trimEnd());
   const unreadable = { subtasks: [], problem: `${manager} didn't answer with a valid plan` };
   if (lines[0] !== "PLAN" || lines.at(-1) !== "END") return unreadable;
-  const content = lines.slice(1, -1);
+  const content = lines.slice(1, -1).join("\n").replace(repeatedMarks, "\n").split("\n");
   const starts = content.flatMap((line, index) => (line.startsWith("BOT:") ? [index] : []));
   const before = content.slice(0, starts[0] ?? content.length);
   if (!starts.length || before.some(Boolean)) return unreadable;
@@ -49,8 +50,8 @@ export function planInstructions(manager, reports) {
   return [
     `The bots that report to you:\n${reports.map(describedReport).join("\n")}`,
     `(You are ${manager}. This task comes from the user's board. Do not do it and do not contact any bot: only plan how to split it among the bots above. Each bot sees only its own subtask, and all of them start at the same time, so make each one complete by itself. The user approves the plan before anything is sent.
-Use from 1 to ${mostSubtasks} subtasks, titles of up to ${longestTitle} characters and details of up to ${longestDetails}. Write the names exactly as above. Your final answer must be only the plan, in exactly this format, with the three labels repeated for each subtask:)`,
-    "PLAN\nBOT: name\nTASK: short title in one line\nDETAILS: what to do, in one or more lines\nEND",
+Use from 1 to ${mostSubtasks} subtasks, titles of up to ${longestTitle} characters and details of up to ${longestDetails}. Write the names exactly as above. Your final answer must be only the plan, in exactly this format, with one PLAN, one END and the three labels repeated for each subtask:)`,
+    "PLAN\nBOT: name\nTASK: short title in one line\nDETAILS: what to do, in one or more lines\nBOT: name\nTASK: short title in one line\nDETAILS: what to do, in one or more lines\nEND",
   ];
 }
 
