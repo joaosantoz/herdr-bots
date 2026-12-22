@@ -1,5 +1,6 @@
 import { hc } from "herdr";
-import { instructionsFor, receivePlan } from "./delegations.js";
+import { instructionsFor, receiveCorrections, receivePlan } from "./delegations.js";
+import { neededResults } from "./plan.js";
 import { beginningOf, cleaned } from "./requests.js";
 import { readSkills, skillProblem, skillRequest } from "./skills.js";
 import { problemWithResult, resultInstruction, splitResult } from "./task-result.js";
@@ -13,14 +14,20 @@ import { readTurn } from "./turns.js";
 const longestReply = 6000;
 const longestProblem = 300;
 
-const ownInstructions = (run) => [`(You are ${run.bot}. This task comes from the user's board. Your final answer to this message is kept on the card, so end with the result.)`, readTone().instruction];
+const ownInstructions = (run, request) => [
+  `(You are ${run.bot}. This task comes from the user's board. Your final answer to this message is kept on the card, so end with the result.)`,
+  "(Do a small task by yourself. If this one is big, you may split it and use the subagents of your agent, when it has them. End your answer only when all of them have finished.)",
+  request.belongs_to_epic && "(If you changed a repository, say in your answer the repository, the branch and the worktree where the work is, and leave that worktree in place.)",
+  readTone().instruction,
+];
 
-export function promptFor(run, request, instructions = ownInstructions(run), notes = null) {
+export function promptFor(run, request, instructions = ownInstructions(run, request), notes = null) {
   return [
     `[task #${run.id}] ${request.title}`,
     request.skill && skillRequest(request.skill),
     request.details,
     request.done_when && `Done when:\n${request.done_when}`,
+    ...neededResults(request.needed_results ?? []),
     request.previous_reply && `Earlier result, from ${request.previous_bot}:\n${request.previous_reply.slice(0, longestReply).toWellFormed()}`,
     request.last_problem && `The last attempt did not end as done. The user's board says: ${request.last_problem}\nLook at what was already done and continue from there instead of starting again.`,
     request.comment && `The user sent this task back with a comment:\n${request.comment}`,
@@ -51,10 +58,6 @@ async function deliver(run, bot) {
   const claimed = await claimRun(run);
   if (!claimed) return;
   const request = { ...claimed, skill: run.purpose === "plan" ? "" : claimed.skill, check: await readCheck(run.task) };
-  if (instructions === null) {
-    await failUnsentRun(run.id, `No bot reports to ${run.bot}`);
-    return;
-  }
   const problem = await problemWithSkill(run.bot, request.skill);
   if (problem) {
     await failUnsentRun(run.id, problem);
@@ -77,8 +80,10 @@ function problemWith(run, turn) {
 
 async function keepResult(run, answer) {
   const { text, result, folder } = splitResult(answer);
+  const kept = await acceptNotes(run, text);
+  if (await receiveCorrections(run, kept)) return;
   const check = result === "done" ? await checkResult(run.task, folder) : null;
-  const reply = [await acceptNotes(run, text), check?.report].filter(Boolean).join("\n\n");
+  const reply = [kept, check?.report].filter(Boolean).join("\n\n");
   const problem = result === "done" ? check?.problem : problemWithResult(run.bot, result);
   if (problem) {
     await leaveUnfinished(run.id, reply, problem);

@@ -1,15 +1,15 @@
 import { query } from "./database.js";
 import { reportsOf } from "./hierarchy.js";
 import { currentManagers } from "./manager.js";
-import { planInstructions, problemWithPlan, readPlan, resultInstructions } from "./plan.js";
+import { mostRounds, planInstructions, problemWithPlan, readPlan, resemblesPlan, resultInstructions } from "./plan.js";
 import { loadProfiles, readProfile } from "./profiles.js";
 import { readSkills, skillProblem, subtaskSkill } from "./skills.js";
-import { announce, failRun } from "./tasks.js";
+import { announce, endStoppedRun, failRun, leaveUnfinished } from "./tasks.js";
 import { readBot } from "./team.js";
 
-const longestResult = 6000;
-
 export const directReports = (manager) => reportsOf(currentManagers(), manager);
+
+export const teamOf = (manager) => [manager, ...directReports(manager)];
 
 export async function delegateTask(id) {
   const [delegated] = await query`
@@ -27,41 +27,71 @@ export async function delegateTask(id) {
     update tasks set state = 'doing' where id = ${String(id)} and state = 'todo' and exists (select 1 from task_runs where task = tasks.id and state = 'waiting');
     commit;`;
   announce();
-  if (!delegated) throw new Error("This task can't be delegated now");
+  if (!delegated) throw new Error("This epic can't be planned now");
 }
 
 export async function instructionsFor(run) {
-  if (run.purpose === "plan") {
-    await loadProfiles();
-    const reports = directReports(run.bot).map((name) => ({ ...readProfile(name), name }));
-    return reports.length ? planInstructions(run.bot, reports) : null;
-  }
+  await loadProfiles();
+  const reports = directReports(run.bot).map((name) => ({ ...readProfile(name), name }));
+  if (run.purpose === "plan") return planInstructions(run.bot, reports);
   const results = await query`
-    select tasks.bot, title, (select reply from kept_answers where task = tasks.id order by id desc limit 1) as reply,
-      (select state from task_runs where task = tasks.id order by id desc limit 1) <> 'answered' as marked_by_user
-    from subtasks join tasks on tasks.id = subtasks.task where delegation = ${String(run.delegation)} order by position`;
-  return resultInstructions(run.bot, results, longestResult);
+    select bot, title, reply, marked_by_user, coalesce(round, 1) as round
+    from subtasks join task_results using (task) left join subtask_rounds using (task) where delegation = ${String(run.delegation)} order by position`;
+  return resultInstructions(run.bot, results, reports);
 }
 
-export async function receivePlan(run, answer) {
-  await loadProfiles();
-  const { subtasks, problem } = readPlan(answer, run.bot, directReports(run.bot));
-  if (problem) {
-    await failRun(run.id, problem);
-    return;
-  }
+async function openPlan(run, answer, subtasks) {
   await query`
     begin immediate;
-    insert or replace into delegation_items (delegation, position, bot, title, details)
-      select ${String(run.delegation)}, key, value ->> 'bot', value ->> 'title', value ->> 'details' from json_each(${JSON.stringify(subtasks)})
-      where exists (select 1 from task_runs where id = ${String(run.id)} and state in ('sending', 'sent'));
-    insert or replace into delegation_item_conditions (delegation, position, done_when)
-      select ${String(run.delegation)}, key, value ->> 'done_when' from json_each(${JSON.stringify(subtasks)})
-      where exists (select 1 from task_runs where id = ${String(run.id)} and state in ('sending', 'sent'));
+    create temp table received as select ${String(run.delegation)} as delegation from task_runs where id = ${String(run.id)} and state in ('sending', 'sent');
+    update delegations set state = 'plan' where id in (select delegation from received);
+    update delegation_runs set purpose = 'plan' where run = ${String(run.id)} and delegation in (select delegation from received);
+    delete from delegation_items where delegation in (select delegation from received);
+    insert into delegation_items (delegation, position, bot, title, details)
+      select delegation, key, value ->> 'bot', value ->> 'title', value ->> 'details' from received, json_each(${JSON.stringify(subtasks)});
+    delete from delegation_item_skills where delegation in (select delegation from received);
+    delete from delegation_item_conditions where delegation in (select delegation from received);
+    insert into delegation_item_conditions (delegation, position, done_when)
+      select delegation, key, value ->> 'done_when' from received, json_each(${JSON.stringify(subtasks)});
+    delete from delegation_item_needs where delegation in (select delegation from received);
+    insert into delegation_item_needs (delegation, position, needs)
+      select delegation, item.key, needed.value from received, json_each(${JSON.stringify(subtasks)}) as item, json_each(item.value, '$.waits_for') as needed;
     update task_runs set state = 'planned', reply = ${answer}, ended_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
       where id = ${String(run.id)} and state in ('sending', 'sent');
     commit;`;
   announce();
+}
+
+export async function receivePlan(run, answer) {
+  await loadProfiles();
+  const { subtasks, problem } = readPlan(answer, run.bot, teamOf(run.bot));
+  if (problem) {
+    await failRun(run.id, problem);
+    return;
+  }
+  await openPlan(run, answer, subtasks);
+}
+
+async function problemWithRounds(run) {
+  const [{ round }] = await query`select coalesce(max(round), 1) as round from subtasks left join subtask_rounds using (task) where delegation = ${String(run.delegation)}`;
+  return round < mostRounds ? null : `${run.bot} sent another plan after ${mostRounds} rounds`;
+}
+
+export async function receiveCorrections(run, answer) {
+  if (run.purpose !== "final" || !resemblesPlan(answer)) return false;
+  if (run.state === "stopping") {
+    await endStoppedRun(run.id);
+    return true;
+  }
+  await loadProfiles();
+  const plan = readPlan(answer, run.bot, teamOf(run.bot));
+  const problem = plan.problem ?? (await problemWithRounds(run));
+  if (problem) {
+    await leaveUnfinished(run.id, answer, problem);
+    return true;
+  }
+  await openPlan(run, answer, plan.subtasks);
+  return true;
 }
 
 export async function savePlan(task, subtasks) {
@@ -78,6 +108,9 @@ export async function savePlan(task, subtasks) {
     delete from delegation_item_conditions where delegation in (select id from open_plan);
     insert into delegation_item_conditions (delegation, position, done_when)
       select open_plan.id, key, value ->> 'done_when' from open_plan, json_each(${JSON.stringify(subtasks)}) where value ->> 'done_when' is not null;
+    delete from delegation_item_needs where delegation in (select id from open_plan);
+    insert into delegation_item_needs (delegation, position, needs)
+      select open_plan.id, item.key, needed.value from open_plan, json_each(${JSON.stringify(subtasks)}) as item, json_each(item.value, '$.waits_for') as needed;
     select id from open_plan;
     commit;`;
   announce();
@@ -95,15 +128,17 @@ async function withSkill(subtask, inherited) {
 
 export async function approvePlan(task, planned) {
   await loadProfiles();
-  const problem = problemWithPlan(planned, task.bot, directReports(task.bot));
+  const problem = problemWithPlan(planned, task.bot, teamOf(task.bot));
   if (problem) throw new Error(problem);
   const subtasks = await Promise.all(planned.map((subtask) => withSkill(subtask, task.skill)));
   const [approved] = await query`
     begin immediate;
     create temp table approved_items as
-      select delegations.id as delegation, key as position, (select seq from sqlite_sequence where name = 'tasks') + 1 + key as task,
+      select delegations.id as delegation, key as place, (select seq from sqlite_sequence where name = 'tasks') + 1 + key as task,
+        key + (select coalesce(max(position), -1) + 1 from subtasks where delegation = delegations.id) as position,
+        1 + (select coalesce(max(coalesce(round, 1)), 0) from subtasks left join subtask_rounds using (task) where delegation = delegations.id) as round,
         value ->> 'bot' as bot, value ->> 'title' as title, value ->> 'details' as details, value ->> 'skill' as skill,
-        coalesce(value ->> 'done_when', '') as done_when
+        coalesce(value ->> 'done_when', '') as done_when, value -> 'waits_for' as waits_for
       from delegations, json_each(${JSON.stringify(subtasks)})
       where delegations.id = ${String(task.delegation)} and delegations.state = 'plan'
         and exists (select 1 from delegation_runs join task_runs on task_runs.id = run where delegation = delegations.id and task_runs.state = 'planned');
@@ -111,6 +146,9 @@ export async function approvePlan(task, planned) {
     insert into task_skills (task, skill) select task, skill from approved_items;
     insert into task_conditions (task, done_when) select task, done_when from approved_items;
     insert into subtasks (task, delegation, position) select task, delegation, position from approved_items;
+    insert into subtask_rounds (task, round) select task, round from approved_items;
+    insert into task_needs (task, needs) select item.task, needed.task from approved_items as item, json_each(item.waits_for) as number
+      join approved_items as needed on needed.place = number.value;
     insert into task_runs (task, bot, state, comment) select task, bot, 'waiting', '' from approved_items order by position;
     update delegations set state = 'working' where id in (select delegation from approved_items) returning id;
     commit;`;
@@ -140,6 +178,8 @@ export async function settleDelegations() {
     delete from delegation_items where delegation not in (select id from delegations);
     delete from delegation_item_skills where delegation not in (select id from delegations);
     delete from delegation_item_conditions where delegation not in (select id from delegations);
+    delete from delegation_item_needs where delegation not in (select id from delegations);
+    delete from subtask_rounds where task not in (select id from tasks);
     delete from delegation_runs where run not in (select id from task_runs);
     delete from subtasks where task not in (select id from tasks) or delegation not in (select id from delegations);
     insert into task_runs (task, bot, state, comment)

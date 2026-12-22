@@ -166,17 +166,21 @@ When you write or edit a task that is not an epic, you can choose the skill that
 | Devin | `~/.config/devin/skills`, `~/.agents/skills` | `.devin/skills`, `.agents/skills` |
 | Droid | `~/.factory/skills`, `~/.agents/skills` | `.factory/skills` |
 
-### Delegate
+### Epics
 
-When other bots report to the bot of a card, **Delegate** asks it to split the task among them, in up to 6 subtasks.
+An epic is a goal with one lead bot. The lead plans it as up to 6 tasks, you approve the plan, and the lead writes the final result. The team is the lead and the bots that report directly to it. A lead without reports can plan an epic of tasks for itself.
 
-- The plan appears on the card. Press **Review** to read, edit, reassign or remove subtasks, then **Approve**. Nothing is sent to the other bots before that.
-- The plan can bring a **Done when** for each subtask, and you can edit it before you approve.
-- Each subtask can have its own skill. Until you choose, it uses the skill of the first card, when its bot has it. The request for the plan does not name the skill.
-- Each subtask becomes a card, and the first card shows how many are done. An offline bot waits until you start it.
-- When all are done, the manager receives the results and writes the final answer on the first card.
-- If a subtask isn't done or is stopped, the first card moves to **Needs you** and says which one. Try it again, mark it done or delete it to continue.
-- **Stop** on the first card stops all its subtasks. A subtask can't be delegated again.
+- **Plan.** Press **Review** to read, edit, reassign or remove tasks, then **Approve**. Nothing is sent to any bot before that. Each task can bring a **Done when**.
+- **Skill.** Each task can have its own. Until you choose, it uses the skill of the epic, when its bot has it. The request for the plan does not name the skill.
+- **Order.** A task can wait for earlier tasks of the same plan. Choose them under **Waits for** in the plan. The others start as soon as their bots are free.
+- A task that waits is not sent until all that it needs are done, and it does not stop the other work of its bot. It then receives their results, up to 6000 characters each.
+- If you delete a task, the ones that waited for it no longer wait. If you send one back, the ones that were not sent yet wait again. The ones already sent go on with the older result.
+- **Big tasks.** One bot does each task. The message tells it that it may split a big one with the subagents of its own agent, when it has them.
+- **Code.** A bot that changed a repository is asked to say the repository, the branch and the worktree in its answer, and to keep that worktree. A task that waited is told to start from that branch. The app doesn't run git and doesn't check the branch.
+- **Corrections.** When all tasks are done, the lead receives the results. It can answer with the final result or, if something was rejected or is missing, with a plan of correction tasks for you to approve. The results of earlier rounds go along, cut to 2000 characters each. After 3 rounds, counting the first plan, the app accepts no other plan and the lead has to say what is missing.
+- If you discard a plan of corrections, **Start** asks the lead for the final result again, with all the results.
+- If a task isn't done or is stopped, the epic moves to **Needs you** and says which one. Try it again, mark it done or delete it to continue. An offline bot waits until you start it.
+- **Stop** on the epic stops all its tasks.
 
 ## Inbox
 
@@ -192,7 +196,7 @@ Click the inbox icon at the foot of the list. The number on it says how many thi
 A macOS notification appears when a bot needs a permission or an answer, a task needs you, a room answer fails or a task finishes. Turn them off in **Settings**.
 
 - An alert says only which bot and what kind of thing, never the text of a message, command or file. Things that arrive together share one alert.
-- There is no alert for what is already on screen, for what was waiting when you opened this layout, or for a finished subtask.
+- There is no alert for what is already on screen, for what was waiting when you opened this layout, or for a finished task of an epic.
 - Alerts need Herdr open in the `bots` layout. The window can be hidden, minimized or covered. In another layout, or with Herdr closed, there are none, and what started in the meantime is only in the Inbox or on the board.
 - macOS shows them as coming from **Script Editor**, because mods can't send notifications as Herdr. If none appear, allow Script Editor in **System Settings > Notifications** and in your Focus.
 - Pressing an alert doesn't open the bot. Open the Inbox in Herdr.

@@ -35,6 +35,12 @@ const schema = `
   create table if not exists epics (task integer primary key);
   create table if not exists task_needs (task integer not null, needs integer not null, primary key (task, needs));
   create table if not exists delegation_item_needs (delegation integer not null, position integer not null, needs integer not null, primary key (delegation, position, needs));
+  create table if not exists subtask_rounds (task integer primary key, round integer not null);
+  create view if not exists held_tasks as
+    select distinct task from task_needs join tasks as needed on needed.id = needs where needed.state <> 'done';
+  create view if not exists task_results as
+    select id as task, bot, title, (select reply from kept_answers where task = tasks.id order by id desc limit 1) as reply,
+      (select state from task_runs where task = tasks.id order by id desc limit 1) <> 'answered' as marked_by_user from tasks;
   create table if not exists usage_responses (agent text not null, id text not null, bot text not null, source text not null, model text not null, time text,
     input integer, written integer, cached integer, output integer, primary key (agent, id));
   create index if not exists usage_responses_of_bot on usage_responses (bot, agent, time);

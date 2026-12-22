@@ -50,8 +50,10 @@ export async function readTasks() {
     (select count(*) from task_runs where task = tasks.id and state = 'failed' and sent_at is not null
       and id > coalesce((select max(id) from task_runs where task = tasks.id and state in ('answered', 'delegated')), 0)) as failed_attempts,
     delegations.id as delegation, delegation_runs.purpose,
-    case when last.state = 'planned' and delegations.state = 'plan' then (select json_group_array(json_object('bot', bot, 'title', title, 'details', details, 'skill', skill, 'done_when', coalesce(done_when, '')))
-      from (select * from delegation_items left join delegation_item_skills using (delegation, position) left join delegation_item_conditions using (delegation, position) where delegation = delegations.id order by position)) end as plan,
+    case when last.state = 'planned' and delegations.state = 'plan' then (select json_group_array(json_object('bot', bot, 'title', title, 'details', details, 'skill', skill, 'done_when', coalesce(done_when, ''),
+        'waits_for', (select json_group_array(needs) from (select needs from delegation_item_needs as needed where needed.delegation = item.delegation and needed.position = item.position order by needs))))
+      from (select * from delegation_items left join delegation_item_skills using (delegation, position) left join delegation_item_conditions using (delegation, position) where delegation = delegations.id order by position) as item) end as plan,
+    (select coalesce(max(coalesce(round, 1)), 0) from subtasks left join subtask_rounds using (task) where delegation = delegations.id) + (delegations.state = 'plan') as round,
     (select count(*) from subtasks join tasks as part on part.id = subtasks.task join delegations as round on round.id = delegation where round.task = tasks.id) as parts,
     (select count(*) from subtasks join tasks as part on part.id = subtasks.task join delegations as round on round.id = delegation where round.task = tasks.id and part.state = 'done') as parts_done,
     exists (select 1 from epics where task = tasks.id union all select 1 from delegations as round where round.task = tasks.id) as is_epic,
@@ -61,7 +63,7 @@ export async function readTasks() {
     (select json_object('bot', part.bot, 'title', part.title, 'state', case when part.state = 'todo' and part_run.state = 'failed' then 'todo' else part_run.state end,
       'unfinished', case when part.state = 'doing' and part_run.reply is not null then part_run.problem end)
       from subtasks join tasks as part on part.id = subtasks.task join task_runs as part_run on part_run.id = (select max(id) from task_runs where task = part.id)
-      where delegation = delegations.id and (part.state = 'todo' or (part.state = 'doing' and part_run.state = 'failed')) order by position limit 1) as trouble,
+      where delegation = delegations.id and delegations.state <> 'plan' and (part.state = 'todo' or (part.state = 'doing' and part_run.state = 'failed')) order by position limit 1) as trouble,
     (select parent.title from subtasks join delegations as origin on origin.id = delegation join tasks as parent on parent.id = origin.task
       where subtasks.task = tasks.id) as parent,
     coalesce((select skill from task_skills where task = tasks.id), '') as skill,
@@ -120,11 +122,11 @@ export async function changeTask(id, { title, details, bot, skill = "", done_whe
 
 const readNeededResult = (id) => query`
   select 1 from subtasks join tasks on tasks.id = subtasks.task join delegations on delegations.id = delegation
-  where subtasks.task = ${String(id)} and tasks.state = 'done' and (delegations.state = 'working'
-    or exists (select 1 from delegation_runs join task_runs on task_runs.id = run where delegation = delegations.id and purpose = 'final' and task_runs.state = 'waiting'))`;
+  where subtasks.task = ${String(id)} and tasks.state = 'done' and (delegations.state in ('plan', 'working')
+    or exists (select 1 from delegation_runs join task_runs on task_runs.id = run where delegation = delegations.id and purpose = 'final' and task_runs.state in ('waiting', 'sending', 'sent')))`;
 
 export async function deleteTask(id) {
-  if ((await readNeededResult(id)).length) throw new Error("The delegated task still needs this result");
+  if ((await readNeededResult(id)).length) throw new Error("The epic still needs this result");
   const [deleted] = await query`
     begin immediate;
     delete from tasks where id = ${String(id)}
@@ -170,6 +172,10 @@ export async function moveTask(id, from, to) {
 export async function stopTask(id) {
   await query`
     begin immediate;
+    create temp table rejected as select run, delegation from delegation_runs join task_runs on task_runs.id = run join delegations on delegations.id = delegation
+      where delegations.task = ${String(id)} and delegations.state = 'plan' and task_runs.state = 'planned' and delegation in (select delegation from subtasks);
+    update delegation_runs set purpose = 'final' where run in (select run from rejected);
+    update delegations set state = 'ended' where id in (select delegation from rejected);
     update task_runs set ended_at = coalesce(ended_at, strftime('%Y-%m-%dT%H:%M:%fZ', 'now')), state = case when state in ('waiting', 'planned') then 'stopped' else 'stopping' end
       where state in ('waiting', 'sending', 'sent', 'planned') and (task = ${String(id)}
         or task in (select subtasks.task from subtasks join delegations on delegations.id = delegation where delegations.task = ${String(id)} and state = 'working'));
@@ -187,7 +193,8 @@ export const readOpenRuns = () => query`
   select id, task, 'task' as kind, bot, state, sent_at, created_at,
     (select previous from bot_switches where bot_switches.bot = task_runs.bot and bot_switches.created_at >= task_runs.sent_at order by bot_switches.id limit 1) as switched_from,
     delegation, purpose
-  from task_runs left join delegation_runs on run = task_runs.id where state in ('waiting', 'sending', 'sent', 'stopping') order by id`;
+  from task_runs left join delegation_runs on run = task_runs.id where state in ('waiting', 'sending', 'sent', 'stopping')
+    and (state <> 'waiting' or task not in (select task from held_tasks)) order by id`;
 
 export async function readRuns(bot) {
   if (checking()) return [];
@@ -199,7 +206,7 @@ export async function readRuns(bot) {
 export async function claimRun(run) {
   const [claimed] = await query`
     update task_runs set state = 'sending', sent_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
-    where id = ${String(run.id)} and bot = ${run.bot} and state = 'waiting' and bot not in (select bot from busy_bots) returning id`;
+    where id = ${String(run.id)} and bot = ${run.bot} and state = 'waiting' and bot not in (select bot from busy_bots) and task not in (select task from held_tasks) returning id`;
   if (!claimed) return null;
   announce();
   const [request] = await query`
@@ -207,11 +214,14 @@ export async function claimRun(run) {
       (select problem from task_runs where task = tasks.id and id < current.id and sent_at is not null
         and (state in ('answered', 'delegated') or problem is not null) order by id desc limit 1) as last_problem,
       coalesce((select skill from task_skills where task = tasks.id), '') as skill,
-      coalesce((select done_when from task_conditions where task = tasks.id), '') as done_when
+      coalesce((select done_when from task_conditions where task = tasks.id), '') as done_when,
+      exists (select 1 from subtasks where task = tasks.id) as belongs_to_epic,
+      (select json_group_array(json_object('bot', bot, 'title', title, 'reply', reply, 'marked_by_user', marked_by_user))
+        from (select task_results.* from task_needs join task_results on task_results.task = needs where task_needs.task = tasks.id order by needs)) as needed_results
     from task_runs as current join tasks on tasks.id = current.task
     left join kept_answers as previous on previous.id = (select max(id) from kept_answers where task = current.task)
     where current.id = ${String(run.id)}`;
-  return request;
+  return { ...request, needed_results: JSON.parse(request.needed_results) };
 }
 
 export async function markSent(id) {
