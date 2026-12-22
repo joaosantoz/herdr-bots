@@ -43,13 +43,15 @@ async function folderToCheck(chosen, stated) {
 
 const endOf = (output) => cleaned(output.replace(colorCodes, "")).trim().slice(-longestOutput).toWellFormed();
 
+const asCode = (text) => text && `\`\`\`\n${text}\n\`\`\``;
+
 async function runCheck({ command, folder: chosen }, stated) {
   const folder = await folderToCheck(chosen, stated);
   if (!folder) return { problem: "The check did not run: the bot worked in a folder that is not a worktree of the chosen one", report: `Folder of the bot: ${stated}` };
   const { code, stdout } = await exec("sh", ["-c", inUserShell, "check", command], { cwd: folder, timeout: longestRun });
-  const report = `Check: ${command}\nFolder: ${folder}`;
-  if (code === 0) return { problem: null, report: `${report}\nPassed` };
-  return { failed: true, problem: "The check did not pass", report: `${report}\nEnded with code ${code}\n\n${endOf(stdout)}`.trimEnd() };
+  const report = `Check: \`${command}\`\n\nFolder: \`${folder}\``;
+  if (code === 0) return { problem: null, report: `${report}\n\nPassed` };
+  return { failed: true, problem: "The check did not pass", report: `${report}\n\nEnded with code ${code}\n\n${asCode(endOf(stdout))}`.trimEnd() };
 }
 
 export async function checkResult(task, stated) {
@@ -59,7 +61,7 @@ export async function checkResult(task, stated) {
   try {
     return await runCheck(check, stated);
   } catch (error) {
-    return { problem: "The check did not run", report: `Check: ${check.command}\n${endOf(error.message)}` };
+    return { problem: "The check did not run", report: `Check: \`${check.command}\`\n\n${asCode(endOf(error.message))}` };
   } finally {
     markChecking(task, false);
   }
