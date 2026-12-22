@@ -4,7 +4,7 @@ import { notify, theme } from "herdr";
 import { avatar } from "./avatar.js";
 import { actionButton, actionsFor, ageOf, noteFor, openTask, shortened } from "./board.js";
 import { plainPreview } from "./list.js";
-import { centered, messageField, notice, roundButton, solidButton, submittedText } from "./pieces.js";
+import { centered, choiceButton, messageField, notice, roundButton, solidButton, submittedText } from "./pieces.js";
 import { questionCard } from "./question-card.js";
 import { changeDelivery } from "./rooms.js";
 import { stopTask } from "./tasks.js";
@@ -97,8 +97,7 @@ export class Inbox {
     });
   }
 
-  fieldFor(name) {
-    if (this.fields[name]) return this.fields[name];
+  openField(name, cx) {
     const field = TextareaState.new({ placeholder: "Type another answer", rows: 1 });
     field.set_auto_grow(1, 8);
     field.on("submit", (event, cx) => {
@@ -106,7 +105,8 @@ export class Inbox {
     });
     field.on("change", (_event, cx) => cx.notify());
     this.fields[name] = field;
-    return field;
+    field.focus();
+    cx.notify();
   }
 
   write(name, text, cx) {
@@ -131,7 +131,8 @@ export class Inbox {
   }
 
   answerField(bot) {
-    const field = this.fieldFor(bot.name);
+    const field = this.fields[bot.name];
+    if (!field) return h_flex().px(14).child(choiceButton(`write-${bot.name}`, "Write an answer", false, (cx) => this.openField(bot.name, cx)));
     const text = field.value().trim();
     const enabled = this.questions.freeOption(bot) >= 0;
     return div().id(`field-${bot.name}`).child(messageField(field, enabled, roundButton("send", "Send", enabled && Boolean(text), (cx) => this.write(bot.name, text, cx))));
