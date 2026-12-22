@@ -293,7 +293,7 @@ export class StartFromDialog extends SourceDialog {
   }
 
   title() {
-    if (this.recruiterAgent) return "Hire your CHRO";
+    if (this.recruiterAgent) return "Open Bot Resources";
     return this.template ? `New bot from ${this.template}` : `Duplicate ${this.bot}`;
   }
 

@@ -73,7 +73,7 @@ Press the name of a bot to open its profile, then **Save as template** or **Dupl
 
 ## Suggestion
 
-**New bot** suggests a **CHRO**, a bot that interviews you and hires other bots, each with one job, one voice and clear limits. You see and edit its `AGENTS.md` before creating it. The suggestion goes away when you have a bot named `chro`.
+**New bot** suggests **Bot Resources**, a bot that interviews you and hires other bots, each with one job, one voice and clear limits. You see and edit its `AGENTS.md` before creating it. The suggestion goes away when you have a bot named `bot-resources`.
 
 ## Board
 
