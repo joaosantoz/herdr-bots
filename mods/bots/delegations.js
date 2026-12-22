@@ -93,7 +93,22 @@ export async function approvePlan(task, subtasks) {
   if (!approved) throw new Error("This plan is no longer open");
 }
 
+async function reopenDelegations() {
+  const [reopened] = await query`
+    begin immediate;
+    create temp table reopened as select run, delegation from delegation_runs join task_runs on task_runs.id = run
+      where purpose = 'final' and task_runs.state = 'waiting'
+        and exists (select 1 from subtasks join tasks as part on part.id = subtasks.task where subtasks.delegation = delegation_runs.delegation and part.state <> 'done');
+    update task_runs set state = 'planned' where id in (select run from reopened);
+    update delegation_runs set purpose = 'plan' where run in (select run from reopened);
+    update delegations set state = 'working' where id in (select delegation from reopened);
+    select run from reopened;
+    commit;`;
+  return Boolean(reopened);
+}
+
 export async function settleDelegations() {
+  const reopened = await reopenDelegations();
   const settled = await query`
     begin immediate;
     delete from delegations where task not in (select id from tasks);
@@ -109,12 +124,13 @@ export async function settleDelegations() {
       select task_runs.id, delegations.id, 'final' from delegations join task_runs on task_runs.task = delegations.task
       where delegations.state = 'working' and task_runs.state = 'waiting';
     update task_runs set state = 'delegated' where state = 'planned'
-      and id in (select plan.run from delegation_runs as plan join delegation_runs as final on final.delegation = plan.delegation and final.purpose = 'final');
+      and id in (select plan.run from delegation_runs as plan join delegation_runs as final on final.delegation = plan.delegation and final.purpose = 'final'
+        join task_runs as last on last.id = final.run and last.state = 'waiting');
     update tasks set state = 'todo' where state = 'doing' and id in (select task from delegations where state = 'working' and id not in (select delegation from subtasks));
     update task_runs set state = 'stopped' where state = 'planned'
       and task in (select task from delegations where state = 'working' and id not in (select delegation from subtasks));
     update delegations set state = 'ended' where state = 'working'
       and not exists (select 1 from task_runs where task = delegations.task and state = 'planned') returning id;
     commit;`;
-  if (settled.length) announce();
+  if (reopened || settled.length) announce();
 }
