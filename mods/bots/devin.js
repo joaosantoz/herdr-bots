@@ -35,12 +35,12 @@ function messageItems(row) {
   return text ? [{ kind: "reply", id, time, text }, ...events] : events;
 }
 
-export async function readDevin(folder, limit) {
+export async function readDevin(folder, limit, session = "", node = "") {
   if (!(await exists(devinDatabase()))) return [];
   const rows = await readFrom(devinDatabase())`
     with recursive session as (
       select id, main_chain_id from sessions
-      where working_directory = ${folder} and hidden = 0
+      where working_directory = ${folder} and hidden = 0 and ${session} in ('', id)
       order by last_activity_at desc limit 1
     ),
     nodes as (select * from message_nodes where session_id = (select id from session)),
@@ -50,7 +50,10 @@ export async function readDevin(folder, limit) {
       union all
       select nodes.node_id, nodes.parent_node_id, depth + 1 from chain
       join nodes on nodes.node_id = chain.parent_node_id
-      where depth < cast(${String(limit)} as integer)
+      where depth < cast(${String(limit)} as integer) or ${node} <> ''
+    ),
+    shown as (
+      select case ${node} when '' then 0 else (select max(0, depth - cast(${String(limit)} as integer) / 2) from chain where node_id = cast(${node} as integer)) end as first_depth
     )
     select nodes.node_id as id, nodes.created_at as time,
       json_extract(chat_message, '$.role') as role,
@@ -59,8 +62,42 @@ export async function readDevin(folder, limit) {
       (select json_group_array(json_object('id', tool_call_id, 'call', json(tool_call_json), 'update', json(tool_call_update_json)))
         from tool_call_state
         where session_id = nodes.session_id and instr(nodes.chat_message, tool_call_id) > 0) as tools
-    from chain join nodes using (node_id)
-    where json_valid(chat_message)
+    from chain join nodes using (node_id) join shown
+    where json_valid(chat_message) and depth between first_depth and first_depth + cast(${String(limit)} as integer)
     order by depth desc`;
   return rows.flatMap(messageItems);
+}
+
+export async function findInDevin(folder, [first, second, third], hiddenPrompts, limit) {
+  if (!(await exists(devinDatabase()))) return [];
+  const rows = await readFrom(devinDatabase())`
+    with recursive found_sessions as (
+      select id, coalesce(main_chain_id, (select max(node_id) from message_nodes where session_id = sessions.id)) as last_node from sessions
+      where working_directory = ${folder} and hidden = 0
+    ),
+    chain(session_id, node_id, parent_node_id) as (
+      select session_id, node_id, parent_node_id from found_sessions join message_nodes on session_id = id and node_id = last_node
+      union
+      select nodes.session_id, nodes.node_id, nodes.parent_node_id from chain
+      join message_nodes as nodes on nodes.session_id = chain.session_id and nodes.node_id = chain.parent_node_id
+    ),
+    messages as materialized (
+      select session_id, node_id, created_at as time, json_extract(chat_message, '$.role') as role,
+        json_extract(chat_message, '$.metadata.is_user_input') as typed,
+        case json_type(chat_message, '$.content') when 'text' then trim(json_extract(chat_message, '$.content'), char(9, 10, 13, 32)) end as text
+      from chain join message_nodes using (session_id, node_id)
+      where json_valid(chat_message)
+    ),
+    turns as (
+      select *, sum(role = 'user' and typed and text <> '') over (partition by session_id order by node_id) as turn from messages
+      where role in ('user', 'assistant') and text <> ''
+    ),
+    opened as (
+      select *, first_value(text) over (partition by session_id, turn order by node_id) as opening from turns
+    )
+    select session_id, node_id as id, time, role, typed, text, '[]' as tools from opened
+    where text regexp ${first} and text regexp ${second} and text regexp ${third}
+      and (role = 'assistant' or typed) and not (turn > 0 and substr(opening, 1, 400) regexp ${hiddenPrompts})
+    order by time desc limit cast(${String(limit)} as integer)`;
+  return rows.flatMap((row) => messageItems(row).map((item) => ({ ...item, source: { agent: "devin", session: row.session_id, entry: row.id } })));
 }
