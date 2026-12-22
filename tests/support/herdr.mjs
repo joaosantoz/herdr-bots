@@ -55,11 +55,13 @@ export async function exec(command, args, options = {}) {
   if (command === "sqlite3") await world.beforeExec?.(sql);
   const result = await new Promise((resolve, reject) =>
     execFile(command, args, { ...options, maxBuffer: 8 * 1024 * 1024 }, (error, stdout, stderr) => {
+      if (error?.code === "ERR_CHILD_PROCESS_STDIO_MAXBUFFER") return resolve({ code: 0, stdout, stderr });
       if (typeof error?.code === "string") reject(error);
       resolve({ code: error?.killed ? 124 : (error?.code ?? 0), stdout, stderr });
     }),
   );
   if (command === "sqlite3") await world.afterExec?.(sql);
+  world.outputs?.push(result.stdout);
   return result;
 }
 
