@@ -1,7 +1,7 @@
 import { checking, setShared, shared } from "herdr";
 import { query } from "./database.js";
 
-const taskMarker = /^\[task #(\d+)\] (.+)/;
+export const taskMarker = /^\[task #(\d+)\] (.+)/;
 
 export const tasksVersion = () => shared("bots.tasksVersion") ?? 0;
 

@@ -3,7 +3,7 @@ import { exists } from "fs/promises";
 import { query } from "./database.js";
 import { devinDatabase, devinFolder, readDevin } from "./devin.js";
 import { droidEntry, droidFolder, droidProject, readDroidLines } from "./droid.js";
-import { markedTitle, readRuns } from "./tasks.js";
+import { markedTitle, readRuns, taskMarker } from "./tasks.js";
 import { agentNames, agentOf, botsRoot } from "./team.js";
 
 const projectsFolder = () => `${home()}/.claude/projects`;
@@ -12,6 +12,7 @@ const readMessages = 'grep -aE \'"type":"(user|assistant|queued_command)"\' "$1"
 const pastedMarks = /^<\/?pasted_content id="[^"]*">\n?/gm;
 const roomMarker = /^\[room (\S+) #\d+\]/;
 const handoffMarker = /^\[handoff (.+) to (.+)\]/;
+export const hiddenPrompts = [roomMarker, taskMarker, handoffMarker].map((marker) => marker.source).join("|");
 const fileName = (path) => String(path ?? "").split("/").pop();
 const quietTools = ["ToolSearch", "ListAgents", "TodoWrite", "TaskCreate", "TaskUpdate"];
 
@@ -149,13 +150,18 @@ async function readClaude(bot, lines) {
   const path = (await liveTranscript(bot)) ?? (await newestTranscript(bot));
   if (!path) return [];
   const output = await exec("sh", ["-c", readMessages, "sh", path, String(lines)]);
-  return parseEntries(output.stdout.split("\n").map(parseLine).map(messageEntry));
+  return parsers.claude(output.stdout.split("\n"));
 }
+
+export const parsers = {
+  claude: (lines) => parseEntries(lines.map(parseLine).map(messageEntry)),
+  droid: (lines) => parseEntries(lines.map(droidEntry)),
+};
 
 const readers = {
   claude: readClaude,
   devin: (bot, lines) => readDevin(bot.folder, lines),
-  droid: async (bot, lines) => parseEntries((await readDroidLines(bot.folder, lines)).map(droidEntry)),
+  droid: async (bot, lines) => parsers.droid(await readDroidLines(bot.folder, lines)),
 };
 
 export const readAgent = async (agent, bot, lines) => (await readers[agent]?.(bot, lines)) ?? [];
@@ -222,6 +228,11 @@ function foldedTurns(items, runs) {
     return found;
   }, []);
   return turns.flatMap((turn) => foldedTurn(turn, runs));
+}
+
+export async function foldedItems(name, items) {
+  const isCut = items.length > 0 && items[0].kind !== "mine";
+  return foldedTurns(items, isCut ? await readRuns(name) : []);
 }
 
 export async function readTranscript(bot, lines) {
