@@ -6,6 +6,7 @@ A layout and mod for the Herdr app that show terminal agents as a list of bots, 
 - Search in names and in all messages, old conversations included
 - Conversation with the bot's replies and actions
 - Permissions and questions answered in the conversation
+- Messages between bots, shown as cards in both conversations
 - Memory: what each bot saved in its `MEMORY.md`, next to the shared `.md` files
 - Team notes: what one bot learns in a task or room, every bot can use
 - Profile: press the name of a bot to write its role and how other bots see it, and to choose its color, body and accessory
@@ -63,6 +64,16 @@ Press the name of a bot at the top of its conversation.
 - **How other bots see it** says what the bot does and when to call it. The other bots read it in rooms, and its manager reads it before splitting a task. They receive the first 400 characters, as information and not as orders.
 - This text is not sent to the bot itself. Its own instructions live in the `AGENTS.md` of its folder.
 - With both empty, the other bots see only the name.
+
+## Messages between bots
+
+When one bot writes to another, both conversations show a card with who wrote, who received it and when.
+
+- The card appears when the other bot receives the message. Until then, the sender shows only the step **Message to**.
+- Messages exchanged during a task or a room answer are shown after it.
+- The text is shown as it was written, without formatting. A long one shows the first three lines, and **Show more** opens the rest.
+- A message from a terminal or a subagent that is not one of your bots stays as a single line, **Message from**.
+- This works for bots that receive messages in Claude Code or Droid.
 
 ## Search
 

@@ -1,20 +1,22 @@
 import { div, svg } from "gpui-kit";
 import { ScrollHandle, TextareaState, h_flex, v_flex } from "gpui-base";
-import { hc, notify, run, settings, theme } from "herdr";
+import { hc, notify, run, settings, shared, theme } from "herdr";
 import { agentButton } from "./agent.js";
 import { withActions } from "./actions.js";
 import { avatar } from "./avatar.js";
+import { BotMessages } from "./bot-messages.js";
 import { descriptionRequest } from "./description.js";
 import { FoundMessage } from "./found.js";
 import { awaitsHandoff } from "./handoff.js";
 import { MemoryView } from "./memory.js";
+import { messageCard } from "./message-card.js";
 import { bubble, centered, markdown, messageField, notice, roundButton, solidButton, submittedText, timed } from "./pieces.js";
 import { ProfileView, describeButton } from "./profile.js";
 import { readProfile } from "./profiles.js";
 import { questionCard } from "./question-card.js";
 import { messageRequest } from "./requests.js";
 import { readNear } from "./saved.js";
-import { interruptBot, memoryPath, readBot, selectedBot, startBot, statusLabels, writesSilently } from "./team.js";
+import { botsRoot, interruptBot, memoryPath, readBot, selectedBot, startBot, statusLabels, writesSilently } from "./team.js";
 import { readTranscript, transcriptsChanged } from "./transcript.js";
 
 const transcriptLines = 400;
@@ -41,6 +43,8 @@ function withoutRecorded(messages, items) {
   });
 }
 
+const foldersToFollow = (name) => [...new Set([name, ...Object.keys(shared("bots.agents") ?? {})])].map((bot) => `${botsRoot()}/${bot}`);
+
 function openTerminal(bot) {
   run("layout.show", { id: "panel" });
   run("pane.focus", { terminal: bot.address });
@@ -66,7 +70,11 @@ export class BotsChat {
     this.profile.init((name, cx) => this.askDescription(name, cx));
     this.showProfile = false;
     this.scroll = ScrollHandle.new();
-    this.found = new FoundMessage(this.scroll, async (target) => groupEvents(await readNear(readBot(target.key), target.source)));
+    this.messages = new BotMessages();
+    this.found = new FoundMessage(this.scroll, async (target) => {
+      const items = await readNear(readBot(target.key), target.source);
+      return this.withMessages(target.key, items, items.at(-1)?.time);
+    });
     this.message = TextareaState.new({ placeholder: "Message", rows: 1 });
     this.message.set_auto_grow(1, 8);
     this.message.on("submit", (event, cx) => this.submit(event, cx));
@@ -80,9 +88,14 @@ export class BotsChat {
     return this.scroll.offset().y + this.scroll.viewport_size().height >= this.scroll.content_size().height - 24;
   }
 
+  async withMessages(name, items, end) {
+    if (items.length) await this.messages.refresh(items[0].time);
+    return groupEvents(this.messages.placedIn(name, items, end));
+  }
+
   async load(name, cx) {
     const follow = !this.loaded || this.isFollowing();
-    const items = groupEvents(await readTranscript(readBot(name), transcriptLines));
+    const items = await this.withMessages(name, await readTranscript(readBot(name), transcriptLines));
     if (this.name !== name) return;
     this.items = items;
     this.outgoing[name] = withoutRecorded(this.outgoing[name] ?? [], items);
@@ -137,7 +150,7 @@ export class BotsChat {
     cx.spawn(async (cx) => {
       this.message.set_value(this.drafts[name] ?? "");
       while (this.name === name) {
-        const changed = transcriptsChanged([readBot(name).folder]);
+        const changed = transcriptsChanged(foldersToFollow(name));
         await this.reload(name, cx);
         await changed;
       }
@@ -364,7 +377,7 @@ export class BotsChat {
 
   row(bot, item, previous) {
     if (item.kind === "events") return timed(item, previous, this.events(item)).pb(14);
-    const views = { mine: () => bubble(item.text), pending: () => this.pending(item), reply: () => markdown(item.id, item.text) };
+    const views = { mine: () => bubble(item.text), pending: () => this.pending(item), reply: () => markdown(item.id, item.text), message: () => messageCard(item, this.expanded.has(item.id), (cx) => this.toggle(item.id, cx)) };
     const actions = item.kind === "pending" ? [this.copyAction(item)] : [this.copyAction(item), this.rememberAction(bot, item)];
     return this.found.mark(item, timed(item, previous, withActions(views[item.kind](), this.hovered === item.id, actions)))
       .id(`row-${item.id}`)
