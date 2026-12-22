@@ -92,12 +92,31 @@ Press the name of a bot to open its profile, then **Save as template** or **Dupl
 Click the board icon at the foot of the list, then **+** to write a task and choose its bot. Nothing is sent until you press **Start**.
 
 - A bot does one thing at a time: tasks and room messages wait for each other.
-- The card moves to **Needs you** when the bot asks something, is offline or didn't finish, and to **Done** with its final answer.
-- Open a done card to read the answer or send it back with a comment.
+- The card moves to **Done** only when the bot says that the work is done. It moves to **Needs you** when the bot asks something, is offline or didn't finish.
+- **Done when** is an optional text that says how to check that the task is finished. The bot receives it, and the card shows it.
+- Open a card with an answer to read it, reply or send it back with a comment.
+- **Try again** and **Send back** give the bot its last answer, your comments and what went wrong, so it can continue. After 3 attempts in a row without done, the card says so. A new attempt starts only when you ask for it.
 - A message you send while the bot works on a task is part of that task.
 - Waiting tasks and room messages are sent, and answers collected, only while Herdr shows the `bots` layout. In another layout a bot finishes what it already received, and the rest continues when you come back.
 - When Claude Code or Droid stops with its own error, such as a reached limit, the card shows that error as the reason. It is never kept as the answer.
 - **Stop** interrupts the bot and returns the card to **To do**.
+
+### Result
+
+A bot ends its answer to a task with one of these lines:
+
+| Line | Where the card goes |
+|---|---|
+| `RESULT: done` | **Done** |
+| `RESULT: needs you` | **Needs you** |
+| `RESULT: not finished` | **Needs you** |
+| No line, or one the app can't read | **Needs you** |
+
+- The card says which case it was. The app takes the line out of the card and of what other bots receive. A line it can't read stays in the answer. The conversation of the bot itself keeps the full answer.
+- A review that finds problems is done.
+- Without the line, the app waits 20 seconds after the bot stops before it moves the card.
+- Done is what the bot says. The app doesn't check the work.
+- Rooms and one-to-one conversations don't use this line.
 
 ### Skill
 
@@ -118,10 +137,11 @@ When you write or edit a task, you can choose the skill that the bot must use. *
 When other bots report to the bot of a card, **Delegate** asks it to split the task among them, in up to 6 subtasks.
 
 - The plan appears on the card. Press **Review** to read, edit, reassign or remove subtasks, then **Approve**. Nothing is sent to the other bots before that.
+- The plan can bring a **Done when** for each subtask, and you can edit it before you approve.
 - Each subtask can have its own skill. Until you choose, it uses the skill of the first card, when its bot has it. The request for the plan does not name the skill.
 - Each subtask becomes a card, and the first card shows how many are done. An offline bot waits until you start it.
 - When all are done, the manager receives the results and writes the final answer on the first card.
-- If a subtask fails or is stopped, the first card moves to **Needs you** and says which one. Try it again, mark it done or delete it to continue.
+- If a subtask isn't done or is stopped, the first card moves to **Needs you** and says which one. Try it again, mark it done or delete it to continue.
 - **Stop** on the first card stops all its subtasks. A subtask can't be delegated again.
 
 ## Inbox
