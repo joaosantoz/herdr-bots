@@ -61,7 +61,7 @@ export function parseDroidUsage(lines, { first_time = null, last_time = null } =
       found.last_time = entry.timestamp;
     }
     if (entry?.type === "agent_turn_figures") found.responses.push(...turnResponses(entry, found.last_time));
-    if (entry?.type === "agent_turn_outcome" && entry.reason === "model_usage_exhausted" && found.last_time) found.limits.push({ time: found.last_time, text: "Limit of this model reached" });
+    if (entry?.type === "agent_turn_outcome" && entry.reason === "model_usage_exhausted" && found.last_time) found.limits.push({ time: found.last_time, text: "" });
   });
   return found;
 }
