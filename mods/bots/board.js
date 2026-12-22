@@ -1,12 +1,15 @@
 import { div, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { checking, notify, openOverlay, props, settings, theme } from "herdr";
+import { checking, notify, openOverlay, props, settings, shared, theme } from "herdr";
 import { avatar } from "./avatar.js";
-import { delegateTask, directReports } from "./delegations.js";
+import { chooseBot, chooseEpic, emptyMessage, filtered, showEverything } from "./board-filter.js";
+import { delegateTask } from "./delegations.js";
+import { epicsRow } from "./epics-row.js";
 import { plainPreview } from "./list.js";
-import { solidButton } from "./pieces.js";
+import { choiceButton, quietButton, solidButton } from "./pieces.js";
 import { openPlan } from "./plan-dialog.js";
 import { beginningOf } from "./requests.js";
+import { runningNote } from "./subagents-view.js";
 import { columnOf, isHeld, moveTask, readTasks, startTask, stopTask, tasksVersion } from "./tasks.js";
 import { readBot, selectBot, startBot } from "./team.js";
 import { openView } from "./views.js";
@@ -20,6 +23,9 @@ const columns = [
   { id: "attention", label: "Needs you", empty: "Nothing needs you" },
   { id: "done", label: "Done", empty: "Nothing done yet" },
 ];
+const epicOrder = ["attention", "doing", "todo", "done"];
+
+export const stateLabel = (task, bot) => columns.find((column) => column.id === columnOf(task, bot)).label;
 
 export function ageOf(time) {
   const minutes = Math.max(0, Math.floor((Date.now() - new Date(time)) / 60000));
@@ -40,41 +46,58 @@ function noteForParts({ plan, trouble }) {
   if (plan) return "Plan ready to review";
   if (trouble?.unfinished) return `${trouble.unfinished}: ${trouble.title}`;
   if (trouble) return `${trouble.bot} ${troubles[trouble.state] ?? "has to start"}: ${trouble.title}`;
-  return "Waiting for the subtasks";
+  return "Waiting for its tasks";
 }
 
 function noteForFailure({ failed_attempts, problem }) {
   return failed_attempts < manyAttempts ? problem : `${failed_attempts} attempts in a row without done. ${problem}`;
 }
 
+export const waitsNote = (task) => `Waits for ${task.waits_for.map((needed) => needed.title).join(", ")}`;
+
+export const isGone = (name) => Boolean(shared("bots.agents")) && !Object.hasOwn(shared("bots.agents"), name);
+
+const lacksBot = (task, bot) => isGone(bot.name) && (task.state === "todo" || (task.state === "doing" && ["waiting", "failed"].includes(task.run_state)));
+
 export function noteFor(task, bot) {
+  if (lacksBot(task, bot)) return `${bot.name} no longer exists`;
   if (task.skill_problem) return task.skill_problem;
   if (task.state !== "doing") return null;
   if (task.run_state === "planned") return noteForParts(task);
   if (task.run_state === "failed") return noteForFailure(task);
   if (task.run_state === "stopping") return "Stopping";
-  if (isHeld(task)) return `Waits for ${task.waits_for.map((needed) => needed.title).join(", ")}`;
+  if (isHeld(task)) return waitsNote(task);
   if (bot.status === "offline") return `${bot.name} is offline`;
   if (bot.status === "blocked") return `${bot.name} needs you`;
   if (task.run_state === "waiting") return `Waiting for ${bot.name}`;
   return bot.action ?? "Working";
 }
 
-export function openTask(id, showRequest = false) {
-  openOverlay({ mod: "bots", kind: "dialog", width: 460, height: 540, props: { part: "task", task: id, showRequest, botsRoot: props()?.botsRoot } });
+const openDialog = (values) => openOverlay({ mod: "bots", kind: "dialog", width: 520, height: 600, props: { part: "task", ...values, botsRoot: props()?.botsRoot } });
+
+export const openTask = (id, showRequest = false) => openDialog({ task: id, showRequest });
+
+const editTask = (id) => openDialog({ task: id, edit: true });
+
+function waysToBegin(task, start) {
+  const plan = { id: "plan", label: "Plan", main: true, press: () => delegateTask(task.id) };
+  if (!task.is_epic) return [start("Start")];
+  if (task.purpose === "final" && task.run_state !== "answered") return [start("Write the result"), { ...plan, main: false }];
+  return [plan];
 }
 
 export function actionsFor(task, bot) {
   const start = (label) => ({ id: "start", label, main: true, press: () => startTask(task.id, task.state) });
   const stop = { id: "stop", label: "Stop", press: () => stopTask(task.id) };
   const move = (label, to) => ({ id: `move-${to}`, label, press: () => moveTask(task.id, task.state, to) });
-  const delegate = { id: "delegate", label: "Delegate", press: () => delegateTask(task.id) };
-  const canDelegate = task.state === "todo" && !task.parent && directReports(task.bot).length > 0;
-  const chooseSkill = { id: "choose-skill", label: "Choose skill", main: true, press: () => openTask(task.id, true) };
+  const chooseOther = { id: "choose-bot", label: task.is_epic ? "Choose lead" : "Choose bot", main: true, press: () => editTask(task.id) };
+  const chooseSkill = { id: "choose-skill", label: "Choose skill", main: true, press: () => editTask(task.id) };
   const sendBack = { id: "send-back", label: "Send back", press: () => openTask(task.id) };
+  if (lacksBot(task, bot) && task.run_state === "waiting") return [chooseOther, stop];
+  if (lacksBot(task, bot)) return [chooseOther, move("Mark done", "done"), ...(task.state === "doing" ? [move("Move to To do", "todo")] : [])];
   if (task.skill_problem && task.run_state === "waiting") return [chooseSkill, stop];
   if (task.skill_problem) return [chooseSkill, move("Mark done", "done")];
-  if (task.state === "todo") return [start("Start"), ...(canDelegate ? [delegate] : []), move("Mark done", "done")];
+  if (task.state === "todo") return [...waysToBegin(task, start), move("Mark done", "done")];
   if (task.state === "done") return [sendBack, move("Move to To do", "todo")];
   if (task.run_state === "failed") return [start("Try again"), ...(task.unfinished_answer ? [sendBack] : []), move("Mark done", "done"), move("Move to To do", "todo")];
   if (task.run_state === "stopping") return [];
@@ -85,9 +108,9 @@ export function actionsFor(task, bot) {
   return [stop];
 }
 
-async function perform(action) {
+async function perform(action, cx) {
   try {
-    await action.press();
+    await action.press(cx);
   } catch (error) {
     notify({ title: "Couldn't change the task", body: error.message, level: "error" });
   }
@@ -110,21 +133,9 @@ export function actionButton(action) {
     .hover((style) => style.bg(colors.hover).text_color(colors.foreground))
     .on_click((event, cx) => {
       cx.stop_propagation();
-      if (event.click_count < 2) cx.spawn(() => perform(action));
+      if (event.click_count < 2) cx.spawn((cx) => perform(action, cx));
     })
     .child(action.label);
-}
-
-function plannedPart({ bot, title }, index) {
-  const colors = theme();
-  return h_flex()
-    .id(`planned-${index}`)
-    .gap(8)
-    .items_center()
-    .text_size(12)
-    .tooltip(`${bot}: ${title}`)
-    .child(avatar(readBot(bot), 18))
-    .child(div().flex_1().min_w(0).truncate().text_color(colors.foreground).child(title));
 }
 
 export class Board {
@@ -180,7 +191,6 @@ export class Board {
         })
         .child(avatar(bot, 22))
         .child(div().min_w(0).truncate().text_size(12).child(bot.name)))
-      .when(task.state === "doing" && task.parts > 0, (element) => element.child(div().flex_none().text_size(11).text_color(colors.muted).child(`${task.parts_done} of ${task.parts}`)))
       .child(div().flex_none().text_size(11).text_color(colors.dim).child(ageOf(task.time)));
   }
 
@@ -189,6 +199,7 @@ export class Board {
     const text = plainPreview(task.unfinished_answer || (column === "done" && task.reply) || task.details);
     const note = noteFor(task, bot);
     const actions = actionsFor(task, bot);
+    const running = runningNote(task, bot);
     return v_flex()
       .id(`task-${task.id}`)
       .w_full()
@@ -201,15 +212,15 @@ export class Board {
       .bg(colors.surface)
       .cursor_pointer()
       .hover((style) => style.bg(colors.raised))
-      .on_click(() => (task.plan ? openPlan(task) : openTask(task.id)))
+      .on_click(() => openTask(task.id))
       .when(Boolean(task.parent), (element) => element.child(div().min_w(0).truncate().text_size(11).text_color(colors.dim).child(task.parent ?? "")))
       .child(div().min_w(0).text_size(13).font_semibold().text_color(colors.foreground).child(shortened(task.title, 120)))
       .when(Boolean(text), (element) => element.child(div().min_w(0).text_size(12).text_color(colors.muted).child(shortened(text, 110))))
       .when(Boolean(task.done_when), (element) => element.child(div().min_w(0).text_size(11).text_color(colors.muted).child(shortened(`Done when: ${task.done_when}`, 110))))
-      .children((task.plan ?? []).map(plannedPart))
       .when(Boolean(task.skill), (element) => element.child(div().min_w(0).truncate().text_size(11).text_color(colors.muted).child(`Skill: ${task.skill}`)))
       .child(this.botLine(task, bot))
       .when(Boolean(note), (element) => element.child(div().min_w(0).text_size(12).text_color(column === "attention" || task.skill_problem ? colors.blocked : colors.muted).child(shortened(note ?? "", 90))))
+      .when(Boolean(running), (element) => element.child(div().text_size(11).text_color(colors.dim).child(running ?? "")))
       .when(actions.length > 0, (element) => element.child(h_flex().flex_wrap().gap(6).children(actions.map(actionButton))));
   }
 
@@ -314,11 +325,61 @@ export class Board {
       .child(solidButton("first-task", "New task").on_click(() => openTask(null)));
   }
 
-  body() {
-    if (this.loaded && !this.tasks.length) return this.empty();
-    const placed = this.tasks.map((task) => ({ task, bot: readBot(task.bot) }));
+  epicItem(epic) {
+    const lead = readBot(epic.bot);
+    const open = { id: "details", label: "Details", press: () => openTask(epic.id) };
+    return {
+      epic,
+      lead,
+      column: columnOf(epic, lead),
+      note: noteFor(epic, lead) ?? stateLabel(epic, lead),
+      alert: columnOf(epic, lead) === "attention" || lacksBot(epic, lead) || Boolean(epic.skill_problem),
+      buttons: [...actionsFor(epic, lead).filter((action) => action.main), open].map(actionButton),
+    };
+  }
+
+  epics({ epics, epic }) {
+    const limit = this.shown.epics ?? cardsShown;
+    const items = epics.map((found) => this.epicItem(found)).sort((first, second) => epicOrder.indexOf(first.column) - epicOrder.indexOf(second.column));
+    const more = quietButton("more-epics", "Show more", (cx) => {
+      this.shown.epics = limit + cardsShown;
+      cx.notify();
+    });
+    return epicsRow(items.slice(0, limit), epic?.id, chooseEpic, items.length > limit ? [more] : []);
+  }
+
+  bots({ epic, bot, names }) {
+    const choices = names.map((name) => choiceButton(`filter-${name}`, name, name === bot, () => chooseBot(name === bot ? null : name)).flex_none().role("button"));
+    return h_flex()
+      .id("bot-filter")
+      .flex_none()
+      .px(18)
+      .pb(12)
+      .gap(6)
+      .items_center()
+      .overflow_x_scroll()
+      .child(choiceButton("filter-everyone", "All bots", !bot, () => chooseBot(null)).flex_none().role("button"))
+      .children(choices)
+      .when(Boolean(epic), (element) => element.child(quietButton("show-everything", "Show all tasks", showEverything).pl(6)));
+  }
+
+  tasksOf(found) {
+    if (!found.tasks.length) return div().flex_1().px(18).pt(20).text_center().text_size(13).text_color(theme().muted).child(emptyMessage(found));
+    const placed = found.tasks.map((task) => ({ task, bot: readBot(task.bot) }));
     const groups = columns.map((column) => ({ column, found: placed.filter(({ task, bot }) => columnOf(task, bot) === column.id) }));
     return this.width >= widthForColumns ? this.allColumns(groups) : this.oneColumn(groups);
+  }
+
+  body() {
+    if (!this.loaded) return div();
+    if (!this.tasks.length) return this.empty();
+    const found = filtered(this.tasks);
+    return v_flex()
+      .flex_1()
+      .min_h(0)
+      .when(found.epics.length > 0, (element) => element.child(this.epics(found)))
+      .when(found.names.length > 1 || Boolean(found.bot) || Boolean(found.epic), (element) => element.child(this.bots(found)))
+      .child(this.tasksOf(found));
   }
 
   render(cx) {
