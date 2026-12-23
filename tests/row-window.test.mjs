@@ -25,10 +25,10 @@ const callOf = (element, name) => element.node.calls.find(([key]) => key === nam
 const isFull = (element) => element.node.kids.length > 0;
 
 function fakeScroll() {
-  const state = { y: 0, height: 0, asked: [] };
+  const state = { y: 0, height: 0, view: viewport, asked: [] };
   return Object.assign(state, {
     offset: () => ({ y: state.y }),
-    viewport_size: () => ({ height: viewport }),
+    viewport_size: () => ({ height: state.view }),
     content_size: () => ({ height: state.height }),
     scroll_to_item: (index) => state.asked.push(index),
   });
@@ -37,7 +37,7 @@ function fakeScroll() {
 function reveal(place) {
   if (!place) return 0;
   if (place.start < scroll.y) return place.start;
-  return Math.max(scroll.y, place.end - viewport);
+  return Math.max(scroll.y, place.end - scroll.view);
 }
 
 function layOut(heights = () => real, rounded = (value) => value, tell = (told) => told()) {
@@ -54,14 +54,14 @@ function layOut(heights = () => real, rounded = (value) => value, tell = (told) 
     end = rounded(rounded(start + shown) + gap);
     return { id: row.id, start, end: start + shown, full: Boolean(inner) };
   });
-  scroll.height = Math.max(viewport, end - gap);
+  scroll.height = Math.max(scroll.view, end - gap);
   const asked = scroll.asked.splice(0).at(-1);
   if (asked !== undefined) scroll.y = reveal([...places, { start: end, end: end + 1 }][asked]);
-  scroll.y = Math.min(scroll.y, scroll.height - viewport);
+  scroll.y = Math.min(scroll.y, scroll.height - scroll.view);
   return places;
 }
 
-const onScreen = (places) => places.filter((place) => place.end > scroll.y && place.start < scroll.y + viewport);
+const onScreen = (places) => places.filter((place) => place.end > scroll.y && place.start < scroll.y + scroll.view);
 const topOf = (places, id) => places.find((place) => place.id === id).start - scroll.y;
 const settle = () => {
   let places = layOut();
@@ -462,6 +462,340 @@ test("a searched row without height lets the screen rest", () => {
   settleLate(heights);
   assert.equal(window.aim, null);
 });
+
+const sizes = { "in one step": [3000, viewport], "little by little": [900, 1400, 2200, 3000, 2200, 1400, 900, viewport] };
+const lists = { "the chat and the room": true, "the Inbox": false };
+const rowHeights = { "taller than": real, "shorter than": guess / 2, "as tall as": guess };
+
+function resize(steps, heights) {
+  steps.forEach((height) => {
+    scroll.view = height;
+    layOut(heights);
+    let turns = 0;
+    while (turns < 60 && window.advance()) {
+      layOut(heights);
+      turns += 1;
+    }
+    assert.ok(turns < 60, `the list doesn't rest at ${height}`);
+  });
+  return layOut(heights);
+}
+
+for (const [where, followsEnd] of Object.entries(lists)) {
+  for (const [how, steps] of Object.entries(sizes)) {
+    for (const [size, height] of Object.entries(rowHeights)) {
+      const open = () => {
+        rows = list(1, 16);
+        window = new RowWindow(scroll, () => guess, { gap, top: 12, followsEnd });
+      };
+      const heights = () => height;
+
+      test(`${where}, with rows ${size} their guess: who scrolled to the end is there after the window fits everything and shrinks ${how}`, () => {
+        open();
+        resize([viewport], heights);
+        scroll.y = scroll.height - viewport;
+        window.followScroll(cx);
+        resize([viewport, ...steps], heights);
+        assert.equal(scroll.y, scroll.height - viewport);
+      });
+
+      test(`${where}, with rows ${size} their guess: who scrolled up is on the same row after the window fits everything and shrinks ${how}`, () => {
+        open();
+        window.goToEnd();
+        resize([viewport], heights);
+        const { lead } = window.shown;
+        scroll.y = lead + Math.round((scroll.height - lead - viewport) * 0.8);
+        window.followScroll(cx);
+        const middle = resize([viewport], heights).find((place) => place.end > scroll.y + viewport / 2);
+        const later = resize([...steps, ...steps], heights);
+        assert.ok(onScreen(later).some((place) => place.id === middle.id));
+        assert.equal(window.isFollowing(), false);
+      });
+    }
+  }
+}
+
+test("the Inbox goes back to its end after a resize, but an item that arrives later doesn't move it", () => {
+  rows = list(1, 16);
+  window = new RowWindow(scroll, () => guess, { gap, top: 12 });
+  resize([viewport]);
+  scroll.y = scroll.height - viewport;
+  window.followScroll(cx);
+  resize([viewport, 3000, viewport]);
+  const { y } = scroll;
+  assert.equal(y, scroll.height - viewport);
+  rows = list(1, 18);
+  resize([viewport]);
+  assert.equal(scroll.y, y);
+});
+
+for (const [when, before, after] of [["while everything fits", [viewport, 3000], [3000]], ["between two resizes", [viewport, viewport + 50], [viewport + 50, viewport + 30]]]) {
+  test(`items that arrive ${when} don't take the Inbox to its end`, () => {
+    rows = list(1, 16);
+    window = new RowWindow(scroll, () => guess, { gap, top: 12 });
+    resize([viewport]);
+    scroll.y = scroll.height - viewport;
+    window.followScroll(cx);
+    resize(before);
+    rows = list(1, 22);
+    const places = resize(after);
+    assert.ok(scroll.y + scroll.view < scroll.height - real);
+    assert.ok(onScreen(places).some((place) => place.id === 16));
+  });
+}
+
+for (const at of [viewport, 3000]) {
+  test(`a chat at its end stays there after a row is opened and closed at ${at} and the window changes`, () => {
+    rows = list(1, 16);
+    window = new RowWindow(scroll, () => guess, { gap, top: 12, followsEnd: true });
+    window.goToEnd();
+    resize([viewport, at]);
+    window.holdStill();
+    resize([at, 3000, viewport]);
+    assert.equal(scroll.y, scroll.height - viewport);
+  });
+}
+
+test("the message being read is on the screen after any resize", () => {
+  for (const start of [300, 700, 1100, 1500, 1960]) {
+    for (const grown of [900, 1100, 1700, 3000]) {
+      rows = list(1, 16);
+      scroll = fakeScroll();
+      window = new RowWindow(scroll, () => guess, { gap, top: 12, followsEnd: true });
+      window.goToEnd();
+      resize([viewport]);
+      scroll.y = window.shown.lead + start;
+      window.followScroll(cx);
+      const middle = resize([viewport]).find((place) => place.end > scroll.y + viewport / 2);
+      const { start: top, end } = resize([grown, viewport]).find((place) => place.id === middle.id);
+      assert.ok(Math.min(end, scroll.y + viewport) - Math.max(top, scroll.y) >= real / 4 - 1, `${start} ${grown}`);
+    }
+  }
+});
+
+function readFrom(start, heights = () => real) {
+  rows = list(1, 16);
+  window = new RowWindow(scroll, () => guess, { gap, top: 12, followsEnd: true });
+  window.goToEnd();
+  resize([viewport], heights);
+  scroll.y = window.shown.lead + start;
+  window.followScroll(cx);
+  return resize([viewport], heights).find((place) => place.end > scroll.y + viewport / 2);
+}
+
+test("who opens a row while reading above keeps the same message through many sizes", () => {
+  const middle = readFrom(1100);
+  window.holdStill();
+  resize([viewport]);
+  const { start, end } = resize([1100, 3000, 900, viewport, 3000, 700, viewport]).find((place) => place.id === middle.id);
+  assert.ok(Math.min(end, scroll.y + viewport) - Math.max(start, scroll.y) >= real / 4 - 1);
+});
+
+test("who reads in the middle of a message taller than the window doesn't move when it changes a little", () => {
+  const heights = (row) => (row.id === 5 ? 3000 : real);
+  const middle = readFrom(1800, heights);
+  assert.equal(middle.id, 5);
+  const { y } = scroll;
+  resize([viewport + 50, viewport], heights);
+  assert.equal(scroll.y, y);
+});
+
+test("a message field that grows to eight lines doesn't move the text being read, from any position", () => {
+  const lines = Array.from({ length: 7 }, (_item, index) => viewport - 22 * (index + 1));
+  for (const height of [560, 900, 2000]) {
+    for (let start = 4 * height; start < 5 * height; start += 37) {
+      readFrom(start, () => height);
+      const { y } = scroll;
+      resize([...lines, viewport], () => height);
+      assert.equal(scroll.y, y, `${height} from ${start}`);
+    }
+  }
+});
+
+for (const count of [3, 16]) {
+  test(`with ${count} items and a last one taller than the window, the Inbox stays at its end, or inside that item`, () => {
+    const heights = (row) => (row.id === count ? 900 : real);
+    const open = (above) => {
+      rows = list(1, count);
+      window = new RowWindow(scroll, () => guess, { gap, top: 12 });
+      resize([viewport], heights);
+      scroll.y = scroll.height - viewport - above;
+      window.followScroll(cx);
+      resize([viewport], heights);
+    };
+    for (const size of [viewport - 20, viewport + 20]) {
+      open(0);
+      resize([size], heights);
+      assert.equal(scroll.y, scroll.height - scroll.view);
+      open(80);
+      const { y } = scroll;
+      resize([size], heights);
+      assert.equal(scroll.y, y);
+    }
+  });
+}
+
+test("a turn of the wheel right before a resize counts, from the end and after a search", () => {
+  readFrom(5000);
+  scroll.y -= 900;
+  window.followScroll(cx);
+  const { y } = scroll;
+  resize([viewport + 50]);
+  assert.deepEqual([scroll.y, window.isFollowing()], [y, false]);
+
+  rows = list(1, 200);
+  window.goTo(10);
+  resize([viewport]);
+  scroll.y += 30;
+  window.followScroll(cx);
+  const places = resize([viewport + 50]);
+  assert.ok(onScreen(places).some((place) => place.id === 11));
+});
+
+test("a turn of the wheel right before everything fits doesn't lose the end", () => {
+  rows = list(1, 16);
+  window = new RowWindow(scroll, () => guess, { gap, top: 12, followsEnd: true });
+  window.goToEnd();
+  resize([viewport]);
+  window.followScroll(cx);
+  resize([3000, viewport]);
+  assert.equal(scroll.y, scroll.height - viewport);
+});
+
+test("who reads above and turns the wheel right before everything fits is still on the same message", () => {
+  const middle = readFrom(1100);
+  scroll.y += 20;
+  window.followScroll(cx);
+  const places = resize([3000, viewport]);
+  assert.ok(onScreen(places).some((place) => place.id === middle.id));
+  assert.equal(window.isFollowing(), false);
+});
+
+test("the Inbox stays at its end when the window gets a little smaller", () => {
+  rows = list(1, 16);
+  window = new RowWindow(scroll, () => guess, { gap, top: 12 });
+  resize([viewport]);
+  scroll.y = scroll.height - viewport;
+  window.followScroll(cx);
+  resize([viewport, viewport - 50]);
+  assert.equal(scroll.y, scroll.height - scroll.view);
+});
+
+for (const [when, sizes] of [["after a resize", [viewport, viewport + 50]], ["while everything fits", [viewport, 3000]]]) {
+  test(`the Inbox stays at its end when its last item leaves ${when}`, () => {
+    rows = list(1, 16);
+    window = new RowWindow(scroll, () => guess, { gap, top: 12 });
+    resize([viewport]);
+    scroll.y = scroll.height - viewport;
+    window.followScroll(cx);
+    resize(sizes);
+    rows = list(1, 15);
+    resize([scroll.view, 3000, viewport]);
+    assert.equal(scroll.y, scroll.height - viewport);
+  });
+}
+
+for (const [who, press] of Object.entries({ "": () => {}, ", also after a row is opened": () => window.holdStill() })) {
+  test(`when the message being read leaves, the next one takes its place${who}`, () => {
+    const middle = readFrom(1100);
+    press();
+    resize([viewport, 1500]);
+    rows = rows.filter((row) => row.id !== middle.id);
+    const places = resize([1500, 3000, viewport]);
+    assert.ok(onScreen(places).some((place) => place.id === middle.id + 1));
+  });
+}
+
+test("a searched row that is partly on the screen isn't moved", () => {
+  window.goTo(100);
+  settle();
+  scroll.y = window.place(rows)[100].start + window.shown.lead + 40;
+  settle();
+  const { y } = scroll;
+  settle();
+  assert.equal(scroll.y, y);
+  assert.equal(y, window.place(rows)[100].start + window.shown.lead + 40);
+});
+
+test("a list that was never scrolled stays at its start after the window grows and shrinks", () => {
+  rows = list(1, 16);
+  resize([viewport, 900, 3000, viewport]);
+  assert.equal(scroll.y, 0);
+});
+
+test("a turn of the wheel while everything fits doesn't free the end", () => {
+  rows = list(1, 16);
+  window = new RowWindow(scroll, () => guess, { gap, top: 12, followsEnd: true });
+  window.goToEnd();
+  resize([viewport, 3000]);
+  window.followScroll(cx);
+  resize([3000, viewport]);
+  assert.equal(scroll.y, scroll.height - viewport);
+});
+
+test("a turn of the wheel in a list that fits doesn't send it to its end when the window shrinks", () => {
+  rows = list(1, 16);
+  resize([3000]);
+  window.followScroll(cx);
+  resize([3000, viewport]);
+  assert.equal(scroll.y, 0);
+});
+
+test("a row opened by the reader lets go of the place that was remembered", () => {
+  rows = list(1, 16);
+  window = new RowWindow(scroll, () => guess, { gap, top: 12, followsEnd: true });
+  resize([viewport]);
+  scroll.y = scroll.height - viewport;
+  window.followScroll(cx);
+  resize([viewport]);
+  window.holdStill();
+  const heights = (row) => (row.id === 16 ? 1500 : real);
+  const { y } = scroll;
+  resize([viewport, viewport + 50], heights);
+  assert.equal(scroll.y, y);
+});
+
+for (const [when, change] of Object.entries({
+  "before the list is drawn again": () => (scroll.y = Math.max(0, Math.min(scroll.y, scroll.height - scroll.view))),
+  "after the list is drawn twice": () => [layOut(), layOut()],
+})) {
+  for (const grown of [2600, 3000]) test(`the place of the reader is kept when a window of ${grown} is seen ${when}`, () => {
+    rows = list(1, 16);
+    window = new RowWindow(scroll, () => guess, { gap, top: 12, followsEnd: true });
+    window.goToEnd();
+    resize([viewport]);
+    const { lead } = window.shown;
+    scroll.y = lead + 1000;
+    window.followScroll(cx);
+    const middle = resize([viewport]).find((place) => place.end > scroll.y + viewport / 2);
+    scroll.view = grown;
+    change();
+    window.advance();
+    const later = resize([grown, viewport]);
+    assert.ok(onScreen(later).some((place) => place.id === middle.id));
+    assert.equal(window.isFollowing(), false);
+  });
+}
+
+test("with a zoom, the guess of a row is a whole number of pixels", () => {
+  world.settings = { ...world.settings, zoom: 1.25 };
+  window = new RowWindow(scroll, () => 62);
+  window.choose(rows);
+  const zoomed = window.heightOf({ id: 1 }) * 1.25;
+  world.settings = { ...world.settings, zoom: 1 };
+  window.choose(rows);
+  assert.deepEqual([zoomed, window.heightOf({ id: 1 })], [78, 62]);
+});
+
+for (const [how, steps] of Object.entries(sizes)) {
+  test(`a list just opened at its end still follows it after the window fits everything and shrinks ${how}`, () => {
+    rows = list(1, 16);
+    window = new RowWindow(scroll, () => guess, { gap, top: 12, followsEnd: true });
+    window.goToEnd();
+    resize([viewport, ...steps]);
+    assert.deepEqual([scroll.y, window.isFollowing()], [scroll.height - viewport, true]);
+  });
+}
 
 test("a list much longer than the usual one rests at its end with less precision and a zoom", () => {
   rows = list(1, 900);
