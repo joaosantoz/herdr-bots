@@ -15,6 +15,7 @@ import { MemoryView } from "./memory.js";
 import { messageCard } from "./message-card.js";
 import { endDoubts, forgetArrived, forgetOldBot, forgetOldSent, freeAbandoned, identify, namesInDoubt, namesWithSent, outgoingQueues, overdueDoubts, saveOutgoing } from "./outgoing.js";
 import { bubble, centered, heightOfDay, heightOfTime, messageField, notice, quietButton, roundButton, solidButton, submittedText, timed, timedReply } from "./pieces.js";
+import { headerPin } from "./pins.js";
 import { ProfileView, describeButton } from "./profile.js";
 import { readDescribed, readProfile } from "./profiles.js";
 import { askInChat } from "./returning-view.js";
@@ -656,6 +657,7 @@ export class BotsChat {
         .child(this.profileButton(bot))
         .child(agentButton(bot)))
       .child(h_flex().flex_none().gap(4)
+        .child(headerPin(bot))
         .child(this.headerButton("toggle-memory", this.showMemory ? "Back to the conversation" : "Memory", "file-text", this.showMemory ? colors.foreground : colors.muted, (cx) => {
           this.showMemory = !this.showMemory;
           this.showProfile = false;

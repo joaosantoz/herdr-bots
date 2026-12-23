@@ -21,6 +21,7 @@ import { pauseButton, pausedNotice } from "./pause-view.js";
 import { loadPause } from "./pause.js";
 import { forgetMissingBots, loadPermissions } from "./permissions.js";
 import { PhonePage } from "./phone-page.js";
+import { isPinned, pinButton, togglePin } from "./pins.js";
 import { loadProfiles, readProfile } from "./profiles.js";
 import { askInList } from "./returning-view.js";
 import { readRooms, roomsVersion } from "./rooms.js";
@@ -45,8 +46,6 @@ function noticeOf({ room, status, action }) {
   if (needsUser({ status })) return { text: statusLabels[status], alert: true };
   return null;
 }
-
-const pinnedKeys = () => shared("bots.pinned") ?? [];
 
 const closedGroups = () => shared("bots.closedGroups") ?? [];
 
@@ -270,7 +269,7 @@ export class BotsList {
       name,
       bots,
       room: true,
-      pinned: pinnedKeys().includes(conversationKey({ name, room: true })),
+      pinned: isPinned(conversationKey({ name, room: true })),
       status: blocked ? "blocked" : "idle",
       action: members.join(", "),
       last: { ...(preview || { time: last.time, text: members.join(", ") }), received: Boolean(last.sender) },
@@ -279,7 +278,7 @@ export class BotsList {
 
   bot(name) {
     const last = this.last[name];
-    return { ...readBot(name), category: readProfile(name).category, pinned: pinnedKeys().includes(conversationKey({ name })), last: last && { ...last, received: last.kind === "reply" } };
+    return { ...readBot(name), category: readProfile(name).category, pinned: isPinned(conversationKey({ name })), last: last && { ...last, received: last.kind === "reply" } };
   }
 
   readTimes(conversations) {
@@ -298,7 +297,7 @@ export class BotsList {
 
   togglePin(key, cx) {
     this.hovered = null;
-    setShared("bots.pinned", togglePinned(pinnedKeys(), key));
+    togglePin(key);
     cx.notify();
   }
 
@@ -339,25 +338,18 @@ export class BotsList {
   pinButton(conversation) {
     const colors = theme();
     const key = conversationKey(conversation);
-    return div()
-      .id(`pin-${key}`)
-      .role("button")
-      .accessibility_label(`${conversation.pinned ? "Unpin" : "Pin"} ${conversation.name}`)
+    return pinButton(`pin-${key}`, conversation, { size: 12, color: colors.dim })
       .size(18)
-      .flex_none()
       .flex()
       .items_center()
       .justify_center()
       .rounded(5)
-      .cursor_pointer()
-      .tooltip(conversation.pinned ? "Unpin" : "Pin to the top")
       .hover((style) => style.bg(colors.raised))
       .on_mouse_down("left", stopWindowDrag)
       .on_click((_event, cx) => {
         cx.stop_propagation();
         this.togglePin(key, cx);
-      })
-      .child(svg("mods/bots/art/pin.svg").size(12).text_color(colors.dim));
+      });
   }
 
   row(bot, read) {
