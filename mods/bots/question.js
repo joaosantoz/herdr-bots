@@ -5,7 +5,7 @@ const divider = /^\s*[─╌]{5,}\s*$/;
 const keyHint = /^\s*(esc|enter|tab|↑\/↓|(ctrl|shift)[+-][a-z]+) to [a-z]+( in [\w ]+)?( · .*)?$/i;
 const frame = /^[─▔]{10,}\s*$/;
 const dashes = /^\s*╌+\s*$/;
-const moreLines = /^\s*[↑↓] \d+ more lines?\b/;
+const moreLines = /^\s*([↑↓] \d+ more lines?\b|The diff doesn't show all)/;
 const withoutCursor = (line) => line.replace(cursorMark, "$1 ");
 const indentation = (line) => withoutCursor(line).search(/\S/);
 const optionNumber = (line) => Number(withoutCursor(line).match(/^\s*(\d+)\. /)?.[1] ?? 0);

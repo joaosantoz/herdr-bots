@@ -1,12 +1,11 @@
-import { exec } from "herdr";
+import { exec, home } from "herdr";
 import { readOpenTools } from "./open-tools.js";
 
 const attempts = 6;
-const lateFile = 2;
 const largestFile = 400000;
-const mostChanges = 400;
 const invisible = /[^\P{C}\n\t]|[\p{Zl}\p{Zp}\u00a0\u034f\u115f\u1160\u17b4\u17b5\u180b-\u180f\u2000-\u200a\u202f\u205f\u2800\u3000\u3164\ufe00-\ufe0f\uffa0\u{e0100}-\u{e01ef}]/u;
-const reordering = /[\u202a-\u202e\u2066-\u2069]/;
+const hiddenInFile = /[\u200b\u200e\u200f\u202a-\u202e\u2060\u2066-\u2069\ufeff\u{e0000}-\u{e01ef}]/u;
+const partsOfEmoji = /(?<=\p{Extended_Pictographic}\p{Emoji_Modifier}?\ufe0f?)[\ufe0f\u200d]/gu;
 const asksToApprove = /^\s*(Do you want|Would you like) to\b/;
 const approvesNoCommand = /^(Trust this folder|Do you trust the files in this folder|Allow external CLAUDE\.md file imports|Detected a custom API key)/;
 const asksThePerson = ["AskUserQuestion", "AskUser"];
@@ -21,59 +20,76 @@ const kinds = [
   [/^(Ready to code|Exit plan mode)/, (name) => name === "ExitPlanMode"],
 ];
 const tableBorder = /^\s*[┌├└][─┬┼┴]+[┐┤┘]\s*$/m;
-const marks = [/^/, /^\s*\d+/, /^\s*\d*\s*[+-]/];
+const gap = /^\s*\.\.\.\s*$/m;
+const listMark = /^\s*(\d{1,9}|[a-z]{1,4})[.)]\s+/;
+const compareFile = `[ -e "$1" ] || set -- /dev/null "$2"
+printf '%s\\n' "$2" | { exec 3<&0; { cat -- "$1"; echo; } | diff -a -d - /dev/fd/3; }`;
 
 const packed = (text) => text.replace(/\s+/g, "");
+const wordsOf = (text) => text.replace(/[^\p{L}\p{N}]/gu, "");
 const linesOf = (text) => String(text ?? "").split("\n");
+const filled = (text) => linesOf(text).filter((line) => line.trim());
 const kindOf = (title) => kinds.find(([pattern]) => pattern.test(title))?.[1];
 
-function readableRows(text, forms = [/^/]) {
-  return linesOf(text).filter((line) => line.trim()).map((line) => forms.map((form) => packed(line.replace(form, ""))).filter(Boolean));
+function isMadeOf(text, parts) {
+  const rests = parts.reduce((left, endingsOf) => [...new Set(left.flatMap(endingsOf))], [text]);
+  return rests.includes("");
 }
 
-function runsFrom(rows, index, wanted) {
-  if (!wanted) return true;
-  return (rows[index] ?? []).some((part) => wanted.startsWith(part) && runsFrom(rows, index + 1, wanted.slice(part.length)));
+const after = (forms) => (rest) => forms.filter((form) => rest.startsWith(form)).map((form) => rest.slice(form.length));
+
+function hasCommand({ text, inside, dashes }, { command, dangerouslyDisableSandbox }) {
+  if (invisible.test(command) || (dangerouslyDisableSandbox && !/sandbox/i.test(text))) return false;
+  const rows = filled(text).slice(1);
+  const shown = dashes ? [inside] : [rows.join(""), rows.slice(0, -1).join("")];
+  return Boolean(packed(command)) && shown.some((part) => packed(part) === packed(command));
 }
 
-const hasRun = (rows, wanted) => rows.some((_row, index) => runsFrom(rows, index, wanted));
-
-function hasCommand({ inside, dashes }, { command }) {
-  const wanted = packed(command);
-  if (!wanted || invisible.test(command)) return false;
-  return dashes ? packed(inside) === wanted : hasRun(readableRows(inside, [/^/, /^\s*\$/]), wanted);
+function linesOfHunk(hunk, signs) {
+  const rows = filled(hunk);
+  const start = rows[0]?.match(/^\s*\d+ /)?.[0].length ?? 0;
+  return rows.reduce((lines, row) => {
+    const [sign, text] = [signs ? row.charAt(start) : "", row.slice(start + signs)];
+    if (/^\s*\d+\s*$/.test(row.slice(0, start))) return [...lines, { sign, text }];
+    return [...lines.slice(0, -1), { sign: lines.at(-1)?.sign ?? "", text: `${lines.at(-1)?.text ?? row}${text}` }];
+  }, []);
 }
 
-function changedLines(before, after) {
-  const [old, written] = [linesOf(before), linesOf(after)];
-  const first = written.findIndex((line, index) => line !== old[index]);
-  if (first < 0) return old.slice(written.length);
-  const shortest = Math.min(old.length, written.length) - first;
-  const same = Array.from({ length: shortest }, (_line, index) => old.at(-1 - index) === written.at(-1 - index)).indexOf(false);
-  const last = same < 0 ? shortest : same;
-  const [removed, added] = [old, written].map((lines) => lines.slice(first, lines.length - last));
-  const [known, kept] = [new Set(removed), new Set(added)];
-  const changed = [...removed.filter((line) => !kept.has(line)), ...added.filter((line) => !known.has(line))];
-  return changed.length ? changed : [...removed, ...added];
+const linesOfCard = (inside, signs) => inside.split(gap).flatMap((hunk) => linesOfHunk(hunk, signs));
+const joined = (lines) => packed(lines.map(({ text }) => text).join(""));
+
+function pathsOf(path, folder) {
+  const [file, base] = [path, folder].map((place) => place.split("/"));
+  const same = base.findIndex((name, index) => name !== file[index]);
+  const shared = same < 0 ? base.length : same;
+  return [path, path.replace(`${home()}/`, "~/"), [...base.slice(shared).map(() => ".."), ...file.slice(shared)].join("/")].map(packed);
 }
 
-async function savedFile(path) {
+async function editedFile({ file_path: path, old_string: old, new_string: text, replace_all: isEverywhere }) {
   const file = await exec("head", ["-c", String(largestFile), "--", path]);
-  return file.code === 0 ? file.stdout : "";
+  if (file.code !== 0 || file.stdout.length >= largestFile || !old || !file.stdout.includes(old)) return null;
+  return isEverywhere ? file.stdout.replaceAll(old, () => text) : file.stdout.replace(old, () => text);
 }
 
-async function linesToShow(name, input) {
-  if (name === "Edit") return changedLines(input.old_string, input.new_string);
-  if (name === "NotebookEdit") return linesOf(input.new_source);
-  return changedLines(await savedFile(input.file_path), input.content);
+async function hasSameChanges(inside, { file_path: path }, content) {
+  if (content === null || content.length > largestFile) return false;
+  const { stdout } = await exec("sh", ["-c", compareFile, "sh", path, content]);
+  const changed = linesOf(stdout).filter((line) => /^[<>] /.test(line)).map((line) => ({ sign: line.startsWith("<") ? "-" : "+", text: line.slice(2) }));
+  const shown = linesOfCard(inside, 1).filter(({ sign }) => sign.trim());
+  const [wanted, seen] = [changed, shown].map((lines) => lines.filter(({ text }) => text.trim()).map(({ sign, text }) => sign + packed(text)).sort().join("\n"));
+  return Boolean(wanted) && wanted === seen && !changed.some(({ text }) => hiddenInFile.test(text));
 }
 
-async function hasChange({ text, inside, dashes }, name, input) {
+async function hasChange(bot, { title, text, inside, dashes }, name, input) {
   const path = input.file_path ?? input.notebook_path;
-  if (!dashes || typeof path !== "string" || !text.includes(path.split("/").at(-1))) return false;
-  const lines = (await linesToShow(name, input)).filter((line) => line.trim());
-  const rows = readableRows(inside, marks);
-  return lines.length <= mostChanges && lines.every((line) => !reordering.test(line) && hasRun(rows, packed(line)));
+  const rows = filled(text);
+  if (!dashes || typeof path !== "string" || invisible.test(path)) return false;
+  if (![2, 3, 4].some((end) => pathsOf(path, bot.folder).includes(packed(rows.slice(1, end).join(""))))) return false;
+  const written = input.content ?? input.new_source ?? input.new_string;
+  const isNew = title.startsWith("Create file") && !input.old_string;
+  if (isNew) return !hiddenInFile.test(written) && joined(linesOfCard(inside, 0)) === packed(written);
+  if (name === "NotebookEdit") return input.edit_mode !== "delete" && !hiddenInFile.test(written) && joined(linesOfCard(inside, 1).filter(({ sign }) => sign !== "-")) === packed(written);
+  return hasSameChanges(inside, input, name === "Edit" ? await editedFile(input) : input.content);
 }
 
 function formatted(value) {
@@ -82,47 +98,51 @@ function formatted(value) {
   return `{${Object.entries(value).map(([key, inner]) => `${key}:${formatted(inner)}`).join(",")}}`;
 }
 
-function hasValues({ inside }, input) {
-  const rows = readableRows(inside);
-  return Object.entries(input).every(([key, value]) => {
-    const forms = [formatted(value), ...(typeof value === "string" ? [value] : [])];
-    return !invisible.test(forms.at(-1)) && forms.some((form) => hasRun(rows, packed(`${key}:${form}`)));
-  });
+function hasValues({ text, inside, dashes }, name, input) {
+  const server = wordsOf(name.match(/^mcp__(.+?)__/)?.[1] ?? "").toLowerCase();
+  if (!wordsOf(filled(text)[1] ?? "").toLowerCase().startsWith(server)) return false;
+  const values = Object.entries(input).map(([key, value]) => [formatted(value), ...(typeof value === "string" ? [value] : [])].map((form) => `${key}:${form}`));
+  if (values.some((forms) => invisible.test(forms.at(-1)))) return false;
+  return values.length ? dashes > 0 && isMadeOf(packed(inside), values.map((forms) => after(forms.map(packed)))) : dashes === 0;
 }
 
 function hasSearch({ inside }, { query, ...more }) {
   return !Object.keys(more).length && !invisible.test(query) && packed(inside) === packed(`WebSearch(${JSON.stringify(query)})`);
 }
 
-function hasPath({ inside }, { file_path: path }) {
+function hasPath({ inside }, { file_path: path, ...more }) {
   const shown = packed(inside);
-  return !invisible.test(path) && (shown === packed(`Read(${path})`) || shown.startsWith(packed(`Read(${path}·lines`)));
+  return !invisible.test(path) && (Object.keys(more).length ? shown.startsWith(packed(`Read(${path}·`)) : shown === packed(`Read(${path})`));
 }
-
-const wordsOf = (text) => text.replace(/[^\p{L}\p{N}]/gu, "");
 
 function withWholeCells(text) {
   return text.split(tableBorder).map((part) => {
-    const rows = linesOf(part).filter((line) => line.trim()).map((line) => line.split("│"));
+    const rows = filled(part).map((line) => line.split("│"));
     const isTable = rows.length > 0 && rows.every((cells) => cells.length > 1 && cells.length === rows[0].length);
     return isTable ? rows[0].map((_cell, index) => rows.map((cells) => cells[index]).join("")).join("") : part;
   }).join("\n");
 }
 
-function hasPlan({ inside, dashes }, { plan }) {
-  if (!plan) return !dashes;
-  const shown = wordsOf(withWholeCells(inside));
-  const lines = linesOf(plan).filter((line) => !line.trim().startsWith("```"));
-  return dashes > 0 && lines.every((line) => [line, line.replace(/\]\([^)]*\)/g, "]")].some((form) => shown.includes(wordsOf(form))));
+function planLine(line) {
+  const whole = after([wordsOf(line)]);
+  const body = wordsOf(line.replace(listMark, ""));
+  return (rest) => [...whole(rest), ...(listMark.test(line) ? after([body])(rest.replace(/^(\d{1,9}|[a-z]{1,4})/, "")) : [])];
 }
 
-function isShown(request, { name, input }) {
-  if (typeof input.command === "string") return hasCommand(request, input);
-  if (["Edit", "Write", "NotebookEdit"].includes(name)) return hasChange(request, name, input);
+function hasPlan({ text, inside, dashes }, { plan, planFilePath, allowedPrompts = [], ...more }) {
+  if (Object.keys(more).length || !allowedPrompts.every(({ prompt }) => wordsOf(text).includes(wordsOf(prompt)))) return false;
+  if (!plan) return !dashes;
+  const lines = linesOf(plan).filter((line) => !/^\s*(```|~~~)\w*\s*$/.test(line));
+  return dashes > 0 && !invisible.test(plan.replace(partsOfEmoji, "")) && isMadeOf(wordsOf(withWholeCells(inside)), lines.map(planLine));
+}
+
+function isShown(bot, request, { name, input }) {
+  if (["Edit", "Write", "NotebookEdit"].includes(name)) return hasChange(bot, request, name, input);
   if (name === "ExitPlanMode") return hasPlan(request, input);
   if (name === "WebSearch") return hasSearch(request, input);
   if (name === "Read") return hasPath(request, input);
-  return hasValues(request, input);
+  if (typeof input.command === "string" && !name.startsWith("mcp__")) return hasCommand(request, input);
+  return hasValues(request, name, input);
 }
 
 const isAsked = ({ text }, { questions }) => [questions].flat().some((asked) => Boolean(asked?.question) && packed(text).includes(packed(asked.question)));
@@ -136,9 +156,10 @@ async function isWhole(bot, request, attempt) {
   if (request.isQuestion && asking.some(({ input }) => isAsked(request, input))) return true;
   const isKind = kindOf(request.title) ?? (() => true);
   const tools = open.filter((tool) => !asking.includes(tool) && isKind(tool.name));
-  const shown = await Promise.all(tools.map((tool) => isShown(request, tool)));
-  if (shown.includes(true)) return true;
-  return !isApproval && !tools.length && (asking.length > 0 || (bot.agent === "claude" && attempt >= lateFile));
+  const shown = await Promise.all(tools.map((tool) => isShown(bot, request, tool)));
+  if (!tools.length) return !isApproval && (asking.length > 0 || (bot.agent === "claude" && attempt === attempts - 1));
+  const isAnyEnough = request.dashes > 0 || !tools.some(({ input }) => typeof input.command === "string");
+  return isAnyEnough ? shown.includes(true) : shown.every(Boolean);
 }
 
 export async function proofOf(bot, { request }) {
