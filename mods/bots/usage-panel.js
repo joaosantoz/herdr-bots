@@ -4,8 +4,8 @@ import { openOverlay, props, theme } from "herdr";
 import { fittingHeight } from "./dialog-height.js";
 import { teamNames } from "./manager.js";
 import { choiceButton } from "./pieces.js";
-import { agentNames, botsRoot, readBot } from "./team.js";
-import { accountLimits, agentName, dayAndTime, isUnlisted, missingText, notes, readUsage, rowsIn, teamFailures } from "./usage-view.js";
+import { agentNames, readBot } from "./team.js";
+import { accountLimits, agentName, isUnlisted, missingText, notes, readText, readUsage, rowsIn, teamFailures, unlistedText } from "./usage-view.js";
 
 const periods = { today: "Today", week: "Last 7 days", total: "All time" };
 const columns = { total: "Total", input: "Input", output: "Output", cached: "Cached" };
@@ -147,9 +147,9 @@ export class UsagePanel {
         .flex_none()
         .items_center()
         .child(div().flex_1().text_size(15).font_semibold().text_color(colors.foreground).child("Usage"))
-        .when(Boolean(usage?.read), (element) => element.child(small(`Read ${dayAndTime(usage?.read)}`))))
+        .when(Boolean(usage?.read), (element) => element.child(small(readText(usage)))))
       .child(h_flex().flex_none().gap(8).children(Object.entries(periods).map(([period, label]) => choiceButton(`usage-${period}`, label, period === this.period, (cx) => this.choose(period, cx)))))
-      .when(isUnlisted(), (element) => element.child(div().flex_none().text_size(12).text_color(colors.blocked).child(`Couldn't open ${botsRoot()}. The numbers are not being updated, and the bots that have no usage in this period are missing.`)))
+      .when(isUnlisted(), (element) => element.child(div().flex_none().text_size(12).text_color(colors.blocked).child(`${unlistedText()}, and the bots that have no usage in this period are missing.`)))
       .when(!usage && !isUnlisted(), (element) => element.child(small("Reading")))
       .when(Boolean(usage), (element) => element.child(this.table(usage)));
   }

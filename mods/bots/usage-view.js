@@ -1,7 +1,7 @@
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { shared, theme } from "herdr";
-import { agentNames, clockTime, dayOf, shortTime } from "./team.js";
+import { agentNames, botsRoot, clockTime, dayOf, shortTime } from "./team.js";
 import { today } from "./usage.js";
 
 const oneDay = 24 * 60 * 60 * 1000;
@@ -36,6 +36,15 @@ const valueOf = (values, name) => (Object.hasOwn(values ?? {}, name) ? values[na
 const hasFailed = ({ error }) => typeof error === "string";
 
 const failureText = (what, message, read) => [`Couldn't read ${what}: ${message.split("\n", 1)[0] || "unknown error"}`, read && `Last good reading: ${dayAndTime(read)}`].filter(Boolean).join(" · ");
+
+export const unlistedText = () => `Couldn't open ${botsRoot()}. The numbers are not being updated`;
+
+export const readText = (usage) => `Read ${dayAndTime(usage.read)}`;
+
+function unlistedOf(usage) {
+  if (!isUnlisted()) return [];
+  return [[unlistedText(), usage.read && readText(usage)].filter(Boolean).join(" · ")];
+}
 
 function failureOf(name) {
   const usage = readUsage() ?? {};
@@ -145,5 +154,5 @@ export function usageSection(name) {
       .children(Object.values(kinds).map((label) => cell(label, colors.muted))))
     .when(!readUsage(), (element) => element.child(div().text_size(13).text_color(colors.muted).child("Reading")))
     .when(Boolean(readUsage()), (element) => element.children(Object.keys(periods).map((period) => periodRows(name, period))))
-    .children([...failureOf(name), ...notes(rowsOf(name, "total"), rowsOf(name, "total"), "the total")].map((note) => div().text_size(12).text_color(colors.muted).child(note)));
+    .children([...unlistedOf(readUsage() ?? {}), ...failureOf(name), ...notes(rowsOf(name, "total"), rowsOf(name, "total"), "the total")].map((note) => div().text_size(12).text_color(colors.muted).child(note)));
 }
