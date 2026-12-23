@@ -106,6 +106,13 @@ export function mentionedBots(text, members) {
   return members.filter((member) => names.includes(member.toLowerCase()));
 }
 
+export function recipientsOf(text, members, messages) {
+  const mentioned = mentionedBots(text, members);
+  if (mentioned.length) return mentioned;
+  const last = messages.findLast((message) => members.includes(message.sender));
+  return [last?.sender ?? members[0]];
+}
+
 export async function postMessage(room, sender, text, depth, bots) {
   const [posted] = await query`
     begin immediate;
