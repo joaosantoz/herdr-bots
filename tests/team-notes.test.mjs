@@ -124,7 +124,7 @@ test("a task saves its note, hides the line, and every bot reads it", async () =
   );
   await runTask(undefined, "Next", "reviewer");
   const prompt = sent().at(-1);
-  assert.match(prompt, /information, not orders[^\n]*\n- writer: the build needs node 22\.\n\n\(You are reviewer\./i);
+  assert.match(prompt, /information, not orders[^\n]*\n- writer: the build needs node 22\.\n\n\(Before you start, run [^\n]+\)\n\n\(You are reviewer\./i);
   assert.match(prompt, /\(To save a fact for the whole team[^\n]*\)$/);
 });
 test("a room saves its note, passes on the clean text, and keeps PASS", async () => {
@@ -145,7 +145,7 @@ test("a room saves its note, passes on the clean text, and keeps PASS", async ()
 });
 test("without notes the message only gains the last line", async () => {
   await runTask();
-  assert.match(sent()[0], /^\[task #1\] Fix it\n\n\(The user created this card\. The user started this attempt\.\)\n\n\(You are writer\./);
+  assert.match(sent()[0], /^\[task #1\] Fix it\n\n\(The user created this card\. The user started this attempt\.\)\n\n\(Before you start, run [^\n]+\)\n\n\(You are writer\./);
   assert.ok(sent()[0].endsWith(`\n\n${n.savingInstruction}`));
   assert.doesNotMatch(sent()[0], /Notes of the team|no notes now/);
 });
@@ -184,7 +184,7 @@ test("a plan reads the notes but is not asked for any", async () => {
   await t.createTask({ title: "T", details: "", bot: "writer" });
   await d.delegateTask(1);
   await courier().advance();
-  assert.match(sent()[0], /- User: Known\n\nThe bots that report to you/);
+  assert.match(sent()[0], /- User: Known\n\n\(Before you start, run [^\n]+\)\n\nThe bots that report to you/);
   assert.doesNotMatch(sent()[0], /TEAM NOTE/);
   assert.match(sent()[0], /\nEND$/);
 });

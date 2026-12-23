@@ -147,7 +147,7 @@ test("text without the line waits before it moves the card, and a later line win
 test("try again continues: answer, reason and every comment go along", async () => {
   await begin({ done_when: "the tests pass" });
   await answer("writer", "Blue or red?\nRESULT: needs you");
-  assert.match(sent()[0], /the page\n\nDone when:\nthe tests pass\n\n\(You are writer/);
+  assert.match(sent()[0], /the page\n\nDone when:\nthe tests pass\n\n\(Before you start, run [^\n]+\)\n\n\(You are writer/);
   assert.doesNotMatch(sent()[0], /last attempt|Earlier result/);
   assert.equal(await t.startTask(1, "doing", "blue"), true);
   await answer("writer", "Half.\nRESULT: not finished");
