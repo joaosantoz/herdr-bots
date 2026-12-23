@@ -67,7 +67,7 @@ export class BotsChat {
     this.profile.init((name, cx) => this.askDescription(name, cx));
     this.showProfile = false;
     this.scroll = ScrollHandle.new();
-    this.rows = new RowWindow(this.scroll, heightOfRow, { top: spaceAbove });
+    this.rows = new RowWindow(this.scroll, heightOfRow, { top: spaceAbove, followsEnd: true });
     this.messages = new BotMessages();
     this.found = new FoundMessage(this.rows, async (target) => {
       const source = target.source ?? (await placeOf(readBot(target.key).folder, target));
@@ -384,6 +384,7 @@ export class BotsChat {
   }
 
   toggle(id, cx) {
+    this.rows.holdStill();
     if (!this.expanded.delete(id)) this.expanded.add(id);
     cx.notify();
   }
@@ -551,7 +552,6 @@ export class BotsChat {
       .id(`timeline-${bot.name}`)
       .flex_1()
       .min_h(0)
-      .pt(spaceAbove)
       .overflow_y_scroll()
       .track_scroll(this.scroll)
       .on_scroll_wheel((_event, cx) => this.rows.followScroll(cx))
