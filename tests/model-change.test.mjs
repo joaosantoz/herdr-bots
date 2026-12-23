@@ -2,7 +2,7 @@ import "./support/register.mjs";
 import test, { afterEach, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { appendFileSync, mkdirSync, rmSync, utimesSync } from "node:fs";
+import { appendFileSync, mkdirSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { bots, card, cleanUp, cx, prepare, settle } from "./support/command.mjs";
 const { world } = await import("herdr");
 const base = "../mods/bots/";
@@ -12,6 +12,7 @@ const { hold, isHeld, release } = await import(base + "bot-lock.js");
 const { BotsChat } = await import(base + "chat.js");
 const { loadChoices, readChoice } = await import(base + "choices.js");
 const { RoomCourier } = await import(base + "courier.js");
+const { watch } = await import(base + "draft.js");
 const { changeBot, deliverHandoff } = await import(base + "handoff.js");
 const { noteFor } = await import(base + "board.js");
 const { keepConversation } = await import("./support/conversations.mjs");
@@ -652,6 +653,38 @@ test("a stopped card doesn't pass its failed readings to the next one", async ()
   await t.stopTask(1);
   for (let look = 0; look < 6; look += 1) await advance(6);
   assert.equal((await attempts())[1][1], "waiting");
+});
+
+const failures = {
+  "the screen": () => (world.paint = () => ({ code: 1 })),
+  "the start of the terminal": () => (world.answerHc = (args) => (args[0] === "get" ? { code: 1, stdout: "", stderr: "timeout" } : programs[args[0]]?.(args))),
+};
+
+for (const [what, fail] of Object.entries(failures)) {
+  test(`after the app saw text not sent, a failed reading of ${what} keeps the reason and holds the room, up to 12 times`, async () => {
+    world.paint = () => painted("half a text");
+    await start();
+    await createRoom("team", ["writer", "planner"]);
+    await postMessage("team", "", "Hi @writer", 0, ["writer"]);
+    await rest();
+    fail();
+    for (let look = 0; look < 11; look += 1) {
+      await advance(6);
+      await advance();
+      assert.deepEqual([sent().length, await noteOfCard()], [0, "Waiting: text not sent in the terminal of writer"]);
+    }
+    await advance(6);
+    assert.equal((await attempts())[0][1], "failed");
+  });
+}
+
+test("the reading of the screen ends when the box arrives, also in two parts, and doesn't wait for the program", () => {
+  const program = `${world.home}/screen.sh`;
+  writeFileSync(program, `printf 'Hello\\n${"─".repeat(20)}\\n'; sleep 0.2; printf '> half\\n${"─".repeat(20)}\\n'; exec sleep 20`);
+  const start = realNow();
+  const screen = execFileSync("perl", ["-e", watch, "sh", program], { encoding: "utf8" });
+  assert.match(screen, /> half\n─{20}/);
+  assert.ok(realNow() - start < 5000);
 });
 
 test("the Mac may sleep while a card and a room wait for text not sent, and not for other reasons", async () => {

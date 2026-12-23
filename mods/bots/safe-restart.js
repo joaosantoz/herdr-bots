@@ -105,8 +105,10 @@ export class SafeRestart {
     if (known?.address !== bot.address) this.free.set(bot.name, { address: bot.address, since: Date.now() });
     if (Date.now() - this.free.get(bot.name).since < timeToSettle || Date.now() < (this.looks.get(bot.name) ?? 0)) return false;
     this.looks.set(bot.name, Date.now() + timeToLookAgain);
-    const { isRead, wait } = await this.look(bot);
-    this.held.set(bot.name, { id: change.id, letsRoomsPass: !isRead || wait === "background" });
+    const { isRead, wait: found } = await this.look(bot);
+    const before = this.held.get(bot.name);
+    const wait = !isRead && before?.id === change.id && before.wait === "draft" ? "draft" : found;
+    this.held.set(bot.name, { id: change.id, wait, letsRoomsPass: wait !== "draft" && (!isRead || wait === "background") });
     showWait(bot.name, wait);
     if (isRead) {
       this.blind.delete(bot.name);
