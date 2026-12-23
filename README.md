@@ -163,7 +163,7 @@ The pause button beside **+**, at the top of the list, holds every new task and 
 - What a bot already received goes on to the end, and **Stop** still works on each card. A reminder about a task in progress is still sent.
 - A new attempt waits too, such as the one after a **Check** that failed. So do the next tasks of an epic.
 - You can go on starting cards and writing in rooms. They are sent, in order, when you continue.
-- What you type in the conversation of a bot is always sent.
+- What you type in the conversation of a bot is always sent. When you change the agent of a bot, the message with the end of the conversation is sent too.
 - The pause is saved in `bots.db`, so it stays after Herdr closes and opens again.
 - Bots can't pause or continue with the command.
 
@@ -205,7 +205,7 @@ bots board confirm 57
 
 **Did this task come from the board?** Anyone who can write to a bot can copy the format of a task. `confirm` tells the bot if the task is real, and every task message asks the bot to run it first. The number is the one in `[task #57]`, which is the attempt, not the card.
 
-- It says `Confirmed` only when that attempt was sent to the bot that asks and is still in progress. Then it prints the text of the card, who wrote it, who created the card and who started the attempt. The bot compares that with the message.
+- It says `Confirmed` only when that attempt was sent to the bot that asks and is still in progress. Then it prints the text of the card, who wrote it, who created the card, who started the attempt, the skill, the **Check** and the comment that sent it back. What doesn't exist appears as `none`, so an order added to a copy doesn't match. The bot compares all of that with the message.
 - It says `Not confirmed`, with the reason, when the number doesn't exist, is of another bot, wasn't sent yet, was stopped or has ended.
 - It says `Can't check` when it doesn't recognize the terminal as the one of a bot. Then the bot does the task and says so in its answer.
 - It only reads. It is a request in the message, so a bot may not follow it. To make it a rule, write it in the `AGENTS.md` of the bot.

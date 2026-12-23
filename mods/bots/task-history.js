@@ -66,7 +66,7 @@ export function authorship({ created_by, edited_by = [], started_by }) {
   return `(${[whoDid(created_by, "created this card"), ...edits, whoDid(started_by, "started this attempt")].join(" ")})`;
 }
 
-export const shownTitle = ({ title, written_by = {} }) => (written_by.title ? cleaned(title).replace(/\s+/g, " ") : title);
+export const shownTitle = ({ title, written_by = {} }) => (written_by.title ? cleaned(title).replace(/\s+/g, " ") || "(no title)" : title);
 
 export function noticeOfBots({ written_by = {}, ...texts }) {
   if (!Object.keys(written_by).some((field) => written_by[field] && texts[field])) return null;
