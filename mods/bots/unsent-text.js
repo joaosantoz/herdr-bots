@@ -13,9 +13,11 @@ const terminals = () => shared("bots.texts") ?? {};
 
 const mayHaveText = (seen) => Boolean(seen) && seen.hasText !== false;
 
-const isFresh = (seen) => Date.now() < (seen.until ?? 0);
+const isWithin = (end, longest) => Date.now() < end && end - Date.now() <= longest;
 
-const isInTime = (purpose, allowedAt) => purpose === "restart" || Math.abs(Date.now() - allowedAt) < timeToSend;
+const isFresh = (seen) => isWithin(seen.until ?? 0, timeToForget);
+
+const isInTime = (purpose, allowedAt) => purpose === "restart" || isWithin(allowedAt + timeToSend, timeToSend);
 
 const allows = (seen, purpose) => Boolean(seen?.allowed?.[purpose]) && isFresh(seen) && !isFromBefore(seen.allowed[purpose]) && isInTime(purpose, seen.allowed[purpose]);
 
@@ -24,7 +26,7 @@ export const isRestartAllowed = (name) => allows(terminals()[name], "restart");
 export function isHeldByText(name) {
   const seen = terminals()[name];
   if (allows(seen, "send")) return false;
-  return allows(seen, "restart") || Date.now() < (seen?.nextLook ?? 0);
+  return allows(seen, "restart") || isWithin(seen?.nextLook ?? 0, timeToLookAgain);
 }
 
 function keep(name, seen) {
@@ -64,10 +66,8 @@ export function terminalWait(name, purpose = "send") {
 }
 
 export function continueAnyway(name, purpose) {
-  if (terminalWait(name, purpose) !== "unread") return;
-  const seen = terminals()[name];
-  const others = purpose === "restart" ? {} : seen.allowed;
-  keep(name, { ...seen, allowed: { ...others, [purpose]: Date.now() }, nextLook: 0 });
+  if (terminalWait(name, purpose) !== "unread" || isRestartAllowed(name)) return;
+  keep(name, { ...terminals()[name], allowed: { [purpose]: Date.now() }, nextLook: 0 });
 }
 
 export function endRestartAnyway(name) {

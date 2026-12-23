@@ -25,7 +25,7 @@ const { PhonePage } = await import(base + "phone-page.js");
 const phoneFiles = await import(base + "phone-files.js");
 const { actionsFor, noteFor } = await import(base + "board.js");
 const { keepConversation } = await import("./support/conversations.mjs");
-const { undoChange } = await import(base + "model-changes.js");
+const { cancelChange, undoChange } = await import(base + "model-changes.js");
 const { continueAll, pauseAll } = await import(base + "pause.js");
 const { allow, refuse } = await import(base + "permissions.js");
 const { ProfileView } = await import(base + "profile.js");
@@ -879,6 +879,105 @@ test("the room says why a restart waits after Continue anyway, with the ways out
   const notices = new RoomChat().notices([readBot("writer")], []);
   const shown = notices.flatMap((notice) => texts(notice)).join(" ");
   assert.match(shown, /Can't see the text box in the terminal of writer.*Restart and lose any text.*Open terminal/);
+});
+
+const withoutAnswer = {
+  "a change that another one replaced": {
+    begin: () => request(),
+    replace: () => query`update model_changes set state = 'replaced'`.then(() => request({ model: "haiku", label: "Haiku" })),
+  },
+  "a change that was cancelled": {
+    begin: () => request(),
+    replace: async () => {
+      const [change] = await query`select * from model_changes`;
+      await cancelChange(change);
+      await advance(1);
+      await request();
+    },
+  },
+  "a card that was stopped": {
+    begin: () => start(),
+    replace: async () => {
+      await t.stopTask(1);
+      await advance(1);
+      await start();
+    },
+  },
+};
+
+for (const [what, { begin, replace }] of Object.entries(withoutAnswer)) {
+  test(`a restart allowed in the first seconds of ${what} doesn't count for the next one`, async () => {
+    world.paint = () => ({ stdout: "Select model" });
+    await canSendTo(readBot("writer"));
+    ahead += 2000;
+    await canSendTo(readBot("writer"));
+    await begin();
+    await advance();
+    assert.equal(wayToContinue("writer").label, "Restart and lose any text");
+    wayToContinue("writer").press();
+    await replace();
+    for (let look = 0; look < 6; look += 1) await advance(6);
+    assert.deepEqual([calls("kill").length, wayToContinue("writer")?.label], [0, "Restart and lose any text"]);
+  });
+}
+
+test("work in the background after the restart was allowed keeps the messages for the new terminal", async () => {
+  const program = world.answerHc;
+  world.paint = () => ({ stdout: "Select model" });
+  await request();
+  for (let look = 0; look < 4; look += 1) await advance(6);
+  wayToContinue("writer").press();
+  world.answerHc = (args) => (args[0] === "get" ? { code: 1, stdout: "", stderr: "timeout" } : programs[args[0]]?.(args));
+  for (let look = 0; look < 3; look += 1) await advance(6);
+  const history = new ModelHistory();
+  history.init();
+  const [change] = await query`select * from model_changes where state = 'waiting'`;
+  const shown = texts(history.waiting(change, readBot("writer")));
+  assert.ok(shown.includes("Waiting: can't check if writer has work in the background"), shown.join(" | "));
+  assert.ok(shown.includes("Cancel") && !shown.includes("Continue anyway"));
+  assert.deepEqual([wayToContinue("writer"), await canSendTo(readBot("writer")), calls("kill").length], [null, false, 0]);
+  world.answerHc = program;
+  for (let look = 0; look < 3; look += 1) await advance(6);
+  assert.equal(calls("kill").length, 1);
+});
+
+test("a bot that starts to work after the restart was allowed doesn't hold its messages without a reason", async () => {
+  world.paint = () => ({ stdout: "Select model" });
+  await request();
+  for (let look = 0; look < 4; look += 1) await advance(6);
+  wayToContinue("writer").press();
+  world.bots.writer = "working";
+  await advance();
+  await canSendTo(readBot("writer"));
+  ahead += 2000;
+  await canSendTo(readBot("writer"));
+  assert.equal(wayToContinue("writer")?.label, "Continue anyway");
+});
+
+test("the phone says why a room message waits behind a restart, also after Continue anyway", async () => {
+  await createRoom("team", ["writer", "planner"]);
+  await continueSending();
+  await request();
+  await rest();
+  await postMessage("team", "", "Hi @writer", 0, ["writer"]);
+  await advance(6);
+  assert.equal(roomFor([], await readDeliveries("team"), []).activity[0].text, "writer · Waiting: can't see the text box in its terminal");
+});
+
+test("the conversation says why the messages for a new agent wait, with the ways out, and only once", async () => {
+  world.paint = () => ({ stdout: "Select model" });
+  const chat = await openChat("writer");
+  const footer = () => texts(chat.footer(readBot("writer"), null)).join(" | ");
+  assert.doesNotMatch(footer(), /text box/);
+  await canSendTo(readBot("writer"));
+  ahead += 2000;
+  await canSendTo(readBot("writer"));
+  assert.match(footer(), /Can't see the text box in the terminal of writer.*Continue anyway.*Open terminal/);
+  chat.enqueue("writer", "Hi", null);
+  assert.doesNotMatch(footer(), /text box/);
+  chat.outgoing.writer = [];
+  world.bots.writer = "working";
+  assert.doesNotMatch(footer(), /text box/);
 });
 
 test("after a restart that was allowed, the new terminal receives at once", async () => {

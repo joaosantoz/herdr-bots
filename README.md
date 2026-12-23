@@ -71,7 +71,7 @@ A bot reads its `AGENTS.md` when it starts. If the file changes while the bot is
 
 If the terminal of a bot has text that you typed and did not send, a message would be pasted into it, and both would go out together. So the app sends nothing to that bot until you send or erase the text: room messages, tasks, news of cards and your direct messages, also from the phone. Then the queue goes on by itself, in order.
 
-- The room, the card and the direct message say why they wait, with **Open terminal**. The phone page says why too.
+- The room, the card and the direct message say why they wait, with **Open terminal**. The phone page says why too. If something else waits, such as the messages for a new agent, the conversation of the bot says it.
 - The app reads the terminal just before it sends, and every 5 seconds while there is text. What you start to type in the last moment can still go out together with the message.
 - **A menu can hide the box where you type,** such as the ones of `/model`, `/cost` and `/status`. A message sent there is lost, and Enter can confirm the menu. So the app also waits when it can't see the box, and says so. Open the terminal and close the menu with Esc: the queue goes on in a few seconds.
 - **Continue anyway** sends without seeing the box for 30 seconds. It ends before that if the app can read that terminal again, or if the app closes. What still waits after that says why again. When the bot has to restart, the button is **Restart and lose any text**, and your messages wait for the new terminal. Neither is there if the app had already seen text in that terminal.

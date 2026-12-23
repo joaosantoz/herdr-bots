@@ -34,7 +34,7 @@ const shownWait = (name) => terminalWait(name) ?? (isRestarting(name) ? terminal
 
 export const waitsForText = (name) => Boolean(shownWait(name));
 
-export const roomWaitOf = (name) => roomReasons[terminalWait(name)] ?? null;
+export const roomWaitOf = (name) => roomReasons[shownWait(name)] ?? null;
 
 export const terminalNotice = (name) => notices[shownWait(name)]?.(name) ?? null;
 
@@ -45,6 +45,6 @@ export function waitOf(name) {
 
 export function wayToContinue(name) {
   const purpose = isRestarting(name) ? "restart" : "send";
-  if (terminalWait(name, purpose) !== "unread") return null;
+  if (terminalWait(name, purpose) !== "unread" || isRestartAllowed(name)) return null;
   return { label: purpose === "restart" ? "Restart and lose any text" : "Continue anyway", press: () => continueAnyway(name, purpose) };
 }

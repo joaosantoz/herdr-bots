@@ -333,6 +333,19 @@ test("Continue anyway ends 30 seconds after the press, also when a restart reads
   assert.deepEqual([await canSendTo(readBot("writer")), wayToContinue("writer")?.label], [false, "Continue anyway"]);
 });
 
+test("a clock that goes back doesn't make a permission or a wait longer", async () => {
+  world.paint = () => ({ stdout: "Hello" });
+  await canSendTo(readBot("writer"));
+  ahead += 2000;
+  await canSendTo(readBot("writer"));
+  continueAnyway("writer", "send");
+  ahead -= 29000;
+  assert.equal(await canSendTo(readBot("writer")), false);
+  ahead -= 300000;
+  type("");
+  assert.equal(await canSendTo(readBot("writer")), true);
+});
+
 test("allowing the restart takes back what Continue anyway allowed", async () => {
   world.paint = () => ({ stdout: "Hello" });
   await canSendTo(readBot("writer"));

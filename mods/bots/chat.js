@@ -22,10 +22,10 @@ import { quoteOf, readQuote, saveQuote, sentText } from "./quotes.js";
 import { questionCard } from "./question-card.js";
 import { messageRequest } from "./requests.js";
 import { placeOf, readNear } from "./saved.js";
-import { botsRoot, interruptBot, memoryPath, readBot, selectedBot, startBot, statusLabels, writesSilently } from "./team.js";
+import { botsRoot, interruptBot, isFree, memoryPath, readBot, selectedBot, startBot, statusLabels, writesSilently } from "./team.js";
 import { readTranscript, transcriptsChanged } from "./transcript.js";
 import { isHeldByText, terminalWait } from "./unsent-text.js";
-import { wayToContinue } from "./waits.js";
+import { terminalNotice, wayToContinue } from "./waits.js";
 
 const transcriptLines = 400;
 
@@ -567,6 +567,24 @@ export class BotsChat {
     return notice(`${bot.name} needs you`, solidButton("open-terminal", "Open terminal").on_click(() => openTerminal(bot)));
   }
 
+  saysWhyItWaits(name) {
+    const next = this.outgoingOf(name).find((message) => message.state !== "sent");
+    return Boolean(next) && next.state !== "failed" && Boolean(terminalWait(name));
+  }
+
+  terminalNotices(bot) {
+    const text = isFree(bot) && !this.saysWhyItWaits(bot.name) ? terminalNotice(bot.name) : null;
+    if (!text) return [];
+    const way = wayToContinue(bot.name);
+    const buttons = h_flex()
+      .flex_none()
+      .gap(12)
+      .items_center()
+      .when(Boolean(way), (element) => element.child(quietButton("continue-terminal", way?.label ?? "", () => way.press())))
+      .child(solidButton("open-waiting-terminal", "Open terminal").on_click(() => openTerminal(bot)));
+    return [notice(text, buttons)];
+  }
+
   composer(bot) {
     const enabled = this.canWrite(bot) || this.questions.freeOption(bot) >= 0;
     const written = Boolean(this.message.value().trim());
@@ -586,6 +604,7 @@ export class BotsChat {
       .gap(8)
       .when(Boolean(this.error), (element) => element.child(div().text_size(12).text_color(theme().blocked).child(`Couldn't read the conversation: ${this.error}`)))
       .when(bot.status === "blocked", (element) => element.child(this.blockedNotice(bot, question)))
+      .children(this.terminalNotices(bot))
       .child(this.composer(bot));
   }
 
