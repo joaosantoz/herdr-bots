@@ -5,6 +5,7 @@ import { openAgent } from "./agent.js";
 import { avatar, drawing } from "./avatar.js";
 import { descriptionRequest, descriptionTurn, longestDescription } from "./description.js";
 import { lookChoices, lookOf, surprisingLook, unchosenLook } from "./look.js";
+import { allow, hasPermission, permissionChoices, refuse } from "./permissions.js";
 import { centered, choiceButton, notice, quietButton, solidButton } from "./pieces.js";
 import { readProfile, saveProfile } from "./profiles.js";
 import { requestStatus } from "./requests.js";
@@ -63,6 +64,7 @@ export class ProfileView {
     this.drafts = {};
     this.saving = false;
     this.error = null;
+    this.permissionError = null;
     this.role = InputState.new({ placeholder: "Role" });
     this.description = TextareaState.new({ placeholder: "What this bot does and when to call it", rows: 2 });
     this.description.set_auto_grow(2, 8);
@@ -73,6 +75,7 @@ export class ProfileView {
 
   open(name, cx) {
     this.name = name;
+    this.permissionError = null;
     this.fill(this.unsaved(), cx);
   }
 
@@ -111,6 +114,44 @@ export class ProfileView {
       this.saving = false;
       cx.notify();
     });
+  }
+
+  changePermission(name, change, cx) {
+    this.permissionError = null;
+    cx.spawn(async (cx) => {
+      try {
+        await change();
+      } catch (error) {
+        if (this.name === name) this.permissionError = `Couldn't change the permission: ${error.message}`;
+      }
+      cx.notify();
+    });
+  }
+
+  permission(name, { id, label, allowed, refused }) {
+    const colors = theme();
+    const isAllowed = hasPermission(name, id);
+    const change = isAllowed ? () => refuse(name, id) : () => allow(name, id);
+    return h_flex()
+      .gap(16)
+      .items_center()
+      .child(v_flex()
+        .flex_1()
+        .min_w(0)
+        .gap(4)
+        .child(div().text_size(13).text_color(colors.foreground).child(label))
+        .child(div().text_size(12).text_color(colors.muted).child(isAllowed ? allowed(name) : refused(name))))
+      .child(div().flex_none().child(choiceButton(`permission-${id}`, isAllowed ? "Remove" : "Allow", false, (cx) => this.changePermission(name, change, cx))));
+  }
+
+  permissions(name) {
+    const colors = theme();
+    return v_flex()
+      .id("permissions")
+      .gap(10)
+      .child(div().text_size(14).font_semibold().text_color(colors.foreground).child("Permissions"))
+      .children(permissionChoices.map((choice) => this.permission(name, choice)))
+      .when(Boolean(this.permissionError), (element) => element.child(div().text_size(12).text_color(colors.blocked).child(this.permissionError ?? "")));
   }
 
   describing(bot, enabled, items, outgoing) {
@@ -223,6 +264,7 @@ export class ProfileView {
           .child(div().text_size(12).text_color(colors.muted).child(`Other bots read the first ${longestDescription} characters. ${bot.name}'s own instructions live in AGENTS.md.`))
           .when(Boolean(describing), (element) => element.child(describing))))
         .child(centered(this.details(bot)))
+        .child(centered(this.permissions(bot.name)))
         .child(centered(usageSection(bot.name)))
         .child(centered(this.look(look, profile)).pb(8)))
       .when(Object.keys(draft).length > 0, (element) => element.child(this.unsavedNotice()));

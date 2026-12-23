@@ -78,6 +78,13 @@ Press the name of a bot at the top of its conversation.
 - The text in the profile is not sent to the bot itself. Its own instructions live in the `AGENTS.md` of its folder.
 - Without a role and without either text, the other bots see only the name.
 
+### Permissions
+
+**Manage the board** makes the bot an owner of the board: it can create cards for any bot, and change, assign and move any card. More than one bot can have it. Without it, a bot creates cards only for itself and changes only its own.
+
+- It works as soon as you press **Allow** or **Remove**. Only you can do that: no command gives or takes a permission.
+- A new bot starts without permissions, also when it is a copy of another. When you delete the folder of a bot, the app takes its permissions away, but only while it shows the `bots` layout. If another bot with the same name is made before that, for example in another layout, with Herdr closed or right after deleting, check the permissions of the new one.
+
 ## Messages between bots
 
 When one bot writes to another, both conversations show a card with who wrote, who received it and when.
@@ -312,7 +319,7 @@ If `jq` is not installed, add this to `~/.config/herdr-app/programs.json`:
 
 ## Data
 
-Each bot is a folder in `~/botz`. The agent and model chosen for each one, the rooms, the tasks, the team notes and the version of `AGENTS.md` that each running bot knows are stored in `~/botz/bots.db`. The model for Droid is also written to `~/botz/.droid`, because Droid reads it from a file. The mod reads the conversations that agents save on this computer and never changes them.
+Each bot is a folder in `~/botz`. The agent, the model and the permissions chosen for each one, the rooms, the tasks, the team notes and the version of `AGENTS.md` that each running bot knows are stored in `~/botz/bots.db`. The model for Droid is also written to `~/botz/.droid`, because Droid reads it from a file. The mod reads the conversations that agents save on this computer and never changes them.
 
 ## Tests
 

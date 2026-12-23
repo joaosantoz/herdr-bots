@@ -1,0 +1,33 @@
+import { setShared, shared } from "herdr";
+import { query } from "./database.js";
+
+export const permissionChoices = [
+  {
+    id: "board",
+    label: "Manage the board",
+    allowed: (name) => `${name} can create cards for any bot, and change, assign and move any card.`,
+    refused: (name) => `${name} can create cards for itself, and change and move only its own.`,
+  },
+];
+
+export const hasPermission = (name, permission) => Boolean(shared("bots.permissions")?.[name]?.includes(permission));
+
+export async function loadPermissions() {
+  const rows = await query`select bot, json_group_array(permission) as permissions from (select bot, permission from bot_permissions order by bot, permission) group by bot`;
+  const permissions = Object.fromEntries(rows.map((row) => [row.bot, JSON.parse(row.permissions)]));
+  if (JSON.stringify(permissions) !== JSON.stringify(shared("bots.permissions"))) setShared("bots.permissions", permissions);
+}
+
+export async function allow(name, permission) {
+  await query`insert or ignore into bot_permissions (bot, permission) values (${name}, ${permission})`;
+  await loadPermissions();
+}
+
+export async function refuse(name, permission) {
+  await query`delete from bot_permissions where bot = ${name} and permission = ${permission}`;
+  await loadPermissions();
+}
+
+export const forgetMissingBots = (names) => query`delete from bot_permissions where bot not in (select value from json_each(${JSON.stringify(names)}))`;
+
+export const forgetPermissions = (name) => query`delete from bot_permissions where bot = ${name}`;
