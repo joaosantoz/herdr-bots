@@ -22,6 +22,7 @@ export function reasonFor({ kind, bot, task }) {
   if (kind === "question") return "needs a permission or an answer";
   if (kind === "finished") return "finished a task";
   if (kind === "terminal") return "waits: the text box in its terminal isn't visible";
+  if (kind === "returned") return "came back: is it the same bot or a new one?";
   if (kind === "answer") return "didn't answer in a room";
   if (task.plan) return "has a plan to review";
   if (task.unfinished_answer) return "has a task that needs you";

@@ -1,6 +1,7 @@
 import { exec, hc } from "herdr";
 import { hold, isHeld, isResting, release } from "./bot-lock.js";
 import { awaitsHandoff } from "./handoff.js";
+import { isRecognized } from "./known-folders.js";
 import { runsInBackground } from "./subagents.js";
 import { appearance, commandFor, isFree, openTerminal, readBot } from "./team.js";
 import { endRestartAnyway, forgetClosedTerminal, isClear } from "./unsent-text.js";
@@ -88,6 +89,7 @@ export class SafeRestart {
     const turn = isResting(bot.name) ? null : hold(bot.name);
     if (!turn) return;
     try {
+      if (!(await isRecognized(bot.name))) return;
       const terminal = await terminalOf(bot);
       if (change.state === "waiting") await this.begin(change, bot, terminal);
       if (change.state === "restarting") await this.resume(change, bot, terminal);

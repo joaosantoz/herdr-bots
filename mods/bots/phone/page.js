@@ -9,7 +9,7 @@ const parents = { bot: "bots", room: "rooms", card: "board" };
 const element = (id) => document.getElementById(id);
 const page = { data: null, version: "", open: { kind: "bots", name: "" }, column: null, shown: {}, connected: true, paired: true, drafts: {}, removed: new Set(), polling: false, posting: false, positions: {}, restore: null, touching: false, late: false };
 
-const statusLabels = { working: "Working", blocked: "Needs you", idle: "Idle", done: "Done", starting: "Starting", offline: "Offline" };
+const statusLabels = { working: "Working", blocked: "Needs you", idle: "Idle", done: "Done", starting: "Starting", offline: "Offline", unknown: "Same bot or a new one?" };
 const problems = {
   stopped: "Not sent. Herdr is closed or shows another layout",
   cannot_write: "Not sent. It can't receive messages now",
@@ -345,6 +345,7 @@ function unavailableReason(bot) {
   if (bot.can_write) return "";
   if (page.open.kind === "room") return "This room has no bots.";
   if (bot.status === "offline") return `${bot.name} is offline. Start it on the Mac.`;
+  if (bot.status === "unknown") return `Say on the Mac if ${bot.name} is the same bot or a new one.`;
   return `${bot.name} is waiting for a permission or an answer. Give it on the Mac.`;
 }
 

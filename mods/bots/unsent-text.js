@@ -1,6 +1,7 @@
 import { setShared, shared } from "herdr";
 import { isFromBefore } from "./arrivals.js";
 import { readDraft } from "./draft.js";
+import { isRecognized } from "./known-folders.js";
 
 const timeToRepeat = 1000;
 const timeToLookAgain = 5000;
@@ -54,7 +55,7 @@ function recordReading(bot, draft, purpose) {
 
 export const isClear = async (bot, purpose) => recordReading(bot, await readDraft(bot), purpose);
 
-export const canSendTo = async (bot) => !isHeldByText(bot.name) && isClear(bot, "send");
+export const canSendTo = async (bot) => !isHeldByText(bot.name) && (await isRecognized(bot.name)) && isClear(bot, "send");
 
 const isUnread = (seen, purpose) => isFresh(seen) && !mayHaveText(seen) && seen.looks >= looksToShow && !allows(seen, purpose);
 

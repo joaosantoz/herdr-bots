@@ -24,7 +24,7 @@ export const exec = async (c, a) => {
   if (a.includes("attach")) return { stdout: `${"─".repeat(20)}\n❯\n${"─".repeat(20)}` };
   if (c === "ls") return { stdout: "s.jsonl" };
   if (c === "perl" && a.at(-1).endsWith("/s.jsonl")) return { stdout: world.transcript };
-  if (c === "perl" && a[1]?.includes("stat shift")) return { code: 0, stdout: "1" };
+  if (c === "perl" && a[1]?.includes("stat $_")) return { code: 0, stdout: "1 1\n".repeat(a.length - 2) };
   return { stdout: "" };
 };
 export const readTextFile = async () => "",

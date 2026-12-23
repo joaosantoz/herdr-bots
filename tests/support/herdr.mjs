@@ -58,13 +58,15 @@ export async function hc(args) {
 }
 const edge = "─".repeat(60);
 
+const withDisks = ([flag, script, ...others]) => [flag, `BEGIN { *CORE::GLOBAL::stat = sub (;$) { my @found = CORE::stat($_[0]); $found[0] = ${world.diskOf} if @found; @found } } ${script}`, ...others];
+
 export async function exec(command, args, options = {}) {
   if (command === "osascript") return world.osascript(args);
   if (args.includes("attach")) return { code: 0, stdout: world.paint ? "" : `${edge}\n❯\n${edge}`, stderr: "", ...(await world.paint?.(args.at(-1))) };
   const sql = args.slice(args.findIndex((arg) => arg.endsWith(".db")) + 1).join(";\n");
   if (command === "sqlite3") await world.beforeExec?.(sql);
   const result = await new Promise((resolve, reject) =>
-    execFile(command, args, { ...options, maxBuffer: 8 * 1024 * 1024 }, (error, stdout, stderr) => {
+    execFile(command, command === "perl" && world.diskOf ? withDisks(args) : args, { ...options, maxBuffer: 8 * 1024 * 1024 }, (error, stdout, stderr) => {
       if (error?.code === "ERR_CHILD_PROCESS_STDIO_MAXBUFFER") return resolve({ code: 0, stdout, stderr });
       if (typeof error?.code === "string") reject(error);
       resolve({ code: error?.killed ? 124 : (error?.code ?? 0), stdout, stderr });
@@ -72,6 +74,7 @@ export async function exec(command, args, options = {}) {
   );
   if (command === "sqlite3") await world.afterExec?.(sql);
   world.outputs?.push(result.stdout);
+  world.errors?.push(result.stderr);
   return result;
 }
 

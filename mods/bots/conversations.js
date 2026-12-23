@@ -4,8 +4,10 @@ export const compactionEvent = (id, time) => ({ kind: "event", id, time, title: 
 
 export const conversationKey = ({ name, room }) => (room ? `#${name}` : name);
 
+export const needsUser = ({ status }) => status === "blocked" || status === "unknown";
+
 export function compareConversations(first, second) {
-  const blocked = (conversation) => Number(conversation.status === "blocked");
+  const blocked = (conversation) => Number(needsUser(conversation));
   const pinned = (conversation) => Number(Boolean(conversation.pinned));
   return blocked(second) - blocked(first)
     || pinned(second) - pinned(first)
