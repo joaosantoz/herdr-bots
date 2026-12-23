@@ -134,6 +134,22 @@ test("the page turned off refuses everything", () => {
   nothingWritten();
 });
 
+const crowd = fileURLToPath(new URL("support/phone-crowd.pl", import.meta.url));
+const closedAmong = (peers) => JSON.parse(execFileSync("perl", [crowd, program, JSON.stringify({ network, peers })], { encoding: "utf8" }));
+
+test("eight devices that hold every connection don't keep the phone out", () => {
+  const holders = Array.from({ length: 64 }, (_, index) => `192.168.1.${20 + Math.floor(index / 8)}`);
+  assert.deepEqual(closedAmong(holders), []);
+  assert.deepEqual(closedAmong([...holders, "192.168.1.50", "192.168.1.51"]).length, 2);
+  assert.ok(closedAmong([...holders, "192.168.1.50"]).every((index) => index < 64));
+  assert.deepEqual(closedAmong([...holders.slice(0, 9), "192.168.1.50"].map((_, index) => (index < 9 ? "192.168.1.20" : "192.168.1.50"))), [8]);
+});
+
+test("when everything is full, the oldest unfinished connection gives its place", () => {
+  const check = 'require $ARGV[0]; my $o = oldest_incomplete({ limit => 1, output => "x", id => "a" }, { limit => 3, id => "b" }, { limit => 2, id => "c" }); print $o->{id}, defined oldest_incomplete({ limit => 1, output => "x" }) ? "some" : "none"';
+  assert.equal(execFileSync("perl", ["-e", check, program], { encoding: "utf8" }), "cnone");
+});
+
 test("a message is saved once, only for its owner to read, even when the phone repeats it", () => {
   const sent = message({ text: "olá $(rm -rf /) <b>" });
   assert.deepEqual(statuses(sent, sent), [200, 200]);

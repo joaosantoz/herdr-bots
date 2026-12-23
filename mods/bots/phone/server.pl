@@ -367,12 +367,21 @@ sub deliver {
   finish($socket) unless length $connection->{output};
 }
 
+sub oldest_incomplete {
+  my ($oldest) = sort { $a->{limit} <=> $b->{limit} } grep { !defined $_->{output} } @_;
+  return $oldest;
+}
+
 sub welcome {
   my $listener = shift;
   my $accepted = $listener->accept or return;
   my $peer = $accepted->peerhost // return close $accepted;
   my $from_same = grep { $_->{peer} eq $peer } values %connections;
-  return close $accepted if keys %connections >= $most_connections || $from_same >= $most_from_one || !is_neighbor($peer, $network);
+  return close $accepted if $from_same >= $most_from_one || !is_neighbor($peer, $network);
+  if (keys %connections >= $most_connections) {
+    my $oldest = oldest_incomplete(values %connections) or return close $accepted;
+    finish($oldest->{socket});
+  }
   $accepted->blocking(0);
   $connections{$accepted} = { socket => $accepted, peer => $peer, input => '', limit => time + $request_time };
   $readable->add($accepted);
