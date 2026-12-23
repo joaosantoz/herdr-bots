@@ -6,7 +6,6 @@ import { readProfile } from "./profiles.js";
 const eyesFor = { working: "working", blocked: "blocked", done: "done", offline: "offline" };
 const mustache = "11";
 const motionFor = {
-  idle: { from: 0, to: 0.015, period: 4200 },
   starting: { from: 0, to: 0.03, period: 1800 },
   working: { from: 0.02, to: -0.06, period: 620 },
   blocked: { from: 0.03, to: -0.09, period: 380 },
