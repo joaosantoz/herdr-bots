@@ -63,7 +63,8 @@ function hasUnknownField({ name, input }) {
   return Object.keys(input).some((field) => !known.includes(field));
 }
 
-function notesOf({ name, input }) {
+function notesOf({ title, text }, { name, input }) {
+  if (title.startsWith("Tool use") && filled(text)[1]?.includes("…")) return [`Tool: ${name}`];
   if (!isCommand({ name, input })) return [];
   const time = Number(input.timeout ?? input.timeout_ms);
   const limit = time > 0 && input.persistent !== true ? [`Stops after ${time / 1000} s`] : [];
@@ -163,7 +164,8 @@ function linesToRead({ offset, limit, pages }) {
 }
 
 function hasPath({ inside }, input) {
-  const asked = input.allow_large === undefined ? `${input.file_path}${linesToRead(input)}` : formatted(input).slice(1, -1);
+  const isLong = input.allow_large !== undefined || (input.pages !== undefined && (input.offset ?? input.limit) !== undefined);
+  const asked = isLong ? formatted(input).slice(1, -1) : `${input.file_path}${linesToRead(input)}`;
   return packed(inside) === packed(`Read(${asked})`);
 }
 
@@ -204,9 +206,12 @@ function isShown(bot, request, { name, input }) {
 const isAsked = ({ text }, { questions }) => [questions].flat().some((asked) => Boolean(asked?.question) && packed(text).includes(packed(asked.question)));
 
 function hasName({ title, text }, { name }) {
-  const row = wordsOf(filled(text).slice(1, 4).join("")).toLowerCase();
+  const [shown, ...cut] = (filled(text)[1] ?? "").split("…");
+  const row = wordsOf(shown).toLowerCase();
   const [, server, tool] = name.match(/^mcp__(.+?)__(.+)$/) ?? [];
-  return !title.startsWith("Tool use") || !tool || row.startsWith(wordsOf(`${server}${tool}tool`).toLowerCase());
+  if (!title.startsWith("Tool use") || !tool) return true;
+  const whole = wordsOf(`${server}${tool}tool`).toLowerCase();
+  return cut.length ? row.length > wordsOf(server).length && whole.startsWith(row) : row.startsWith(whole);
 }
 
 async function matching(bot, request) {
@@ -230,7 +235,7 @@ export async function prove(bot, { request }, first = 0) {
   if (request.isCut || request.dashes % 2) return { proof: "partial", notes: [] };
   for (let attempt = first; attempt < attempts; attempt += 1) {
     const found = await matching(bot, request).catch(() => null);
-    if (found) return { proof: "whole", notes: [...new Set(found.flatMap(notesOf))] };
+    if (found) return { proof: "whole", notes: [...new Set(found.flatMap((tool) => notesOf(request, tool)))] };
     await exec("sleep", ["0.4"]);
   }
   return { proof: "partial", notes: [] };

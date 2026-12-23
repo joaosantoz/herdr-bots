@@ -554,9 +554,19 @@ test("the question about entering plan mode keeps its options", async () => {
   assert.equal(await proof(saved("enter-plan")), "whole");
 });
 
-test("a long name of a tool can wrap", async () => {
-  write(asks("mcp__shop__list_all_orders", {}));
-  assert.equal(await proof(saved("many-words-tool").replace("shop — List All", "shop — List\n All")), "whole");
+test("a name that Claude Code cuts is said whole on the card", async () => {
+  const name = "mcp__green-tea-shop-online__get_every_order_of_the_customer";
+  write(asks(name, {}));
+  assert.deepEqual(await prove(bot(), parseQuestion(saved("cut-name"))), { proof: "whole", notes: [`Tool: ${name}`] });
+  write(answers(), asks("mcp__green-tea-shop-online__other", {}, "two"), asks("mcp__green-tea-shop__get", {}, "three"));
+  assert.equal(await proof(saved("cut-name")), "partial");
+});
+
+test("pages and lines of a file to read are the ones on the card", async () => {
+  write(asks("Read", { file_path: "/private/etc/a.pdf", pages: "1-5", offset: 3, limit: 7 }));
+  assert.equal(await proof(saved("read-pages-and-lines")), "whole");
+  write(answers(), asks("Read", { file_path: "/private/etc/a.pdf", pages: "1-5", offset: 3, limit: 8 }, "two"));
+  assert.equal(await proof(saved("read-pages-and-lines")), "partial");
 });
 
 test("a large file to read is the one on the card", async () => {
