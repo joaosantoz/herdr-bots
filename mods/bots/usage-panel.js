@@ -4,7 +4,7 @@ import { openOverlay, props, theme } from "herdr";
 import { teamNames } from "./manager.js";
 import { choiceButton } from "./pieces.js";
 import { agentNames, readBot } from "./team.js";
-import { accountLimits, agentName, dayAndTime, failures, missingText, notes, readUsage, rowsIn } from "./usage-view.js";
+import { accountLimits, agentName, dayAndTime, missingText, notes, readUsage, rowsIn, teamFailures } from "./usage-view.js";
 
 const periods = { today: "Today", week: "Last 7 days", total: "All time" };
 const columns = { total: "Total", input: "Input", output: "Output", cached: "Cached" };
@@ -24,7 +24,7 @@ const cell = (text, color) => div().w(96).flex_none().text_right().text_size(12)
 
 function numbers(rows, missing) {
   const colors = theme();
-  if (!rows.length) return [cell(missing, colors.dim)];
+  if (!rows.length) return [cell(missing(), colors.dim)];
   if (rows.every((row) => !row.saved)) return [cell("Not available", colors.muted)];
   const sum = sumOf(rows);
   return Object.keys(columns).map((column) => cell(exact(sum[column]), colors.foreground));
@@ -38,8 +38,8 @@ const title = (text) => div().flex_1().min_w(0).truncate().text_size(13).font_se
 
 const small = (text) => div().text_size(12).text_color(theme().muted).child(text);
 
-export function usageOfTeam(period) {
-  const rows = rowsIn(period);
+export function usageOfTeam(period, usage) {
+  const rows = rowsIn(period, usage);
   const names = teamNames();
   const removed = [...new Set(rows.map((row) => row.bot))].filter((name) => !names.includes(name));
   return [...names, ...removed]
@@ -53,8 +53,7 @@ function agentsOf({ team }) {
   return Object.keys(agentNames).filter((agent) => used.includes(agent) || chosen.includes(agent));
 }
 
-function sinceText() {
-  const { since } = readUsage();
+function sinceText({ since }) {
   if (!since) return null;
   const [, month, day, year] = new Date(since).toDateString().split(" ");
   return `All time starts on ${month} ${Number(day)}, ${year}, the date of the first answer that the app has.`;
@@ -83,36 +82,43 @@ export class UsagePanel {
     const { agent } = isRemoved ? {} : readBot(name);
     return v_flex()
       .pl(16)
-      .children(rows.map((row) => line(div().flex_1().min_w(0).truncate().text_size(12).text_color(colors.muted).child(`${agentName(row.agent)} · ${row.model}`), numbers([row]))))
+      .children(rows.map((row) => line(div().flex_1().min_w(0).text_size(12).text_color(colors.muted).child(`${agentName(row.agent)} · ${row.model}`), numbers([row]))))
       .when(Boolean(agent), (element) => element.child(div().px(8).py(5).child(small(`${agentName(agent)} limits · ${accountLimits({ agent })}`))));
   }
 
-  bot(usage) {
+  bot(used, usage) {
     const colors = theme();
-    const { name, isRemoved, rows } = usage;
+    const { name, isRemoved, rows } = used;
     const isOpen = this.opened.includes(name);
-    const label = `${isOpen ? "▾" : "▸"} ${name}${isRemoved ? " · removed" : ""}`;
+    const label = h_flex()
+      .flex_1()
+      .min_w(0)
+      .gap(6)
+      .child(div().min_w(0).truncate().text_size(13).font_semibold().text_color(colors.foreground).child(`${isOpen ? "▾" : "▸"} ${name}`))
+      .when(isRemoved, (element) => element.child(small("removed").flex_none()));
     return v_flex()
       .flex_none()
-      .child(line(title(label), numbers(rows, missingText([name], this.period)))
+      .child(line(label, numbers(rows, () => missingText([name], this.period, usage)))
         .id(`usage-${name}`)
         .rounded(6)
         .role("button")
         .accessibility_label(isOpen ? `Close ${name}` : `Open ${name}`)
+        .tooltip(name)
         .cursor_pointer()
         .hover((style) => style.bg(colors.hover))
         .on_click((_event, cx) => this.toggle(name, cx)))
-      .when(isOpen, (element) => element.child(this.details(usage)));
+      .when(isOpen, (element) => element.child(this.details(used)));
   }
 
-  table(team) {
+  table(usage) {
+    const team = usageOfTeam(this.period, usage);
     const colors = theme();
-    const rows = team.flatMap((usage) => usage.rows);
+    const rows = team.flatMap((used) => used.rows);
     const names = team.map(({ name }) => name);
     const texts = [
       "From the highest total to the lowest. The total adds input, output and cached.",
-      this.period === "total" && sinceText(),
-      ...notes(rows, "All time"),
+      this.period === "total" && sinceText(usage),
+      ...notes(rowsIn("total", usage), "All time"),
       ...agentsOf({ team }).map((agent) => `${agentName(agent)} limits · ${accountLimits({ agent })}`),
     ].filter(Boolean);
     return v_flex()
@@ -120,9 +126,10 @@ export class UsagePanel {
       .flex_1()
       .min_h(0)
       .overflow_y_scroll()
+      .children(teamFailures(names, usage).map((text) => div().flex_none().px(8).pb(8).text_size(12).text_color(colors.blocked).child(text)))
       .child(line(div().flex_1(), Object.values(columns).map((column) => cell(column, colors.muted))))
-      .child(line(title("Team"), numbers(rows, missingText(names, this.period))).border_b(1).border_color(colors.border))
-      .children(team.map((usage) => this.bot(usage)))
+      .child(line(title("Team"), numbers(rows, () => missingText(names, this.period, usage))).border_b(1).border_color(colors.border))
+      .children(team.map((used) => this.bot(used, usage)))
       .child(v_flex().flex_none().px(8).pt(14).gap(6).children(texts.map(small)));
   }
 
@@ -140,8 +147,7 @@ export class UsagePanel {
         .child(div().flex_1().text_size(15).font_semibold().text_color(colors.foreground).child("Usage"))
         .when(Boolean(usage?.read), (element) => element.child(small(`Read ${dayAndTime(usage?.read)}`))))
       .child(h_flex().flex_none().gap(8).children(Object.entries(periods).map(([period, label]) => choiceButton(`usage-${period}`, label, period === this.period, (cx) => this.choose(period, cx)))))
-      .children(failures(teamNames()).map((text) => div().flex_none().text_size(12).text_color(colors.blocked).child(text)))
       .when(!usage, (element) => element.child(small("Reading")))
-      .when(Boolean(usage), (element) => element.child(this.table(usageOfTeam(this.period))));
+      .when(Boolean(usage), (element) => element.child(this.table(usage)));
   }
 }

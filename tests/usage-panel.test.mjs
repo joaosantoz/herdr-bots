@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { chmodSync, mkdirSync } from "node:fs";
 import { cx, prepare } from "./support/command.mjs";
 const { world } = await import("herdr");
-const { press, texts } = await import("gpui-kit");
+const { find, press, texts } = await import("gpui-kit");
 const base = "../mods/bots/";
 const { saveResponses } = await import(base + "usage-store.js");
 const { UsageReader } = await import(base + "usage.js");
@@ -51,12 +51,13 @@ test("the total is the sum of the bots, from the highest, with the removed ones"
   assert.deepEqual(after(shown, "Team"), ["356", "19", "7", "330"]);
   assert.deepEqual(after(shown, "▸ planner"), ["208", "7", "1", "200"]);
   assert.deepEqual(after(shown, "▸ writer"), ["115", "10", "5", "100"]);
-  assert.deepEqual(after(shown, "▸ gone · removed"), ["33", "2", "1", "30"]);
+  assert.deepEqual(after(shown, "▸ gone", 5), ["removed", "33", "2", "1", "30"]);
+  assert.equal(shown.filter((text) => text === "removed").length, 1);
   assert.deepEqual(after(shown, "▸ reviewer", 1), ["None"]);
-  assert.deepEqual(shown.filter((text) => text.startsWith("▸")), ["▸ planner", "▸ writer", "▸ gone · removed", "▸ reviewer"]);
+  assert.deepEqual(shown.filter((text) => text.startsWith("▸")), ["▸ planner", "▸ writer", "▸ gone", "▸ reviewer"]);
   await saveResponses("claude", "reviewer", "r", [answer("h", 900, 0, 0)]);
   await reader.read();
-  assert.deepEqual(drawn().filter((text) => text.startsWith("▸")), ["▸ reviewer", "▸ planner", "▸ writer", "▸ gone · removed"]);
+  assert.deepEqual(drawn().filter((text) => text.startsWith("▸")), ["▸ reviewer", "▸ planner", "▸ writer", "▸ gone"]);
 });
 
 test("the period changes the team and each bot, and each bot equals its profile", async () => {
@@ -151,13 +152,56 @@ test("when only one bot fails, the others are right and its last good time stays
   for (const minutes of [5, 10]) {
     context.mock.timers.setTime(noon + minutes * oneMinute);
     await reader.read();
-    const failure = drawn().find((text) => text.startsWith("Couldn't read all the usage of writer: "));
+    const failure = drawn().find((text) => text.startsWith("Couldn't read all the usage of writer: ")).replace(" of writer", "");
     assert.match(failure, /Permission denied · Last good reading: today at 12:00$/);
     assert.ok(texts(usageSection("writer")).includes(failure));
     assert.ok(!texts(usageSection("planner")).includes(failure));
     assert.equal(after(drawn(), "▸ writer", 1)[0], "Not read");
     assert.equal(after(drawn(), "▸ planner", 1)[0], "None");
   }
+  context.mock.timers.setTime(noon + 15 * oneMinute);
+  failWhen("with periods");
+  await reader.read();
+  const failure = "Couldn't read the usage: database is locked · Last good reading: today at";
+  assert.ok(texts(usageSection("writer")).includes(`${failure} 12:00`));
+  assert.ok(texts(usageSection("planner")).includes(`${failure} 12:10`));
+  assert.ok(drawn().includes(`${failure} 12:10`));
+});
+
+test("a bot that was never read has no last good time, and is being read before its first reading", async () => {
+  await reader.read();
+  world.shared["bots.agents"] = { ...world.shared["bots.agents"], constructor: "claude" };
+  assert.equal(after(drawn(), "▸ constructor", 1)[0], "Reading");
+  const value = world.shared["bots.usage"];
+  world.shared["bots.usage"] = { ...value, failed: { constructor: "broken" } };
+  assert.ok(drawn().includes("Couldn't read all the usage of constructor: broken"));
+  assert.ok(texts(usageSection("constructor")).includes("Couldn't read all the usage: broken"));
+});
+
+test("bots that fail for the same reason share one line, inside the part that scrolls", async () => {
+  await reader.read();
+  const failed = { planner: "no such table", writer: "no such table", reviewer: "" };
+  world.shared["bots.usage"] = { ...world.shared["bots.usage"], failed };
+  const lines = texts(find(panel.render(), "usage-table")).filter((text) => text.startsWith("Couldn't"));
+  assert.equal(lines.length, 2);
+  assert.match(lines[0], /^Couldn't read all the usage of planner, writer: no such table · Last/);
+  assert.match(lines[1], /^Couldn't read all the usage of reviewer: unknown error · Last/);
+});
+
+test("usage without a date is explained in every period", async () => {
+  await saveResponses("droid", "writer", "w", [answer("a", 5, 0, 500, null)]);
+  await reader.read();
+  for (const period of ["today", "week", "total"]) {
+    clickOn(`usage-${period}`);
+    assert.ok(drawn().includes("Droid saved no date for part of this. It counts only in All time."));
+  }
+  assert.deepEqual(after(drawn(), "▸ writer"), ["505", "5", "500", "0"]);
+});
+
+test("the value of an older version of the app is drawn", () => {
+  world.shared["bots.usage"] = { day: "2020-1-1", totals: [], limits: [], quota: null, error: null };
+  assert.equal(after(drawn(), "Team", 1)[0], "Reading");
+  assert.equal(after(texts(usageSection("writer")), "Today", 1)[0], "Reading");
 });
 
 test("a reading that failed is tried again after a minute", async (context) => {
@@ -183,6 +227,9 @@ test("the read time is written at most once a minute when nothing changed", asyn
   context.mock.timers.setTime(Date.now() + oneMinute / 2);
   await reader.read();
   assert.equal(Date.parse(world.shared["bots.usage"].read) - Date.parse(first), oneMinute);
+  context.mock.timers.setTime(Date.now() - 60 * oneMinute);
+  await reader.read();
+  assert.equal(Date.parse(world.shared["bots.usage"].read), Date.now());
 });
 
 test("before the first reading the panel says that it is reading", () => {

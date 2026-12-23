@@ -18,28 +18,42 @@ export function shortNumber(count) {
   return `${value < 9.95 ? Number(value.toFixed(1)) : Math.round(value)}${unit}`;
 }
 
-const isOld = (period) => period === "today" && readUsage().day !== today();
+const isOld = (period, usage) => period === "today" && usage.day !== today();
 
-export function rowsIn(period) {
-  if (!readUsage() || isOld(period)) return [];
-  return readUsage().totals.filter((row) => row.period === period);
+export function rowsIn(period, usage = readUsage()) {
+  if (!usage || isOld(period, usage)) return [];
+  return usage.totals.filter((row) => row.period === period);
 }
 
 const rowsOf = (name, period) => rowsIn(period).filter((row) => row.bot === name);
 
 export const dayAndTime = (time) => `${dayOf(time).replace("Today", "today").replace("Yesterday", "yesterday")} at ${clockTime(time)}`;
 
-const failureText = (what, { message, read }) => [`Couldn't read ${what}: ${message.split("\n", 1)[0]}`, read && `Last good reading: ${dayAndTime(read)}`].filter(Boolean).join(" · ");
+const valueOf = (values, name) => (Object.hasOwn(values ?? {}, name) ? values[name] : null);
 
-export function failures(names) {
-  const { error, failed, read } = readUsage() ?? {};
-  if (error) return [failureText("the usage", { message: error, read })];
-  return names.filter((name) => failed?.[name]).map((name) => failureText(`all the usage of ${name}`, failed[name]));
+const hasFailed = ({ error }) => typeof error === "string";
+
+const failureText = (what, message, read) => [`Couldn't read ${what}: ${message.split("\n", 1)[0] || "unknown error"}`, read && `Last good reading: ${dayAndTime(read)}`].filter(Boolean).join(" · ");
+
+function failureOf(name) {
+  const usage = readUsage() ?? {};
+  const read = valueOf(usage.reads, name);
+  if (hasFailed(usage)) return [failureText("the usage", usage.error, read)];
+  const message = valueOf(usage.failed, name);
+  return message === null ? [] : [failureText("all the usage", message, read)];
 }
 
-export function missingText(names, period) {
-  if (failures(names).length) return "Not read";
-  return isOld(period) ? "Reading" : "None";
+export function teamFailures(names, usage) {
+  if (hasFailed(usage)) return [failureText("the usage", usage.error, usage.read)];
+  const failed = names.filter((name) => valueOf(usage.failed, name) !== null);
+  const groups = Map.groupBy(failed, (name) => failureText("*", usage.failed[name], valueOf(usage.reads, name)));
+  return [...groups].map(([text, bots]) => text.replace("*", () => `all the usage of ${bots.join(", ")}`));
+}
+
+export function missingText(names, period, usage = readUsage()) {
+  if (hasFailed(usage) || names.some((name) => valueOf(usage.failed, name) !== null)) return "Not read";
+  if (isOld(period, usage) || names.some((name) => !valueOf(usage.reads, name))) return "Reading";
+  return "None";
 }
 
 export function todayText(name) {
@@ -125,5 +139,5 @@ export function usageSection(name) {
       .children(Object.values(kinds).map((label) => cell(label, colors.muted))))
     .when(!readUsage(), (element) => element.child(div().text_size(13).text_color(colors.muted).child("Reading")))
     .when(Boolean(readUsage()), (element) => element.children(Object.keys(periods).map((period) => periodRows(name, period))))
-    .children([...failures([name]), ...notes(rowsOf(name, "total"), "the total")].map((note) => div().text_size(12).text_color(colors.muted).child(note)));
+    .children([...failureOf(name), ...notes(rowsOf(name, "total"), "the total")].map((note) => div().text_size(12).text_color(colors.muted).child(note)));
 }

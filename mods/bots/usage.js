@@ -147,27 +147,28 @@ async function readBot(name) {
 async function readBots(names) {
   const errors = [];
   for (const name of names) errors.push([name, (await readBot(name))[0]]);
-  return errors.filter(([, message]) => message !== undefined);
+  return Object.fromEntries(errors.filter(([, message]) => message !== undefined));
 }
 
-const withoutTime = (usage) => JSON.stringify({ ...usage, read: null });
+const withoutTime = (usage) => JSON.stringify({ ...usage, read: null, reads: Object.keys(usage?.reads ?? {}) });
 
 function publish(usage) {
   const previous = shared("bots.usage");
-  const isRecent = Date.parse(usage.read) - Date.parse(previous?.read) < oneMinute;
+  const isRecent = Math.abs(Date.parse(usage.read) - Date.parse(previous?.read)) < oneMinute;
   if (withoutTime(usage) === withoutTime(previous) && (isRecent || usage.read === previous?.read)) return;
   setShared("bots.usage", usage);
 }
 
-function failuresOf(errors) {
-  const { read = null, failed = {} } = shared("bots.usage") ?? {};
-  return Object.fromEntries(errors.map(([name, message]) => [name, { message, read: failed[name] ? failed[name].read : read }]));
+function readsOf(names, failed, read) {
+  const previous = new Map(Object.entries(shared("bots.usage")?.reads ?? {}));
+  return Object.fromEntries(names.map((name) => [name, Object.hasOwn(failed, name) ? previous.get(name) : read]).filter(([, time]) => time));
 }
 
-async function summary(errors) {
+async function summary(names, failed) {
   const day = today();
   const [totals, limits, quota, since] = await Promise.all([readTotals(startOfDay(0), startOfDay(6)), readLimits(), readQuota(), readFirstTime()]);
-  return { day, totals, limits, quota, since, failed: failuresOf(errors), error: null, read: new Date().toISOString() };
+  const read = new Date().toISOString();
+  return { day, totals, limits, quota, since, failed, reads: readsOf(names, failed, read), error: null, read };
 }
 
 export class UsageReader {
@@ -199,11 +200,12 @@ export class UsageReader {
     this.pending = false;
     this.day = today();
     try {
-      const errors = await readBots(this.names);
-      publish(await summary(errors));
-      this.failedAt = errors.length ? Date.now() : null;
+      const { names } = this;
+      const failed = await readBots(names);
+      publish(await summary(names, failed));
+      this.failedAt = Object.keys(failed).length ? Date.now() : null;
     } catch (error) {
-      publish({ totals: [], limits: [], quota: null, since: null, failed: {}, day: this.day, read: null, ...shared("bots.usage"), error: error.message });
+      publish({ totals: [], limits: [], quota: null, since: null, failed: {}, reads: {}, day: this.day, read: null, ...shared("bots.usage"), error: error.message });
       this.failedAt = Date.now();
     }
     this.running = false;
