@@ -57,6 +57,8 @@ const shown = {
   "text after a block with a quote inside": ["```md\n> ```js\n> x\n> ```\n![c](c.png)\n```\n\n![d](d.png)", "```md\n> ```js\n> x\n> ```\n![c](c.png)\n```\n\nd (`d.png`)"],
   "text after a quote with a block that is not closed": ["> ```\n> ![a](a.png)\n\n![c](c.png)", "> ```\n> ![a](a.png)\n\nc (`c.png`)"],
   "text after a list with a block that is not closed": ["- ```\n  ![a](a.png)\n\n![c](c.png)", "- ```\n  ![a](a.png)\n\nc (`c.png`)"],
+  "text after marks with four spaces": ["Text:\n    ```js\n    foo\n    ```\n\n![c](c.png)", "Text:\n    ```js\n    foo\n    ```\n\nc (`c.png`)"],
+  "text after marks with four spaces and a blank line": ["Text:\n\n    ```js\n    foo\n    ```\n\n![c](c.png)", "Text:\n\n    ```js\n    foo\n    ```\n\nc (`c.png`)"],
   "a lone backtick in the item before": ["- a ` b\n- ![c](c.png) ` c", "- a ` b\n- c (`c.png`) ` c"],
   "text in the next line of a list": ["- item\n![c](c.png)", "- item\nc (`c.png`)"],
 };
@@ -82,7 +84,7 @@ const unchanged = {
 for (const [name, text] of Object.entries(unchanged)) test(`${name} stays as it was written`, () => assert.equal(showImagesAsText(text), text));
 
 test("a hard text does not hold the drawing", () => {
-  const hard = ["![".repeat(10000), `![${"[a]".repeat(7000)}`, `![a](${"(".repeat(20000)}`, '![a](b "'.repeat(2500), `![a](b) ${"` `` ".repeat(4000)}`, "![a](a.png)".repeat(4500), "![](https://a.com/a.png) ".repeat(2000)];
+  const hard = ["![".repeat(10000), `![${"[a]".repeat(7000)}`, `![a](${"(".repeat(20000)}`, '![a](b "'.repeat(2500), `![a](b) ${"` `` ".repeat(4000)}`, "![a](a.png)".repeat(4500), "![](https://a.com/a.png) ".repeat(2000), `![a](b) ${"!".repeat(60000)}`];
   const start = performance.now();
   hard.forEach(showImagesAsText);
   assert.ok(performance.now() - start < 1000);
