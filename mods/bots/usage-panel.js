@@ -20,7 +20,7 @@ const sumOf = (rows) => ({
   cached: rows.reduce((total, row) => total + row.cached, 0),
 });
 
-const cell = (text, color) => div().w(96).flex_none().text_right().text_size(12).text_color(color).child(text);
+const cell = (text, color) => div().w(106).flex_none().text_right().text_size(12).text_color(color).child(text);
 
 function numbers(rows, missing) {
   const colors = theme();
@@ -59,7 +59,7 @@ function sinceText({ since }) {
   return `All time starts on ${month} ${Number(day)}, ${year}, the date of the first answer that the app has.`;
 }
 
-export const openUsage = () => openOverlay({ mod: "bots", kind: "dialog", width: 680, height: 600, props: { part: "usage", botsRoot: props()?.botsRoot } });
+export const openUsage = () => openOverlay({ mod: "bots", kind: "dialog", width: 720, height: 600, props: { part: "usage", botsRoot: props()?.botsRoot } });
 
 export class UsagePanel {
   init() {
