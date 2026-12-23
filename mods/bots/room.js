@@ -24,7 +24,7 @@ const heightOfRow = (message, previous) => heightOfText(message.text) + heightOf
 
 const endings = { failed: "didn't answer", interrupted: "was stopped before it answered" };
 
-const wordOf = (name) => new RegExp(`(?<![\\w@./-])${name}(?![\\w@-]|[./']\\w)`, "i");
+const wordOf = (name) => new RegExp(`(?<![\\w@./-])${name}(?![\\w@-]|[./'’]\\w)`, "i");
 
 const idleLabel = (bot) => (isPaused() ? "Paused" : (isFree(bot) && roomWaitOf(bot.name)) || "Waiting");
 
