@@ -562,10 +562,11 @@ If Herdr shows `bots did not load`, or `herdr-app status` shows an error with `i
 touch ~/.config/herdr-app/mods/bots/main.js
 ```
 
-To know that the installed files are the ones running, compare the time of the last loading (in UTC) with the time of the installation. `herdr-app status` can still show an old error after a loading that worked:
+`herdr-app status` can still show an old error after a loading that worked. To know which files are running, compare the time of the last loading with the time of the newest installed file, both in UTC. If the first one is later, the installed files are running:
 
 ```sh
 jq -r '."bots.loadedAt"' ~/.config/herdr-app/shared.json
+find ~/.config/herdr-app/mods/bots -type f -exec stat -f %m {} + | sort -n | tail -1 | xargs -I{} date -u -r {} +%Y-%m-%dT%H:%M:%SZ
 ```
 
 ## Agents in programs.json

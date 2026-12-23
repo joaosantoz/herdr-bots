@@ -8,7 +8,9 @@ String.prototype.normalize = function (...given) {
   normalized += 1;
   return normalize.apply(this, given);
 };
+const beforeLoading = Date.now();
 await import("../mods/bots/main.js");
+const afterLoading = Date.now();
 const { bytePattern, matcher, sqlPatterns, wordsIn } = await import("../mods/bots/matching.js");
 const { accentedLetters } = await import("../mods/bots/accented-letters.js");
 const { BotsList } = await import("../mods/bots/list.js");
@@ -54,8 +56,13 @@ test("every letter with an accent is found by itself and by its plain form, in e
   assert.deepEqual(missing, []);
 });
 
-test("each loading of the app leaves its time, which shows that the installed files are running", (context) => {
-  context.mock.timers.enable({ apis: ["Date"], now: Date.parse("2026-12-23T10:00:00Z") });
-  new BotsList().init({ spawn() {}, notify() {}, timer: { every() {} } });
-  assert.equal(world.shared["bots.loadedAt"], "2026-12-23T10:00:00.000Z");
+test("the time of the loading is the one of the files, also when the list starts again", (context) => {
+  const begin = () => {
+    new BotsList().init({ spawn() {}, notify() {}, timer: { every() {} } });
+    return world.shared["bots.loadedAt"];
+  };
+  const first = begin();
+  assert.ok(Date.parse(first) >= beforeLoading && Date.parse(first) <= afterLoading);
+  context.mock.timers.enable({ apis: ["Date"], now: afterLoading + 60000 });
+  assert.equal(begin(), first);
 });
