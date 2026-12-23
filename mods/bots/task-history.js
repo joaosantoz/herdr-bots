@@ -1,0 +1,57 @@
+import { query } from "./database.js";
+
+const columnLabels = { backlog: "Backlog", todo: "To do", doing: "Doing", attention: "Needs you", done: "Done" };
+const fieldLabels = { title: "title", details: "details", done_when: "Done when", check_command: "check", check_folder: "check", bot: "bot", skill: "skill" };
+const shownValues = ["title", "bot", "skill"];
+
+export const labelOfColumn = (column) => columnLabels[column];
+
+export const readHistory = (task) => query`
+  select author_kind, author, field, substr(previous, 1, 400) as previous, substr(value, 1, 400) as value, substr(note, 1, 400) as note, created_at as time from task_changes where task = ${String(task)} order by id`;
+
+const nameOf = ({ author_kind, author }) => ({ user: "You", app: "The app" })[author_kind] ?? author;
+
+const withNote = (text, { note }) => (note ? `${text}: ${note}` : text);
+
+function columnChange(change) {
+  const name = nameOf(change);
+  if (change.value !== "doing") return withNote(`${name} moved it to ${labelOfColumn(change.value)}`, change);
+  const isFirst = !change.previous || ["backlog", "todo"].includes(change.previous);
+  return withNote(`${name} started it${isFirst ? "" : " again"}`, change);
+}
+
+function editedFields(changes) {
+  const [{ field, previous, value }] = changes;
+  const labels = [...new Set(changes.map((change) => fieldLabels[change.field] ?? change.field))];
+  const list = [labels.slice(0, -1).join(", "), labels.at(-1)].filter(Boolean).join(" and ");
+  if (labels.length > 1 || !shownValues.includes(field)) return `the ${list}`;
+  return `the ${list} from ${previous || "none"} to ${value || "none"}`;
+}
+
+const sentences = {
+  created: ([change]) => `${nameOf(change)} created it`,
+  column: ([change]) => columnChange(change),
+  sent: ([change]) => `${nameOf(change)} sent it to ${change.value}`,
+  stop: ([change]) => `${nameOf(change)} asked ${change.value} to stop`,
+  hold: ([change]) => withNote(`${nameOf(change)} put it on hold`, change),
+  needs: ([change]) => `${nameOf(change)} deleted a task it waited for`,
+  plan: ([change]) => `${nameOf(change)} ${change.value} the plan`,
+};
+
+export const describeChange = (changes) => sentences[changes[0].field]?.(changes) ?? `${nameOf(changes[0])} changed ${editedFields(changes)}`;
+
+const isSameEdit = (first, second) => !sentences[first.field] && !sentences[second.field] && first.time === second.time && first.author_kind === second.author_kind && first.author === second.author;
+
+export function groupedChanges(changes) {
+  const starts = changes.flatMap((change, index) => (index > 0 && isSameEdit(changes[index - 1], change) ? [] : [index]));
+  return starts.map((start, index) => changes.slice(start, starts[index + 1]));
+}
+
+function whoDid(author, action) {
+  if (!author) return `The app has no record of who ${action}.`;
+  if (author.kind === "user") return `The user ${action}.`;
+  if (author.kind === "app") return `The app ${action} by itself.`;
+  return `${author.name}, a bot, ${action}.`;
+}
+
+export const authorship = ({ created_by, started_by }) => `(${whoDid(created_by, "created this card")} ${whoDid(started_by, "started this attempt")})`;

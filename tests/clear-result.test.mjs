@@ -153,7 +153,7 @@ test("try again continues: answer, reason and every comment go along", async () 
   await answer("writer", "Half.\nRESULT: not finished");
   assert.match(
     sent()[1],
-    /Earlier result, from writer:\nBlue or red\?\n\nThe last attempt did not end as done\. The user's board says: writer needs something from you\n[^\n]*continue from there[^\n]*\n\nThe user sent this task back with a comment:\nblue\n\n/,
+    /Earlier result, from writer:\nBlue or red\?\n\nThe last attempt did not end as done\. The board says: writer needs something from you\n[^\n]*continue from there[^\n]*\n\nThe user sent this task back with a comment:\nblue\n\n/,
   );
   assert.equal(await t.startTask(1, "doing", "dark blue"), true);
   await answer("writer", "Ready.\nRESULT: done");

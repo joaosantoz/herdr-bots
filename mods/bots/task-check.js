@@ -25,7 +25,7 @@ export async function checkedFolder(typed) {
   return folder;
 }
 
-export const checkInstruction = ({ command, folder }) => `(When you say this is done, the app runs a check that the user chose, and the task is done only if it passes. Command: ${command}
+export const checkInstruction = ({ command, folder }) => `(When you say this is done, the app runs the check of this card, and the task is done only if it passes. Command: ${command}
 Folder: ${folder}
 Run it yourself before you say done. If it fails, fix the cause: do not weaken the check or its tests to make it pass. If you worked in another git worktree of that repository, keep the worktree, and add one line right before the RESULT line, alone and without formatting: FOLDER: followed by its absolute path.)`;
 

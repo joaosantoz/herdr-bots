@@ -132,12 +132,12 @@ test("the message names the skill, and a task without one stays the same", async
   await t.createTask({ title: "One", details: "Do it", bot: "editor", skill: "rigor" });
   await t.startTask(1, "todo");
   await deliverNext();
-  assert.match(sent()[0], /^\[task #1\] One\n\nBefore anything else, load the skill "rigor" with your skill tool[^\n]*\n\nDo it\n\n\(You are editor/);
+  assert.match(sent()[0], /^\[task #1\] One\n\n\(The user created this card\. The user started this attempt\.\)\n\nBefore anything else, load the skill "rigor" with your skill tool[^\n]*\n\nDo it\n\n\(You are editor/);
   await t.finishRun(1, "done");
   await t.createTask({ title: "Two", details: "Do it", bot: "editor", skill: "" });
   await t.startTask(2, "todo");
   await deliverNext();
-  assert.match(sent()[1], /^\[task #2\] Two\n\nDo it\n\n\(You are editor/);
+  assert.match(sent()[1], /^\[task #2\] Two\n\n\(The user created this card\. The user started this attempt\.\)\n\nDo it\n\n\(You are editor/);
 });
 test("a skill that disappears after the start is not sent, and the user can choose", async () => {
   put(".claude/skills", "rigor");
@@ -172,7 +172,7 @@ test("changing the agent warns before the start, and the courier trusts the save
   assert.equal(noteFor(card, readBot("editor")), "Droid can't find the skill rigor");
   assert.deepEqual(
     actionsFor(card, readBot("editor")).map((action) => action.id),
-    ["choose-skill", "move-done"],
+    ["choose-skill", "move-backlog", "move-done"],
   );
   assert.equal(t.columnOf(card, readBot("editor")), "todo");
   world.shared["bots.agents"].editor = "claude";
