@@ -21,6 +21,7 @@ const screens = { team: TeamView, board: Board, settings: Preferences };
 export class Conversation extends Steady {
   init(cx) {
     const questions = new Questions(() => cx.notify());
+    questions.init(cx);
     this.chat = new BotsChat();
     this.room = new RoomChat();
     this.chat.init(cx, questions);

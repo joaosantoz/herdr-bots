@@ -1,6 +1,7 @@
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { theme } from "herdr";
+import { quietButton } from "./pieces.js";
 import { isAnswering } from "./questions.js";
 
 function optionButton(option, index, enabled, answer) {
@@ -30,9 +31,27 @@ function optionButton(option, index, enabled, answer) {
     .when(option.checked !== null, (element) => element.child(div().w(16).flex_none().text_size(13).text_color(colors.foreground).child(mark)));
 }
 
-export function questionCard(bot, { text, options }, link, answer) {
+const notices = {
+  changed: "The request changed. Read it before you answer.",
+  ignored: "The bot didn't take the answer.",
+};
+
+function noticeOf(bot, { notice, tried }, enabled, openTerminal, answer) {
+  if (isAnswering(bot)) return [div().id("question-notice").text_size(12).text_color(theme().muted).child("Answering…")];
+  if (!notices[notice]) return [];
+  return [h_flex()
+    .id("question-notice")
+    .gap(12)
+    .items_center()
+    .child(div().flex_1().min_w(0).text_size(12).text_color(theme().blocked).child(notices[notice]))
+    .when(notice === "ignored" && tried !== null && enabled, (element) => element.child(quietButton("question-again", "Try again", (cx) => answer(tried, cx))))
+    .child(quietButton("question-terminal", "Open terminal", openTerminal))];
+}
+
+export function questionCard(bot, question, link, openTerminal, answer) {
+  const { text, options, isReady } = question;
   const colors = theme();
-  const enabled = !isAnswering(bot);
+  const enabled = isReady && !isAnswering(bot);
   return v_flex()
     .id(`question-${bot.name}`)
     .w_full()
@@ -60,6 +79,7 @@ export function questionCard(bot, { text, options }, link, answer) {
       .text_size(13)
       .text_color(colors.foreground)
       .child(text))
+    .children(noticeOf(bot, question, enabled, openTerminal, answer))
     .child(v_flex().gap(6).children(options.map((option, index) => option.free || option.hidden ? null : optionButton(option, index, enabled, answer)).filter(Boolean)))
     .when(options.some((option) => option.free), (element) => element.child(div().text_size(12).text_color(colors.muted).child("Or type another answer below.")));
 }

@@ -101,13 +101,35 @@ async function readQuestion(bot) {
 async function readUntil(bot, accepted) {
   for (let attempt = 0; attempt < 15; attempt += 1) {
     const question = await readQuestion(bot);
-    if (accepted(question)) return question;
+    if (accepted(question)) return { question };
     await pause(0.15);
   }
   return null;
 }
 
-export const waitForQuestion = (bot) => readUntil(bot, Boolean);
+export const isSame = (question, other) => question?.signature === other?.signature;
+
+const wordsOf = (question) => JSON.stringify([question?.text, question?.options.map((option) => option.label)]);
+
+export const hasSameWords = (question, other) => wordsOf(question) === wordsOf(other);
+
+async function readSteady(bot) {
+  let last = await readQuestion(bot);
+  for (let attempt = 0; attempt < 4; attempt += 1) {
+    await pause(0.15);
+    const question = await readQuestion(bot);
+    if (isSame(question, last)) return question;
+    last = question;
+  }
+  return last;
+}
+
+export const waitForQuestion = async (bot) => ((await readUntil(bot, Boolean)) ? readSteady(bot) : null);
+
+export async function readAgain(bot, question) {
+  const latest = await readQuestion(bot);
+  return isSame(latest, question) ? question : readSteady(bot);
+}
 
 async function press(bot, keys) {
   const result = await hc(["keys", "--json", "--", bot.address, ...keys]);
@@ -116,17 +138,18 @@ async function press(bot, keys) {
 
 export async function answerQuestion(bot, question, index, text) {
   const current = await readQuestion(bot);
-  if (current?.signature !== question.signature) return current;
+  if (!isSame(current, question)) return { outcome: "changed", question: await readSteady(bot) };
   const distance = index - current.options.findIndex((option) => option.current);
   if (distance) await press(bot, Array(Math.abs(distance)).fill(distance > 0 ? "down" : "up"));
-  const ready = await readUntil(bot, (latest) => latest?.signature === question.signature && latest.options[index].current);
-  if (!ready) throw new Error("The question changed before the answer. Check the terminal.");
+  const ready = await readUntil(bot, (latest) => !isSame(latest, question) || latest.options[index].current);
+  if (!isSame(ready?.question, question)) return { outcome: "changed", question: await readSteady(bot) };
   if (!text) await press(bot, ["enter"]);
   if (text) {
     const result = await hc(["send", "--force", "--json", "--", bot.address, text]);
     if (result.code !== 0) throw new Error(result.stderr.trim());
   }
-  await readUntil(bot, (latest) => latest?.signature !== question.signature);
+  const next = await readUntil(bot, (latest) => !isSame(latest, question));
+  if (!next) return { outcome: "ignored", question };
   await pause(0.3);
-  return readQuestion(bot);
+  return { outcome: "answered", question: await readSteady(bot) };
 }
