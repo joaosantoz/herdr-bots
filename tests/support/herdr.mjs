@@ -47,7 +47,9 @@ export const watchFolder = () => new Promise(() => {});
 export async function hc(args) {
   world.hc.push(args);
   await world.onHc?.(args);
-  return { code: 0, stdout: "{}", stderr: "" };
+  if (world.failedHc === args[0]) return { code: 1, stdout: "", stderr: "failed" };
+  const pid = args[0] === "get" && world.pids?.[args.at(-1)?.replace(/^t-/, "")];
+  return { code: 0, stdout: pid ? JSON.stringify({ foreground: { pid } }) : "{}", stderr: "" };
 }
 export async function exec(command, args, options = {}) {
   if (command === "osascript") return world.osascript(args);

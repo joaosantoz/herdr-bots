@@ -42,7 +42,18 @@ Click **+** and give it a name.
 - **What does it do?** is optional. The app writes it as the job in the bot's `AGENTS.md`, and as **How other bots see it** in its profile.
 - Every new bot is told its own name, so it doesn't introduce itself as the agent that runs it. Bots that already exist don't change: add that line to their `AGENTS.md` if you want it.
 - Some agents ask something before they start, such as whether you trust the folder. If a bot doesn't finish starting in 10 seconds, it shows **Needs you**, and you answer in the conversation or in the terminal.
-- To change the job later, edit `AGENTS.md`. The profile is separate, and the bot itself doesn't receive it.
+- To change the job later, edit `AGENTS.md`. A bot that is running receives [what changed](#changes-to-agentsmd). The profile is separate, and the bot itself doesn't receive it.
+
+### Changes to AGENTS.md
+
+A bot reads its `AGENTS.md` when it starts. If the file changes while the bot is running, the next task or room message that it receives also carries the new and the removed lines, once.
+
+- Nothing is sent only for this. Several changes go together, and a change that you undo is not sent.
+- If the message fails, or you stop the bot before it starts to answer, the changes go with the next one.
+- When the changed lines have more than 2,000 characters, the message only asks the bot to read the file again. It does the same when the app doesn't know which version the bot read, for example because the bot started and the file changed while Herdr was closed.
+- A bot that starts again reads the file again, so it receives nothing about earlier changes. This includes a new agent or model, and a terminal that recovered.
+- One-to-one conversations send exactly what you type, and messages between bots don't pass through the app. After those, the changes still wait for the next task or room message. To apply them sooner, ask the bot to read the file again.
+- It works for the bot's own `AGENTS.md`, up to 100 KB. Changes to `CLAUDE.md`, `MEMORY.md` and shared files are not sent.
 
 ## Rooms
 
@@ -288,7 +299,7 @@ If `jq` is not installed, add this to `~/.config/herdr-app/programs.json`:
 
 ## Data
 
-Each bot is a folder in `~/botz`. The agent and model chosen for each one, the rooms, the tasks and the team notes are stored in `~/botz/bots.db`. The model for Droid is also written to `~/botz/.droid`, because Droid reads it from a file. The mod reads the conversations that agents save on this computer and never changes them.
+Each bot is a folder in `~/botz`. The agent and model chosen for each one, the rooms, the tasks, the team notes and the version of `AGENTS.md` that each running bot knows are stored in `~/botz/bots.db`. The model for Droid is also written to `~/botz/.droid`, because Droid reads it from a file. The mod reads the conversations that agents save on this computer and never changes them.
 
 ## Tests
 

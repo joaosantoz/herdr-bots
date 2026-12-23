@@ -1,4 +1,5 @@
 import { hc } from "herdr";
+import { forgetDelivered, keepDelivered, readChange } from "./agents-file.js";
 import { instructionsFor, receiveCorrections, receivePlan } from "./delegations.js";
 import { neededResults, resemblesPlan } from "./plan.js";
 import { beginningOf, cleaned } from "./requests.js";
@@ -12,6 +13,7 @@ import { agentOf, interruptBot, isBusy, isFree, readBot } from "./team.js";
 import { readTone } from "./tone.js";
 import { readTurn } from "./turns.js";
 
+const keyOf = (run) => `task-${run.id}`;
 const longestReply = 6000;
 const longestEnd = 3500;
 const longestProblem = 300;
@@ -31,7 +33,7 @@ const ownInstructions = (run, request) => [
   readTone().instruction,
 ];
 
-export function promptFor(run, request, instructions = ownInstructions(run, request), notes = null) {
+export function promptFor(run, request, instructions = ownInstructions(run, request), notes = null, changedInstructions = null) {
   return [
     `[task #${run.id}] ${request.title}`,
     request.skill && skillRequest(request.skill),
@@ -41,6 +43,7 @@ export function promptFor(run, request, instructions = ownInstructions(run, requ
     request.previous_reply && `Earlier result, from ${request.previous_bot}:\n${shortened(request.previous_reply)}`,
     request.last_problem && `The last attempt did not end as done. The user's board says: ${request.last_problem}\nLook at what was already done and continue from there instead of starting again.`,
     request.comment && `The user sent this task back with a comment:\n${request.comment}`,
+    changedInstructions,
     notes,
     ...instructions,
     run.purpose !== "plan" && request.check && checkInstruction(request.check),
@@ -81,6 +84,7 @@ async function problemWithSkill(name, skill) {
 async function deliver(run, bot) {
   const instructions = run.purpose ? await instructionsFor(run) : undefined;
   const notes = await currentNotes();
+  const change = await readChange(bot);
   const claimed = await claimRun(run);
   if (!claimed) return;
   const request = { ...claimed, skill: run.purpose === "plan" ? "" : claimed.skill, check: await readCheck(run.task) };
@@ -89,9 +93,10 @@ async function deliver(run, bot) {
     await failUnsentRun(run.id, problem);
     return;
   }
-  const result = await hc(["send", "--json", "--", bot.address, promptFor(run, request, instructions, notes)]);
+  const result = await hc(["send", "--json", "--", bot.address, promptFor(run, request, instructions, notes, change?.notice)]);
   if (result.code === 0) {
     await markSent(run.id);
+    await keepDelivered(bot, change, keyOf(run));
     return;
   }
   await failRun(run.id, "May not have arrived. Check the conversation");
@@ -181,6 +186,7 @@ async function collect(run, bot, patient) {
     await leaveUnfinished(run.id, run.reminded_answer, problemWith(run, turn));
     return;
   }
+  if (!turn?.items.length) await forgetDelivered(keyOf(run));
   await failRun(run.id, problemWith(run, turn));
 }
 
@@ -197,6 +203,7 @@ async function stop(run, bot, patient) {
   const undecided = reachable && (!turn || (turn.current && !turn.items.length));
   if (!running && undecided && patient) return;
   if (running) await interruptBot(bot, () => turn.items.at(-1) ?? turn.prompt);
+  if (!turn?.items.length) await forgetDelivered(keyOf(run));
   await endStoppedRun(run.id);
 }
 
