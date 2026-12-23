@@ -169,22 +169,28 @@ test("a bot that another part of the app holds is not restarted until it is free
 
 test("an app that reloads after the terminal closed opens the bot again, once", async () => {
   next = "idle";
+  let saved;
   const answer = world.answerHc;
-  world.answerHc = (args) => (args[0] === "run" ? new Promise(() => {}) : answer(args));
-  for (let second = 0; second < 30 && !did("run"); second += 1) {
-    ahead += 1000;
-    followStarts(["writer"]);
-    starts.follow([readBot("writer")], { spawn: (run) => void run() });
-    await new Promise((done) => setTimeout(done, 60));
-  }
-  assert.deepEqual([did("kill"), did("run"), readBot("writer").status], [1, 1, "offline"]);
-  world.answerHc = answer;
+  world.answerHc = (args) => {
+    if (args[0] === "run") saved ??= structuredClone(world.shared["bots.silent"]);
+    return answer(args);
+  };
+  await pass(40);
+  assert.equal(did("run"), 1);
+  world.shared["bots.silent"] = saved;
+  world.bots.writer = "offline";
   starts = new SilentStarts();
-  world.shared["bots.held"] = {};
-  ahead += 120000;
   await pass(20);
   assert.deepEqual([did("kill"), did("run"), readBot("writer").status], [1, 2, "idle"]);
   world.bots.writer = "offline";
   await pass(20);
   assert.equal(did("run"), 2);
+});
+
+test("an app that reloads after the new terminal opened keeps that terminal", async () => {
+  Object.assign(world, { bots: { writer: "offline" }, shared: { ...world.shared, "bots.silent": { writer: { address: "t1", restarted: true, isOpening: true } } } });
+  const answer = world.answerHc;
+  world.answerHc = (args) => (args[0] === "ls" ? { stdout: JSON.stringify({ terminals: [{ state: "live", name: "writer", cwd: readBot("writer").folder, address: "t2" }] }) } : answer(args));
+  await pass(20);
+  assert.equal(did("run"), 0);
 });
