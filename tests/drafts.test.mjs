@@ -8,6 +8,7 @@ const { world } = await import("herdr");
 const { find, press, texts } = await import("gpui-kit");
 const { BotsChat } = await import("../mods/bots/chat.js");
 const { BotsList } = await import("../mods/bots/list.js");
+const { Inbox } = await import("../mods/bots/inbox.js");
 const { PlanDialog } = await import("../mods/bots/plan-dialog.js");
 const { Questions } = await import("../mods/bots/questions.js");
 const { RoomChat } = await import("../mods/bots/room.js");
@@ -576,4 +577,17 @@ test("Enter sends whole a message that came back to the room after it failed", a
   room.message.enter(typing);
   await rest();
   assert.deepEqual(await sentToRoom(), ["mail @"]);
+});
+
+test("an answer that failed comes back to its field of the inbox with the cursor at the end", () => {
+  const inbox = new Inbox();
+  inbox.init(cx);
+  const field = new RoomChat();
+  field.init(cx);
+  inbox.fields = { ana: field.message };
+  inbox.waiting = { items: () => [{ kind: "question", bot: { name: "ana" } }] };
+  inbox.questions = { freeOption: () => 0, asked: () => null, answer: (_bot, _asked, _option, _text, _cx, onFailure) => onFailure() };
+  inbox.write("ana", "my answer", cx);
+  assert.equal(field.message.value(), "my answer");
+  atEnd(field.message);
 });
