@@ -23,7 +23,7 @@ A layout and mod for the Herdr app that show terminal agents as a list of bots, 
 - Templates: make a new bot from one that already works
 - Usage: what each bot used today, in the last 7 days and in total, by agent and model
 - Unread marks, and pins to keep a conversation at the top
-- Copy a message, or ask the bot to remember it
+- Copy a message, reply to it, or ask the bot to remember it
 - Terminal hidden until you click the monitor icon
 
 ## Install
@@ -120,6 +120,18 @@ A message that you write while the bot can't receive it waits, and goes out when
 - If Herdr closes while a message goes out, the app looks for the same text in the conversation of the bot. If it isn't there 90 seconds after Herdr opens, the app says that it may not have arrived and leaves the choice to you. This can happen with a command such as `/compact`, which may not appear in the conversation. A message that arrived may also be asked about, when the bot is still busy or its text was joined to another one.
 - The line is in `shared.json`, in the folder of the Herdr app, as plain text, so don't send a password. Each message leaves the file when the conversation has it.
 - If you delete a bot, its line is erased without a notice, and a new bot with the same name doesn't receive it. The same happens when you rename its folder or put it back from a backup. This doesn't cover a message from the [phone](#phone) when the bot is deleted and made again while Herdr is closed.
+
+### Reply to a message
+
+Keep the pointer on a message and press **Reply**. The field shows who you quote and the start of the text, and **Cancel** takes the quote away.
+
+- The bot receives the quoted text with its author, marked as a quote and not as a new request, and then your text.
+- In a room, a reply to a bot calls that bot. If your text has `@name`, it calls the ones you name. A name inside the quote calls nobody.
+- Your message shows the quote. Press it to go to the original. If the original is gone, the app says so, and your message stays.
+- A quote has up to 6,000 characters. When a longer text is cut, the bot is told. A reply to a reply quotes only its new text.
+- The quote stays in the field when Herdr closes, like the [text you didn't send](#text-you-didnt-send).
+- A command, such as `/compact`, and the answer to a question of the bot go without the quote, which stays in the field.
+- The phone shows the quotes, but can't reply to a message yet.
 
 ### Text you didn't send
 

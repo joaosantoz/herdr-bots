@@ -93,7 +93,7 @@ export const timeOf = ({ id, time }) => div()
   .tooltip(fullTime(time))
   .child(clockTime(time));
 
-export function bubble(item) {
+export function bubble(item, quote = null) {
   const colors = theme();
   return v_flex().items_end().gap(4).child(div()
     .max_w("80%")
@@ -103,6 +103,7 @@ export function bubble(item) {
     .bg(colors.raised)
     .text_size(14)
     .text_color(colors.foreground)
+    .children(quote ? [quote] : [])
     .child(item.text)).child(timeOf(item));
 }
 

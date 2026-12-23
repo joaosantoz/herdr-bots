@@ -26,6 +26,14 @@ sub is_prompt {
   return $opening !~ /^(?:$|<[a-z-]+>|<hc from=|\[Request interrupted)/;
 }
 
+sub without_quote {
+  my ($text) = @_;
+  my $words = qr/(?:[^\\]++|\\[^n])*+/;
+  my ($start, $count) = $text =~ /^((?:\\n|\s|<pasted_content id=\\"[^"]*">)*\[reply to [^\\]+ #\S+ of [^\s\\]+, (\d{1,4}) lines?\]\\n)/ or return $text;
+  my $rest = substr($text, length $start);
+  return $rest =~ s/^\(The user replies$words\\n(?:>$words\\n){$count}// ? $rest : $text;
+}
+
 for my $entry (@files) {
   my ($path, $changed) = @$entry;
   my ($second, $minute, $hour, $day, $month, $year) = gmtime($changed + 1);
@@ -54,6 +62,7 @@ for my $entry (@files) {
     next if $folded || grep { $line !~ $_ } @words;
     @texts = $line =~ /"text":"($value)/g unless $typed;
     my $text = join("\n", @texts);
+    $text = without_quote($text) if $typed;
     next if grep { $text !~ $_ } @words;
     my ($time) = $line =~ /"timestamp":"([^"]*)"/;
     $line =~ s/"data":"[^"]*"/"data":""/g;
@@ -70,6 +79,35 @@ for my $hit (@found) {
   last if $space < 0;
   print "$hit->[1]\t$hit->[2]\n";
 }`;
+
+const findPlace = String.raw`
+use strict;
+my ($folder, $time, $id, $entry, @projects) = @ARGV;
+my ($closest, $place) = ("", "");
+for my $project (@projects) {
+  opendir(my $entries, $project) or next;
+  for my $name (grep { /\.jsonl$/ } readdir $entries) {
+    open(my $file, "<", "$project/$name") or next;
+    my $owned = 0;
+    while (my $line = <$file>) {
+      if (!$owned && $line =~ /"cwd":"((?:[^"\\]++|\\.)*+)"/) {
+        last if $1 ne $folder;
+        $owned = 1;
+      }
+      next unless $owned && $line =~ /"type":"(?:user|assistant|queued_command|message)"/;
+      if ($line =~ /"(?:uuid|id)":"(\Q$id\E|\Q$entry\E)"/) {
+        print "$project/$name\t$1\n";
+        exit;
+      }
+      my ($written) = $line =~ /"timestamp":"([^"]*)"/;
+      next unless defined $written && $written le $time && $written gt $closest;
+      my ($own) = $line =~ /"uuid":"([^"]*)"/;
+      ($own) = $line =~ /"id":"([^"]*)"/ unless defined $own;
+      ($closest, $place) = ($written, "$project/$name\t$own\n") if defined $own;
+    }
+  }
+}
+print $place;`;
 
 const linesNear = String.raw`
 use strict;
@@ -135,6 +173,16 @@ export async function findSaved(folder, words) {
 async function itemsNear(folder, source) {
   if (source.agent === "devin") return readDevin(folder, linesAround * 2, source.session, String(source.entry));
   return parsers[source.agent](await perl(linesNear, [source.path, source.entry, linesAround]));
+}
+
+export async function placeOf(folder, { id, time }) {
+  const [, session, node] = id.match(/^devin-(.+)-(\d+)$/) ?? [];
+  if (session) return { agent: "devin", session, entry: Number(node) };
+  const projects = { claude: projectFolder(folder), droid: droidProject(folder) };
+  const [found] = await perl(findPlace, [JSON.stringify(folder).slice(1, -1), time, id, id.replace(/-\d+$/, ""), ...Object.values(projects)]);
+  if (!found) return null;
+  const [path, entry] = found.split("\t");
+  return { agent: path.startsWith(`${projects.droid}/`) ? "droid" : "claude", path, entry };
 }
 
 export const readNear = async (bot, source) => foldedItems(bot.name, await itemsNear(bot.folder, source));

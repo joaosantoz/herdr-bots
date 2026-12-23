@@ -4,6 +4,7 @@ import { compactionEvent } from "./conversations.js";
 import { query } from "./database.js";
 import { devinDatabase, devinFolder, readDevin, readDevinSessions } from "./devin.js";
 import { droidEntries, droidFolder, droidProject, readDroidLines } from "./droid.js";
+import { splitQuote } from "./quotes.js";
 import { followSubagents } from "./subagents.js";
 import { markedTitle, noticeMarker, readRuns, taskMarker } from "./tasks.js";
 import { agentNames, botsRoot } from "./team.js";
@@ -189,7 +190,7 @@ function userItems(entry) {
   if (terminalMessage) return receivedEvent(entry, terminalMessage[1], terminalMessage[2]);
   if (entry.isMeta || !text || /^<[a-z-]+>/.test(text)) return [];
   if (text.startsWith("[Request interrupted")) return [{ kind: "event", id: entry.uuid, time: entry.timestamp, title: "Interrupted by you", changes: null, failed: false, detail: "", interrupted: true }];
-  return [{ kind: "mine", id: entry.uuid, time: entry.timestamp, text, queued: entry.queued === true }];
+  return [{ kind: "mine", id: entry.uuid, time: entry.timestamp, ...splitQuote(text), queued: entry.queued === true }];
 }
 
 function toolResults(entries) {
