@@ -139,13 +139,18 @@ export class Inbox {
     const item = this.waiting.items().find((candidate) => candidate.kind === "question" && candidate.bot.name === name);
     const option = item ? this.questions.freeOption(item.bot) : -1;
     if (!text || option < 0) return;
-    const field = this.fields[name];
-    field.set_value("");
+    const question = this.marks[name];
+    this.fields[name].set_value("");
     saveDraft(answerDraft(name), null);
-    this.questions.answer(item.bot, this.questions.asked(item.bot), option, text, cx, () => {
-      saveDraft(answerDraft(name), { question: this.marks[name], text });
-      restoreText(field, text);
-    });
+    this.questions.answer(item.bot, this.questions.asked(item.bot), option, text, cx, () => this.bringBack(name, question, text));
+    cx.notify();
+  }
+
+  bringBack(name, question, text) {
+    const newer = readDraft(answerDraft(name));
+    const draft = newer ? { ...newer, text: `${text}\n${newer.text}` } : { question, text };
+    saveDraft(answerDraft(name), draft);
+    if (this.fields[name] && this.marks[name] === draft.question) restoreText(this.fields[name], draft.text);
   }
 
   questionItem({ bot, tasks }, cx) {
@@ -157,13 +162,48 @@ export class Inbox {
     return v_flex()
       .gap(8)
       .child(questionCard(bot, question, { label: "Open conversation", press: open }, () => openTerminalOf(bot.name), (index, cx) => this.questions.answer(bot, question, index, null, cx)))
-      .when(free, (element) => element.child(this.answerField(bot)))
+      .when(free || Boolean(this.otherAnswer(bot.name)), (element) => element.child(this.answerPart(bot, free)))
       .children(tasks.map(heldTask));
   }
 
   keptAnswer(name) {
     const draft = readDraft(answerDraft(name));
     return draft && draft.question === markOf(this.questions.asked({ name })) ? draft.text : "";
+  }
+
+  otherAnswer(name) {
+    const draft = readDraft(answerDraft(name));
+    return draft && draft.question !== markOf(this.questions.asked({ name })) ? draft.text : "";
+  }
+
+  useHere(name, text, cx) {
+    saveDraft(answerDraft(name), { question: markOf(this.questions.asked({ name })), text });
+    this.openField(name, cx);
+  }
+
+  discard(name, cx) {
+    saveDraft(answerDraft(name), null);
+    cx.notify();
+  }
+
+  otherAnswerNotice(name, text, free) {
+    const colors = theme();
+    return v_flex()
+      .px(14)
+      .gap(8)
+      .child(div().text_size(12).text_color(colors.muted).child("You wrote this for another question:"))
+      .child(div().min_w(0).text_size(13).text_color(colors.foreground).child(text))
+      .child(h_flex()
+        .flex_wrap()
+        .gap(8)
+        .when(free, (element) => element.child(choiceButton(`use-${name}`, "Use it here", false, (cx) => this.useHere(name, text, cx))))
+        .child(choiceButton(`discard-${name}`, "Discard", false, (cx) => this.discard(name, cx))));
+  }
+
+  answerPart(bot, free) {
+    const text = this.otherAnswer(bot.name);
+    if (text) return this.otherAnswerNotice(bot.name, text, free);
+    return free ? this.answerField(bot) : div();
   }
 
   answerField(bot) {

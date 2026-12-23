@@ -16,6 +16,7 @@ const { markOf, Questions } = await import("../mods/bots/questions.js");
 const { readProfile, saveProfile } = await import("../mods/bots/profiles.js");
 const { addNote, changeNote, readNotes } = await import("../mods/bots/team-notes.js");
 const { readBot } = await import("../mods/bots/team.js");
+const { query } = await import("../mods/bots/database.js");
 
 const cx = { notify() {}, spawn: (work) => work(cx), timer: { every() {}, after() {} } };
 const later = { ...cx, spawn() {} };
@@ -25,7 +26,7 @@ beforeEach(async () => {
   await rest();
   rmSync(world.home, { recursive: true, force: true });
   ["ana", "bia"].forEach((bot) => mkdirSync(`${world.home}/botz/${bot}`, { recursive: true }));
-  Object.assign(world, { shared: { "bots.agents": { ana: "claude", bia: "claude" }, "bots.selected": "ana" }, bots: { ana: "idle", bia: "idle" }, hc: [], onHc: null, closed: [], notified: [], props: { botsRoot: "~/botz", overlay: "o", names: ["ana", "bia"] } });
+  Object.assign(world, { shared: { "bots.agents": { ana: "claude", bia: "claude" }, "bots.selected": "ana" }, bots: { ana: "idle", bia: "idle" }, hc: [], onHc: null, afterExec: null, closed: [], notified: [], props: { botsRoot: "~/botz", overlay: "o", names: ["ana", "bia"] } });
 });
 
 const reopenHerdr = () => {
@@ -125,8 +126,10 @@ function openInbox(asked = { text: "Which one?", options: [{ label: "A" }, { lab
   const bot = { name: "ana" };
   inbox.waiting = { items: () => [{ kind: "question", bot }] };
   inbox.questions = { freeOption: () => 0, asked: () => asked, answer: () => {} };
-  return { inbox, draw: () => inbox.answerField(bot) };
+  return { inbox, draw: () => inbox.answerPart(bot, true) };
 }
+
+const another = { text: "Another?", options: [{ label: "B" }] };
 
 test("a free answer of the Inbox is kept, offered again and emptied by sending", () => {
   const first = openInbox();
@@ -183,10 +186,61 @@ test("a kept answer is offered only for its question", () => {
   first.inbox.openField("ana", cx);
   first.inbox.fields.ana.type("half an answer", cx);
   reopenHerdr();
-  const other = openInbox({ text: "Another?", options: [{ label: "B" }] });
+  const other = openInbox(another);
+  assert.deepEqual(texts(other.draw()), ["You wrote this for another question:", "half an answer", "Use it here", "Discard"]);
+  press(other.draw(), "discard-ana", cx);
   assert.deepEqual(texts(other.draw()), ["Write an answer"]);
   press(other.draw(), "write-ana", cx);
   assert.equal(other.inbox.fields.ana.value(), "");
+});
+
+test("an answer for another question is used in the new one only when the user says so", () => {
+  saveDraft(answerDraft("ana"), { question: "an old one", text: "half an answer" });
+  const { inbox, draw } = openInbox(another);
+  press(draw(), "use-ana", cx);
+  assert.equal(inbox.fields.ana.value(), "half an answer");
+  reopenHerdr();
+  assert.deepEqual(texts(openInbox(another).draw()), ["Continue your answer"]);
+});
+
+test("an answer that fails because the question changed stays in view, with its reason", () => {
+  let asked = { text: "Which one?", options: [{ label: "A" }] };
+  const { inbox, draw } = openInbox(asked);
+  inbox.questions.asked = () => asked;
+  inbox.questions.answer = (_bot, _asked, _option, _text, _cx, onFailure) => {
+    asked = another;
+    onFailure();
+  };
+  inbox.openField("ana", cx);
+  inbox.fields.ana.type("my long answer", cx);
+  inbox.write("ana", "my long answer", cx);
+  assert.deepEqual(texts(draw()), ["You wrote this for another question:", "my long answer", "Use it here", "Discard"]);
+  reopenHerdr();
+  assert.ok(texts(openInbox(another).draw()).includes("my long answer"));
+});
+
+test("an answer for another question is shown when the new one takes no text, without offering to use it", () => {
+  saveDraft(answerDraft("ana"), { question: "an old one", text: "half an answer" });
+  const { inbox } = openInbox(another);
+  assert.deepEqual(texts(inbox.answerPart({ name: "ana" }, false)), ["You wrote this for another question:", "half an answer", "Discard"]);
+  saveDraft(answerDraft("ana"), null);
+  assert.deepEqual(texts(inbox.answerPart({ name: "ana" }, false)), []);
+});
+
+test("an answer that fails late keeps what was typed in the meantime", () => {
+  let fail;
+  let asked = { text: "Which one?", options: [{ label: "A" }] };
+  const { inbox, draw } = openInbox(asked);
+  inbox.questions.asked = () => asked;
+  inbox.questions.answer = (_bot, _asked, _option, _text, _cx, onFailure) => (fail = onFailure);
+  inbox.openField("ana", cx);
+  inbox.write("ana", "first", cx);
+  asked = another;
+  press(draw(), "write-ana", cx);
+  inbox.fields.ana.type("second", cx);
+  fail();
+  assert.equal(inbox.fields.ana.value(), "first\nsecond");
+  assert.equal(readDraft(answerDraft("ana")).text, "first\nsecond");
 });
 
 test("answering a question by an option forgets its kept answer", () => {
@@ -206,4 +260,63 @@ test("a value written while the profile is open counts as changed for a field th
   profile.save(cx);
   await rest();
   assert.equal(readProfile("ana").description, "written by the bot");
+});
+
+test("saving one field doesn't hide that the bot wrote another one that still shows the old text", async () => {
+  await saveProfile("ana", { description: "old" });
+  const profile = await openProfile();
+  await saveProfile("ana", { description: "written by the bot" });
+  profile.role.type("Writer", cx);
+  profile.save(cx);
+  await rest();
+  assert.equal(readProfile("ana").role, "Writer");
+  profile.description.type("old plus mine", cx);
+  assert.ok(texts(profile.unsavedNotice()).some((text) => text.includes("It now says: written by the bot")));
+  profile.save(cx);
+  await rest();
+  assert.equal(readProfile("ana").description, "written by the bot");
+});
+
+test("a field typed during a save keeps the text it started from", async () => {
+  await saveProfile("ana", { description: "old", role: "Reader" });
+  const profile = await openProfile();
+  profile.role.type("Writer", cx);
+  profile.save(cx);
+  profile.description.type("old plus mine", cx);
+  profile.role.type("Writer and more", cx);
+  await rest();
+  assert.deepEqual(readDraft("profile ana").from, { role: "Writer", description: "old" });
+  assert.deepEqual(profile.changedSince(), []);
+  await saveProfile("ana", { description: "written by the bot" });
+  assert.deepEqual(profile.changedSince(), ["description"]);
+});
+
+test("a field typed before the bot wrote it keeps its warning after another one is saved", async () => {
+  await saveProfile("ana", { description: "old", role: "Reader" });
+  const profile = await openProfile();
+  profile.role.type("Writer", cx);
+  profile.save(cx);
+  profile.description.type("old plus mine", cx);
+  await saveProfile("ana", { description: "written by the bot" });
+  await rest();
+  assert.deepEqual(profile.changedSince(), ["description"]);
+});
+
+test("a field typed during a save keeps the text it started from, also when another bot is open at its end", async () => {
+  await saveProfile("ana", { description: "old", role: "Reader" });
+  const profile = await openProfile();
+  world.afterExec = async (sql) => {
+    if (!sql.includes("insert or replace into bot_profiles")) return;
+    world.afterExec = null;
+    await query`update bot_profiles set description = 'written by the bot' where bot = 'ana'`;
+  };
+  profile.role.type("Writer", cx);
+  profile.save(cx);
+  profile.description.type("old plus mine", cx);
+  profile.open("bia", cx);
+  await rest();
+  assert.equal(readProfile("ana").description, "written by the bot");
+  assert.equal(readDraft("profile ana").from.description, "old");
+  profile.open("ana", cx);
+  assert.deepEqual(profile.changedSince(), ["description"]);
 });

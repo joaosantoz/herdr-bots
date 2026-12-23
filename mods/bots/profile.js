@@ -28,6 +28,8 @@ function unsavedFields(name, draft) {
   return Object.fromEntries(Object.entries(draft).filter(([field, value]) => (value ?? "").trim() !== (profile[field] ?? "").trim()));
 }
 
+const only = (profile, fields) => Object.fromEntries(fields.map((field) => [field, profile[field] ?? ""]));
+
 function inputBox(element) {
   const colors = theme();
   return div().px(12).py(8).rounded(9).bg(colors.raised).text_size(14).text_color(colors.foreground).child(element.w_full());
@@ -170,16 +172,21 @@ export class ProfileView {
     cx.spawn(async (cx) => {
       try {
         await saveProfile(name, Object.fromEntries(Object.entries(draft).map(([field, value]) => [field, value?.trim() ?? null])));
-        if (this.name === name) Object.assign(this.shown, readProfile(name));
-        const left = unsavedFields(name, readDraft(profileDraft(name))?.changes ?? {});
-        saveDraft(profileDraft(name), null);
-        saveDraft(profileDraft(name), this.kept(name, left));
+        this.settleSaved(name, Object.keys(draft));
       } catch (error) {
         if (this.name === name) this.error = `Couldn't save the profile: ${error.message}`;
       }
       this.saving = false;
       cx.notify();
     });
+  }
+
+  settleSaved(name, fields) {
+    const saved = only(readProfile(name), fields);
+    if (this.name === name) this.shown = { ...this.shown, ...saved };
+    const { changes = {}, from = {} } = readDraft(profileDraft(name)) ?? {};
+    keepDraft(profileDraft(name), { changes, from: { ...from, ...saved } });
+    saveDraft(profileDraft(name), this.kept(name, unsavedFields(name, changes)));
   }
 
   changePermission(name, change, cx) {
