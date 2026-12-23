@@ -6,6 +6,7 @@ const { world } = await import("herdr");
 const { press, texts } = await import("gpui-kit");
 const { default: Bots } = await import("../mods/bots/main.js");
 const { Preferences } = await import("../mods/bots/preferences.js");
+const { inboxButton } = await import("../mods/bots/views.js");
 
 let timers;
 let mod;
@@ -23,7 +24,7 @@ async function open() {
   await tick();
 }
 
-const inboxCount = () => texts(mod.render({ ...cx, spawn() {} })).filter((text) => /^\d+$/.test(text));
+const inboxCount = () => texts(inboxButton());
 
 beforeEach(async () => {
   await prepare();
@@ -54,6 +55,20 @@ test("the Dock is told only when the number changes, and again when the mod star
   assert.deepEqual(world.badges, ["1"]);
   await open();
   assert.deepEqual(world.badges, ["1", "1"]);
+});
+
+test("the number of the Inbox is saved only when it changes, and goes on with the alerts off", async () => {
+  world.bots.writer = "blocked";
+  world.shared["bots.alerts"] = false;
+  const saved = [];
+  world.shared = new Proxy(world.shared, { set: (target, key, value) => { if (key === "bots.inboxCount") saved.push(value); target[key] = value; return true; } });
+  await open();
+  await tick();
+  assert.deepEqual([saved, inboxCount(), world.badges], [[1], ["1"], [null]]);
+  world.bots.writer = "idle";
+  await tick();
+  await tick();
+  assert.deepEqual([saved, inboxCount()], [[1, 0], []]);
 });
 
 test("turning the alerts off takes the number away, and turning them on brings it back", async () => {
