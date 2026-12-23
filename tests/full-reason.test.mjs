@@ -142,7 +142,9 @@ test("an open card of a deleted bot says it once, at the top, and still asks for
   await failRun(await begin(), "It stopped");
   delete world.shared["bots.agents"].writer;
   const about = (drawn) => texts(drawn).filter((text) => /no longer exists|Choose another/.test(text));
-  assert.deepEqual(about(await openCard(1)), ["writer no longer exists", "Choose another bot."]);
+  const drawn = await openCard(1);
+  assert.deepEqual(about(drawn), ["writer no longer exists"]);
+  assert.ok(find(drawn, "choose-bot"));
   await query`update tasks set state = 'done' where id = 1`;
   const dialog = new TaskDialog();
   world.props = { botsRoot: "~/botz", overlay: "o", task: 1, edit: true };
@@ -156,4 +158,122 @@ test("a card without a problem, and a new one, show no reason", async () => {
   world.bots.writer = "working";
   assert.deepEqual(reasonIn(await openCard(1)), []);
   assert.deepEqual(reasonIn(await openCard(null)), []);
+});
+
+test("a failed card opens to be read, with its state, details, a working Try again, and Edit", async () => {
+  await failRun(await begin(), "It stopped");
+  world.props = { botsRoot: "~/botz", overlay: "o", task: 1 };
+  const dialog = new TaskDialog();
+  dialog.init(cx);
+  await settle();
+  const drawn = dialog.render(cx);
+  assert.equal(find(drawn, "save-task"), null);
+  assert.match(texts(find(drawn, "task-state")).join(""), /writer/);
+  assert.ok(find(drawn, "edit-task"));
+  press(drawn, "start", cx);
+  await settle();
+  assert.equal((await query`select state from task_runs order by id desc limit 1`)[0].state, "waiting");
+});
+
+test("a card in progress opens with Stop", async () => {
+  await begin();
+  world.bots.writer = "working";
+  assert.ok(find(await openCard(1), "stop"));
+});
+
+test("a button of the card window that leaves for a terminal closes the window", async () => {
+  await begin();
+  world.props = { botsRoot: "~/botz", overlay: "o", task: 1 };
+  const dialog = new TaskDialog();
+  dialog.init(cx);
+  await settle();
+  let pressed = false;
+  await dialog.windowAction({ id: "open-terminal", press: () => (pressed = true) }).press(cx);
+  assert.deepEqual([pressed, world.closed], [true, ["o"]]);
+});
+
+async function reading() {
+  world.props = { botsRoot: "~/botz", overlay: "o", task: 1 };
+  const dialog = new TaskDialog();
+  dialog.init(cx);
+  await settle();
+  return dialog;
+}
+
+test("a comment that wasn't sent stays in sight after the card moves", async () => {
+  await leaveUnfinished(await begin(), "Half of the work", "PROBLEM");
+  await query`update tasks set state = 'done' where id = 1`;
+  const dialog = await reading();
+  dialog.comment.set_value("change the end");
+  dialog.edited(cx);
+  await query`update tasks set state = 'todo' where id = 1`;
+  await query`delete from task_runs`;
+  const next = await reading();
+  assert.equal(next.editing, false);
+  assert.equal(next.comment.value(), "change the end");
+  assert.ok(find(next.render(cx), "send"));
+});
+
+const { saveDraft } = await import(base + "drafts.js");
+
+test("an edit that wasn't saved is told in the reading of a card that started meanwhile", async () => {
+  saveDraft("card 1", null);
+  await card();
+  const dialog = await reading();
+  press(dialog.render(cx), "edit-task", cx);
+  dialog.details.set_value("mine");
+  dialog.edited(cx);
+  await startTask(1, "todo");
+  const [run] = await query`select id, bot from task_runs`;
+  await claimRun(run);
+  await markSent(run.id);
+  const next = await reading();
+  assert.equal(next.editing, false);
+  assert.ok(texts(next.render(cx)).includes("The text you didn't save is back. Press Edit to see it."));
+});
+
+test("Edit fills the form with what is saved now, and keeps what was typed", async () => {
+  saveDraft("card 1", null);
+  await card();
+  const dialog = await reading();
+  dialog.title.set_value("mine");
+  await query`update tasks set title = 'theirs', details = 'new details' where id = 1`;
+  await dialog.read();
+  press(dialog.render(cx), "edit-task", cx);
+  assert.deepEqual([dialog.title.value(), dialog.details.value()], ["mine", "new details"]);
+  assert.deepEqual(Object.keys(dialog.changed(dialog.values())), ["title"]);
+});
+
+async function epic() {
+  await card();
+  await query`insert into epics (task) values (1)`;
+}
+
+test("an epic keeps a comment that wasn't sent in sight after it moves", async () => {
+  saveDraft("card 1", null);
+  await epic();
+  await query`update tasks set state = 'done' where id = 1`;
+  const dialog = await reading();
+  dialog.comment.set_value("change the end");
+  dialog.edited(cx);
+  await query`update tasks set state = 'todo' where id = 1`;
+  const next = await reading();
+  assert.equal(next.comment.value(), "change the end");
+  assert.ok(find(next.render(cx), "send"));
+});
+
+test("an epic tells that an edit that wasn't saved is back when the bot has it", async () => {
+  saveDraft("card 1", null);
+  await epic();
+  const dialog = await reading();
+  press(dialog.render(cx), "edit-task", cx);
+  dialog.details.set_value("mine");
+  dialog.edited(cx);
+  await startTask(1, "todo");
+  const [run] = await query`select id, bot from task_runs`;
+  await claimRun(run);
+  await markSent(run.id);
+  const next = await reading();
+  assert.equal(next.editing, false);
+  assert.ok(texts(next.render(cx)).includes("The text you didn't save is back. Press Edit to see it."));
 });
