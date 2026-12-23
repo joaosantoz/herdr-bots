@@ -23,7 +23,7 @@ A layout and mod for the Herdr app that show terminal agents as a list of bots, 
 - Phone: a page on your home Wi-Fi to see the bots and talk to them from the phone
 - Templates: make a new bot from one that already works
 - Usage: what each bot used today, in the last 7 days and in total, by agent and model
-- Unread marks, and pins to keep a conversation at the top. The pin is on the row of the list and in the header of the conversation
+- Unread marks, and pins to keep a conversation at the top. The pin is on the row of the list
 - Copy a message, reply to it, or ask the bot to remember it
 - Terminal hidden until you click the monitor icon
 
@@ -461,7 +461,7 @@ An epic is a goal with one lead bot. The lead plans it as up to 6 tasks, you app
 
 ## Inbox
 
-Click the inbox icon at the foot of the list. The Inbox opens in a panel on the right, beside the chat or any other view. The number on the icon says how many things wait for you, and the oldest comes first.
+Click the inbox icon at the top right of any view. The Inbox opens in a panel on the right, beside the chat or any other view. The number on the icon says how many things wait for you, and the oldest comes first.
 
 - Click the icon again, or the **x** of the panel, to close it. It stays as you left it when you open Herdr again.
 - When there is little room, the Inbox covers the chat instead of squeezing it. Then it closes when you choose a bot, a room or another view. An answer that you are typing stays there.

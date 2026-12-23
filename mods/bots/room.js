@@ -8,13 +8,13 @@ import { FoundMessage, chooseFound } from "./found.js";
 import { MentionMenu } from "./mention-menu.js";
 import { isPaused } from "./pause.js";
 import { bubble, centered, heightOfDay, heightOfTime, markdown, messageField, notice, quietButton, roundButton, solidButton, submittedText, timed, timeOf } from "./pieces.js";
-import { headerPin } from "./pins.js";
 import { heightOfQuote, quoteInField, quoteInMessage, replyAction } from "./quote-view.js";
 import { giveQuoteBack, quoteOf, readQuote, saveQuote } from "./quotes.js";
 import { RowWindow, heightOfText } from "./row-window.js";
 import { changeDelivery, postMessage, readDeliveries, readMessages, readMessagesNear, recipientsOf, roomChange, roomMembers, roomsVersion, stopRoom } from "./rooms.js";
 import { settingsButton } from "./settings.js";
 import { isFree, openTerminalOf, readBot, selectBot, selectedRoom, startBot } from "./team.js";
+import { inboxButton } from "./views.js";
 import { roomWaitOf, terminalNotice, waitsForText, wayToContinue } from "./waits.js";
 
 const rowGap = 18;
@@ -303,7 +303,7 @@ export class RoomChat {
         .items_center()
         .child(div().min_w(0).truncate().text_size(15).font_semibold().text_color(colors.foreground).child(name))
         .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(colors.muted).child(members.join(", ")))
-        .child(h_flex().flex_none().gap(4).child(headerPin({ name, room: true })).child(settingsButton(name))))
+        .child(h_flex().flex_none().gap(4).child(inboxButton()).child(settingsButton(name))))
       .child(this.loaded && !this.messages.length ? this.empty(members) : this.timeline(active))
       .child(centered(v_flex()
         .gap(8)

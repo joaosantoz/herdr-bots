@@ -15,7 +15,6 @@ import { MemoryView } from "./memory.js";
 import { messageCard } from "./message-card.js";
 import { endDoubts, forgetArrived, forgetOldBot, forgetOldSent, freeAbandoned, identify, namesInDoubt, namesWithSent, outgoingQueues, overdueDoubts, saveOutgoing } from "./outgoing.js";
 import { bubble, centered, heightOfDay, heightOfTime, messageField, notice, quietButton, roundButton, solidButton, submittedText, timed, timedReply } from "./pieces.js";
-import { headerPin } from "./pins.js";
 import { ProfileView, describeButton } from "./profile.js";
 import { readDescribed, readProfile } from "./profiles.js";
 import { askInChat } from "./returning-view.js";
@@ -28,6 +27,7 @@ import { placeOf, readNear } from "./saved.js";
 import { botsRoot, interruptBot, isFree, memoryPath, readBot, selectedBot, startBot, statusLabels, writesSilently } from "./team.js";
 import { readTranscript, transcriptsChanged } from "./transcript.js";
 import { isHeldByText, terminalWait } from "./unsent-text.js";
+import { inboxButton } from "./views.js";
 import { terminalNotice, wayToContinue } from "./waits.js";
 
 const transcriptLines = 400;
@@ -642,7 +642,7 @@ export class BotsChat {
         .child(this.profileButton(bot))
         .child(agentButton(bot)))
       .child(h_flex().flex_none().gap(4)
-        .child(headerPin(bot))
+        .child(inboxButton())
         .child(this.headerButton("toggle-memory", this.showMemory ? "Back to the conversation" : "Memory", "file-text", this.showMemory ? colors.foreground : colors.muted, (cx) => {
           this.showMemory = !this.showMemory;
           this.showProfile = false;
@@ -710,7 +710,7 @@ export class BotsChat {
     const root = v_flex().size_full().bg(theme().background);
     if (name && this.filled === name) keepDraft(chatDraft(name), this.message.value() || null);
     if (name && this.name !== name) this.open(name, cx);
-    if (!name) return root;
+    if (!name) return root.child(h_flex().h(52).px(18).flex_none().items_center().justify_end().child(inboxButton()));
     this.followFound(name, cx);
     this.deliverWaiting(cx);
     this.memory.followRequests();

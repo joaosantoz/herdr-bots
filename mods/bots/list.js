@@ -30,7 +30,7 @@ import { SearchResults } from "./search-results.js";
 import { botsRoot, followStarts, loadAgents, readBot, selectBot, selectRoom, selectedBot, selectedRoom, shortTime, statusLabels, writesSilently } from "./team.js";
 import { readTranscript, transcriptsChanged } from "./transcript.js";
 import { UsageReader } from "./usage.js";
-import { viewButtons } from "./views.js";
+import { shareInboxCount, viewButtons } from "./views.js";
 import { Waiting } from "./waiting.js";
 
 const loadedAt = new Date().toISOString();
@@ -98,7 +98,7 @@ export class BotsList {
     this.version = roomsVersion();
     this.waiting = new Waiting();
     this.alerts = new Alerts(this.waiting);
-    this.dock = new DockCount(this.waiting);
+    this.dock = new DockCount();
     this.width = widthForLayoutName;
     this.courier = new RoomCourier();
     this.courier.init(cx);
@@ -130,7 +130,9 @@ export class BotsList {
       this.followCutCreations(cx);
       this.changes.follow(cx);
       this.alerts.follow(cx);
-      this.dock.follow();
+      const waiting = this.waiting.items().length;
+      shareInboxCount(waiting);
+      this.dock.follow(waiting);
       const pending = this.silentWrites;
       this.silentWrites = this.names.some((name) => writesSilently(readBot(name)));
       if (pending || this.silentWrites) cx.spawn((cx) => this.loadMessages(cx));
@@ -478,7 +480,7 @@ export class BotsList {
         .flex_none()
         .items_center()
         .justify_between()
-        .children(viewButtons({ inbox: this.waiting.items().length }))
+        .children(viewButtons())
         .child(footerButton("switch-layout")
           .tooltip("Back to the main layout")
           .on_click(() => run("layout.switch", { name: mainLayout() }))

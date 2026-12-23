@@ -2,14 +2,12 @@ import { setBadge } from "herdr";
 import { alertsAreOn } from "./alerts.js";
 
 export class DockCount {
-  constructor(waiting) {
-    this.waiting = waiting;
+  constructor() {
     this.shown = undefined;
   }
 
-  follow() {
-    const count = alertsAreOn() ? this.waiting.items().length : 0;
-    this.show(count ? String(count) : null);
+  follow(count) {
+    this.show(count && alertsAreOn() ? String(count) : null);
   }
 
   show(text) {
