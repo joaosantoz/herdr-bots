@@ -45,6 +45,7 @@ export class BotsChat {
     this.loaded = false;
     this.checked = new Set();
     this.lastCheckOfSent = Date.now();
+    this.filled = null;
     this.status = null;
     this.error = null;
     this.expanded = new Set();
@@ -143,9 +144,14 @@ export class BotsChat {
     this.found.leave();
     this.message.focus();
     const draft = readDraft(chatDraft(name)) ?? "";
+    const opening = {};
+    this.opening = opening;
+    this.filled = null;
     cx.spawn(async (cx) => {
+      if (this.opening !== opening) return;
       this.message.set_value(draft);
-      while (this.name === name) {
+      this.filled = name;
+      while (this.opening === opening) {
         const changed = transcriptsChanged(foldersToFollow(name));
         await this.reload(name, cx);
         await changed;
@@ -601,7 +607,7 @@ export class BotsChat {
   render(cx) {
     const name = selectedBot();
     const root = v_flex().size_full().bg(theme().background);
-    if (this.name && this.name === name) keepDraft(chatDraft(name), this.message.value() || null);
+    if (name && this.filled === name) keepDraft(chatDraft(name), this.message.value() || null);
     if (name && this.name !== name) this.open(name, cx);
     if (!name) return root;
     this.followFound(name, cx);
