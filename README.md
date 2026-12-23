@@ -284,7 +284,7 @@ Click the board icon at the foot of the list, then **+** to write a **Task** or 
 - **Done when** is an optional text that says how to check that the task is finished. The bot receives it.
 - The board, the chats, the rooms and the Inbox draw only what is near the part that you see. If the Mac is too busy to finish a drawing, the app tries again by itself.
 - On the board, a card shows its title, in at most two lines, its bot, and what it waits for or needs from you. Open it to see the details, **Done when** and the skill. A card with an answer opens on the answer, and **Edit** shows the others.
-- Open a card with an answer to read it, reply or send it back with a comment.
+- Press a card to read it: its state, the reason when something went wrong, its details and result, its history and the same buttons as on the board. **Edit** changes it. A card with an answer also takes a reply or a comment that sends it back.
 - **Try again** and **Send back** give the bot its last answer, your comments and what went wrong, so it can continue. After 3 attempts in a row without done, the card says so. A new attempt starts only when you or a bot asks for it.
 - **Each card starts in a new conversation,** so the bot doesn't read again what came before. It knows its `AGENTS.md`, its `MEMORY.md` and what the card says. It forgets what was only in the old conversation.
   - **Send back**, **Try again** and a fix after a failed **Check** stay in the conversation of the card. If the bot already moved to another one, they start a new one, with the earlier result and the comments.

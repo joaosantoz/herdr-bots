@@ -142,7 +142,9 @@ test("an open card of a deleted bot says it once, at the top, and still asks for
   await failRun(await begin(), "It stopped");
   delete world.shared["bots.agents"].writer;
   const about = (drawn) => texts(drawn).filter((text) => /no longer exists|Choose another/.test(text));
-  assert.deepEqual(about(await openCard(1)), ["writer no longer exists", "Choose another bot."]);
+  const drawn = await openCard(1);
+  assert.deepEqual(about(drawn), ["writer no longer exists"]);
+  assert.ok(find(drawn, "choose-bot"));
   await query`update tasks set state = 'done' where id = 1`;
   const dialog = new TaskDialog();
   world.props = { botsRoot: "~/botz", overlay: "o", task: 1, edit: true };
@@ -156,4 +158,25 @@ test("a card without a problem, and a new one, show no reason", async () => {
   world.bots.writer = "working";
   assert.deepEqual(reasonIn(await openCard(1)), []);
   assert.deepEqual(reasonIn(await openCard(null)), []);
+});
+
+test("a failed card opens to be read, with its state, details, a working Try again, and Edit", async () => {
+  await failRun(await begin(), "It stopped");
+  world.props = { botsRoot: "~/botz", overlay: "o", task: 1 };
+  const dialog = new TaskDialog();
+  dialog.init(cx);
+  await settle();
+  const drawn = dialog.render(cx);
+  assert.equal(find(drawn, "save-task"), null);
+  assert.match(texts(find(drawn, "task-state")).join(""), /writer/);
+  assert.ok(find(drawn, "edit-task"));
+  press(drawn, "start", cx);
+  await settle();
+  assert.equal((await query`select state from task_runs order by id desc limit 1`)[0].state, "waiting");
+});
+
+test("a card in progress opens with Stop", async () => {
+  await begin();
+  world.bots.writer = "working";
+  assert.ok(find(await openCard(1), "stop"));
 });

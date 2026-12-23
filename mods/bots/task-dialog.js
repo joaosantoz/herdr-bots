@@ -1,7 +1,7 @@
 import { div } from "gpui-kit";
 import { Input, InputState, Textarea, TextareaState, h_flex, v_flex } from "gpui-base";
 import { checking, closeOverlay, props, shared, theme } from "herdr";
-import { actionButton, actionsFor, isGone, noteFor, shortened } from "./board.js";
+import { actionButton, actionsFor, isGone, noteFor, shortened, stateLabel } from "./board.js";
 import { revealTaskOf } from "./board-filter.js";
 import { directReports } from "./delegations.js";
 import { keepDraft, readDraft, replaceDraft, saveDraft } from "./drafts.js";
@@ -10,7 +10,7 @@ import { choiceButton, markdown, messageField, restoreText, roundButton, solidBu
 import { skillChoices } from "./skill-choices.js";
 import { readSkills, skillProblem } from "./skills.js";
 import { checkedFolder } from "./task-check.js";
-import { subagentsSection } from "./subagents-view.js";
+import { runningNote, subagentsSection } from "./subagents-view.js";
 import { readSubagents, subagentsOf } from "./subagents.js";
 import { readHistory } from "./task-history.js";
 import { historySection } from "./task-history-view.js";
@@ -134,7 +134,7 @@ export class TaskDialog {
   }
 
   opensForm() {
-    return this.id === null || props()?.edit === true || (!this.isEpic && (!this.hasAnswer() || props()?.showRequest === true));
+    return this.id === null || props()?.edit === true;
   }
 
   fill(values, write = (state, text) => state.set_value(text)) {
@@ -438,20 +438,58 @@ export class TaskDialog {
     return div().flex_none().child(messageField(this.comment, !this.saving, roundButton("send", "Send back", Boolean(comment) && !this.saving, (cx) => this.sendBack(comment, cx))));
   }
 
+  textSection(id, label, text) {
+    return v_flex()
+      .flex_none()
+      .gap(6)
+      .child(div().text_size(12).text_color(theme().muted).child(label))
+      .child(markdown(id, text));
+  }
+
+  texts() {
+    const { unfinished_answer, reply, details, done_when } = this.task;
+    const answer = unfinished_answer || reply;
+    const result = answer ? [this.textSection(`task-result-${this.id}`, "Result", answer)] : [];
+    const request = [
+      ...(details ? [this.textSection(`task-request-${this.id}`, "Details", details)] : []),
+      ...(done_when ? [this.textSection(`task-condition-${this.id}`, "Done when", done_when)] : []),
+    ];
+    return props()?.showRequest === true ? [...request, ...result] : [...result, ...request];
+  }
+
+  state() {
+    const card = this.card();
+    if (!card) return [];
+    const bot = readBot(card.bot);
+    const column = columnOf(card, bot);
+    const note = column !== "attention" && noteFor(card, bot);
+    const running = card.state === "doing" && runningNote(card, bot);
+    const line = [stateLabel(card, bot), card.bot, note, running].filter(Boolean).join(" · ");
+    return [div().id("task-state").flex_none().text_size(12).text_color(theme().muted).child(line)];
+  }
+
+  cardButtons() {
+    const card = this.card();
+    if (!card) return [];
+    const actions = actionsFor(card, readBot(card.bot)).filter((action) => action.id !== "send-back");
+    return actions.length ? [h_flex().flex_none().flex_wrap().gap(6).children(actions.map((action) => actionButton(this.windowAction(action))))] : [];
+  }
+
   result() {
     const colors = theme();
-    const { unfinished_answer, reply, details } = this.task;
     return v_flex()
       .flex_1()
       .min_h(0)
       .gap(14)
-      .child(div().id("task-result").flex_1().min_h(0).overflow_y_scroll().child(v_flex().gap(16).child(markdown(`task-result-${this.id}`, unfinished_answer || reply || details)).children(this.historySections())))
+      .children(this.state())
+      .child(div().id("task-result").flex_1().min_h(0).overflow_y_scroll().child(v_flex().gap(16).children(this.texts()).children(this.historySections())))
       .when(this.hasSubagents(), (element) => element.child(subagentsSection(this.subagents)))
       .when(Boolean(this.error), (element) => element.child(div().flex_none().text_size(12).text_color(colors.blocked).child(this.error ?? "")))
-      .child(this.answerField());
+      .children(this.cardButtons())
+      .when(this.hasAnswer(), (element) => element.child(this.answerField()));
   }
 
-  epicAction(action) {
+  windowAction(action) {
     const { overlay } = props();
     if (["choose-bot", "choose-skill"].includes(action.id)) return { ...action, press: (cx) => this.edit(cx) };
     if (!["review-plan", "open"].includes(action.id)) return action;
@@ -475,7 +513,7 @@ export class TaskDialog {
         epic: card,
         texts: this.task,
         tasks: this.tasks.filter((task) => task.epic === this.id).sort((first, second) => first.id - second.id),
-        buttons: actions.map((action) => actionButton(this.epicAction(action))),
+        buttons: actions.map((action) => actionButton(this.windowAction(action))),
         subagents: [...(this.hasSubagents() ? [subagentsSection(this.subagents)] : []), ...this.historySections()],
       }))
       .when(Boolean(this.error), (element) => element.child(div().flex_none().text_size(12).text_color(theme().blocked).child(this.error ?? "")))
