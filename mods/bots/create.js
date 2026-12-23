@@ -2,6 +2,7 @@ import { div } from "gpui-kit";
 import { Input, InputState, Textarea, TextareaState, h_flex, v_flex } from "gpui-base";
 import { exists } from "fs/promises";
 import { closeOverlay, exec, knownAgents, openOverlay, props, theme, writeTextFile } from "herdr";
+import { keepDraft, readDraft, replaceDraft } from "./drafts.js";
 import { saveBirth } from "./birth.js";
 import { saveChoice } from "./choices.js";
 import { query } from "./database.js";
@@ -11,7 +12,7 @@ import { acceptFolders, whileCreating } from "./known-folders.js";
 import { forgetChanges } from "./model-changes.js";
 import { forgetPermissions } from "./permissions.js";
 import { forgetConversations } from "./task-conversations.js";
-import { choiceButton } from "./pieces.js";
+import { choiceButton, restoreText } from "./pieces.js";
 import { saveProfile } from "./profiles.js";
 import { createRoom } from "./rooms.js";
 import { openTemplate } from "./template-dialog.js";
@@ -144,12 +145,16 @@ class CreateBot {
     this.name = InputState.new({ placeholder: "Name" });
     this.name.on("change", (_event, cx) => {
       this.error = null;
+      keepDraft("new-bot name", this.name.value() || null);
       cx.notify();
     });
     this.name.on("submit", (_event, cx) => this.create(cx));
     this.name.focus();
     this.job = TextareaState.new({ placeholder: "What does it do? (optional)", rows: 2 });
     this.job.set_auto_grow(2, 4);
+    this.job.on("change", () => keepDraft("new-bot job", this.job.value() || null));
+    restoreText(this.name, readDraft("new-bot name") ?? "");
+    restoreText(this.job, readDraft("new-bot job") ?? "");
     cx.spawn(async (cx) => {
       try {
         this.agents = await installedAgents();
@@ -192,13 +197,17 @@ class CreateBot {
     if (!name || !this.agent || this.creating) return;
     this.creating = true;
     const overlay = props().overlay;
-    const job = this.job.value().trim();
+    const typed = { name: this.name.value(), job: this.job.value() };
+    const job = typed.job.trim();
     const profile = job ? { description: job } : undefined;
     cx.spawn(async (cx) => {
       this.error = await createBot(name, { agent: this.agent, instructions: instructionsFor(name, job), profile });
       this.creating = false;
       cx.notify();
-      if (!this.error) closeOverlay(overlay);
+      if (this.error) return;
+      replaceDraft("new-bot name", typed.name, null);
+      replaceDraft("new-bot job", typed.job || null, null);
+      closeOverlay(overlay);
     });
   }
 
@@ -223,9 +232,11 @@ class CreateRoom {
     this.name = InputState.new({ placeholder: "Room name", value: props().room ?? "" });
     this.name.on("change", (_event, cx) => {
       this.error = null;
+      if (!props().room) keepDraft("new-room name", this.name.value() || null);
       cx.notify();
     });
     this.name.on("submit", (_event, cx) => this.create(cx));
+    if (!props().room) restoreText(this.name, readDraft("new-room name") ?? "");
   }
 
   ready() {
@@ -234,13 +245,15 @@ class CreateRoom {
 
   create(cx) {
     if (!this.ready()) return;
-    const name = folderName(this.name.value());
+    const typed = this.name.value();
+    const name = folderName(typed);
     const overlay = props().overlay;
     this.creating = true;
     cx.spawn(async (cx) => {
       try {
         await createRoom(name, this.members);
         selectRoom(name);
+        if (!props().room) replaceDraft("new-room name", typed, null);
         closeOverlay(overlay);
       } catch (error) {
         this.error = error.message;

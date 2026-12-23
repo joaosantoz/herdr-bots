@@ -3,7 +3,8 @@ import { Input, InputState, v_flex } from "gpui-base";
 import { exists, readdir } from "fs/promises";
 import { readTextFile, theme, watchFolder } from "herdr";
 import { shownState } from "./direct-messages.js";
-import { centered, markdown, messageField, roundButton } from "./pieces.js";
+import { keepDraft, noteDraft, readDraft, saveDraft } from "./drafts.js";
+import { centered, markdown, messageField, restoreText, roundButton } from "./pieces.js";
 import { noteRequest, requestStatus } from "./requests.js";
 import { TeamNotes } from "./team-notes-view.js";
 import { botsRoot, memoryPath, readBot, selectedBot } from "./team.js";
@@ -27,7 +28,6 @@ async function readDocuments(bot) {
 export class MemoryView {
   init(ask) {
     this.ask = ask;
-    this.drafts = {};
     this.filled = null;
     this.requests = {};
     this.note = InputState.new({ placeholder: "Add something to remember…" });
@@ -38,7 +38,6 @@ export class MemoryView {
   }
 
   forget(name) {
-    delete this.drafts[name];
     delete this.requests[name];
     if (this.name === name) this.name = null;
     if (this.filled === name) this.filled = null;
@@ -49,6 +48,7 @@ export class MemoryView {
     const message = text && this.ask(this.name, noteRequest(memoryPath(readBot(this.name)), text), cx);
     if (!message) return;
     this.note.set_value("");
+    saveDraft(noteDraft(this.name), null);
     this.requests[this.name] = { message, started: false };
     cx.notify();
   }
@@ -68,8 +68,11 @@ export class MemoryView {
     this.documents = [];
     this.error = null;
     cx.spawn(async (cx) => {
-      this.note.set_value(this.drafts[bot.name] ?? "");
+      this.note.set_value(readDraft(noteDraft(bot.name)) ?? "");
       this.filled = bot.name;
+      await null;
+      if (this.name !== bot.name) return;
+      restoreText(this.note, this.note.value());
       while (this.name === bot.name && selectedBot() === bot.name) {
         const changed = watchFolder(botsRoot());
         await this.load(bot, cx);
@@ -112,7 +115,7 @@ export class MemoryView {
   }
 
   render(bot, enabled, outgoing, cx) {
-    if (this.filled === bot.name) this.drafts[bot.name] = this.note.value();
+    if (this.filled === bot.name) keepDraft(noteDraft(bot.name), this.note.value() || null);
     if (this.name !== bot.name) this.open(bot, cx);
     return v_flex()
       .flex_1()
