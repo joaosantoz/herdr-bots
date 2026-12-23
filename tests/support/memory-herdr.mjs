@@ -29,6 +29,7 @@ export const exec = async (c, a) => {
 };
 export const readTextFile = async () => "",
   notify = () => {},
+  setBadge = () => {},
   run = () => {},
   knownAgents = async () => [],
   window = () => ({}),
