@@ -515,8 +515,9 @@ for (const code of [0xad, 0x61c, 0x200c, 0x2063]) {
     const screen = (text) => request([` 1 ${text}`], { title: "Create file\n b.txt", question: "Do you want to create b.txt?" });
     write(asks("Write", { file_path: `${folder()}/b.txt`, content: "word" }));
     assert.equal(await proof(screen("word")), "whole");
-    write(answers(), asks("Write", { file_path: `${folder()}/b.txt`, content: `wo${String.fromCodePoint(code)}rd` }, "two"));
-    assert.equal(await proof(screen("word")), "partial");
+    const hidden = `wo${String.fromCodePoint(code)}rd`;
+    write(answers(), asks("Write", { file_path: `${folder()}/b.txt`, content: hidden }, "two"));
+    assert.deepEqual([await proof(screen("word")), await proof(screen(hidden))], ["partial", "partial"]);
   });
 }
 
