@@ -1,5 +1,5 @@
 import { notify, shared, window } from "herdr";
-import { answerQuestion, hasSameWords, isSame, readQuestion, waitForQuestion } from "./question.js";
+import { answerQuestion, isOwnMark, isSame, readQuestion, waitForQuestion } from "./question.js";
 import { readBot, selectedBot, selectedRoom } from "./team.js";
 import { isInboxOpen, isShown } from "./views.js";
 
@@ -7,7 +7,7 @@ const timeToRead = 1000;
 const timeToRedraw = timeToRead + 50;
 
 const answering = new Set();
-const leftAt = new Map();
+const left = new Map();
 
 const keyOf = (bot) => `${bot.address} ${bot.since} ${bot.action}`;
 
@@ -36,20 +36,22 @@ export class Questions {
   }
 
   leave(bot) {
-    if (this.entries.get(bot.name)?.question) leftAt.set(bot.address, Date.now());
+    const question = this.entries.get(bot.name)?.question;
+    if (question) left.set(bot.address, { time: Date.now(), question: isAnswering(bot) ? null : question });
     this.entries.delete(bot.name);
   }
 
   replace(bot, entry, question, notice) {
-    if (entry.question) leftAt.set(bot.address, Date.now());
+    if (entry.question) left.set(bot.address, { time: Date.now(), question: null });
     Object.assign(entry, { question, notice, tried: null, mustRead: true, readFrom: null });
   }
 
-  finish(bot, entry, { outcome, question }, tried) {
-    const isOwnMark = outcome === "answered" && !isSame(entry.question, question) && hasSameWords(entry.question, question);
-    if (isOwnMark) return Object.assign(entry, { question, tried: null });
-    if (outcome === "ignored") return Object.assign(entry, { notice: outcome, tried });
-    return this.replace(bot, entry, question, outcome === "changed" ? outcome : null);
+  finish(bot, entry, { outcome, question }, index, text) {
+    const current = this.entries.get(bot.name);
+    if (outcome === "changed" && current) current.notice = outcome;
+    if (outcome === "answered" && isOwnMark(entry.question, question, index)) return Object.assign(entry, { question, tried: null });
+    if (outcome === "ignored" && isSame(entry.question, question)) return Object.assign(entry, { notice: outcome, tried: text ? null : index });
+    return this.replace(bot, entry, question, outcome === "answered" ? null : outcome);
   }
 
   shown(entry, cx) {
@@ -77,11 +79,14 @@ export class Questions {
       return this.shown(known, cx);
     }
     this.leave(bot);
-    const entry = { key, question: null, notice: null, tried: null, mustRead: isRecent(leftAt.get(bot.address) ?? 0), readFrom: null, read: false, onRead };
+    const before = left.get(bot.address);
+    const wasShown = Boolean(before) && isRecent(before.time);
+    const entry = { key, question: null, notice: null, tried: null, mustRead: wasShown, readFrom: null, read: false, readAt: 0, onRead };
     this.entries.set(bot.name, entry);
     cx.spawn(async (cx) => {
       try {
         entry.question = await waitForQuestion(bot);
+        if (wasShown && before.question && !isSame(before.question, entry.question)) entry.notice = "changed";
       } finally {
         entry.read = true;
       }
@@ -93,15 +98,18 @@ export class Questions {
   }
 
   readShown(cx) {
-    for (const [name, entry] of this.entries) {
-      const bot = readBot(name);
-      if (entry.read && !entry.reading && keyOf(bot) === entry.key && bot.status === "blocked" && !isAnswering(bot) && isOnScreen(name)) cx.spawn((cx) => this.readAgain(bot, entry, cx));
-    }
+    const shown = [...this.entries].map(([name, entry]) => ({ bot: readBot(name), entry })).filter(({ bot, entry }) => this.canReadAgain(bot, entry));
+    const [next] = shown.sort((one, other) => one.entry.readAt - other.entry.readAt);
+    if (next) cx.spawn((cx) => this.readAgain(next.bot, next.entry, cx));
+  }
+
+  canReadAgain(bot, entry) {
+    return entry.read && !entry.reading && keyOf(bot) === entry.key && bot.status === "blocked" && !isAnswering(bot) && isOnScreen(bot.name);
   }
 
   async readAgain(bot, entry, cx) {
     const { question } = entry;
-    entry.reading = true;
+    Object.assign(entry, { reading: true, readAt: Date.now() });
     try {
       const latest = await readQuestion(bot);
       if (!latest || isAnswering(bot) || entry.question !== question || isSame(latest, question)) return;
@@ -136,7 +144,7 @@ export class Questions {
     cx.spawn(async (cx) => {
       try {
         const result = await answerQuestion(bot, entry.question, index, text);
-        this.finish(bot, entry, result, text ? null : index);
+        this.finish(bot, entry, result, index, text);
         if (result.outcome !== "answered") onFailure?.();
       } catch (error) {
         onFailure?.();

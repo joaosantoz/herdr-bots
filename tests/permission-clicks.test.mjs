@@ -135,7 +135,7 @@ test("a line that changes all the time inside the request is never answered, and
   assert.equal(terminals.pop(), "editor");
 });
 
-for (const [name, before, after] of [["command", ["rm a1"], ["rm a2"]], ["file", ["Edit file", "a.txt"], ["Edit file", "b.txt"]], ["second line of the command", ["ls"], ["ls", "rm -rf work"]]]) {
+for (const [name, before, after] of [["command", ["rm a1"], ["rm a2"]], ["file", ["Edit file", "a.txt"], ["Edit file", "b.txt"]], ["second line of the command", ["ls"], ["ls", "rm -rf work"]], ["line that starts with Ask", ["Ask  one"], ["Ask  two"]]]) {
   test(`another ${name} with the same options is not answered`, async () => {
     screen = () => request(before);
     const { draw } = await openCard();
@@ -201,7 +201,7 @@ test("a request that takes the place of another in a new turn also waits a secon
   screen = () => request(["rm a2"]);
   draw();
   await settle();
-  assert.deepEqual([says(draw(), "rm a2"), canClick(draw())], [true, false]);
+  assert.deepEqual([says(draw(), "rm a2"), noticeOf(draw()), canClick(draw())], [true, [changed], false]);
   delete world.since;
 });
 
@@ -300,6 +300,9 @@ const choices = (rows) => [line, "Which one?", ...rows, "", "Enter to select"].j
 for (const [name, before, after] of [
   ["description", ["❯ 1. One", "     Delete the cache", "  2. Two"], ["❯ 1. One", "     Delete the database", "  2. Two"]],
   ["second line", ["❯ 1. Yes", "  2. Yes, in", "     /tmp/work", "  3. No"], ["❯ 1. Yes", "  2. Yes, in", "     /Users/me", "  3. No"]],
+  ["second line at the start of the screen", ["❯ 1. Yes, in", "/tmp/work", "  2. No"], ["❯ 1. Yes, in", "/Users/me", "  2. No"]],
+  ["text after an empty line", ["❯ 1. No", "  2. Yes", "", "  in /tmp"], ["❯ 1. No", "  2. Yes", "", "  in /Users"]],
+  ["option after a wrapped one", ["❯ Yes, in", "  Yes, and in", "    /tmp", "  No"], ["❯ Yes, in", "  Yes, and in", "    /tmp", "  Never"]],
   ["second line of the last option", ["❯ 1. No", "  2. Yes, in", "     /tmp/work"], ["❯ 1. No", "  2. Yes, in", "     /Users/me"]],
 ]) {
   test(`an option with another ${name} is not answered, and the card shows it`, async () => {
@@ -379,4 +382,91 @@ test("a change on the screen costs one reading, and a moment without the request
   screen = () => request(["rm a2"]);
   await readShown();
   assert.deepEqual([reads - before, noticeOf(draw())], [2, [changed]]);
+});
+
+test("a click on a request that a new turn replaced is told on the new card", async () => {
+  const { draw } = await openCard();
+  const card = draw();
+  world.since = { editor: 4 };
+  screen = () => request(["rm a2"]);
+  click(card);
+  draw();
+  await settle();
+  assert.deepEqual([enters, noticeOf(draw()), canClick(draw())], [0, [changed], false]);
+  delete world.since;
+});
+
+test("the request after an answer in a new turn waits, but doesn't say that it changed", async () => {
+  const { draw } = await openCard();
+  onEnter = () => {
+    screen = () => request(["rm next"]);
+    world.since = { editor: 5 };
+  };
+  click(draw());
+  draw();
+  await settle();
+  draw();
+  await settle();
+  assert.deepEqual([enters, says(draw(), "rm next"), noticeOf(draw()), canClick(draw())], [1, true, [], false]);
+  delete world.since;
+});
+
+test("typed text that stays in the terminal is not an answer taken", async () => {
+  let typed = "Type something";
+  screen = () => choices(["  1. One", `❯ 2. ${typed}`]);
+  const { onHc } = world;
+  world.onHc = (given) => {
+    if (given[0] === "send") typed = "my answer";
+    onHc(given);
+  };
+  const { questions, draw } = await openCard();
+  let back = 0;
+  questions.answer(readBot("editor"), questions.asked(readBot("editor")), 1, "my answer", cx, () => (back += 1));
+  await settle();
+  assert.deepEqual([back, noticeOf(draw())], [1, [ignored]]);
+});
+
+for (const [name, after] of [["the mark of another option", [" ", "✓"]], ["marks that go away", [" ", " "]]]) {
+  test(`${name} after a click holds the next one`, async () => {
+    let marks = ["✓", " "];
+    let cursor = 0;
+    screen = () => [line, "Which ones?", ...["One", "Two"].map((label, index) => `${index === cursor ? "❯" : " "} ${index + 1}. [${marks[index]}] ${label}`), `${cursor === 2 ? "❯" : " "}    Submit`].join("\n");
+    world.onHc = ([command, ...rest]) => {
+      if (command !== "keys") return;
+      cursor += rest.filter((key) => key === "down").length;
+      if (!rest.includes("enter")) return;
+      enters += 1;
+      marks = after;
+      cursor = 0;
+    };
+    const { draw } = await openCard();
+    click(draw(), "option-2");
+    await settle();
+    assert.deepEqual([enters, canClick(draw())], [1, false]);
+  });
+}
+
+test("three cards in the Inbox cost one reading each second, in turns", async () => {
+  world.bots = { editor: "blocked", ana: "blocked", bia: "blocked" };
+  world.shared["bots.inbox"] = true;
+  const questions = new Questions(() => {});
+  questions.init(cx);
+  Object.keys(world.bots).forEach((name) => questions.follow(readBot(name), cx));
+  await settle();
+  const before = world.hc.length;
+  for (const _second of Array(3)) {
+    clock += 1000;
+    await readShown();
+  }
+  assert.equal(new Set(world.hc.slice(before).map((given) => given.at(-1))).size, 3);
+  assert.equal(world.hc.length - before, 3);
+});
+
+test("a request that comes just after the app stops waiting has no Try again and waits a second", async () => {
+  let after = 0;
+  onEnter = () => (screen = () => request((after += 1) > 15 ? ["rm late"] : ["ls"]));
+  const { draw } = await openCard();
+  click(draw());
+  await settle();
+  assert.deepEqual([enters, says(draw(), "rm late"), canClick(draw()), Boolean(find(draw(), "question-again"))], [1, true, false, false]);
 });
