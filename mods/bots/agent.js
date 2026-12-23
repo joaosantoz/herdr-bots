@@ -1,8 +1,8 @@
 import { div } from "gpui-kit";
 import { Input, InputState, h_flex, v_flex } from "gpui-base";
 import { checking, closeOverlay, knownAgents, openOverlay, props, theme } from "herdr";
+import { requestChange } from "./agent-changes.js";
 import { readChoice, sameChoice } from "./choices.js";
-import { changeBot } from "./handoff.js";
 import { listModels } from "./models.js";
 import { choiceButton, solidButton } from "./pieces.js";
 import { agentNames, readBot } from "./team.js";
@@ -120,7 +120,7 @@ export class AgentDialog {
     cx.notify();
     cx.spawn(async (cx) => {
       try {
-        await changeBot(bot, this.agent, this.choice);
+        await requestChange(bot, this.agent, this.choice);
         closeOverlay(overlay);
       } catch (error) {
         this.error = error.message;

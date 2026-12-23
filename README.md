@@ -171,6 +171,7 @@ bots model change iris default --reason "The simple work is back"
 - The command only asks. The app makes the change, while Herdr shows the `bots` layout.
 - **It never stops work.** The change waits while the bot works, waits for your answer, has a subagent running or has a task or a room message in progress. Then the bot restarts and continues the same conversation. A command left in the background holds the change until it ends, for at most 30 minutes after the last answer of the bot.
 - **It looks for text that you did not send.** If there is any in the terminal of the bot, the change waits until you send or erase it. It also waits, and the profile says why, when the app [can't see the box where you type](#text-left-in-a-terminal). The app looks just before the restart, so what you start to type in that last second is lost. Only in Claude Code: in Devin the app can't see that text, and the restart loses it. When you change the model yourself, the bot restarts at once, and that text is lost too.
+- **Your own change goes on if you close its window.** If it fails after that, a notice says why. What you write to the bot in the meantime waits for the new terminal.
 - While the change waits, the bot receives no new task or room message. They go out after it. Your own messages still go to the bot. One that you send during the restart, from the app or from the phone, waits and arrives after it.
 - A bot that is off is not turned on. It uses the new model when it starts.
 - While everything is paused, the change waits too.

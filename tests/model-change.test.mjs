@@ -1257,11 +1257,11 @@ test("a terminal that can't be asked when it opened is asked again, and the bot 
   assert.deepEqual([calls("kill").length, await states()], [1, ["applied"]]);
 });
 
-test("a terminal that never says when it opened ends the change without stopping the bot", async () => {
+test("a terminal that never says when it opened holds the change without stopping the bot", async () => {
   world.answerHc = (args) => (args[0] === "get" ? { code: 1, stderr: "no answer" } : programs[args[0]]?.(args));
   await request();
   for (let look = 0; look < 14; look += 1) await advance(6);
-  assert.deepEqual([calls("kill").length, await states(), world.notified.length], [0, ["failed"], 1]);
+  assert.deepEqual([calls("kill").length, await states(), world.notified.length], [0, ["waiting"], 0]);
 });
 
 for (const [what, stdout] of [["text that is not JSON", "oops"], ["nothing", ""], ["null", "null"], ["a time that is not a number", '{"created_ms":"soon"}']]) {
@@ -1269,7 +1269,7 @@ for (const [what, stdout] of [["text that is not JSON", "oops"], ["nothing", ""]
     world.answerHc = (args) => (args[0] === "get" ? { stdout } : programs[args[0]]?.(args));
     await request();
     for (let look = 0; look < 14; look += 1) await advance(6);
-    assert.deepEqual([calls("kill").length, await states(), world.notified.length], [0, ["failed"], 1]);
+    assert.deepEqual([calls("kill").length, await states(), world.notified.length], [0, ["waiting"], 0]);
   });
 }
 

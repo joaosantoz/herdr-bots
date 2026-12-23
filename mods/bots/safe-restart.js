@@ -2,13 +2,12 @@ import { exec, hc } from "herdr";
 import { hold, isHeld, isResting, release } from "./bot-lock.js";
 import { awaitsHandoff } from "./handoff.js";
 import { runsInBackground } from "./subagents.js";
-import { commandFor, isFree, openTerminal, readBot } from "./team.js";
+import { appearance, commandFor, isFree, openTerminal, readBot } from "./team.js";
 import { isClear, recordReading } from "./unsent-text.js";
 import { showWait } from "./waits.js";
 
 const timeToSettle = 5000;
 const timeToLookAgain = 5000;
-const mostLooks = 25;
 
 async function listTerminals(options) {
   const result = await hc(["ls", "--json", ...options]);
@@ -41,10 +40,6 @@ async function opened(bot, label, closed) {
     const terminal = await terminalOf(bot);
     return terminal && terminal.address !== closed ? terminal.address : openTerminal(bot, label);
   });
-}
-
-async function appearance(name, address) {
-  for (let look = 0; look < mostLooks && readBot(name).address !== address; look += 1) await exec("sleep", ["0.2"]);
 }
 
 export class SafeRestart {

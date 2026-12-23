@@ -1,10 +1,12 @@
-import { agents, hc, home, knownAgents, notify, props, run, setShared, shared, terminals, window } from "herdr";
+import { agents, exec, hc, home, knownAgents, notify, props, run, setShared, shared, terminals, window } from "herdr";
 import { whileHeld } from "./bot-lock.js";
 import { choiceOptions } from "./choices.js";
 import { query } from "./database.js";
 import { readDraft } from "./draft.js";
 import { hasConversation } from "./transcript.js";
 import { openView, showView } from "./views.js";
+
+const mostLooks = 25;
 
 export const statusLabels = {
   working: "Working",
@@ -137,9 +139,15 @@ export async function problemWithStart(bot) {
   }
 }
 
+export async function appearance(name, address) {
+  for (let look = 0; look < mostLooks && readBot(name).address !== address; look += 1) await exec("sleep", ["0.2"]);
+}
+
 export async function restartBot(bot) {
   try {
-    explainEarlyExit(bot, await openTerminal(bot));
+    const address = await openTerminal(bot);
+    explainEarlyExit(bot, address);
+    await appearance(bot.name, address);
   } catch (error) {
     notify({ title: `Couldn't start ${bot.name}`, body: error.message, level: "error" });
   }
