@@ -35,6 +35,7 @@ What changed in herdr-bots for who uses it, newest first. There are no version n
 
 - A message that waited for a bot was lost when Herdr closed. Now it goes out when Herdr opens again. ([#30](https://github.com/joaosantoz/herdr-bots/pull/30))
 - A message could be pasted into text that you were typing in the terminal of a Claude Code bot. Now it waits. ([#28](https://github.com/joaosantoz/herdr-bots/pull/28))
+- With a menu open in the terminal of a Claude Code bot, a message was lost and could confirm the menu, and a restart could lose text that you typed. Now both wait and say why, with **Open terminal** and a button to go on anyway. ([#31](https://github.com/joaosantoz/herdr-bots/pull/31))
 - A failed message held the next ones without saying why. Now it has **Try again** and **Remove**. ([#22](https://github.com/joaosantoz/herdr-bots/pull/22))
 - A room message with more than 6,000 characters reached the bot without its end. ([#19](https://github.com/joaosantoz/herdr-bots/pull/19))
 - Half an answer of a bot that you stopped was posted in the room, and could call another bot. ([#21](https://github.com/joaosantoz/herdr-bots/pull/21))
