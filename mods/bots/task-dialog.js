@@ -491,9 +491,11 @@ export class TaskDialog {
 
   reason() {
     const card = this.card();
-    if (!card || this.isEpic) return null;
+    if (!card || this.isEpic) return "";
     const bot = readBot(card.bot);
-    return columnOf(card, bot) === "attention" ? noteFor(card, bot) : null;
+    const { unfinished_answer, problem } = this.task;
+    const note = (columnOf(card, bot) === "attention" && noteFor(card, bot)) || "";
+    return [note, unfinished_answer && !note.includes(problem) && problem].filter(Boolean).join("\n");
   }
 
   reasonSection() {

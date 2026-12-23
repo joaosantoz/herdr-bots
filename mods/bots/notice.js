@@ -9,14 +9,32 @@ import { selectedBot, selectedRoom } from "./team.js";
 const levelColors = { error: "blocked", warning: "working", success: "done", info: "accent" };
 const reasonLines = 2;
 const reasonLineHeight = 16;
-const widestReason = 90;
-const wideCharacter = /[A-Zmw@%]|[^ -\u00ff]/;
+const lineWidth = 282;
+const ellipsisWidth = 7;
+const mostCharacters = 130;
+const widths = [
+  [/[ !"'(),./:;I[\]`fijlrt{|}1]/, 4.7],
+  [/[%@mwMW]|[^ -\u00ff…]/, 12.6],
+  [/[#$&0-9A-Zbdgpq]/, 9],
+];
+
+const widthOf = (character) => widths.find(([kind]) => kind.test(character))?.[1] ?? 7;
 
 function startOf(reason) {
-  let width = 0;
-  const end = [...reason.slice(0, widestReason + 1)].findIndex((character) => {
-    width += wideCharacter.test(character) ? 2 : 1;
-    return width > widestReason;
+  let line = 1;
+  let used = 0;
+  let word = 0;
+  const end = [...reason.slice(0, mostCharacters)].findIndex((character) => {
+    const width = widthOf(character);
+    word = character === " " ? 0 : word + width;
+    used += width;
+    if (line < reasonLines && used <= lineWidth) return false;
+    if (line < reasonLines) {
+      line += 1;
+      used = word < used ? word : width;
+      word = used;
+    }
+    return used > lineWidth - ellipsisWidth;
   });
   return end < 0 ? reason : shortened(reason, end);
 }

@@ -31,9 +31,24 @@ test("an error notice shows the start of all the lines of the reason, with an el
   assert.equal(title, "Couldn't start writer");
   assert.match(reason, /^The first line says .* more than one line sec.*…$/);
   assert.deepEqual(texts(noticeOf({ body: "One line" })), ["Couldn't start writer", "One line"]);
-  assert.match(texts(noticeOf({ body: "x".repeat(500) }))[1], /^x{90}…$/);
-  assert.match(texts(noticeOf({ body: "W".repeat(60) }))[1], /^W{45}…$/);
   assert.deepEqual(texts(noticeOf({ body: undefined })), ["Couldn't start writer"]);
+});
+
+const realWidths = { 0: 8.2, n: 6.93, _: 6.93, x: 6.93, W: 11.23, i: 2.7 };
+for (const [letter, width] of Object.entries(realWidths)) {
+  test(`a huge word of ${letter} fits in the two lines of the notice, with its ellipsis`, () => {
+    const [, reason] = texts(noticeOf({ body: letter.repeat(500) }));
+    assert.ok(reason.endsWith("…"));
+    const inFirstLine = Math.floor(282 / width);
+    assert.ok((reason.length - 1 - inFirstLine) * width + 6.93 <= 282, `${reason.length} letters`);
+  });
+}
+
+test("a long word that goes to the second line leaves less room there", () => {
+  const id = "550e8400-e29b-41d4-a716-446655440000";
+  const [, reason] = texts(noticeOf({ body: `Couldn't resume conversation ${id}: the file of the conversation is gone` }));
+  assert.match(reason, /^Couldn't resume conversation 550e8400-e29b.*…$/);
+  assert.ok(reason.length < `Couldn't resume conversation ${id}: the`.length);
 });
 
 test("a notice that isn't an error shows its first line, and a click only closes it", () => {
@@ -93,6 +108,16 @@ test("a card that ended without its result shows the whole reason once, above th
   assert.deepEqual(reasonIn(drawn), [fourLines]);
   assert.equal(texts(drawn).filter((text) => text === fourLines).length, 1);
   assert.ok(texts(drawn).includes("Half of the work"));
+});
+
+test("an answer that isn't finished keeps its problem after the card moves, and when the bot no longer exists", async () => {
+  await leaveUnfinished(await begin(), "Half of the work", "PROBLEM");
+  delete world.shared["bots.agents"].writer;
+  assert.deepEqual(reasonIn(await openCard(1)), ["writer no longer exists\nPROBLEM"]);
+  for (const state of ["done", "todo", "backlog"]) {
+    await query`update tasks set state = ${state} where id = 1`;
+    assert.deepEqual(reasonIn(await openCard(1)), ["PROBLEM"], state);
+  }
 });
 
 test("a card without a problem, and a new one, show no reason", async () => {
