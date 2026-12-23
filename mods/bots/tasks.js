@@ -384,11 +384,11 @@ export async function failUnsentRun(id, problem, from = "sending") {
   announce();
 }
 
-export async function failRunsOf(bot) {
+export async function failRunsOf(bot, problem = "The agent changed before the end") {
   await query`
     begin immediate;
-    insert into task_changes (task, author_kind, field, previous, value, note, run) select task, 'app', 'column', 'doing', 'attention', 'The agent changed before the end', id from task_runs where bot = ${bot} and state in ('sending', 'sent');
-    update task_runs set state = 'failed', problem = 'The agent changed before the end', ended_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+    insert into task_changes (task, author_kind, field, previous, value, note, run) select task, 'app', 'column', 'doing', 'attention', ${problem}, id from task_runs where bot = ${bot} and state in ('sending', 'sent');
+    update task_runs set state = 'failed', problem = ${problem}, ended_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
     where bot = ${bot} and state in ('sending', 'sent');
     commit;`;
   announce();

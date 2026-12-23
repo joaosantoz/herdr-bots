@@ -1,5 +1,5 @@
 import { inNameOrder } from "./categories.js";
-import { compareConversations, conversationKey } from "./conversations.js";
+import { compareConversations, conversationKey, needsUser } from "./conversations.js";
 
 const top = { id: "top", title: null };
 const rooms = { id: "rooms", title: "Rooms" };
@@ -8,9 +8,7 @@ const others = { id: "others", title: "No category" };
 
 export const groupOf = (category) => `category-${category}`;
 
-const isBlocked = ({ status }) => status === "blocked";
-
-const isOnTop = (conversation) => isBlocked(conversation) || Boolean(conversation.pinned);
+const isOnTop = (conversation) => needsUser(conversation) || Boolean(conversation.pinned);
 
 const isGrouped = (conversations) => conversations.some(({ category }) => category);
 
@@ -60,7 +58,7 @@ export class Groups {
   }
 
   follow(conversations, pointed) {
-    const order = JSON.stringify(conversations.map((conversation) => [...placeOf(conversation), isBlocked(conversation), conversation.last?.time]));
+    const order = JSON.stringify(conversations.map((conversation) => [...placeOf(conversation), needsUser(conversation), conversation.last?.time]));
     if (order === this.order) return this.groups;
     const places = placesOf(conversations);
     if (this.isHeld(places, pointed)) {

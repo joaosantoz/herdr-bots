@@ -205,6 +205,11 @@ export async function claimDelivery(delivery) {
   return Boolean(claimed);
 }
 
+export async function failWaitingDeliveriesOf(bot) {
+  await query`update room_deliveries set state = 'failed' where bot = ${bot} and state = 'waiting'`;
+  announce();
+}
+
 export async function failDeliveriesOf(bot) {
   await query`update room_deliveries set state = 'failed' where bot = ${bot} and state in ('sending', 'sent')`;
   announce();
