@@ -63,9 +63,11 @@ export function handoffText(bot, previous, items) {
 }
 
 async function missedItems(bot, fresh) {
-  const [last] = await query`select max(created_at) as time from bot_switches where bot = ${bot.name} and previous = ${bot.agent}`;
+  const [last] = await query`
+    select (select max(created_at) from bot_switches where bot = ${bot.name} and previous = ${bot.agent}) as left_at,
+      (select max(created_at) from bot_conversations where bot = ${bot.name} and state <> 'failed') as opened`;
   const items = await readTranscript(bot, 400);
-  return items.filter((item) => (fresh || item.time > (last?.time ?? "")) && !item.switched);
+  return items.filter((item) => (fresh || item.time > (last.left_at ?? "")) && item.time >= (last.opened ?? "") && !item.switched);
 }
 
 export async function deliverHandoff(bot) {

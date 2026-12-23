@@ -28,7 +28,7 @@ function toolEvent(tool, time) {
 
 function messageItems(row) {
   const time = isoTime(row.time);
-  const id = `devin-${row.id}`;
+  const id = `devin-${row.session}-${row.id}`;
   const text = (row.text ?? "").trim();
   if (row.compacted) return [compactionEvent(id, time)];
   if (row.role === "user") return row.typed && text ? [{ kind: "mine", id, time, text, queued: row.queued === true }] : [];
@@ -38,9 +38,9 @@ function messageItems(row) {
   return text ? [{ kind: "reply", id, time, text, ...mark }, ...events] : events;
 }
 
-export async function readDevin(folder, limit, session = "", node = "") {
+async function readRows(folder, limit, session = "", node = "") {
   if (!(await exists(devinDatabase()))) return [];
-  const rows = await readFrom(devinDatabase())`
+  return readFrom(devinDatabase())`
     with recursive session as (
       select id, main_chain_id from sessions
       where working_directory = ${folder} and hidden = 0 and ${session} in ('', id)
@@ -58,7 +58,7 @@ export async function readDevin(folder, limit, session = "", node = "") {
     shown as (
       select case ${node} when '' then 0 else (select max(0, depth - cast(${String(limit)} as integer) / 2) from chain where node_id = cast(${node} as integer)) end as first_depth
     )
-    select nodes.node_id as id, nodes.created_at as time,
+    select nodes.session_id as session, nodes.node_id as id, nodes.created_at as time,
       json_extract(chat_message, '$.role') as role,
       case json_type(chat_message, '$.content') when 'text' then json_extract(chat_message, '$.content') end as text,
       json_extract(chat_message, '$.metadata.is_user_input') as typed,
@@ -69,6 +69,19 @@ export async function readDevin(folder, limit, session = "", node = "") {
     from chain join nodes using (node_id) join shown
     where json_valid(chat_message) and depth between first_depth and first_depth + cast(${String(limit)} as integer)
     order by depth desc`;
+}
+
+export const readDevin = async (...choice) => (await readRows(...choice)).flatMap(messageItems);
+
+export async function readDevinSessions(folder, limit, most) {
+  if (!(await exists(devinDatabase()))) return [];
+  const sessions = await readFrom(devinDatabase())`
+    select id from sessions where working_directory = ${folder} and hidden = 0 order by last_activity_at desc limit cast(${String(most)} as integer)`;
+  let rows = [];
+  for (const { id } of sessions) {
+    if (rows.length >= limit) break;
+    rows = [...(await readRows(folder, limit - rows.length, id)), ...rows];
+  }
   return rows.flatMap(messageItems);
 }
 
@@ -98,13 +111,13 @@ export async function readDevinSince(folder, since) {
       where created_at / iif(created_at > 100000000000, 1000, 1) >= unixepoch(${since.toISOString()})
     ),
     messages as (
-      select node_id as id, created_at as time, depth, chat_message, json_extract(metadata, '$.summarized_from') is not null as compacted,
+      select session_id as session, node_id as id, created_at as time, depth, chat_message, json_extract(metadata, '$.summarized_from') is not null as compacted,
         json_extract(chat_message, '$.role') as role,
         coalesce(json_array_length(chat_message, '$.tool_calls'), 0) as calls
       from chain join message_nodes using (session_id, node_id)
       where json_valid(chat_message)
     )
-    select id, time, role, compacted, calls,
+    select session, id, time, role, compacted, calls,
       case json_type(chat_message, '$.content') when 'text' then json_extract(chat_message, '$.content') end as text,
       json_extract(chat_message, '$.metadata.is_user_input') as typed,
       iif(calls > 0, json_array(json_object('id', 'tools-' || id)), '[]') as tools
@@ -140,9 +153,9 @@ export async function findInDevin(folder, [first, second, third], hiddenPrompts,
     opened as (
       select *, first_value(text) over (partition by session_id, turn order by node_id) as opening from turns
     )
-    select session_id, node_id as id, time, role, typed, text, '[]' as tools from opened
+    select session_id as session, node_id as id, time, role, typed, text, '[]' as tools from opened
     where text regexp ${first} and text regexp ${second} and text regexp ${third}
       and (role = 'assistant' or typed) and not (turn > 0 and substr(opening, 1, 400) regexp ${hiddenPrompts})
     order by time desc limit cast(${String(limit)} as integer)`;
-  return rows.flatMap((row) => messageItems(row).map((item) => ({ ...item, source: { agent: "devin", session: row.session_id, entry: row.id } })));
+  return rows.flatMap((row) => messageItems(row).map((item) => ({ ...item, source: { agent: "devin", session: row.session, entry: row.id } })));
 }

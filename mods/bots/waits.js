@@ -1,0 +1,16 @@
+import { setShared, shared } from "herdr";
+
+const reasons = {
+  draft: (name) => `Waiting: text not sent in the terminal of ${name}`,
+  background: (name) => `Waiting: ${name} has work in the background`,
+};
+
+const waits = () => shared("bots.waits") ?? {};
+
+export function showWait(name, wait) {
+  const { [name]: shown = null, ...others } = waits();
+  if (shown === wait) return;
+  setShared("bots.waits", wait ? { ...others, [name]: wait } : others);
+}
+
+export const waitOf = (name) => reasons[waits()[name]]?.(name) ?? null;

@@ -4,6 +4,7 @@ import { hasDraft } from "./draft.js";
 import { awaitsHandoff } from "./handoff.js";
 import { runsInBackground } from "./subagents.js";
 import { commandFor, isFree, openTerminal, readBot } from "./team.js";
+import { showWait } from "./waits.js";
 
 const timeToSettle = 5000;
 const timeToLookAgain = 5000;
@@ -56,7 +57,11 @@ export class SafeRestart {
 
   follow(changes) {
     const names = changes.map((change) => change.bot);
-    [this.free, this.blind].forEach((seen) => [...seen.keys()].filter((name) => !names.includes(name)).forEach((name) => seen.delete(name)));
+    const gone = [...this.free.keys(), ...this.blind.keys()].filter((name) => !names.includes(name));
+    gone.forEach((name) => {
+      this.forget(name);
+      this.blind.delete(name);
+    });
   }
 
   waits(name) {
@@ -65,6 +70,7 @@ export class SafeRestart {
 
   forget(name) {
     this.free.delete(name);
+    showWait(name, null);
   }
 
   async advance(change) {
@@ -85,17 +91,18 @@ export class SafeRestart {
   async isReady(change, bot) {
     if (bot.status === "offline") return true;
     if (!isFree(bot) || isHeld(bot.name) || isResting(bot.name) || awaitsHandoff(bot.name)) {
-      this.free.delete(bot.name);
+      this.forget(bot.name);
       return false;
     }
     const known = this.free.get(bot.name);
     if (known?.address !== bot.address) this.free.set(bot.name, { address: bot.address, since: Date.now() });
     if (Date.now() - this.free.get(bot.name).since < timeToSettle || Date.now() < (this.looks.get(bot.name) ?? 0)) return false;
     this.looks.set(bot.name, Date.now() + timeToLookAgain);
-    const isClear = await this.look(bot);
-    if (isClear !== null) {
+    const { isRead, wait } = await this.look(bot);
+    showWait(bot.name, wait);
+    if (isRead) {
       this.blind.delete(bot.name);
-      return isClear;
+      return !wait;
     }
     const looks = (this.blind.get(bot.name) ?? 0) + 1;
     this.blind.set(bot.name, looks);
@@ -108,10 +115,10 @@ export class SafeRestart {
 
   async look(bot) {
     const opened = await openedAt(bot.address);
-    if (opened === null) return null;
-    if (await runsInBackground(bot, opened)) return false;
+    if (opened === null) return { isRead: false, wait: null };
+    if (await runsInBackground(bot, opened)) return { isRead: true, wait: "background" };
     const draft = await hasDraft(bot);
-    return draft === null ? null : !draft;
+    return { isRead: draft !== null, wait: draft ? "draft" : null };
   }
 
   async begin(change, bot, terminal) {
