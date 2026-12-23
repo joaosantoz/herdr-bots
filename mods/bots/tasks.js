@@ -63,18 +63,20 @@ export async function readTasks() {
     (select origin.task from subtasks join delegations as origin on origin.id = delegation where subtasks.task = tasks.id) as epic,
     (select json_group_array(json_object('id', needed.id, 'title', needed.title, 'bot', needed.bot)) from task_needs join tasks as needed on needed.id = needs
       where task_needs.task = tasks.id and needed.state <> 'done') as waits_for,
-    (select json_object('bot', part.bot, 'title', part.title, 'state', case when part.state = 'todo' and part_run.state = 'failed' then 'todo' else part_run.state end,
+    (select json_object('bot', part.bot, 'title', part.title, 'state', case when part.state in ('backlog', 'todo') and part_run.state = 'failed' then 'todo' else part_run.state end,
       'unfinished', case when part.state = 'doing' and part_run.reply is not null then part_run.problem end)
       from subtasks join tasks as part on part.id = subtasks.task join task_runs as part_run on part_run.id = (select max(id) from task_runs where task = part.id)
-      where delegation = delegations.id and delegations.state <> 'plan' and (part.state = 'todo' or (part.state = 'doing' and part_run.state = 'failed')) order by position limit 1) as trouble,
+      where delegation = delegations.id and delegations.state <> 'plan' and (part.state in ('backlog', 'todo') or (part.state = 'doing' and part_run.state = 'failed')) order by position limit 1) as trouble,
     (select parent.title from subtasks join delegations as origin on origin.id = delegation join tasks as parent on parent.id = origin.task
       where subtasks.task = tasks.id) as parent,
+    (select json_group_array(json_object('author_kind', author_kind, 'author', author, 'field', field, 'previous', substr(previous, 1, 120), 'value', substr(value, 1, 120), 'time', created_at))
+      from (select * from task_changes where task = tasks.id and created_at = (select created_at from task_changes where task = tasks.id order by id desc limit 1) order by id)) as last_changes,
     coalesce((select skill from task_skills where task = tasks.id), '') as skill,
     coalesce((select done_when from task_conditions where task = tasks.id), '') as done_when
   from tasks left join task_runs as last on last.id = (select max(id) from task_runs where task = tasks.id)
     left join delegation_runs on run = last.id left join delegations on delegations.id = delegation_runs.delegation
   order by coalesce(last.ended_at, tasks.created_at) desc, tasks.id desc`;
-  return withSkillProblems(tasks.map((task) => ({ ...task, plan: JSON.parse(task.plan), trouble: JSON.parse(task.trouble), waits_for: JSON.parse(task.waits_for), is_epic: Boolean(task.is_epic) })));
+  return withSkillProblems(tasks.map((task) => ({ ...task, plan: JSON.parse(task.plan), trouble: JSON.parse(task.trouble), waits_for: JSON.parse(task.waits_for), last_changes: JSON.parse(task.last_changes), is_epic: Boolean(task.is_epic) })));
 }
 
 export async function readTask(id) {
@@ -100,24 +102,34 @@ export async function createTask({ title, details, bot, skill = "", done_when = 
     insert into task_conditions (task, done_when) select max(id), ${done_when} from tasks;
     insert into task_checks (task, command, folder) select max(id), ${check_command}, ${check_folder} from tasks where ${check_command} <> '' having max(id) is not null;
     insert into epics (task) select max(id) from tasks where ${String(is_epic)} = 'true' having max(id) is not null;
+    insert into task_changes (task, author_kind, field) select max(id), 'user', 'created' from tasks;
     commit;`;
   announce();
 }
 
-export async function changeTask(id, { title, details, bot, skill = "", done_when = "", check_command = "", check_folder = "" }) {
+export async function changeTask(id, changes) {
   const [changed] = await query`
     begin immediate;
-    update task_runs set bot = ${bot} where task = ${String(id)} and state = 'waiting';
-    insert or replace into task_skills (task, skill) select id, ${skill} from tasks
-      where id = ${String(id)} and not exists (select 1 from task_runs where task = tasks.id and state in ('sending', 'sent', 'stopping', 'planned'));
-    insert or replace into task_conditions (task, done_when) select id, ${done_when} from tasks
-      where id = ${String(id)} and not exists (select 1 from task_runs where task = tasks.id and state in ('sending', 'sent', 'stopping', 'planned'));
-    delete from task_checks where task = ${String(id)}
-      and not exists (select 1 from task_runs where task = ${String(id)} and state in ('sending', 'sent', 'stopping', 'planned'));
-    insert or ignore into task_checks (task, command, folder) select id, ${check_command}, ${check_folder} from tasks
-      where id = ${String(id)} and ${check_command} <> '' and not exists (select 1 from task_runs where task = tasks.id and state in ('sending', 'sent', 'stopping', 'planned'));
-    update tasks set title = ${title}, details = ${details}, bot = ${bot}
-      where id = ${String(id)} and not exists (select 1 from task_runs where task = tasks.id and state in ('sending', 'sent', 'stopping', 'planned')) returning id;
+    create temp table free as select id from tasks where id = ${String(id)}
+      and not exists (select 1 from task_runs where task = tasks.id and state in ('sending', 'sent', 'stopping', 'planned'));
+    create temp table edited as
+      with card as (select tasks.*, coalesce(skill, '') as skill, coalesce(done_when, '') as done_when, coalesce(command, '') as check_command, coalesce(folder, '') as check_folder
+        from tasks left join task_skills on task_skills.task = id left join task_conditions on task_conditions.task = id left join task_checks on task_checks.task = id where id in free)
+      select card.id as task, key as field, value,
+        case key when 'title' then title when 'details' then details when 'bot' then bot when 'skill' then skill when 'done_when' then done_when when 'check_command' then check_command when 'check_folder' then check_folder end as previous
+      from card, json_each(${JSON.stringify(changes)});
+    delete from edited where previous = value;
+    insert into task_changes (task, author_kind, field, previous, value) select task, 'user', field, previous, value from edited;
+    update tasks set title = coalesce((select value from edited where field = 'title'), title), details = coalesce((select value from edited where field = 'details'), details),
+      bot = coalesce((select value from edited where field = 'bot'), bot) where id in (select task from edited);
+    update task_runs set bot = (select value from edited where field = 'bot') where state = 'waiting' and task in (select task from edited where field = 'bot');
+    insert or replace into task_skills (task, skill) select task, value from edited where field = 'skill';
+    insert or replace into task_conditions (task, done_when) select task, value from edited where field = 'done_when';
+    insert or ignore into task_checks (task, command, folder) select distinct task, '', '' from edited where field in ('check_command', 'check_folder');
+    update task_checks set command = coalesce((select value from edited where field = 'check_command'), command), folder = coalesce((select value from edited where field = 'check_folder'), folder)
+      where task in (select task from edited);
+    delete from task_checks where command = '' and task in (select task from edited);
+    select id from free;
     commit;`;
   announce();
   if (!changed) throw new Error("The bot has this task now. Stop it first");
@@ -140,8 +152,10 @@ export async function deleteTask(id) {
     delete from task_checks where task = ${String(id)} and not exists (select 1 from tasks where id = ${String(id)});
     delete from check_returns where task = ${String(id)} and not exists (select 1 from tasks where id = ${String(id)});
     delete from epics where task = ${String(id)} and not exists (select 1 from tasks where id = ${String(id)});
+    insert into task_changes (task, author_kind, field) select task, 'user', 'needs' from task_needs where needs = ${String(id)} and not exists (select 1 from tasks where id = ${String(id)});
     delete from task_needs where ${String(id)} in (task, needs) and not exists (select 1 from tasks where id = ${String(id)});
     delete from task_conditions where task = ${String(id)} and not exists (select 1 from tasks where id = ${String(id)});
+    delete from task_changes where task = ${String(id)} and not exists (select 1 from tasks where id = ${String(id)});
     commit;`;
   announce();
   if (!deleted) throw new Error("The bot has this task now. Stop it first");
@@ -156,6 +170,8 @@ export async function startTask(id, from, comment = "") {
       from tasks where id = ${String(id)} and state = ${from}
         and not exists (select 1 from task_runs where task = tasks.id and state in ('waiting', 'sending', 'sent', 'stopping', 'planned'))
       returning id;
+    insert into task_changes (task, author_kind, field, previous, value, note, run)
+      select task, 'user', 'column', ${from}, 'doing', nullif(${comment}, ''), id from task_runs where changes() > 0 and id = last_insert_rowid();
     insert or ignore into delegation_runs (run, delegation, purpose)
       select current.id, delegation, purpose from task_runs as current
         join task_runs as previous on previous.id = (select max(id) from task_runs where task = current.task and id < current.id)
@@ -169,8 +185,12 @@ export async function startTask(id, from, comment = "") {
 
 export async function moveTask(id, from, to) {
   await query`
+    begin immediate;
     update tasks set state = ${to} where id = ${String(id)} and state = ${from}
-      and not exists (select 1 from task_runs where task = tasks.id and state in ('waiting', 'sending', 'sent', 'stopping', 'planned'))`;
+      and not (${to} = 'backlog' and (id in (select task from epics) or id in (select task from delegations)))
+      and not exists (select 1 from task_runs where task = tasks.id and state in ('waiting', 'sending', 'sent', 'stopping', 'planned'));
+    insert into task_changes (task, author_kind, field, previous, value) select id, 'user', 'column', ${from}, ${to} from tasks where changes() > 0 and id = ${String(id)};
+    commit;`;
   announce();
 }
 
@@ -181,6 +201,9 @@ export async function stopTask(id) {
       where delegations.task = ${String(id)} and delegations.state = 'plan' and task_runs.state = 'planned' and delegation in (select delegation from subtasks);
     update delegation_runs set purpose = 'final' where run in (select run from rejected);
     update delegations set state = 'ended' where id in (select delegation from rejected);
+    create temp table affected as select id from tasks where state = 'doing' and (id = ${String(id)}
+      or id in (select subtasks.task from subtasks join delegations on delegations.id = delegation where delegations.task = ${String(id)} and state = 'working'));
+    insert into task_changes (task, author_kind, field, value, run) select task, 'user', 'stop', bot, id from task_runs where state in ('sending', 'sent') and task in affected;
     update task_runs set ended_at = coalesce(ended_at, strftime('%Y-%m-%dT%H:%M:%fZ', 'now')), state = case when state in ('waiting', 'planned') then 'stopped' else 'stopping' end
       where state in ('waiting', 'sending', 'sent', 'planned') and (task = ${String(id)}
         or task in (select subtasks.task from subtasks join delegations on delegations.id = delegation where delegations.task = ${String(id)} and state = 'working'));
@@ -189,6 +212,8 @@ export async function stopTask(id) {
     update tasks set state = 'todo' where state = 'doing'
       and id in (select subtasks.task from subtasks join delegations on delegations.id = delegation where delegations.task = ${String(id)} and state = 'working')
       and (select state from task_runs where task = tasks.id order by id desc limit 1) in ('stopped', 'failed');
+    insert into task_changes (task, author_kind, field, previous, value, note, run)
+      select id, 'user', 'column', 'doing', 'todo', 'Stopped', (select max(id) from task_runs where task = tasks.id) from tasks where state = 'todo' and id in affected;
     update delegations set state = 'ended' where task = ${String(id)} and state = 'working';
     commit;`;
   announce();
@@ -221,16 +246,24 @@ export async function claimRun(run) {
       coalesce((select skill from task_skills where task = tasks.id), '') as skill,
       coalesce((select done_when from task_conditions where task = tasks.id), '') as done_when,
       exists (select 1 from subtasks where task = tasks.id) as belongs_to_epic,
-      (select json_group_array(json_object('bot', bot, 'title', title, 'reply', reply, 'marked_by_user', marked_by_user))
-        from (select task_results.* from task_needs join task_results on task_results.task = needs where task_needs.task = tasks.id order by needs)) as needed_results
+      (select json_object('kind', author_kind, 'name', author) from task_changes where task = tasks.id and field = 'created' order by id limit 1) as created_by,
+      (select json_object('kind', author_kind, 'name', author) from task_changes where task = tasks.id and field = 'column' and run = current.id order by id limit 1) as started_by,
+      (select group_concat(distinct author_kind) from task_changes where task = tasks.id and field = 'column' and value = 'doing' and note is not null and author_kind <> 'app'
+        and run > coalesce((select max(id) from task_runs where task = tasks.id and id < current.id and state = 'answered'), 0)) as commented_by,
+      (select json_group_array(json_object('bot', bot, 'title', title, 'reply', reply, 'is_marked', marked_by_user, 'moved_by', moved_by))
+        from (select task_results.*, (select author_kind from task_changes where task = task_results.task and field = 'column' order by id desc limit 1) as moved_by from task_needs join task_results on task_results.task = needs where task_needs.task = tasks.id order by needs)) as needed_results
     from task_runs as current join tasks on tasks.id = current.task
     left join kept_answers as previous on previous.id = (select max(id) from kept_answers where task = current.task)
     where current.id = ${String(run.id)}`;
-  return { ...request, needed_results: JSON.parse(request.needed_results) };
+  return { ...request, created_by: JSON.parse(request.created_by), started_by: JSON.parse(request.started_by), needed_results: JSON.parse(request.needed_results) };
 }
 
 export async function markSent(id) {
-  await query`update task_runs set state = 'sent' where id = ${String(id)} and state = 'sending'`;
+  await query`
+    begin immediate;
+    update task_runs set state = 'sent' where id = ${String(id)} and state = 'sending';
+    insert into task_changes (task, author_kind, field, value, run) select task, 'app', 'sent', bot, id from task_runs where changes() > 0 and id = ${String(id)};
+    commit;`;
   announce();
 }
 
@@ -245,6 +278,7 @@ export async function claimReminder(id, answer) {
 export async function finishRun(id, reply) {
   await query`
     begin immediate;
+    insert into task_changes (task, author_kind, field, previous, value, run) select task, 'app', 'column', 'doing', 'done', id from task_runs where id = ${String(id)} and state in ('sending', 'sent', 'stopping');
     update tasks set state = 'done' where id = (select task from task_runs where id = ${String(id)} and state in ('sending', 'sent', 'stopping'));
     update task_runs set state = 'answered', reply = ${reply}, ended_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
       where id = ${String(id)} and state in ('sending', 'sent', 'stopping');
@@ -255,6 +289,12 @@ export async function finishRun(id, reply) {
 export async function leaveUnfinished(id, reply, problem) {
   await query`
     begin immediate;
+    insert into task_changes (task, author_kind, author, field, previous, value, note, run)
+      select ended.task, coalesce(stop.author_kind, 'app'), coalesce(stop.author, ''), 'column', 'doing', 'todo', 'Stopped', ended.id
+      from task_runs as ended left join task_changes as stop on stop.id = (select max(id) from task_changes where run = ended.id and field = 'stop')
+      where ended.id = ${String(id)} and ended.state = 'stopping';
+    insert into task_changes (task, author_kind, field, previous, value, note, run)
+      select task, 'app', 'column', 'doing', 'attention', ${problem}, id from task_runs where id = ${String(id)} and state in ('sending', 'sent');
     update tasks set state = 'todo' where id = (select task from task_runs where id = ${String(id)} and state = 'stopping');
     update task_runs set state = case state when 'stopping' then 'stopped' else 'failed' end, reply = ${reply}, problem = ${problem},
       ended_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') where id = ${String(id)} and state in ('sending', 'sent', 'stopping');
@@ -270,6 +310,7 @@ export async function returnToBot(id, reply, problem) {
     update task_runs set state = 'failed', reply = ${reply}, problem = ${problem}, ended_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') where id in (select id from returned);
     insert into task_runs (task, bot, state, comment) select task, bot, 'waiting', comment from returned;
     insert into check_returns (run, task) select last_insert_rowid(), task from returned;
+    insert into task_changes (task, author_kind, field, previous, value, note, run) select task, 'app', 'column', 'doing', 'doing', ${problem}, (select max(run) from check_returns) from returned;
     insert into delegation_runs (run, delegation, purpose) select (select max(run) from check_returns), delegation, purpose from delegation_runs where run in (select id from returned);
     select id from returned;
     commit;`;
@@ -279,28 +320,41 @@ export async function returnToBot(id, reply, problem) {
 
 export async function failRun(id, problem) {
   await query`
+    begin immediate;
+    insert into task_changes (task, author_kind, field, previous, value, note, run) select task, 'app', 'column', 'doing', 'attention', ${problem}, id from task_runs where id = ${String(id)} and state in ('sending', 'sent');
     update task_runs set state = 'failed', problem = ${problem}, ended_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
-    where id = ${String(id)} and state in ('sending', 'sent')`;
+    where id = ${String(id)} and state in ('sending', 'sent');
+    commit;`;
   announce();
 }
 
 export async function failUnsentRun(id, problem) {
   await query`
+    begin immediate;
+    insert into task_changes (task, author_kind, field, previous, value, note, run) select task, 'app', 'column', 'doing', 'attention', ${problem}, id from task_runs where id = ${String(id)} and state = 'sending';
     update task_runs set state = 'failed', problem = ${problem}, sent_at = null, ended_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
-    where id = ${String(id)} and state = 'sending'`;
+    where id = ${String(id)} and state = 'sending';
+    commit;`;
   announce();
 }
 
 export async function failRunsOf(bot) {
   await query`
+    begin immediate;
+    insert into task_changes (task, author_kind, field, previous, value, note, run) select task, 'app', 'column', 'doing', 'attention', 'The agent changed before the end', id from task_runs where bot = ${bot} and state in ('sending', 'sent');
     update task_runs set state = 'failed', problem = 'The agent changed before the end', ended_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
-    where bot = ${bot} and state in ('sending', 'sent')`;
+    where bot = ${bot} and state in ('sending', 'sent');
+    commit;`;
   announce();
 }
 
 export async function endStoppedRun(id) {
   await query`
     begin immediate;
+    insert into task_changes (task, author_kind, author, field, previous, value, note, run)
+      select ended.task, coalesce(stop.author_kind, 'app'), coalesce(stop.author, ''), 'column', 'doing', 'todo', 'Stopped', ended.id
+      from task_runs as ended left join task_changes as stop on stop.id = (select max(id) from task_changes where run = ended.id and field = 'stop')
+      where ended.id = ${String(id)} and ended.state = 'stopping';
     update tasks set state = 'todo' where id = (select task from task_runs where id = ${String(id)} and state = 'stopping');
     update task_runs set state = 'stopped', ended_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') where id = ${String(id)} and state = 'stopping';
     commit;`;

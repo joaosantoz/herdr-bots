@@ -11,22 +11,27 @@ import { openPlan } from "./plan-dialog.js";
 import { beginningOf } from "./requests.js";
 import { runningNote } from "./subagents-view.js";
 import { isChecking } from "./task-check.js";
+import { labelOfColumn } from "./task-history.js";
+import { lastChange } from "./task-history-view.js";
 import { columnOf, mostCheckReturns, isHeld, moveTask, readTasks, startTask, stopTask, tasksVersion } from "./tasks.js";
 import { readBot, selectBot, startBot } from "./team.js";
 import { openView } from "./views.js";
 
-const widthForColumns = 760;
+const widthForColumns = 940;
 const cardsShown = 40;
 const manyAttempts = 3;
 const columns = [
-  { id: "todo", label: "To do", empty: "Nothing to do" },
-  { id: "doing", label: "Doing", empty: "Nothing in progress" },
-  { id: "attention", label: "Needs you", empty: "Nothing needs you" },
-  { id: "done", label: "Done", empty: "Nothing done yet" },
+  { id: "backlog", empty: "Nothing in the backlog" },
+  { id: "todo", empty: "Nothing to do" },
+  { id: "doing", empty: "Nothing in progress" },
+  { id: "attention", empty: "Nothing needs you" },
+  { id: "done", empty: "Nothing done yet" },
 ];
 const epicOrder = ["attention", "doing", "todo", "done"];
 
-export const stateLabel = (task, bot) => columns.find((column) => column.id === columnOf(task, bot)).label;
+export const stateLabel = (task, bot) => labelOfColumn(columnOf(task, bot));
+
+const isNotStarted = (task) => ["backlog", "todo"].includes(task.state);
 
 export function ageOf(time) {
   const minutes = Math.max(0, Math.floor((Date.now() - new Date(time)) / 60000));
@@ -58,7 +63,7 @@ export const waitsNote = (task) => `Waits for ${task.waits_for.map((needed) => n
 
 export const isGone = (name) => Boolean(shared("bots.agents")) && !Object.hasOwn(shared("bots.agents"), name);
 
-const lacksBot = (task, bot) => isGone(bot.name) && (task.state === "todo" || (task.state === "doing" && ["waiting", "failed"].includes(task.run_state)));
+const lacksBot = (task, bot) => isGone(bot.name) && (isNotStarted(task) || (task.state === "doing" && ["waiting", "failed"].includes(task.run_state)));
 
 export function noteFor(task, bot) {
   if (lacksBot(task, bot)) return `${bot.name} no longer exists`;
@@ -94,12 +99,14 @@ export function actionsFor(task, bot) {
   const move = (label, to) => ({ id: `move-${to}`, label, press: () => moveTask(task.id, task.state, to) });
   const chooseOther = { id: "choose-bot", label: task.is_epic ? "Choose lead" : "Choose bot", main: true, press: () => editTask(task.id) };
   const chooseSkill = { id: "choose-skill", label: "Choose skill", main: true, press: () => editTask(task.id) };
+  const otherColumn = task.state === "backlog" ? move("Move to To do", "todo") : move("Move to Backlog", "backlog");
+  const place = isNotStarted(task) && !task.is_epic ? [otherColumn] : [];
   const sendBack = { id: "send-back", label: "Send back", press: () => openTask(task.id) };
   if (lacksBot(task, bot) && task.run_state === "waiting") return [chooseOther, stop];
-  if (lacksBot(task, bot)) return [chooseOther, move("Mark done", "done"), ...(task.state === "doing" ? [move("Move to To do", "todo")] : [])];
+  if (lacksBot(task, bot)) return [chooseOther, ...place, move("Mark done", "done"), ...(task.state === "doing" ? [move("Move to To do", "todo")] : [])];
   if (task.skill_problem && task.run_state === "waiting") return [chooseSkill, stop];
-  if (task.skill_problem) return [chooseSkill, move("Mark done", "done")];
-  if (task.state === "todo") return [...waysToBegin(task, start), move("Mark done", "done")];
+  if (task.skill_problem) return [chooseSkill, ...place, move("Mark done", "done")];
+  if (isNotStarted(task)) return [...waysToBegin(task, start), ...place, move("Mark done", "done")];
   if (task.state === "done") return [sendBack, move("Move to To do", "todo")];
   if (task.run_state === "failed") return [start("Try again"), ...(task.unfinished_answer ? [sendBack] : []), move("Mark done", "done"), move("Move to To do", "todo")];
   if (task.run_state === "stopping") return [];
@@ -202,6 +209,7 @@ export class Board {
     const note = noteFor(task, bot);
     const actions = actionsFor(task, bot);
     const running = runningNote(task, bot);
+    const change = lastChange(task.last_changes);
     return v_flex()
       .id(`task-${task.id}`)
       .w_full()
@@ -223,6 +231,7 @@ export class Board {
       .child(this.botLine(task, bot))
       .when(Boolean(note), (element) => element.child(div().min_w(0).text_size(12).text_color(column === "attention" || task.skill_problem ? colors.blocked : colors.muted).child(shortened(note ?? "", 90))))
       .when(Boolean(running), (element) => element.child(div().text_size(11).text_color(colors.dim).child(running ?? "")))
+      .when(Boolean(change), (element) => element.child(div().min_w(0).text_size(11).text_color(colors.dim).child(change ? `${shortened(change.text, 90)} · ${ageOf(change.time)}` : "")))
       .when(actions.length > 0, (element) => element.child(h_flex().flex_wrap().gap(6).children(actions.map(actionButton))));
   }
 
@@ -263,7 +272,7 @@ export class Board {
       .gap(6)
       .items_center()
       .text_size(12)
-      .child(div().font_semibold().text_color(selected ? colors.foreground : colors.muted).child(column.label))
+      .child(div().font_semibold().text_color(selected ? colors.foreground : colors.muted).child(labelOfColumn(column.id)))
       .child(div().text_color(alert ? colors.blocked : colors.dim).child(String(count)));
   }
 

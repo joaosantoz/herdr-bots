@@ -11,6 +11,8 @@ import { readSkills, skillProblem } from "./skills.js";
 import { checkedFolder } from "./task-check.js";
 import { subagentsSection } from "./subagents-view.js";
 import { readSubagents, subagentsOf } from "./subagents.js";
+import { readHistory } from "./task-history.js";
+import { historySection } from "./task-history-view.js";
 import { changeTask, createTask, deleteTask, isWithBot, readTask, readTasks, startTask, tasksVersion } from "./tasks.js";
 import { agentNames, readBot, selectedBot } from "./team.js";
 
@@ -19,11 +21,16 @@ const longestTeam = 160;
 
 const botNames = () => Object.keys(shared("bots.agents") ?? {}).sort((first, second) => first.localeCompare(second));
 
+const checkFields = ["check_command", "check_folder"];
+
 export class TaskDialog {
   init(cx) {
     this.id = props()?.task ?? null;
     this.task = null;
     this.tasks = [];
+    this.loaded = {};
+    this.history = [];
+    this.showsHistory = false;
     this.version = null;
     this.isEpic = false;
     this.subagents = { version: null, items: [], error: null };
@@ -62,10 +69,11 @@ export class TaskDialog {
   async read() {
     const version = tasksVersion();
     this.version = version;
-    const [task, tasks] = await Promise.all([readTask(this.id), readTasks()]);
+    const [task, tasks, history] = await Promise.all([readTask(this.id), readTasks(), readHistory(this.id)]);
     if (this.version !== version) return;
     this.task = task;
     this.tasks = tasks;
+    this.history = history;
     this.isEpic = Boolean(this.card()?.is_epic);
   }
 
@@ -111,6 +119,7 @@ export class TaskDialog {
       this.condition.set_value(task.done_when);
       this.command.set_value(task.check_command);
       this.folder.set_value(task.check_folder);
+      this.loaded = this.values();
       if (!this.editing && this.hasAnswer()) this.comment.focus();
       this.loadSkills(cx);
       this.followSubagents(cx);
@@ -171,16 +180,36 @@ export class TaskDialog {
 
   save(cx) {
     if (!this.ready()) return;
-    const task = { title: this.title.value().replace(/\s+/g, " ").trim(), details: this.details.value().trim(), done_when: this.condition.value().trim(), bot: this.bot, skill: this.skill };
+    const values = this.values();
     this.finish(async () => {
-      const checked = { ...task, ...(await this.check()) };
-      await (this.id === null ? this.create(checked) : changeTask(this.id, checked));
+      const task = this.changed({ ...values, ...(await this.check(values)) });
+      if (this.id === null) await this.create(task);
+      if (this.id !== null && Object.keys(task).length) await changeTask(this.id, task);
     }, cx);
   }
 
-  async check() {
+  values() {
     const command = this.command.value().trim();
-    return command ? { check_command: command, check_folder: await checkedFolder(this.folder.value()) } : {};
+    return {
+      title: this.title.value().replace(/\s+/g, " ").trim(),
+      details: this.details.value().trim(),
+      done_when: this.condition.value().trim(),
+      bot: this.bot,
+      skill: this.skill,
+      check_command: command,
+      check_folder: command && this.folder.value().trim(),
+    };
+  }
+
+  async check({ check_command, check_folder }) {
+    const isChanged = check_command !== this.loaded.check_command || check_folder !== this.loaded.check_folder;
+    return check_command && isChanged ? { check_folder: await checkedFolder(check_folder) } : {};
+  }
+
+  changed(values) {
+    const isChanged = (field) => values[field] !== this.loaded[field];
+    const isCheckChanged = checkFields.some(isChanged);
+    return Object.fromEntries(Object.entries(values).filter(([field]) => (checkFields.includes(field) ? isCheckChanged : isChanged(field))));
   }
 
   async create(task) {
@@ -290,7 +319,8 @@ export class TaskDialog {
       .when(this.isEpic, (element) => element.child(div().flex_none().text_size(12).text_color(colors.muted).child("Lead")))
       .child(h_flex().id("task-bots").flex_none().flex_wrap().gap(8).children(choices))
       .when(Boolean(this.skills) && (!this.isEpic || Boolean(this.task?.skill)), (element) => element.child(this.skillSection()))
-      .when(this.hasSubagents(), (element) => element.child(subagentsSection(this.subagents)));
+      .when(this.hasSubagents(), (element) => element.child(subagentsSection(this.subagents)))
+      .children(this.historySections());
     return v_flex()
       .flex_1()
       .min_h(0)
@@ -317,6 +347,14 @@ export class TaskDialog {
       .when(this.skills.length > 0 || Boolean(this.skill), (element) => element.child(choices));
   }
 
+  historySections() {
+    if (!this.history.length) return [];
+    return [historySection(this.history, this.showsHistory, (cx) => {
+      this.showsHistory = true;
+      cx.notify();
+    })];
+  }
+
   hasSubagents() {
     return this.subagents.items.length > 0 || Boolean(this.subagents.error);
   }
@@ -334,7 +372,7 @@ export class TaskDialog {
       .min_h(0)
       .gap(14)
       .when(Boolean(unfinished_answer), (element) => element.child(div().flex_none().text_size(12).text_color(colors.blocked).child(problem ?? "")))
-      .child(div().id("task-result").flex_1().min_h(0).overflow_y_scroll().child(markdown(`task-result-${this.id}`, unfinished_answer || reply || details)))
+      .child(div().id("task-result").flex_1().min_h(0).overflow_y_scroll().child(v_flex().gap(16).child(markdown(`task-result-${this.id}`, unfinished_answer || reply || details)).children(this.historySections())))
       .when(this.hasSubagents(), (element) => element.child(subagentsSection(this.subagents)))
       .when(Boolean(this.error), (element) => element.child(div().flex_none().text_size(12).text_color(colors.blocked).child(this.error ?? "")))
       .child(this.answerField());
@@ -365,7 +403,7 @@ export class TaskDialog {
         texts: this.task,
         tasks: this.tasks.filter((task) => task.epic === this.id).sort((first, second) => first.id - second.id),
         buttons: actions.map((action) => actionButton(this.epicAction(action))),
-        subagents: this.hasSubagents() ? [subagentsSection(this.subagents)] : [],
+        subagents: [...(this.hasSubagents() ? [subagentsSection(this.subagents)] : []), ...this.historySections()],
       }))
       .when(Boolean(this.error), (element) => element.child(div().flex_none().text_size(12).text_color(theme().blocked).child(this.error ?? "")))
       .when(this.hasAnswer(), (element) => element.child(this.answerField()));

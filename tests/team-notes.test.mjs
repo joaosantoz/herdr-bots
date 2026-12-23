@@ -145,7 +145,7 @@ test("a room saves its note, passes on the clean text, and keeps PASS", async ()
 });
 test("without notes the message only gains the last line", async () => {
   await runTask();
-  assert.match(sent()[0], /^\[task #1\] Fix it\n\n\(You are writer\./);
+  assert.match(sent()[0], /^\[task #1\] Fix it\n\n\(The user created this card\. The user started this attempt\.\)\n\n\(You are writer\./);
   assert.ok(sent()[0].endsWith(`\n\n${n.savingInstruction}`));
   assert.doesNotMatch(sent()[0], /Notes of the team|no notes now/);
 });

@@ -127,7 +127,7 @@ test("done only when the command passes, and the output goes to the next attempt
   const folder = repository();
   await ready("test -f fixed && echo 'all good' || { printf '\\033[31mfixed is missing\\033[0m\\n'; exit 4; }", folder);
   await answer("writer", "Ready.\nRESULT: done");
-  assert.match(sent()[0], /runs a check that the user chose/);
+  assert.match(sent()[0], /runs the check of this card/);
   assert.deepEqual([await place(1), world.notified.length], ["doing", 0]);
   assert.match(await note(1), /^The check failed, trying again \(1 of 3\)\. /);
   const [{ reply }] = await query`select reply from task_runs where id = 1`;
@@ -186,7 +186,9 @@ test("editing changes or removes the check, but not while the bot has the task",
   await answer("writer", "Ok.\nRESULT: done");
   await t.changeTask(1, { title: "a", details: "", bot: "writer", check_command: "false", check_folder: "/tmp" });
   assert.equal((await t.readTask(1)).check_command, "false");
-  await t.changeTask(1, { title: "a", details: "", bot: "writer" });
+  await t.changeTask(1, { title: "b" });
+  assert.equal((await readCheck(1)).command, "false");
+  await t.changeTask(1, { check_command: "", check_folder: "" });
   assert.equal(await readCheck(1), null);
 });
 test("a failed check goes back by itself three times for each task, and then the user decides", async () => {

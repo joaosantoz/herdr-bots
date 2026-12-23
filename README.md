@@ -128,6 +128,7 @@ The list starts with **Bot Resources**, a bot that interviews you and hires othe
 
 Click the board icon at the foot of the list, then **+** to write a **Task** or an **Epic**. A task has one bot, and nothing is sent until you press **Start**. An epic has a lead, the bot that plans it as tasks, and begins with **Plan**.
 
+- **Backlog** is for what you don't want to do yet. A new card enters **To do**. **Move to Backlog** and **Move to To do** change its place, and a card in either column has **Start**. Epics stay in their own row, without a backlog.
 - A bot does one thing at a time: tasks and room messages wait for each other.
 - The card moves to **Done** only when the bot says that the work is done. It moves to **Needs you** when the bot asks something, is offline or didn't finish.
 - **Done when** is an optional text that says how to check that the task is finished. The bot receives it, and the card shows it.
@@ -141,7 +142,18 @@ Click the board icon at the foot of the list, then **+** to write a **Task** or 
 - When Claude Code or Droid stops with its own error, such as a reached limit, the card shows that error as the reason. It is never kept as the answer.
 - **Stop** interrupts the bot and returns the card to **To do**.
 - A task that waits for other tasks stays in **To do** and says which ones.
+- While a card is open, something else can change it. **Save** writes only the fields you changed. The command and the folder of a **Check** count as one field.
 - If the bot of a card no longer exists, the card says so and lets you choose another.
+
+### History
+
+The card shows its last change, who made it and when. Open it to see all of them, the newest first. An epic shows its history only when you open it.
+
+- Each change says if it was you, a bot or the app. The app is the author when it sends a task, moves the card at the end or starts another attempt by itself.
+- The tasks of an epic are created by its lead, and you start them when you approve the plan.
+- The message of a task tells the bot who created the card and who started that attempt.
+- A card from before the history says nothing about its past. Its history begins with the next change.
+- Deleting a card deletes its history.
 
 ### Epics and filters
 

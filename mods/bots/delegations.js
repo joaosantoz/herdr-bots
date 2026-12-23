@@ -19,6 +19,7 @@ export async function delegateTask(id) {
       from tasks where id = ${String(id)} and state = 'todo' and id not in (select task from subtasks)
         and not exists (select 1 from task_runs where task = tasks.id and state in ('waiting', 'sending', 'sent', 'stopping', 'planned'))
       returning id;
+    insert into task_changes (task, author_kind, field, previous, value, run) select task, 'user', 'column', 'todo', 'doing', id from task_runs where changes() > 0 and id = last_insert_rowid();
     insert into delegations (task, state)
       select id, 'plan' from tasks where id = ${String(id)} and state = 'todo' and exists (select 1 from task_runs where task = tasks.id and state = 'waiting');
     insert into delegation_runs (run, delegation, purpose)
@@ -35,7 +36,7 @@ export async function instructionsFor(run) {
   const reports = directReports(run.bot).map(readDescribed);
   if (run.purpose === "plan") return planInstructions(run.bot, reports);
   const results = await query`
-    select bot, title, reply, marked_by_user, coalesce(round, 1) as round
+    select bot, title, reply, marked_by_user as is_marked, (select author_kind from task_changes where task = task_results.task and field = 'column' order by id desc limit 1) as moved_by, coalesce(round, 1) as round
     from subtasks join task_results using (task) left join subtask_rounds using (task) where delegation = ${String(run.delegation)} order by position`;
   return resultInstructions(run.bot, results, reports);
 }
@@ -56,6 +57,8 @@ async function openPlan(run, answer, subtasks) {
     delete from delegation_item_needs where delegation in (select delegation from received);
     insert into delegation_item_needs (delegation, position, needs)
       select delegation, item.key, needed.value from received, json_each(${JSON.stringify(subtasks)}) as item, json_each(item.value, '$.waits_for') as needed;
+    insert into task_changes (task, author_kind, field, previous, value, note, run)
+      select task, 'app', 'column', 'doing', 'attention', 'Plan ready to review', id from task_runs where id = ${String(run.id)} and state in ('sending', 'sent');
     update task_runs set state = 'planned', reply = ${answer}, ended_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
       where id = ${String(run.id)} and state in ('sending', 'sent');
     commit;`;
@@ -111,6 +114,7 @@ export async function savePlan(task, subtasks) {
     delete from delegation_item_needs where delegation in (select id from open_plan);
     insert into delegation_item_needs (delegation, position, needs)
       select open_plan.id, item.key, needed.value from open_plan, json_each(${JSON.stringify(subtasks)}) as item, json_each(item.value, '$.waits_for') as needed;
+    insert into task_changes (task, author_kind, field, value) select task, 'user', 'plan', 'changed' from delegations where id in (select id from open_plan);
     select id from open_plan;
     commit;`;
   announce();
@@ -150,6 +154,10 @@ export async function approvePlan(task, planned) {
     insert into task_needs (task, needs) select item.task, needed.task from approved_items as item, json_each(item.waits_for) as number
       join approved_items as needed on needed.place = number.value;
     insert into task_runs (task, bot, state, comment) select task, bot, 'waiting', '' from approved_items order by position;
+    insert into task_changes (task, author_kind, field, value) select task, 'user', 'plan', 'approved' from delegations where id in (select delegation from approved_items);
+    insert into task_changes (task, author_kind, author, field) select item.task, 'bot', lead.bot, 'created'
+      from approved_items as item join delegations on delegations.id = item.delegation join tasks as lead on lead.id = delegations.task order by position;
+    insert into task_changes (task, author_kind, field, value, run) select task, 'user', 'column', 'doing', id from task_runs where task in (select task from approved_items) order by id;
     update delegations set state = 'working' where id in (select delegation from approved_items) returning id;
     commit;`;
   announce();
@@ -165,6 +173,7 @@ async function reopenDelegations() {
     update task_runs set state = 'planned' where id in (select run from reopened);
     update delegation_runs set purpose = 'plan' where run in (select run from reopened);
     update delegations set state = 'working' where id in (select delegation from reopened);
+    insert into task_changes (task, author_kind, field, note) select task, 'app', 'hold', 'A task has to be done again first' from delegations where id in (select delegation from reopened);
     select run from reopened;
     commit;`;
   return Boolean(reopened);
@@ -187,12 +196,17 @@ export async function settleDelegations() {
         join task_runs as last on last.id = (select max(id) from task_runs where task = tasks.id)
       where delegations.state = 'working' and last.state = 'planned' and delegations.id in (select delegation from subtasks)
         and not exists (select 1 from subtasks join tasks as part on part.id = subtasks.task where delegation = delegations.id and part.state <> 'done');
+    insert into task_changes (task, author_kind, field, previous, value, note, run)
+      select task_runs.task, 'app', 'column', 'doing', 'doing', 'All tasks are done', task_runs.id from delegations join task_runs on task_runs.task = delegations.task
+      where delegations.state = 'working' and task_runs.state = 'waiting';
     insert into delegation_runs (run, delegation, purpose)
       select task_runs.id, delegations.id, 'final' from delegations join task_runs on task_runs.task = delegations.task
       where delegations.state = 'working' and task_runs.state = 'waiting';
     update task_runs set state = 'delegated' where state = 'planned'
       and id in (select plan.run from delegation_runs as plan join delegation_runs as final on final.delegation = plan.delegation and final.purpose = 'final'
         join task_runs as last on last.id = final.run and last.state = 'waiting');
+    insert into task_changes (task, author_kind, field, previous, value, note) select id, 'app', 'column', 'doing', 'todo', 'Its tasks were deleted' from tasks
+      where state = 'doing' and id in (select task from delegations where state = 'working' and id not in (select delegation from subtasks));
     update tasks set state = 'todo' where state = 'doing' and id in (select task from delegations where state = 'working' and id not in (select delegation from subtasks));
     update task_runs set state = 'stopped' where state = 'planned'
       and task in (select task from delegations where state = 'working' and id not in (select delegation from subtasks));

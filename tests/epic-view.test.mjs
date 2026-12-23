@@ -156,7 +156,7 @@ test("a new epic has a lead, a team and no skill", async () => {
   assert.deepEqual([made.is_epic, made.bot, made.skill], [true, "planner", ""]);
   assert.deepEqual(ids(actionsFor(made, readBot("planner"))), ["plan", "move-done"]);
   await t.createTask({ title: "Alone", details: "", bot: "planner" });
-  assert.deepEqual(ids(actionsFor(await task(2), readBot("planner"))), ["start", "move-done"]);
+  assert.deepEqual(ids(actionsFor(await task(2), readBot("planner"))), ["start", "move-backlog", "move-done"]);
   await actionsFor(made, readBot("planner"))[0].press();
   assert.deepEqual([(await task(1)).run_state, (await task(1)).purpose], ["waiting", "plan"]);
 });
