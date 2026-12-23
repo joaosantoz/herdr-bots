@@ -1244,6 +1244,29 @@ for (const [what, start] of [["command", () => command(3)], ["subagent", () => [
   });
 }
 
+const stopped = (id, message = `Successfully stopped task: ${id} (npm test)`) => record("writer", { type: "user", timestamp: at(1), toolUseResult: { message, task_id: id, task_type: "local_bash", command: "npm test" }, message: { content: [{ type: "tool_result", tool_use_id: "stop", content: message }] } });
+
+for (const [what, start] of [["command", () => command(3)], ["subagent", () => [agentCall(), agentStart()].forEach((entry) => record("writer", entry))]]) {
+  test(`a ${what} that the bot stopped doesn't hold the change`, async () => {
+    start();
+    stopped("b1");
+    answered(0);
+    await request();
+    await rest();
+    assert.deepEqual([calls("kill").length, await states()], [1, ["applied"]]);
+  });
+}
+
+test("a stop of another command, or one that failed, still holds the change", async () => {
+  command(3);
+  stopped("b2");
+  stopped("b1", "No task found with ID: b1");
+  answered(0);
+  await request();
+  await rest();
+  assert.deepEqual([calls("kill").length, await states()], [0, ["waiting"]]);
+});
+
 test("the 30 minutes count from the last answer, also when it is not in the current conversation", async () => {
   command(3);
   clearAndAnswer(29);

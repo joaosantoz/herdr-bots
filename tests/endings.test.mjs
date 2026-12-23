@@ -154,6 +154,19 @@ test("a background command holds the task until the bot says how it ended", asyn
   assert.deepEqual(await run(), { state: "answered", reply: "All pass", problem: null });
   assert.deepEqual(await readSubagents(1), []);
 });
+test("a background command that the bot stopped doesn't count as running", async () => {
+  await start();
+  bash("one");
+  reply("Running the tests.");
+  await seen();
+  assert.equal(note(), "1 command running");
+  const message = "Successfully stopped task: bone (npm test)";
+  result("stop", { message, task_id: "bone", task_type: "local_bash", command: "npm test" }, JSON.stringify({ message }));
+  reply("Stopped them.\nRESULT: done");
+  await seen();
+  assert.equal(note(), null);
+  assert.equal(await state(), "answered");
+});
 test("a server left running does not hold a task that is done, or that needs the user", async () => {
   for (const [text, ending] of [
     ["Up\nRESULT: done", "answered"],
