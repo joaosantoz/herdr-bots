@@ -8,6 +8,7 @@ import { FoundMessage, chooseFound } from "./found.js";
 import { MentionMenu } from "./mention-menu.js";
 import { isPaused } from "./pause.js";
 import { bubble, centered, heightOfDay, heightOfTime, markdown, messageField, notice, quietButton, roundButton, solidButton, submittedText, timed, timeOf } from "./pieces.js";
+import { headerPin } from "./pins.js";
 import { heightOfQuote, quoteInField, quoteInMessage, replyAction } from "./quote-view.js";
 import { giveQuoteBack, quoteOf, readQuote, saveQuote } from "./quotes.js";
 import { RowWindow, heightOfText } from "./row-window.js";
@@ -300,9 +301,9 @@ export class RoomChat {
         .gap(10)
         .flex_none()
         .items_center()
-        .child(div().flex_none().text_size(15).font_semibold().text_color(colors.foreground).child(name))
+        .child(div().min_w(0).truncate().text_size(15).font_semibold().text_color(colors.foreground).child(name))
         .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(colors.muted).child(members.join(", ")))
-        .child(settingsButton(name)))
+        .child(h_flex().flex_none().gap(4).child(headerPin({ name, room: true })).child(settingsButton(name))))
       .child(this.loaded && !this.messages.length ? this.empty(members) : this.timeline(active))
       .child(centered(v_flex()
         .gap(8)
