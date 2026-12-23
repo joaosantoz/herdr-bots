@@ -302,6 +302,7 @@ for (const [name, before, after] of [
   ["second line", ["❯ 1. Yes", "  2. Yes, in", "     /tmp/work", "  3. No"], ["❯ 1. Yes", "  2. Yes, in", "     /Users/me", "  3. No"]],
   ["second line at the start of the screen", ["❯ 1. Yes, in", "/tmp/work", "  2. No"], ["❯ 1. Yes, in", "/Users/me", "  2. No"]],
   ["line that starts like a key", ["❯ 1. No", "  2. Yes", "Escalate to user"], ["❯ 1. No", "  2. Yes", "Escalate to root"]],
+  ["line of keys right below it", ["❯ 1. No", "  2. Yes", "Enter to delete · a"], ["❯ 1. No", "  2. Yes", "Enter to delete · b"]],
   ["sentence that starts with a key", ["❯ 1. No", "  2. Yes", "", "Enter to select the folder a"], ["❯ 1. No", "  2. Yes", "", "Enter to select the folder b"]],
   ["text after an empty line", ["❯ 1. No", "  2. Yes", "", "  in /tmp"], ["❯ 1. No", "  2. Yes", "", "  in /Users"]],
   ["option after a wrapped one", ["❯ Yes, in", "  Yes, and in", "    /tmp", "  No"], ["❯ Yes, in", "  Yes, and in", "    /tmp", "  Never"]],
@@ -403,9 +404,9 @@ test("the request after an answer in a new turn waits, but doesn't say that it c
   onEnter = () => {
     screen = () => request(["rm next"]);
     world.since = { editor: 5 };
+    draw();
   };
   click(draw());
-  draw();
   await settle();
   draw();
   await settle();
@@ -470,7 +471,7 @@ test("a request that comes just after the app stops waiting has no Try again and
   const { draw } = await openCard();
   click(draw());
   await settle();
-  assert.deepEqual([enters, says(draw(), "rm late"), canClick(draw()), Boolean(find(draw(), "question-again"))], [1, true, false, false]);
+  assert.deepEqual([enters, says(draw(), "rm late"), canClick(draw()), noticeOf(draw())], [1, true, false, []]);
 });
 
 test("the notice stays when the new turn arrives after the card changed", async () => {
@@ -506,4 +507,15 @@ test("keys at the end that change with the option under the cursor don't stop th
   click(draw(), "option-1");
   await settle();
   assert.deepEqual([enters, noticeOf(draw() ?? {})], [1, []]);
+});
+
+test("a hidden title that changes is another request", async () => {
+  const titled = (title) => [line, `Ask · ${title}`, "Which one?", "❯ 1. One", "  2. Two"].join("\n");
+  screen = () => titled("Files");
+  const { draw } = await openCard();
+  const card = draw();
+  screen = () => titled("Folders");
+  click(card);
+  await settle();
+  assert.deepEqual([enters, noticeOf(draw())], [0, [changed]]);
 });
