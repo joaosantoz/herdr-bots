@@ -38,14 +38,14 @@ function isMadeOf(text, parts) {
 }
 
 const writers = ["Edit", "Write", "NotebookEdit"];
-const commandFields = ["command", "description", "timeout", "run_in_background", "dangerouslyDisableSandbox"];
+const commandFields = { command: "string", description: "string", timeout: "number", run_in_background: "boolean", dangerouslyDisableSandbox: "boolean" };
 const fields = {
-  Edit: ["file_path", "old_string", "new_string", "replace_all"],
-  Write: ["file_path", "content"],
-  NotebookEdit: ["notebook_path", "cell_id", "new_source", "cell_type", "edit_mode"],
-  Monitor: ["command", "description", "timeout_ms", "persistent"],
-  Read: ["file_path", "offset", "limit", "pages", "allow_large"],
-  WebSearch: ["query"],
+  Edit: { file_path: "string", old_string: "string", new_string: "string", replace_all: "boolean" },
+  Write: { file_path: "string", content: "string" },
+  NotebookEdit: { notebook_path: "string", cell_id: "string", new_source: "string", cell_type: "string", edit_mode: "string" },
+  Monitor: { command: "string", description: "string", timeout_ms: "number", persistent: "boolean" },
+  Read: { file_path: "string", offset: "number", limit: "number", pages: "string", allow_large: "boolean" },
+  WebSearch: { query: "string", mode: "string", allowed_domains: "list", blocked_domains: "list" },
 };
 const cellChanges = { replace: "Replace cell contents for cell", insert: "Insert new cell for cell", delete: "Delete cell for cell" };
 const withoutEmojiParts = (text) => text.replace(partsOfEmoji, "");
@@ -58,16 +58,26 @@ function textsOf(value) {
 
 const isCommand = ({ name, input }) => typeof input.command === "string" && !name.startsWith("mcp__");
 
-function hasUnknownField({ name, input }) {
-  const known = fields[name] ?? (isCommand({ name, input }) ? commandFields : Object.keys(input));
-  return Object.keys(input).some((field) => !known.includes(field));
+function typeOf(value) {
+  return Array.isArray(value) && value.every((item) => typeof item === "string") ? "list" : typeof value;
 }
 
-function notesOf({ title, text }, { name, input }) {
-  if (title.startsWith("Tool use") && filled(text)[1]?.includes("…")) return [`Tool: ${name}`];
+function hasUnknownField({ name, input }) {
+  const known = fields[name] ?? (isCommand({ name, input }) ? commandFields : null);
+  return Boolean(known) && Object.entries(input).some(([field, value]) => typeOf(value) !== known[field]);
+}
+
+function cellOf({ cell_id: id = "", cell_type: type, edit_mode: mode = "replace" }) {
+  return `${cellChanges[mode]} ${id}${type ? ` (${type})` : ""}`;
+}
+
+function notesOf({ agent }, { title, text }, { name, input }) {
+  if (name === "WebSearch" && input.mode) return [`Search mode: ${input.mode}`];
+  if (name === "NotebookEdit" && filled(text).some((row) => isCutCell(row, input))) return [cellOf(input)];
+  if (name.startsWith("mcp__") && title.startsWith("Tool use") && filled(text)[1]?.includes("…")) return [`Tool: ${name}`];
   if (!isCommand({ name, input })) return [];
   const time = Number(input.timeout ?? input.timeout_ms);
-  const limit = time > 0 && input.persistent !== true ? [`Stops after ${time / 1000} s`] : [];
+  const limit = agent !== "droid" && time > 0 && input.persistent !== true ? [`Stops after ${time / 1000} s`] : [];
   return [...(input.run_in_background === true ? ["Runs in the background"] : []), ...(input.persistent === true ? ["Runs until it is stopped"] : []), ...limit];
 }
 
@@ -119,8 +129,14 @@ async function hasSameChanges(inside, { file_path: path }, content) {
   return Boolean(wanted) && wanted === seen && !changed.some(({ text }) => hiddenInFile.test(text));
 }
 
-function hasCell(row, inside, { cell_id: id = "", new_source: written = "", cell_type: type, edit_mode: mode = "replace" }) {
-  if (packed(row) !== packed(`${cellChanges[mode]} ${id} ${type ? `(${type})` : ""}`)) return false;
+function isCutCell(row, input) {
+  const [shown, ...cut] = row.split("…");
+  return cut.length === 1 && !cut[0].trim() && packed(shown).startsWith(packed(cellChanges[input.edit_mode ?? "replace"] ?? "…")) && packed(cellOf(input)).startsWith(packed(shown));
+}
+
+function hasCell(row, inside, input) {
+  const { new_source: written = "", edit_mode: mode = "replace" } = input;
+  if (packed(row) !== packed(cellOf(input)) && !isCutCell(row, input)) return false;
   if (mode === "delete") return true;
   const lines = mode === "insert" ? linesOfCard(inside, 0) : linesOfCard(inside, 1).filter(({ sign }) => sign !== "-");
   return joined(lines) === packed(written);
@@ -152,8 +168,11 @@ function hasValues({ text, inside, dashes }, name, input) {
   return values.length ? dashes > 0 && isMadeOf(packed(inside), values.map((forms) => after(forms.map(packed)))) : dashes === 0 && Boolean(server);
 }
 
-function hasSearch({ inside }, { query }) {
-  return packed(inside) === packed(`WebSearch(${JSON.stringify(query)})`);
+function hasSearch({ inside }, { query, allowed_domains: allowed = [], blocked_domains: blocked = [] }) {
+  if (allowed.length && blocked.length) return false;
+  const only = allowed.length ? `, only allowing domains: ${allowed.join(", ")}` : "";
+  const without = blocked.length ? `, blocking domains: ${blocked.join(", ")}` : "";
+  return packed(inside) === packed(`WebSearch(${JSON.stringify(query)}${only}${without})`);
 }
 
 function linesToRead({ offset, limit, pages }) {
@@ -240,7 +259,7 @@ export async function prove(bot, { request }, first = 0) {
   if (request.isCut || request.dashes % 2) return unproven;
   for (let attempt = first; attempt < attempts; attempt += 1) {
     const found = await matching(bot, request).catch(() => null);
-    if (found) return { proof: "whole", approves: found.approves, ids: idsOf(found.tools), notes: [...new Set(found.tools.flatMap((tool) => notesOf(request, tool)))] };
+    if (found) return { proof: "whole", approves: found.approves, ids: idsOf(found.tools), notes: [...new Set(found.tools.flatMap((tool) => notesOf(bot, request, tool)))] };
     await exec("sleep", ["0.4"]);
   }
   return unproven;
