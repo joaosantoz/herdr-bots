@@ -6,6 +6,7 @@ import { awakeState, staysAwake } from "./keep-awake.js";
 import { PhoneSettings } from "./phone-settings.js";
 import { centered, choiceButton } from "./pieces.js";
 import { readTone, tones } from "./tone.js";
+import { inboxButton } from "./views.js";
 
 const awakeNow = { awake: "Keeping it awake now.", low: "The battery is below 20%, so it can sleep now.", failed: "macOS did not accept the request, so it can sleep. Trying again.", free: "Nothing needs it now, so it can sleep." };
 
@@ -46,7 +47,7 @@ export class Preferences {
     return v_flex()
       .size_full()
       .bg(colors.background)
-      .child(h_flex().h(52).px(18).flex_none().items_center().child(div().text_size(15).font_semibold().text_color(colors.foreground).child("Settings")))
+      .child(h_flex().h(52).px(18).flex_none().items_center().justify_between().child(div().text_size(15).font_semibold().text_color(colors.foreground).child("Settings")).child(inboxButton()))
       .child(v_flex()
         .id("preferences")
         .flex_1()

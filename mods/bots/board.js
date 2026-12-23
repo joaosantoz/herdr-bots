@@ -18,7 +18,7 @@ import { isChecking } from "./task-check.js";
 import { labelOfColumn } from "./task-history.js";
 import { columnOf, mostCheckReturns, isHeld, moveTask, opensBot, readTasks, startTask, stopTask, tasksVersion } from "./tasks.js";
 import { isFree, openTerminalOf, readBot, selectBot, startBot } from "./team.js";
-import { isShown } from "./views.js";
+import { inboxButton, isShown } from "./views.js";
 import { waitOf, waitsForText, wayToContinue } from "./waits.js";
 
 const widthForColumns = 940;
@@ -523,7 +523,7 @@ export class Board {
         .gap(14)
         .child(div().flex_none().text_size(15).font_semibold().text_color(colors.foreground).child("Board"))
         .child(div().id("drag-refusal").flex_1().min_w(0).text_size(12).text_color(colors.blocked).child(this.drag.refusal ?? ""))
-        .child(div()
+        .child(h_flex().flex_none().gap(4).child(inboxButton()).child(div()
           .id("new-task")
           .flex_none()
           .p(7)
@@ -534,7 +534,7 @@ export class Board {
           .cursor_pointer()
           .hover((style) => style.bg(colors.hover))
           .on_click(() => openTask(null))
-          .child(svg("mods/workspace-chrome/plus.svg").size(17).text_color(colors.muted))))
+          .child(svg("mods/workspace-chrome/plus.svg").size(17).text_color(colors.muted)))))
       .when(Boolean(this.error), (element) => element.child(div().px(18).pb(8).flex_none().text_size(12).text_color(colors.blocked).child(this.error ?? "")))
       .child(this.body())
       .when(Boolean(this.drag.isActive() && this.drag.card.point), (element) => element.child(this.drag.ghost()));

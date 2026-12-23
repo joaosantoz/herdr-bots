@@ -6,7 +6,6 @@ export const views = [
   { id: "chat", label: "Conversations", icon: "mods/workspace-chrome/square-pen.svg" },
   { id: "team", label: "Team", icon: "mods/bots/art/team.svg" },
   { id: "board", label: "Board", icon: "mods/bots/art/board.svg" },
-  { id: "inbox", label: "Inbox", icon: "mods/bots/art/inbox.svg" },
   { id: "settings", label: "Settings", icon: "mods/bots/art/settings.svg" },
 ];
 
@@ -39,9 +38,11 @@ export function showView(id) {
   setShared("bots.view", id);
 }
 
-const isOpen = (id) => (id === "inbox" ? isInboxOpen() : openView() === id);
+const inboxCount = () => shared("bots.inboxCount") ?? 0;
 
-const press = (id) => (id === "inbox" ? toggleInbox() : showView(id));
+export function shareInboxCount(count) {
+  if (count !== inboxCount()) setShared("bots.inboxCount", count);
+}
 
 function countMark(count) {
   const colors = theme();
@@ -62,22 +63,40 @@ function countMark(count) {
     .child(count > 9 ? "9+" : String(count));
 }
 
-export function viewButtons(counts) {
+export function inboxButton() {
+  const colors = theme();
+  const count = inboxCount();
+  return div()
+    .id("toggle-inbox")
+    .relative()
+    .flex_none()
+    .p(7)
+    .rounded(8)
+    .cursor_pointer()
+    .role("button")
+    .accessibility_label(count ? `Inbox, ${count} waiting` : "Inbox")
+    .tooltip("Inbox")
+    .when(isInboxOpen(), (element) => element.bg(colors.selected))
+    .hover((style) => style.bg(colors.hover))
+    .on_click(toggleInbox)
+    .child(svg("mods/bots/art/inbox.svg").size(17).text_color(isInboxOpen() ? colors.foreground : colors.muted))
+    .when(count > 0, (element) => element.child(countMark(count)));
+}
+
+export function viewButtons() {
   const colors = theme();
   if (views.length < 2) return [];
   return [h_flex().flex_none().gap(4).children(views.map((view) => div()
     .id(`view-${view.id}`)
-    .relative()
     .p(8)
     .rounded(9)
     .cursor_pointer()
     .role("button")
-    .accessibility_label(counts[view.id] ? `${view.label}, ${counts[view.id]} waiting` : view.label)
+    .accessibility_label(view.label)
     .tooltip(view.label)
-    .bg(isOpen(view.id) ? colors.selected : colors.chrome)
+    .bg(openView() === view.id ? colors.selected : colors.chrome)
     .hover((style) => style.bg(colors.hover))
     .on_mouse_down("left", (_event, cx) => cx.stop_propagation())
-    .on_click(() => press(view.id))
-    .child(svg(view.icon).size(15).text_color(isOpen(view.id) ? colors.foreground : colors.muted))
-    .when(counts[view.id] > 0, (element) => element.child(countMark(counts[view.id])))))];
+    .on_click(() => showView(view.id))
+    .child(svg(view.icon).size(15).text_color(openView() === view.id ? colors.foreground : colors.muted))))];
 }
