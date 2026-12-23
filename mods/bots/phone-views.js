@@ -87,6 +87,7 @@ function activityOf({ bot: name, state }) {
   if (state === "failed") return { text: `${name} didn't answer. Try again on the Mac`, alert: true };
   if (state === "interrupted") return { text: `${name} was stopped before it answered. Try again on the Mac`, alert: true };
   if (bot.status === "offline") return { text: `${name} is offline. Start it on the Mac`, alert: true };
+  if (bot.status === "unknown") return { text: `Say on the Mac if ${name} is the same bot`, alert: true };
   if (bot.status === "blocked") return { text: `${name} needs you. Answer it on the Mac`, alert: true };
   if (bot.status === "working") return { text: `${name} · ${bot.action ?? "Working"}`, alert: false };
   return { text: `${name} · ${isPaused() ? "Paused" : (isFree(bot) && roomWaitOf(name)) || "Waiting"}`, alert: false };

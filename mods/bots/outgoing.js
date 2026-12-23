@@ -1,9 +1,8 @@
-import { exec, setShared, shared } from "herdr";
+import { setShared, shared } from "herdr";
 import { isFromBefore, isOverdue, withoutArrived } from "./arrivals.js";
 import { isHeld } from "./bot-lock.js";
+import { identityOf, isRecognized } from "./known-folders.js";
 import { botsRoot } from "./team.js";
-
-const readIdentity = "my @found = stat shift or exit 1; print $found[1]";
 
 let current = { token: null, root: null, queues: {} };
 
@@ -29,11 +28,6 @@ export function saveOutgoing() {
   setShared("bots.outgoing", { ...saved(), [botsRoot()]: { token: current.token, queues } });
 }
 
-export async function identityOf(folder) {
-  const { code, stdout } = await exec("perl", ["-e", readIdentity, folder]).catch(() => ({ code: 1 }));
-  return code === 0 ? stdout : null;
-}
-
 export async function identify(message, folder) {
   const identity = await identityOf(folder);
   const isInLine = Object.values(outgoingQueues()).some((messages) => messages.includes(message));
@@ -52,8 +46,17 @@ export function keepOutgoing(name, belongs) {
 
 export async function forgetOldBot({ name, folder }) {
   if (!outgoingQueues()[name]?.length) return;
-  const identity = await identityOf(folder);
-  if (identity) keepOutgoing(name, (message) => !message.folder || message.folder === identity);
+  const [identity, isKnown] = await Promise.all([identityOf(folder), isRecognized(name)]);
+  if (identity && isKnown) keepOutgoing(name, (message) => !message.folder || message.folder === identity);
+}
+
+export function adoptMessages(name, identity) {
+  const messages = (outgoingQueues()[name] ?? []).filter((message) => message.folder !== identity);
+  if (!identity || !messages.length) return;
+  messages.forEach((message) => {
+    message.folder = identity;
+  });
+  saveOutgoing();
 }
 
 export function forgetMissingQueues(names) {

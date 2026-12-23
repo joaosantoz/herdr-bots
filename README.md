@@ -53,8 +53,21 @@ Click **+** and give it a name.
   - The file goes with the folder, so a folder that you move or bring back from a backup shows its whole conversation. So does a bot without the file, or with one that can't be read, such as the bots you already have.
   - If you delete a bot, talk to a new one with its name and then put the old folder back, the two conversations mix: the agents save both under the same path.
 - If a terminal with the name is still open, the app asks you to close it before it creates the bot. Without that, the new bot would take the agent of the old one.
-- A folder that you move away and bring back is the same bot, and keeps all that. Only creating another bot with its name in the app clears it. A folder made in another way, by you or by Bot Resources, counts as one that came back, and gets what the old bot left. Its [permissions](#permissions) don't come back, and neither do the messages that were waiting to be sent.
+- A folder that comes back in another way, made by you or by Bot Resources, may be [the same bot or a new one](#a-folder-that-comes-back). The app asks.
 - To change the job later, edit `AGENTS.md`. A bot that is running receives [what changed](#changes-to-agentsmd). The profile is separate, and the bot itself doesn't receive it.
+
+### A folder that comes back
+
+When a folder with the name of a bot you had appears and it isn't the folder that the app knew, the app asks whether it is the same bot. The question is at the foot of the list, in the conversation and in the Inbox.
+
+- **Same bot** keeps everything, and what was waiting for it is sent once.
+- **New bot** starts clean, as one that you create in the app: no old conversation, profile, model, unsent text or [permissions](#permissions). It asks you to press again. The app first keeps what the old one left in `former_bots`. What was waiting isn't sent, and what the old one was doing ends: cards and room messages show as failed, phone messages as not sent, and direct messages go to `former_bots`. The bot stays in its rooms.
+- Until you answer, the app doesn't start the bot and sends nothing to it. The bot stays in the list. If its terminal is open, the app leaves it open, and **New bot** asks you to close it first.
+- When several ask at the same time, **Same bot for all** answers for all of them. There is no **New bot** for all.
+- The app knows a folder by its number on the disk, and by the `.herdr-bot.json` inside it. A folder that you rename or move away and bring back on the same disk doesn't ask. A copy, such as a backup, asks only if it doesn't have that file.
+- After you update to this version, the bots you have don't ask. The names that `bots.db` knows without a folder ask if they come back, also if you had only moved the folder at that moment.
+- The number of the disk may change when the Mac restarts. That asks nothing for the folders on the same disk as `~/botz`.
+- If you copy the whole `~/botz`, for example to another disk or another Mac, every bot without `.herdr-bot.json` asks. Use **Same bot for all**.
 
 ### Changes to AGENTS.md
 
@@ -122,6 +135,20 @@ Write a category in the profile of a bot, or choose one that another bot has, th
 - A permission works as soon as you press **Allow** or **Remove**. Only you can do that: no command gives or takes a permission.
 - A new bot starts without permissions, also when it is a copy of another. When you delete the folder of a bot, the app takes its permissions away, but only while it shows the `bots` layout. If another bot with the same name is made before that, for example in another layout, with Herdr closed or right after deleting, check the permissions of the new one.
 
+### Tools
+
+The profile shows the **MCP servers**, **Skills**, **Plugins** and **Connectors** that the files of the agent tell, each with where it comes from and whether it is on. The app reads the files when the profile opens and with **Read again**. It changes nothing in them, starts no server and saves nothing.
+
+- **Keys stay in the files.** The app takes only names and on or off fields. Commands, arguments, addresses, headers and environment values are never shown or saved.
+- **The state is one of these:** On, Off, Only you start it, Not approved, Not used, Not installed or Unknown. On appears only when the files tell it. **Not used** means that another one has the same name and is used instead.
+- **Plugins** may bring servers and skills that aren't in the lists. The lists say so when a plugin is on.
+- **Connectors** live in your account, not in the files, so the list is not available. For Claude Code, the app says when `disableClaudeAiConnectors` turns them all off for the bot, and shows the ones that are off for it. A `true` in any settings file counts, even with a `false` in another.
+- **Devin** also imports from Claude Code, and those lines say so. It imports from other programs too, and the app doesn't read those.
+- A file that is cut, closed to the app or larger than 20 MB is named, and what depends on it is Unknown. The rest still appears.
+- **Devin and Droid plugins:** Devin's documentation doesn't say where they are kept, and Droid's files don't tell if one is installed, so an enabled one is Unknown.
+- With a list of allowed servers in the settings of Claude Code, or a rule by command or address, the servers are Unknown.
+- The app can't know the rules of an organization, the options given when an agent starts, a settings folder moved with `CLAUDE_CONFIG_DIR`, or whether a server answers. For a bot inside a larger Git repository or in a Git worktree, it doesn't say what is on.
+
 ## Your messages to a bot
 
 Every message shows its time, in conversations, rooms and on the phone. A line divides the days, such as "Yesterday" or "Dec 20". On the Mac, keep the pointer on the time to see the full date.
@@ -135,7 +162,7 @@ A message that you write while the bot can't receive it waits, and goes out when
 - The line stays when Herdr closes. When you open it again, the messages that had not left go out by themselves, once and in order.
 - If Herdr closes while a message goes out, the app looks for the same text in the conversation of the bot. If it isn't there 90 seconds after Herdr opens, the app says that it may not have arrived and leaves the choice to you. This can happen with a command such as `/compact`, which may not appear in the conversation. A message that arrived may also be asked about, when the bot is still busy or its text was joined to another one.
 - The line is in `shared.json`, in the folder of the Herdr app, as plain text, so don't send a password. Each message leaves the file when the conversation has it.
-- If you delete a bot, its line is erased without a notice, and a new bot with the same name doesn't receive it. The same happens when you rename its folder or put it back from a backup. This doesn't cover a message from the [phone](#phone) when the bot is deleted and made again while Herdr is closed.
+- If you delete a bot, its line is erased without a notice, and a new bot with the same name doesn't receive it. The same happens when you rename its folder. If the folder was replaced while Herdr was closed, the line waits for [your answer](#a-folder-that-comes-back). This doesn't cover a message from the [phone](#phone) when the bot is deleted and made again while Herdr is closed.
 
 ### Reply to a message
 
@@ -436,11 +463,12 @@ Click the inbox icon at the foot of the list. The number on it says how many thi
 - Permissions and questions have the same card as in the conversation. Answer in either place.
 - Tasks and epics that need you keep their reason and actions. A problem appears once: as the task that has it, or as the epic when the epic is what waits, such as a plan to review. A task held by a question appears under that question.
 - Room answers that failed have **Try again**, until your next message in that room.
+- A bot whose [folder came back](#a-folder-that-comes-back) asks whether it is the same one.
 - Nothing is approved for you.
 
 ### Alerts
 
-A macOS notification appears when a bot needs a permission or an answer, a task needs you, a room answer fails or a task finishes. Turn them off in **Settings**.
+A macOS notification appears when a bot needs a permission or an answer, a task needs you, a folder comes back, a room answer fails or a task finishes. Turn them off in **Settings**.
 
 - An alert says only which bot and what kind of thing, never the text of a message, command or file. Things that arrive together share one alert.
 - There is no alert for what is already on screen, for what was waiting when you opened this layout, or for a finished task of an epic.
@@ -588,7 +616,7 @@ If `jq` is not installed, add this to `~/.config/herdr-app/programs.json`:
 
 ## Data
 
-Each bot is a folder in `~/botz`. The agent, the model, the category and the permissions chosen for each one, the changes of model, the rooms, the tasks, the pause, the team notes and the version of `AGENTS.md` that each running bot knows are stored in `~/botz/bots.db`. The model for Droid is also written to `~/botz/.droid`, because Droid reads it from a file. The mod reads the conversations that agents save on this computer and never changes them.
+Each bot is a folder in `~/botz`. The agent, the model, the category and the permissions chosen for each one, the changes of model, the rooms, the tasks, the pause, the team notes, the number of each folder and the version of `AGENTS.md` that each running bot knows are stored in `~/botz/bots.db`. The model for Droid is also written to `~/botz/.droid`, because Droid reads it from a file. The mod reads the conversations that agents save on this computer and never changes them.
 
 ## Tests
 

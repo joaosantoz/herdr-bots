@@ -1,5 +1,6 @@
 import { checking, shared } from "herdr";
 import { query } from "./database.js";
+import { unknownBots } from "./known-folders.js";
 import { roomsVersion } from "./rooms.js";
 import { columnOf, readTasks, tasksVersion } from "./tasks.js";
 import { readBot } from "./team.js";
@@ -17,6 +18,7 @@ export function gather(bots, tasks, answers) {
   const attention = tasks.filter((task) => columnOf(task, readBot(task.bot)) === "attention" && task.trouble?.state !== "failed");
   return [
     ...blocked.map((bot) => ({ kind: "question", id: `question-${bot.name}`, bot, since: bot.since ?? 0, tasks: attention.filter((task) => task.bot === bot.name && isHeld(task)) })),
+    ...bots.filter((bot) => bot.status === "unknown").map((bot) => ({ kind: "returned", id: `returned-${bot.name}`, bot, since: unknownBots()[bot.name] ?? 0 })),
     ...attention.filter((task) => !isHeld(task)).map((task) => ({ kind: "task", id: `task-${task.id}`, bot: readBot(task.bot), since: Date.parse(task.since), task })),
     ...answers.map((answer) => ({ kind: "answer", id: `answer-${answer.id}`, bot: readBot(answer.bot), since: Date.parse(answer.since), answer })),
   ].sort((first, second) => first.since - second.since || first.id.localeCompare(second.id));

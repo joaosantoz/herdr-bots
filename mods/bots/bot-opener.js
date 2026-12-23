@@ -1,3 +1,4 @@
+import { isRecognized } from "./known-folders.js";
 import { beginningOf, cleaned } from "./requests.js";
 import { failConversationOf, openForRun } from "./task-conversations.js";
 import { canBeSent, failUnsentRun } from "./tasks.js";
@@ -44,7 +45,7 @@ export class BotOpener {
     }
     if (Date.now() - this.absences.get(bot.name) < timeToReturn) return;
     this.starts.set(run.id, { time: Date.now(), problem: null });
-    if (!(await canBeSent(run.id)) || readBot(bot.name).address) {
+    if (!(await canBeSent(run.id)) || !(await isRecognized(bot.name)) || readBot(bot.name).address) {
       this.starts.delete(run.id);
       return;
     }
