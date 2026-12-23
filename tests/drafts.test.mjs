@@ -396,3 +396,86 @@ test("opening another room never copies the text of the one before, even if it d
   room.render(cx);
   assert.deepEqual([room.message.value(), readDraft("room one"), readDraft("room two")], ["for two", "for one", "for two"]);
 });
+
+for (const [kind, select, open] of [["conversation", selectBot, openChat], ["room", selectRoom, () => {
+  const room = new RoomChat();
+  room.init(cx);
+  return room;
+}]]) {
+  test(`going to another ${kind} and back very fast mixes no text`, async () => {
+    const [one, two] = kind === "room" ? ["one", "two"] : ["ana", "bia"];
+    const keyOf = (name) => `${kind === "room" ? "room" : "chat"} ${name}`;
+    if (kind === "room") {
+      for (const name of [one, two]) await rooms.createRoom(name, ["ana", "bia"]);
+      await rooms.readRooms();
+    }
+    select(one);
+    saveDraft(keyOf(one), "for one");
+    saveDraft(keyOf(two), "for two");
+    const view = open();
+    await draw(view);
+    const late = [];
+    const slow = { ...cx, spawn: (work) => late.push(work) };
+    for (const name of [two, one, two, one]) {
+      select(name);
+      view.render(slow);
+      view.render(slow);
+    }
+    for (const work of late) {
+      running.push(work(cx));
+      view.render(slow);
+    }
+    await settle();
+    view.render(cx);
+    assert.deepEqual([view.message.value(), readDraft(keyOf(one)), readDraft(keyOf(two))], ["for one", "for one", "for two"]);
+    select(two);
+    await draw(view);
+    assert.deepEqual([view.message.value(), readDraft(keyOf(one))], ["for two", "for one"]);
+  });
+}
+
+test("a plan that ends its save after another one opened erases only its own draft", async () => {
+  world.shared["bots.profiles"] = { bia: { reports_to: "ana" } };
+  const dialog = openPlanOf(7);
+  let end;
+  dialog.finish(() => new Promise((resolve) => (end = resolve)), cx);
+  openPlanOf(8).subtasks[0].details.type("other plan", cx);
+  end();
+  await settle();
+  assert.ok(readDraft("plan 8"));
+});
+
+test("a new card that ends its save keeps the draft of the next new card", async () => {
+  const first = await openCard(null);
+  first.title.type("First", cx);
+  let end;
+  first.finish(() => new Promise((resolve) => (end = resolve)), null, cx);
+  const second = await openCard(null);
+  second.title.type("Second", cx);
+  end();
+  await settle();
+  assert.equal(readDraft("card new").changes.title, "Second");
+});
+
+test("what was typed in the same card during the save leaves no draft", async () => {
+  const card = await openCard(null);
+  card.title.type("First", cx);
+  let end;
+  card.finish(() => new Promise((resolve) => (end = resolve)), null, cx);
+  card.title.type("First again", cx);
+  end();
+  await settle();
+  assert.equal(readDraft("card new"), null);
+});
+
+test("a new card that couldn't be saved keeps the draft of the next new card", async () => {
+  const first = await openCard(null);
+  first.title.type("First", cx);
+  let fail;
+  first.finish(() => new Promise((_resolve, reject) => (fail = reject)), null, cx);
+  const second = await openCard(null);
+  second.title.type("Second", cx);
+  fail(new Error("no"));
+  await settle();
+  assert.equal(readDraft("card new").changes.title, "Second");
+});

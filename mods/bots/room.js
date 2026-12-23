@@ -47,14 +47,18 @@ export class RoomChat {
       this.loaded = false;
       this.found.leave();
       this.error = null;
+      this.opening = {};
+      this.isFilled = false;
     }
     this.name = name;
     this.version = version;
     const draft = readDraft(roomDraft(name)) ?? "";
+    const { opening } = this;
     cx.spawn(async (cx) => {
-      if (opened) {
+      if (opened && this.opening === opening) {
         this.mentions.forget();
         this.message.set_value(draft);
+        this.isFilled = true;
         this.message.focus();
       }
       await this.load(name, cx);
@@ -212,7 +216,7 @@ export class RoomChat {
     const colors = theme();
     const name = selectedRoom();
     this.followChange();
-    if (this.name && this.name === name) keepDraft(roomDraft(name), this.message.value() || null);
+    if (this.name && this.name === name && this.isFilled) keepDraft(roomDraft(name), this.message.value() || null);
     this.follow(name, cx);
     this.followFound(name, cx);
     const members = roomMembers(name);

@@ -4,7 +4,7 @@ import { checking, closeOverlay, props, shared, theme } from "herdr";
 import { actionButton, actionsFor, isGone, shortened } from "./board.js";
 import { revealTaskOf } from "./board-filter.js";
 import { directReports } from "./delegations.js";
-import { keepDraft, readDraft, saveDraft } from "./drafts.js";
+import { keepDraft, readDraft, replaceDraft, saveDraft } from "./drafts.js";
 import { epicOverview } from "./epic-overview.js";
 import { choiceButton, markdown, messageField, roundButton, solidButton, submittedText } from "./pieces.js";
 import { skillChoices } from "./skill-choices.js";
@@ -226,16 +226,17 @@ export class TaskDialog {
   finish(change, remaining, cx) {
     if (this.saving) return;
     const overlay = props().overlay;
+    const key = this.draftKey();
     this.saving = true;
     cx.notify();
     cx.spawn(async (cx) => {
       try {
-        saveDraft(this.draftKey(), remaining);
+        saveDraft(key, remaining);
         await change();
-        saveDraft(this.draftKey(), remaining);
+        replaceDraft(key, this.unsaved(), remaining);
         closeOverlay(overlay);
       } catch (error) {
-        saveDraft(this.draftKey(), this.unsaved());
+        replaceDraft(key, remaining, this.unsaved());
         this.error = error.message;
       }
       this.saving = false;
