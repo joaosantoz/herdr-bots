@@ -25,6 +25,7 @@ import { questionCard } from "./question-card.js";
 import { messageRequest } from "./requests.js";
 import { placeOf, readNear } from "./saved.js";
 import { botsRoot, interruptBot, isFree, memoryPath, readBot, selectedBot, startBot, statusLabels, writesSilently } from "./team.js";
+import { isSilent, silentNotice } from "./silent-starts.js";
 import { showTerminal } from "./terminal-guard.js";
 import { readTranscript, transcriptsChanged } from "./transcript.js";
 import { isHeldByText, terminalWait } from "./unsent-text.js";
@@ -47,9 +48,13 @@ const waitsToGo = (message) => ["waiting", "sending"].includes(message.state);
 const terminalReasons = { text: "Waits for text not sent in the terminal", unread: "Waits: can't see the text box in the terminal. A menu may be open there" };
 
 export class BotsChat {
-  init(cx, questions) {
+  init(cx, questions, isOnScreen = () => true) {
     this.questions = questions;
+    this.isOnScreen = isOnScreen;
     this.name = null;
+    this.isBehind = false;
+    this.readings = 0;
+    this.shownReading = 0;
     this.forgotten = {};
     this.items = [];
     this.loaded = false;
@@ -84,7 +89,7 @@ export class BotsChat {
       this.checkArrivals(cx);
       this.deliverWaiting(cx);
       this.clearOldNotice(cx);
-      if (this.loaded && writesSilently(readBot(this.name))) cx.spawn((cx) => this.reload(this.name, cx));
+      if (this.loaded && writesSilently(readBot(this.name))) cx.spawn((cx) => this.followChange(this.name, cx));
       if (this.showProfile) cx.spawn((cx) => this.profile.models.refresh(cx));
     });
   }
@@ -103,11 +108,14 @@ export class BotsChat {
   }
 
   async load(name, cx) {
+    this.readings += 1;
+    const reading = this.readings;
     const follow = !this.loaded || this.isFollowing();
     const items = await this.withMessages(name, await readTranscript(readBot(name), transcriptLines));
     await forgetOldBot(readBot(name));
     forgetArrived(name, items);
-    if (this.name !== name) return;
+    if (this.name !== name || reading < this.shownReading) return;
+    this.shownReading = reading;
     this.items = items;
     this.loaded = true;
     this.error = null;
@@ -126,11 +134,11 @@ export class BotsChat {
     cx.notify();
   }
 
-  followFound(name, cx) {
-    if (!this.found.follow(name)) return;
+  followFound(name) {
+    if (!this.found.follow(name)) return false;
     this.showMemory = false;
     this.showProfile = false;
-    if (this.loaded) cx.spawn((cx) => this.reload(name, cx));
+    return this.loaded;
   }
 
   async reload(name, cx) {
@@ -142,10 +150,20 @@ export class BotsChat {
     }
   }
 
-  followStatus(bot, cx) {
-    if (this.status === bot.status) return;
+  async followChange(name, cx) {
+    this.isBehind = !this.isOnScreen() && !this.outgoingOf(name).some((message) => message.sentAt);
+    if (!this.isBehind) await this.reload(name, cx);
+  }
+
+  readAgain(name, cx) {
+    this.isBehind = false;
+    cx.spawn((cx) => this.reload(name, cx));
+  }
+
+  followStatus(bot) {
+    if (this.status === bot.status) return false;
     this.status = bot.status;
-    if (this.loaded) cx.spawn((cx) => this.reload(bot.name, cx));
+    return this.loaded;
   }
 
   open(name, cx) {
@@ -153,6 +171,7 @@ export class BotsChat {
     this.items = [];
     this.rows.clear();
     this.loaded = false;
+    this.isBehind = false;
     this.error = null;
     this.showProfile = false;
     this.questions.retry(name);
@@ -168,7 +187,7 @@ export class BotsChat {
       this.filled = name;
       while (this.opening === opening) {
         const changed = transcriptsChanged(foldersToFollow(name));
-        await this.reload(name, cx);
+        await this.followChange(name, cx);
         await changed;
       }
     });
@@ -566,7 +585,7 @@ export class BotsChat {
 
   blockedNotice(bot, question) {
     if (question) return questionCard(bot, question, { label: "Open terminal", press: () => showTerminal(bot.address) }, (index, cx) => this.answer(bot, index, null, cx));
-    return notice(`${bot.name} needs you`, solidButton("open-terminal", "Open terminal").on_click(() => showTerminal(bot.address)));
+    return notice(isSilent(bot) ? silentNotice(bot.name) : `${bot.name} needs you`, solidButton("open-terminal", "Open terminal").on_click(() => showTerminal(bot.address)));
   }
 
   saysWhyItWaits(name) {
@@ -707,12 +726,13 @@ export class BotsChat {
     if (name && this.filled === name) keepDraft(chatDraft(name), this.message.value() || null);
     if (name && this.name !== name) this.open(name, cx);
     if (!name) return root.child(h_flex().h(52).px(18).flex_none().items_center().justify_end().child(inboxButton()));
-    this.followFound(name, cx);
+    const hasNewFound = this.followFound(name);
     this.deliverWaiting(cx);
     this.memory.followRequests();
     const bot = readBot(name);
     const question = this.questions.follow(bot, cx, () => this.scrollToEnd(name));
-    this.followStatus(bot, cx);
+    const hasNewStatus = this.followStatus(bot);
+    if (this.isBehind || hasNewFound || hasNewStatus) this.readAgain(name, cx);
     return root
       .child(this.header(bot))
       .child(this.body(bot, cx))

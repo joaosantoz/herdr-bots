@@ -34,7 +34,7 @@ const addressOf = (name) => world.addresses?.[name] ?? `t-${name}`;
 export const terminals = () =>
   Object.entries(world.bots)
     .filter(([, status]) => status !== "offline")
-    .map(([name]) => ({ state: "live", name, cwd: `${home()}/botz/${name}`, address: addressOf(name), report: { msg: world.reports?.[name] ?? null } }));
+    .map(([name]) => ({ state: "live", name, cwd: `${home()}/botz/${name}`, address: addressOf(name), foreground: { pid: world.pids?.[name] ?? null }, report: { msg: world.reports?.[name] ?? null } }));
 export const agents = () => Object.entries(world.bots).map(([name, status]) => ({ address: addressOf(name), status, since: world.since?.[name] ?? null }));
 export const setBadge = (text) => world.badges?.push(text);
 export const window = () => world.window ?? { visible: true };
@@ -53,7 +53,7 @@ export const openOverlay = (spec) => world.opened.push(spec);
 export const closeOverlay = (id) => world.closed.push(id);
 export const writeTextFile = async (path, text, expected) => world.writeTextFile?.(path, text, expected) ?? null;
 export const readTextFile = async (path) => readFileSync(path, "utf8");
-export const watchFolder = () => new Promise(() => {});
+export const watchFolder = () => world.watchFolder?.() ?? new Promise(() => {});
 export async function hc(args) {
   world.hc.push(args);
   await world.onHc?.(args);
