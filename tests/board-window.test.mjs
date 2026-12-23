@@ -3,7 +3,7 @@ import test, { after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { cleanUp, cx, prepare, settle } from "./support/command.mjs";
 const { world } = await import("herdr");
-const { find, press } = await import("gpui-kit");
+const { find, press, texts } = await import("gpui-kit");
 const base = "../mods/bots/";
 const { query } = await import(base + "database.js");
 const { announce } = await import(base + "tasks.js");
@@ -119,6 +119,58 @@ test("a drawing that didn't finish is tried again by itself, and the cards are r
   board.render(host);
   await settle();
   assert.equal(board.tasks.find(({ id }) => id === 3).title, "Renamed");
+});
+
+function breakDrawing() {
+  const state = { draws: 0, groups: board.groups };
+  board.groups = () => {
+    state.draws += 1;
+    throw new Error("broken card");
+  };
+  return state;
+}
+
+function attempt() {
+  const before = notified;
+  tick();
+  if (notified === before) return null;
+  try {
+    return board.render(host);
+  } catch {
+    return null;
+  }
+}
+
+test("a drawing that fails once comes back by itself", async () => {
+  await open(3);
+  const { groups } = breakDrawing();
+  assert.throws(() => board.render(host));
+  board.groups = groups;
+  attempt();
+  tick();
+  assert.equal(notified, 1);
+  assert.equal(board.failures, 0);
+});
+
+test("a drawing that keeps failing is tried less often, stops reading the cards and says why", async () => {
+  await open(3);
+  const state = breakDrawing();
+  assert.throws(() => board.render(host));
+  let last = null;
+  for (let count = 0; count < 100; count += 1) last = attempt() ?? last;
+  assert.ok(state.draws >= 5 && state.draws <= 12, `${state.draws}`);
+  assert.ok(texts(last).includes("broken card"));
+  assert.ok(find(last, "retry-board"));
+  await query`update tasks set title = 'Renamed' where id = 3`;
+  for (let count = 0; count < 200; count += 1) attempt();
+  await settle();
+  assert.notEqual(board.tasks.find(({ id }) => id === 3).title, "Renamed");
+  board.groups = state.groups;
+  press(board.render(host), "retry-board", host);
+  assert.equal(find(board.render(host), "retry-board"), null);
+  await settle();
+  assert.equal(board.tasks.find(({ id }) => id === 3).title, "Renamed");
+  assert.equal(board.failures, 0);
 });
 
 test("scrolling the old picture after a drawing that stopped halfway is safe", async () => {
