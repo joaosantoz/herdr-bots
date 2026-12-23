@@ -39,6 +39,12 @@ function state(options = {}) {
       range = { start: next.length, end: next.length };
       handlers.change?.({}, cx);
     },
+    enter(cx) {
+      value = `${value.slice(0, range.start)}\n${value.slice(range.end)}`;
+      range = { start: range.start + 1, end: range.start + 1 };
+      handlers.change?.({}, cx);
+      handlers.submit?.({}, cx);
+    },
     on(name, handler) {
       handlers[name] = handler;
     },

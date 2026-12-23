@@ -72,6 +72,7 @@ export class RoomChat {
       if (opened && this.opening === opening) {
         this.mentions.forget();
         restoreText(this.message, draft);
+        this.mentions.restored();
         this.isFilled = true;
         this.message.focus();
       }
@@ -160,7 +161,10 @@ export class RoomChat {
       } catch (error) {
         giveBack(roomDraft(name), text);
         giveQuoteBack(roomDraft(name), quote);
-        if (this.name === name) restoreText(this.message, readDraft(roomDraft(name)));
+        if (this.name === name) {
+          restoreText(this.message, readDraft(roomDraft(name)));
+          this.mentions.restored();
+        }
         notify({ title: "Couldn't send the message", body: error.message, level: "error" });
       }
       cx.notify();

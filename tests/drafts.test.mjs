@@ -380,7 +380,7 @@ test("an answer that failed comes back to its conversation", async () => {
   chat.answer({ name: "ana" }, null, 0, null, cx);
   fail();
   assert.equal(chat.message.value(), "my answer");
-  chat.answer({ name: "ana" }, 0, "again", cx);
+  chat.answer({ name: "ana" }, null, 0, "again", cx);
   fail();
   assert.equal(chat.message.value(), "again\nmy answer");
   atEnd(chat.message);
@@ -539,4 +539,41 @@ test("opening a chat or a room fills the field only after the drawing", async ()
   room.render(cx);
   await rest();
   assert.equal(room.message.value(), "for the room");
+});
+
+const sentToRoom = async () => (await query`select text from room_messages order by id`).map(({ text }) => text);
+const typing = { ...cx, bind_keys() {} };
+
+test("Enter sends a restored room draft whole, even when it ends in a mention", async () => {
+  await rooms.createRoom("crew", ["ana", "bia"]);
+  await rooms.readRooms();
+  saveDraft("room crew", "ask @ana");
+  selectRoom("crew");
+  const room = new RoomChat();
+  room.init(cx);
+  await draw(room);
+  assert.equal(find(room.render(cx), "mentions"), null);
+  room.message.enter(typing);
+  await rest();
+  assert.deepEqual(await sentToRoom(), ["ask @ana"]);
+  room.message.type("mail @", typing);
+  assert.ok(find(room.render(cx), "mentions"));
+});
+
+test("Enter sends whole a message that came back to the room after it failed", async () => {
+  await rooms.createRoom("crew", ["ana", "bia"]);
+  await rooms.readRooms();
+  selectRoom("crew");
+  const room = new RoomChat();
+  room.init(cx);
+  await draw(room);
+  await query`create trigger refuse before insert on room_messages begin select raise(abort, 'no'); end`;
+  room.send("mail @", cx);
+  await rest();
+  assert.equal(room.message.value(), "mail @");
+  assert.equal(find(room.render(cx), "mentions"), null);
+  await query`drop trigger refuse`;
+  room.message.enter(typing);
+  await rest();
+  assert.deepEqual(await sentToRoom(), ["mail @"]);
 });
