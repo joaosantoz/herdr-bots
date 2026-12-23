@@ -106,7 +106,7 @@ test("text that comes after the card shows without a click, and then one click a
   screen = () => request(["ls", "List the files"]);
   await readShown();
   assert.deepEqual([says(draw(), "List the files"), noticeOf(draw()), canClick(draw())], [true, [changed], false]);
-  pass(1000);
+  pass(1050);
   click(draw());
   await settle();
   assert.equal(enters, 1);
@@ -126,7 +126,7 @@ test("a line that changes all the time inside the request is never answered, and
   screen = (count) => request(["ls", `Waiting ${count}s`]);
   const { draw } = await openCard();
   for (const _click of Array(4)) {
-    pass(1000);
+    pass(1050);
     click(draw());
     await settle();
   }
@@ -144,7 +144,7 @@ for (const [name, before, after] of [["command", ["rm a1"], ["rm a2"]], ["file",
     click(card, "option-1");
     await settle();
     assert.deepEqual([world.hc.filter(([command]) => command === "keys"), noticeOf(draw()), says(draw(), after.at(-1)), canClick(draw())], [[], [changed], true, false]);
-    pass(1000);
+    pass(1050);
     click(draw());
     await settle();
     assert.equal(enters, 1);
@@ -175,7 +175,7 @@ test("a click 100 ms after the card changed does nothing, on the old drawing or 
   click(draw());
   await settle();
   assert.deepEqual([enters, canClick(draw())], [0, false]);
-  pass(900);
+  pass(950);
   click(old);
   await settle();
   assert.equal(enters, 0);
@@ -190,7 +190,7 @@ test("the second starts when the new request is drawn, not when it is read", asy
   await readShown();
   pass(5000);
   assert.equal(canClick(draw()), false);
-  pass(1000);
+  pass(1050);
   assert.equal(canClick(draw()), true);
 });
 
@@ -293,4 +293,90 @@ test("the card is read again only while it is on the screen, once at a time", as
   world.shared["bots.expanded"] = false;
   world.bots.editor = "working";
   assert.equal(await readsOf(), 0);
+});
+
+const choices = (rows) => [line, "Which one?", ...rows, "", "Enter to select"].join("\n");
+
+for (const [name, before, after] of [
+  ["description", ["❯ 1. One", "     Delete the cache", "  2. Two"], ["❯ 1. One", "     Delete the database", "  2. Two"]],
+  ["second line", ["❯ 1. Yes", "  2. Yes, in", "     /tmp/work", "  3. No"], ["❯ 1. Yes", "  2. Yes, in", "     /Users/me", "  3. No"]],
+  ["second line of the last option", ["❯ 1. No", "  2. Yes, in", "     /tmp/work"], ["❯ 1. No", "  2. Yes, in", "     /Users/me"]],
+]) {
+  test(`an option with another ${name} is not answered, and the card shows it`, async () => {
+    screen = () => choices(before);
+    const { draw } = await openCard();
+    const card = draw();
+    screen = () => choices(after);
+    click(card);
+    await settle();
+    assert.deepEqual([enters, noticeOf(draw()), canClick(draw())], [0, [changed], false]);
+    const words = after.find((row) => !before.includes(row)).trim();
+    assert.ok(says(draw(), words));
+    pass(1050);
+    screen = () => choices(before);
+    await readShown();
+    assert.deepEqual([noticeOf(draw()), canClick(draw())], [[changed], false]);
+  });
+}
+
+test("a typed answer that the bot ignores comes back", async () => {
+  const { questions, draw } = await openCard();
+  let back = 0;
+  questions.answer(readBot("editor"), questions.asked(readBot("editor")), 0, "my answer", cx, () => (back += 1));
+  await settle();
+  assert.deepEqual([back, noticeOf(draw()), Boolean(find(draw(), "question-again"))], [1, [ignored], false]);
+});
+
+test("marks that change in the terminal hold the click", async () => {
+  let marked = " ";
+  screen = () => [line, "Which ones?", `❯ 1. [${marked}] One`, "  2. [ ] Two", "     Submit"].join("\n");
+  const { draw } = await openCard();
+  marked = "✓";
+  await readShown();
+  assert.deepEqual([noticeOf(draw()), canClick(draw())], [[changed], false]);
+});
+
+test("the same request again, right after the answer, waits a second", async () => {
+  const { draw } = await openCard();
+  click(draw());
+  await settle();
+  screen = () => request(["ls"]);
+  await readShown();
+  click(draw());
+  await settle();
+  assert.deepEqual([enters, canClick(draw())], [1, false]);
+  pass(1050);
+  assert.equal(canClick(draw()), true);
+});
+
+test("an arrow that the bot ignores is told as an answer not taken", async () => {
+  const { draw } = await openCard();
+  click(draw(), "option-1");
+  await settle();
+  assert.deepEqual([enters, noticeOf(draw())], [0, [ignored]]);
+});
+
+test("a new turn that takes long to read still waits a second", async () => {
+  const { draw } = await openCard();
+  draw();
+  world.since = { editor: 3 };
+  screen = () => {
+    clock += 600;
+    return request(["rm a2"]);
+  };
+  draw();
+  await settle();
+  assert.equal(canClick(draw()), false);
+  delete world.since;
+});
+
+test("a change on the screen costs one reading, and a moment without the request keeps the card", async () => {
+  const { draw } = await openCard();
+  screen = () => working;
+  const before = reads;
+  await readShown();
+  assert.deepEqual([reads - before, canClick(draw())], [1, true]);
+  screen = () => request(["rm a2"]);
+  await readShown();
+  assert.deepEqual([reads - before, noticeOf(draw())], [2, [changed]]);
 });

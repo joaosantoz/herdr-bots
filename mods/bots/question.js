@@ -52,6 +52,11 @@ function questionLines(all) {
   return start < 0 ? [] : all.slice(start, footer);
 }
 
+function endOfOption(lines, row) {
+  const end = lines.findIndex((line, index) => index > row && indentation(line) <= indentation(lines[row]));
+  return end < 0 ? lines.length : end;
+}
+
 export function parseQuestion(screen) {
   const lines = questionLines(screen.split("\n"));
   const cursor = lines.findLastIndex((line) => cursorMark.test(line));
@@ -61,9 +66,9 @@ export function parseQuestion(screen) {
   if (rows.length < 2) return null;
   const body = lines.slice(0, rows[0]).filter((line) => line.trim() && !/^\s*╌+\s*$/.test(line) && !/^\s*Ask(\s{2,}| · )/.test(line)).map((line) => line.trimEnd());
   const margin = Math.min(...body.map(indentation));
-  const options = rows.map((row, index) => readOption(lines, row, rows[index + 1] ?? row + 1));
+  const options = rows.map((row, index) => readOption(lines, row, rows[index + 1] ?? endOfOption(lines, row)));
   const text = body.map((line) => line.slice(margin)).join("\n");
-  return { text, options, signature: JSON.stringify([text, options.map(({ label, checked }) => [label, checked])]) };
+  return { text, options, signature: JSON.stringify([text, options.map(({ label, description, checked }) => [label, description, checked])]) };
 }
 
 const observeScreen = 'hc attach --observe "$1" & observer=$!; sleep 0.4; kill $observer';
@@ -91,7 +96,7 @@ export function parseBoxedQuestion(output) {
   return { text, options, signature: JSON.stringify([text, options.map((option) => option.label)]) };
 }
 
-async function readQuestion(bot) {
+export async function readQuestion(bot) {
   if (bot.agent === "droid") return parseBoxedQuestion((await exec("sh", ["-c", observeScreen, "sh", bot.address])).stdout);
   const result = await hc(["read", "--json", "--lines", "0", "--", bot.address]);
   if (result.code !== 0) throw new Error(result.stderr.trim());
@@ -109,7 +114,7 @@ async function readUntil(bot, accepted) {
 
 export const isSame = (question, other) => question?.signature === other?.signature;
 
-const wordsOf = (question) => JSON.stringify([question?.text, question?.options.map((option) => option.label)]);
+const wordsOf = (question) => JSON.stringify([question?.text, question?.options.map(({ label, description }) => [label, description])]);
 
 export const hasSameWords = (question, other) => wordsOf(question) === wordsOf(other);
 
@@ -126,11 +131,6 @@ async function readSteady(bot) {
 
 export const waitForQuestion = async (bot) => ((await readUntil(bot, Boolean)) ? readSteady(bot) : null);
 
-export async function readAgain(bot, question) {
-  const latest = await readQuestion(bot);
-  return isSame(latest, question) ? question : readSteady(bot);
-}
-
 async function press(bot, keys) {
   const result = await hc(["keys", "--json", "--", bot.address, ...keys]);
   if (result.code !== 0) throw new Error(result.stderr.trim());
@@ -142,7 +142,8 @@ export async function answerQuestion(bot, question, index, text) {
   const distance = index - current.options.findIndex((option) => option.current);
   if (distance) await press(bot, Array(Math.abs(distance)).fill(distance > 0 ? "down" : "up"));
   const ready = await readUntil(bot, (latest) => !isSame(latest, question) || latest.options[index].current);
-  if (!isSame(ready?.question, question)) return { outcome: "changed", question: await readSteady(bot) };
+  if (!ready) return { outcome: "ignored", question };
+  if (!isSame(ready.question, question)) return { outcome: "changed", question: await readSteady(bot) };
   if (!text) await press(bot, ["enter"]);
   if (text) {
     const result = await hc(["send", "--force", "--json", "--", bot.address, text]);

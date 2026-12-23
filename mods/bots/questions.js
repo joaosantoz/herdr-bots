@@ -1,9 +1,10 @@
 import { notify, shared, window } from "herdr";
-import { answerQuestion, hasSameWords, isSame, readAgain, waitForQuestion } from "./question.js";
+import { answerQuestion, hasSameWords, isSame, readQuestion, waitForQuestion } from "./question.js";
 import { readBot, selectedBot, selectedRoom } from "./team.js";
 import { isInboxOpen, isShown } from "./views.js";
 
 const timeToRead = 1000;
+const timeToRedraw = timeToRead + 50;
 
 const answering = new Set();
 const leftAt = new Map();
@@ -40,16 +41,22 @@ export class Questions {
   }
 
   replace(bot, entry, question, notice) {
-    const isNew = !hasSameWords(entry.question, question);
-    if (isNew && entry.question) leftAt.set(bot.address, Date.now());
-    Object.assign(entry, { question, notice }, isNew && { mustRead: true, readFrom: null });
+    if (entry.question) leftAt.set(bot.address, Date.now());
+    Object.assign(entry, { question, notice, tried: null, mustRead: true, readFrom: null });
+  }
+
+  finish(bot, entry, { outcome, question }, tried) {
+    const isOwnMark = outcome === "answered" && !isSame(entry.question, question) && hasSameWords(entry.question, question);
+    if (isOwnMark) return Object.assign(entry, { question, tried: null });
+    if (outcome === "ignored") return Object.assign(entry, { notice: outcome, tried });
+    return this.replace(bot, entry, question, outcome === "changed" ? outcome : null);
   }
 
   shown(entry, cx) {
     if (!entry.question) return null;
     if (entry.mustRead && !entry.readFrom) {
       entry.readFrom = Date.now();
-      cx.timer.after(timeToRead, (cx) => this.redraw(cx));
+      cx.timer.after(timeToRedraw, (cx) => this.redraw(cx));
     }
     return { ...entry.question, notice: entry.notice, tried: entry.tried, isReady: this.isReady(entry) };
   }
@@ -70,12 +77,11 @@ export class Questions {
       return this.shown(known, cx);
     }
     this.leave(bot);
-    const entry = { key, question: null, notice: null, tried: null, mustRead: false, readFrom: null, read: false, onRead };
+    const entry = { key, question: null, notice: null, tried: null, mustRead: isRecent(leftAt.get(bot.address) ?? 0), readFrom: null, read: false, onRead };
     this.entries.set(bot.name, entry);
     cx.spawn(async (cx) => {
       try {
         entry.question = await waitForQuestion(bot);
-        entry.mustRead = isRecent(leftAt.get(bot.address) ?? 0);
       } finally {
         entry.read = true;
       }
@@ -97,8 +103,8 @@ export class Questions {
     const { question } = entry;
     entry.reading = true;
     try {
-      const latest = await readAgain(bot, question);
-      if (isAnswering(bot) || entry.question !== question || isSame(latest, question)) return;
+      const latest = await readQuestion(bot);
+      if (!latest || isAnswering(bot) || entry.question !== question || isSame(latest, question)) return;
       this.replace(bot, entry, latest, question ? "changed" : null);
       this.redraw(cx);
     } catch {
@@ -129,10 +135,9 @@ export class Questions {
     this.redraw(cx);
     cx.spawn(async (cx) => {
       try {
-        const { outcome, question } = await answerQuestion(bot, entry.question, index, text);
-        this.replace(bot, entry, question, outcome === "answered" ? null : outcome);
-        entry.tried = outcome === "ignored" && !text ? index : null;
-        if (outcome === "changed") onFailure?.();
+        const result = await answerQuestion(bot, entry.question, index, text);
+        this.finish(bot, entry, result, text ? null : index);
+        if (result.outcome !== "answered") onFailure?.();
       } catch (error) {
         onFailure?.();
         notify({ title: `Couldn't answer ${bot.name}`, body: error.message, level: "error" });
