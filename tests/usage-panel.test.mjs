@@ -294,6 +294,34 @@ async function loseFolder() {
   return list;
 }
 
+test("the card of a bot says that its numbers of today may be old after a failed reading, and only its card", async () => {
+  await useTeam();
+  assert.deepEqual([todayText("writer"), todayText("planner")], ["115 tokens today", "208 tokens today"]);
+  const usage = world.shared["bots.usage"];
+  world.shared["bots.usage"] = { ...usage, failed: { writer: "database is locked" } };
+  assert.deepEqual([todayText("writer"), todayText("planner")], ["115 tokens today · may be old", "208 tokens today"]);
+  world.shared["bots.usage"] = usage;
+  failWhen("with periods");
+  await reader.read();
+  world.beforeExec = null;
+  assert.deepEqual([todayText("writer"), todayText("planner")], ["115 tokens today · may be old", "208 tokens today · may be old"]);
+  world.shared["bots.usage"] = usage;
+  world.shared["bots.unlisted"] = true;
+  assert.equal(todayText("writer"), "115 tokens today · may be old");
+  world.shared["bots.unlisted"] = false;
+  assert.equal(todayText("writer"), "115 tokens today");
+});
+
+test("the team view doesn't say that there are no bots when their folder can't be opened", async () => {
+  const team = new TeamView();
+  team.init(cx);
+  const list = await loseFolder();
+  assert.ok(texts(team.render()).includes(`Couldn't open ${world.home}/botz`));
+  assert.ok(!texts(team.render()).includes("No bots yet"));
+  await list.load(cx);
+  assert.ok(texts(team.render()).includes("writer"));
+});
+
 test("a bots folder that can't be opened marks no bot as removed, and the panel says so", async () => {
   await useTeam();
   const list = await loseFolder();

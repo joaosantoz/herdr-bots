@@ -1,16 +1,14 @@
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { openOverlay, props, shared, theme } from "herdr";
+import { openOverlay, props, theme } from "herdr";
 import { fittingHeight } from "./dialog-height.js";
 import { teamNames } from "./manager.js";
 import { choiceButton } from "./pieces.js";
 import { agentNames, botsRoot, readBot } from "./team.js";
-import { accountLimits, agentName, dayAndTime, missingText, notes, readUsage, rowsIn, teamFailures } from "./usage-view.js";
+import { accountLimits, agentName, dayAndTime, isUnlisted, missingText, notes, readUsage, rowsIn, teamFailures } from "./usage-view.js";
 
 const periods = { today: "Today", week: "Last 7 days", total: "All time" };
 const columns = { total: "Total", input: "Input", output: "Output", cached: "Cached" };
-
-const isUnlisted = () => Boolean(shared("bots.unlisted"));
 
 const exact = (count) => String(count).replace(/\B(?=(\d{3})+$)/g, ",");
 

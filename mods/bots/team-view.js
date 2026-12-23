@@ -6,10 +6,10 @@ import { openRoomWith } from "./create.js";
 import { arrange, canReportTo, cardAt, cardSize, reportsOf } from "./hierarchy.js";
 import { currentManagers, openManager, saveManager, teamNames } from "./manager.js";
 import { readProfile } from "./profiles.js";
-import { readBot, selectBot, statusLabels } from "./team.js";
+import { botsRoot, readBot, selectBot, statusLabels } from "./team.js";
 import { quietButton } from "./pieces.js";
 import { openUsage } from "./usage-panel.js";
-import { todayText } from "./usage-view.js";
+import { isUnlisted, todayText } from "./usage-view.js";
 
 const shortestDrag = 6;
 
@@ -238,7 +238,7 @@ export class TeamView {
         .min_h(0)
         .w_full()
         .on_size_change((size, cx) => this.resize(size, cx))
-        .when(empty, (element) => element.child(div().px(18).text_size(13).text_color(colors.muted).child("No bots yet")))
+        .when(empty, (element) => element.child(div().px(18).text_size(13).text_color(isUnlisted() ? colors.blocked : colors.muted).child(isUnlisted() ? `Couldn't open ${botsRoot()}` : "No bots yet")))
         .when(!empty, (element) => element.child(div().id("team-scroll").size_full().overflow_scroll().track_scroll(this.scroll).child(this.tree(managers)))));
   }
 }

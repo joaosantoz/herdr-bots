@@ -506,7 +506,7 @@ The page keeps its files in `~/.config/herdr-app/bots-phone`, which only your us
 
 ## Usage
 
-Open the profile of a bot to see its tokens. The team view shows the total of today on each card. **Usage**, at the top of the team view, opens the panel of the whole team:
+Open the profile of a bot to see its tokens. The team view shows the total of today on each card. If the last reading failed, the card says that the number may be old. **Usage**, at the top of the team view, opens the panel of the whole team:
 
 - Choose today, the last 7 days or all time. All time starts at the first answer that the app has, and the panel shows that date.
 - The bots go from the highest total to the lowest. Press a bot to see its agents and models. The numbers are exact, so the rows add up to the total of the team.
