@@ -423,3 +423,23 @@ test("a permission that a plan asks for is not proven by the words of the plan",
   write(asks("ExitPlanMode", { plan: "Never remove files", allowedPrompts: [{ tool: "Bash", prompt: "remove files" }] }));
   assert.equal(await proof(planned(["Never remove files"])), "partial");
 });
+
+for (const [name, screen, clean, hidden] of [
+  ["a value", "no-values", ["mcp__shop__order", {}], ["mcp__shop__order", { note: "\u200b" }]],
+  ["an address", "fetch", ["WebFetch", { url: "http://127.0.0.1:1/page?a=1", prompt: "Tell me what the page says" }], ["WebFetch", { url: "http://127.0.0.1:1/\u200bpage?a=1", prompt: "Tell me what the page says" }]],
+  ["the sites of a search", "web-search", ["WebSearch", { query: "green tea price" }], ["WebSearch", { query: "green tea price", allowed_domains: ["bad.example"] }]],
+  ["a letter of a new file", "new-file", ["Write", { file_path: "/work/w/deep/new.txt", content: `first\n\n\tthird with tab\n12 fourth ${"y".repeat(250)}\n- fifth\n` }], ["Write", { file_path: "/work/w/deep/new.txt", content: "fir\u200bst" }]],
+]) {
+  test(`${name} that is hidden in another open request takes the buttons away`, async () => {
+    const own = ([kind, input]) => [kind, JSON.parse(inFolder(JSON.stringify(input)))];
+    write(asks(...own(clean)));
+    assert.equal(await proof(saved(screen)), "whole");
+    write(asks(...own(hidden), "two"));
+    assert.equal(await proof(saved(screen)), "partial");
+  });
+}
+
+test("an emoji that the terminal draws without its mark is the same command", async () => {
+  write(asks(...command('git commit -m "⚠️ care"')));
+  assert.equal(await proof(request(['git commit -m "⚠ care"'])), "whole");
+});

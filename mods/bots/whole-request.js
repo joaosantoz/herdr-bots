@@ -36,11 +36,19 @@ function isMadeOf(text, parts) {
   return rests.includes("");
 }
 
-const isHidden = (value) => invisible.test(value.replace(partsOfEmoji, ""));
+const writers = ["Edit", "Write", "NotebookEdit"];
+const withoutEmojiParts = (text) => text.replace(partsOfEmoji, "");
+const isHidden = (value) => invisible.test(withoutEmojiParts(value));
 
-function hidesPart({ title }, { input }) {
-  if (typeof input.command !== "string") return false;
-  return isHidden(input.command) || (input.dangerouslyDisableSandbox === true && !/sandbox/i.test(title));
+function textsOf(value) {
+  if (typeof value === "string") return [value];
+  return Object.entries(value ?? {}).flatMap(([key, inner]) => [key, ...textsOf(inner)]);
+}
+
+function hidesPart({ title }, { name, input }) {
+  if (writers.includes(name)) return textsOf(input).some((text) => hiddenInFile.test(text));
+  if (name === "WebSearch" && Object.keys(input).length > 1) return true;
+  return textsOf(input).some(isHidden) || (input.dangerouslyDisableSandbox === true && !/sandbox/i.test(title));
 }
 
 const after = (forms) => (rest) => forms.filter((form) => rest.startsWith(form)).map((form) => rest.slice(form.length));
@@ -48,7 +56,7 @@ const after = (forms) => (rest) => forms.filter((form) => rest.startsWith(form))
 function hasCommand({ text, inside, dashes }, { command }) {
   const rows = filled(text).slice(1);
   const shown = dashes ? [inside] : [rows.join(""), rows.slice(0, -1).join("")];
-  return Boolean(packed(command)) && shown.some((part) => packed(part) === packed(command));
+  return Boolean(packed(command)) && shown.some((part) => packed(withoutEmojiParts(part)) === packed(withoutEmojiParts(command)));
 }
 
 function linesOfHunk(hunk, signs) {
@@ -108,12 +116,11 @@ function hasValues({ text, inside, dashes }, name, input) {
   const server = wordsOf(name.match(/^mcp__(.+?)__/)?.[1] ?? "").toLowerCase();
   if (!wordsOf(filled(text)[1] ?? "").toLowerCase().startsWith(server)) return false;
   const values = Object.entries(input).map(([key, value]) => [formatted(value), ...(typeof value === "string" ? [value] : [])].map((form) => `${key}:${form}`));
-  if (values.some((forms) => invisible.test(forms.at(-1)))) return false;
   return values.length ? dashes > 0 && isMadeOf(packed(inside), values.map((forms) => after(forms.map(packed)))) : dashes === 0 && Boolean(server);
 }
 
-function hasSearch({ inside }, { query, ...more }) {
-  return !Object.keys(more).length && !invisible.test(query) && packed(inside) === packed(`WebSearch(${JSON.stringify(query)})`);
+function hasSearch({ inside }, { query }) {
+  return packed(inside) === packed(`WebSearch(${JSON.stringify(query)})`);
 }
 
 function hasPath({ inside }, { file_path: path, ...more }) {
@@ -143,11 +150,11 @@ function hasPlan({ title, text, inside, dashes }, { plan, planFilePath, allowedP
   if (Object.keys(more).length || !allowedPrompts.every(({ prompt }) => wordsOf(text).replace(wordsOf(inside), "").includes(wordsOf(prompt)))) return false;
   if (!plan) return !dashes && title.startsWith("Exit plan mode");
   const lines = linesOf(plan).filter((line) => !/^\s*(```|~~~)[\w+#.-]*\s*$/.test(line));
-  return dashes > 0 && !isHidden(plan) && isMadeOf(wordsOf(withWholeCells(inside)), lines.map(planLine));
+  return dashes > 0 && isMadeOf(wordsOf(withWholeCells(inside)), lines.map(planLine));
 }
 
 function isShown(bot, request, { name, input }) {
-  if (["Edit", "Write", "NotebookEdit"].includes(name)) return hasChange(bot, request, name, input);
+  if (writers.includes(name)) return hasChange(bot, request, name, input);
   if (name === "ExitPlanMode") return hasPlan(request, input);
   if (name === "WebSearch") return hasSearch(request, input);
   if (name === "Read") return hasPath(request, input);
