@@ -35,7 +35,8 @@ for my $path (@paths) {
     my $ends = index($line, '<task-notification>') >= 0 && $line =~ /"type":"(?:user|queued_command)"/;
     my ($answered) = %calls ? $line =~ /"tool_use_id":"([^"]+)"/ : ();
     my $commands = $line =~ /"(?:backgroundTaskId|taskId)":"/ && $line =~ /"type":"user"/;
-    next unless $starts || $ends || $commands || ($answered && $calls{$answered});
+    my $stops = index($line, '"task_id":"') >= 0 && index($line, '"Successfully stopped task: ') >= 0 && $line =~ /"type":"user"/;
+    next unless $starts || $ends || $commands || $stops || ($answered && $calls{$answered});
     next if newest_time($line) lt $since;
     if ($starts) {
       $calls{$_} = 1 for $line =~ /"id":"([^"]+)"/g;
@@ -87,9 +88,14 @@ function notificationIn(entry) {
   return "";
 }
 
+function stopIn({ type, toolUseResult: result, timestamp }) {
+  const isStop = type === "user" && Boolean(result?.task_id) && String(result.message).startsWith("Successfully stopped task: ");
+  return isStop ? [[result.task_id, { state: endings.stopped, time: timestamp }]] : [];
+}
+
 function endOf(entry) {
   const [, agent, status] = notificationIn(entry).match(ending) ?? [];
-  if (!agent) return [];
+  if (!agent) return stopIn(entry);
   return [[agent, { state: endings[status] ?? "unknown", time: entry.timestamp }]];
 }
 

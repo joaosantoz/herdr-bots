@@ -94,6 +94,8 @@ If the terminal of a bot has text that you typed and did not send, a message wou
 - If a card ended without saying its result and you send the text, instead of erasing it, the card goes to **Needs you**: the bot moved on to your message.
 - Only in Claude Code: in Devin and Droid the app can't see that text.
 
+**Pasted text stays out of a hidden terminal.** Herdr gives a paste to the last terminal used when no text field has the keyboard, for example from a dictation app. In this layout that terminal can be hidden, so the app keeps a tab called **No terminal** as the active one. A text pasted at that moment goes nowhere: click the message field and paste again. The tab also appears in the main layout of Herdr. If you close it, the app makes it again.
+
 ## Rooms
 
 Click **+**, then **New room**.
@@ -233,7 +235,7 @@ bots model change iris default --reason "The simple work is back"
 - `list` prints the model that the bot uses, the change that waits for it, and the models of its agent with their levels. The app reads them from the agent when it opens and once an hour.
 - Without a level, the command uses `default`. In Devin the level is part of the model, so it has to be said.
 - The command only asks. The app makes the change, while Herdr shows the `bots` layout.
-- **It never stops work.** The change waits while the bot works, waits for your answer, has a subagent running or has a task or a room message in progress. Then the bot restarts and continues the same conversation. A command left in the background holds the change until it ends, for at most 30 minutes after the last answer of the bot.
+- **It never stops work.** The change waits while the bot works, waits for your answer, has a subagent running or has a task or a room message in progress. Then the bot restarts and continues the same conversation. A command left in the background holds the change until it ends or the bot stops it, for at most 30 minutes after the last answer of the bot.
 - **It looks for text that you did not send.** If there is any in the terminal of the bot, the change waits until you send or erase it. It also waits, and the profile says why, when the app [can't see the box where you type](#text-left-in-a-terminal). The app looks just before the restart, so what you start to type in that last second is lost. Only in Claude Code: in Devin the app can't see that text, and the restart loses it. When you change the model yourself, the bot restarts at once, and that text is lost too.
 - **Your own change goes on if you close its window.** If it fails after that, a notice says why. What you write to the bot in the meantime waits for the new terminal.
 - While the change waits, the bot receives no new task or room message. They go out after it. Your own messages still go to the bot. One that you send during the restart, from the app or from the phone, waits and arrives after it.
@@ -631,7 +633,7 @@ Each bot is a folder in `~/botz`. The agent, the model, the category and the per
 herdr-app check mods/bots
 ```
 
-The tests need Node 22.15 or later and `sqlite3`. They install nothing, start no agent and use temporary folders instead of `~/botz`. The Herdr app is replaced by the small stand-ins in `tests/support`, so also open the app to check what a change looks like. To run one file: `node --test tests/rooms.test.mjs`.
+The tests need Node 22.16 or later and `sqlite3`. Most queries run in the SQLite of Node, which is faster, and `tests/database.test.mjs` compares its answers with the ones of the program. What Node does differently (`regexp`, `readfile`, `generate_series` and a JSON subquery right after a name, as in `'name', (select json...`) goes to the program by itself. For any other JSON subquery inside other JSON, the test asks for the program with `world.usesProgram`. They install nothing, start no agent and use temporary folders instead of `~/botz`. The Herdr app is replaced by the small stand-ins in `tests/support`, so also open the app to check what a change looks like. To run one file: `node --test tests/rooms.test.mjs`.
 
 ## Status
 
