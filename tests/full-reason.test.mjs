@@ -191,3 +191,55 @@ test("a button of the card window that leaves for a terminal closes the window",
   await dialog.windowAction({ id: "open-terminal", press: () => (pressed = true) }).press(cx);
   assert.deepEqual([pressed, world.closed], [true, ["o"]]);
 });
+
+async function reading() {
+  world.props = { botsRoot: "~/botz", overlay: "o", task: 1 };
+  const dialog = new TaskDialog();
+  dialog.init(cx);
+  await settle();
+  return dialog;
+}
+
+test("a comment that wasn't sent stays in sight after the card moves", async () => {
+  await leaveUnfinished(await begin(), "Half of the work", "PROBLEM");
+  await query`update tasks set state = 'done' where id = 1`;
+  const dialog = await reading();
+  dialog.comment.set_value("change the end");
+  dialog.edited(cx);
+  await query`update tasks set state = 'todo' where id = 1`;
+  await query`delete from task_runs`;
+  const next = await reading();
+  assert.equal(next.editing, false);
+  assert.equal(next.comment.value(), "change the end");
+  assert.ok(find(next.render(cx), "send"));
+});
+
+const { saveDraft } = await import(base + "drafts.js");
+
+test("an edit that wasn't saved is told in the reading of a card that started meanwhile", async () => {
+  saveDraft("card 1", null);
+  await card();
+  const dialog = await reading();
+  press(dialog.render(cx), "edit-task", cx);
+  dialog.details.set_value("mine");
+  dialog.edited(cx);
+  await startTask(1, "todo");
+  const [run] = await query`select id, bot from task_runs`;
+  await claimRun(run);
+  await markSent(run.id);
+  const next = await reading();
+  assert.equal(next.editing, false);
+  assert.ok(texts(next.render(cx)).includes("The text you didn't save is back. Press Edit to see it."));
+});
+
+test("Edit fills the form with what is saved now, and keeps what was typed", async () => {
+  saveDraft("card 1", null);
+  await card();
+  const dialog = await reading();
+  dialog.title.set_value("mine");
+  await query`update tasks set title = 'theirs', details = 'new details' where id = 1`;
+  await dialog.read();
+  press(dialog.render(cx), "edit-task", cx);
+  assert.deepEqual([dialog.title.value(), dialog.details.value()], ["mine", "new details"]);
+  assert.deepEqual(Object.keys(dialog.changed(dialog.values())), ["title"]);
+});

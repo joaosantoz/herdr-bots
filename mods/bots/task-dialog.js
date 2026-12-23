@@ -312,7 +312,19 @@ export class TaskDialog {
     cx.notify();
   }
 
+  refill() {
+    const typed = this.changed(this.values());
+    const saved = Object.keys(emptyCard).concat("bot").filter((field) => field in this.task && !(field in typed));
+    this.fill(Object.fromEntries(saved.map((field) => [field, this.task[field]])));
+    const filled = this.values();
+    this.loaded = { ...this.loaded, ...Object.fromEntries(saved.map((field) => [field, filled[field]])) };
+  }
+
   edit(cx) {
+    if (!this.editing && this.task) {
+      this.refill();
+      this.loadSkills(cx);
+    }
     this.editing = true;
     this.edited(cx);
   }
@@ -339,7 +351,7 @@ export class TaskDialog {
       .flex_none()
       .gap(14)
       .items_center()
-      .child(div().flex_1().min_w(0).truncate().text_size(15).font_semibold().text_color(theme().foreground).child(label))
+      .child(div().flex_1().min_w(0).when(this.editing, (element) => element.truncate()).text_size(15).font_semibold().text_color(theme().foreground).child(label))
       .when(this.isRestored && Boolean(this.unsaved()), (element) => element.child(this.textButton("discard-draft", this.discarding ? "Press again to discard" : "Discard changes", this.discarding, (cx) => this.discard(cx))))
       .when(!this.editing && Boolean(this.task), (element) => element.child(this.textButton("edit-task", "Edit", false, (cx) => this.edit(cx))))
       .when(Boolean(removable), (element) => element.child(this.textButton("delete-task", this.confirming ? "Press again to delete" : "Delete", this.confirming, (cx) => this.remove(cx))));
@@ -475,6 +487,11 @@ export class TaskDialog {
     return actions.length ? [h_flex().flex_none().flex_wrap().gap(6).children(actions.map((action) => actionButton(this.windowAction(action))))] : [];
   }
 
+  unsavedNotice() {
+    if (!this.notice || !Object.keys(this.unsaved()?.changes ?? {}).length) return [];
+    return [div().flex_none().text_size(12).text_color(theme().muted).child(`${this.notice} Press Edit to see it.`)];
+  }
+
   result() {
     const colors = theme();
     return v_flex()
@@ -485,8 +502,9 @@ export class TaskDialog {
       .child(div().id("task-result").flex_1().min_h(0).overflow_y_scroll().child(v_flex().gap(16).children(this.texts()).children(this.historySections())))
       .when(this.hasSubagents(), (element) => element.child(subagentsSection(this.subagents)))
       .when(Boolean(this.error), (element) => element.child(div().flex_none().text_size(12).text_color(colors.blocked).child(this.error ?? "")))
+      .children(this.unsavedNotice())
       .children(this.cardButtons())
-      .when(this.hasAnswer(), (element) => element.child(this.answerField()));
+      .when(this.hasAnswer() || Boolean(this.comment.value()), (element) => element.child(this.answerField()));
   }
 
   windowAction(action) {
