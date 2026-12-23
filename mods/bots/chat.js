@@ -30,6 +30,10 @@ function groupEvents(items) {
   }, []);
 }
 
+const endsWithName = /(?:^|\s)@\S+$/;
+
+const withClosedName = (text) => (endsWithName.test(text) ? `${text} ` : text);
+
 const singleSpaced = (text) => text.replace(/\s+/g, " ").trim();
 
 function withoutRecorded(messages, items) {
@@ -254,7 +258,7 @@ export class BotsChat {
   }
 
   async deliver(bot, message, cx) {
-    const result = await hc(["send", "--json", "--", bot.address, message.text]);
+    const result = await hc(["send", "--json", "--", bot.address, withClosedName(message.text)]);
     message.state = result.code === 0 ? "sent" : "failed";
     if (message.state === "failed") notify({ title: `Your message to ${bot.name} may not have arrived`, body: result.stderr.trim(), level: "error" });
     if (message.state === "sent" && message.text.startsWith("/")) this.outgoing[bot.name] = this.outgoing[bot.name].filter((candidate) => candidate !== message);
