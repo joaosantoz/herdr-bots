@@ -57,7 +57,8 @@ beforeEach(async () => {
   mkdirSync(folder(), { recursive: true });
   ahead = 0;
   looks = 0;
-  Date.now = () => realNow() + ahead;
+  const begin = realNow();
+  Date.now = () => begin + ahead;
   Object.assign(world, {
     bots: { writer: "idle", planner: "idle" },
     onHc: (args) => {
