@@ -15,6 +15,7 @@ import { requestStatus } from "./requests.js";
 import { roomsOf } from "./rooms.js";
 import { agentNames, selectRoom } from "./team.js";
 import { openDuplicate, openSaveTemplate } from "./template-dialog.js";
+import { ToolsView } from "./tools-view.js";
 import { accountLimits, limitWarning, reachedLimit, usageSection } from "./usage-view.js";
 
 const partTitles = { color: "Color", body: "Body", extra: "Accessory" };
@@ -70,6 +71,8 @@ export class ProfileView {
     this.permissionError = null;
     this.models = new ModelHistory();
     this.models.init();
+    this.tools = new ToolsView();
+    this.tools.init();
     this.role = InputState.new({ placeholder: "Role" });
     this.category = InputState.new({ placeholder: "Write a new category" });
     this.description = TextareaState.new({ placeholder: "What this bot does and when to call it", rows: 2 });
@@ -85,8 +88,10 @@ export class ProfileView {
     this.name = name;
     this.permissionError = null;
     this.models.open(name);
+    this.tools.open(name);
     this.fill(this.unsaved(), cx);
     cx.spawn((cx) => this.models.refresh(cx));
+    cx.spawn((cx) => this.tools.read(cx));
   }
 
   forget(name) {
@@ -315,6 +320,7 @@ export class ProfileView {
         .child(centered(this.details(bot)))
         .child(centered(this.models.render(bot)))
         .child(centered(this.permissions(bot.name)))
+        .child(centered(this.tools.render(bot)))
         .child(centered(usageSection(bot.name)))
         .child(centered(this.look(look, profile)).pb(8)))
       .when(Object.keys(draft).length > 0, (element) => element.child(this.unsavedNotice()));

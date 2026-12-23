@@ -74,6 +74,7 @@ export async function exec(command, args, options = {}) {
   );
   if (command === "sqlite3") await world.afterExec?.(sql);
   world.outputs?.push(result.stdout);
+  world.errors?.push(result.stderr);
   return result;
 }
 
