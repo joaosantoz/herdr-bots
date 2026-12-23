@@ -7,6 +7,7 @@ import { failDeliveriesOf } from "./rooms.js";
 import { failRunsOf } from "./tasks.js";
 import { agentNames, isBusy, readBot, restartBot, saveAgent } from "./team.js";
 import { readAgent, readTranscript } from "./transcript.js";
+import { canSendTo, isHeldByText } from "./unsent-text.js";
 
 const longestHistory = 12000;
 const longestMessage = 2000;
@@ -71,10 +72,12 @@ async function missedItems(bot, fresh) {
 }
 
 export async function deliverHandoff(bot) {
+  if (isHeldByText(bot.name)) return;
   const { previous, fresh } = handoffs()[bot.name];
   try {
     const items = await missedItems(bot, fresh);
     if (items.some((item) => item.kind !== "event")) {
+      if (!(await canSendTo(bot))) return;
       const result = await hc(["send", "--json", "--", bot.address, handoffText(bot, previous, items)]);
       if (result.code !== 0) throw new Error(result.stderr.trim());
     }

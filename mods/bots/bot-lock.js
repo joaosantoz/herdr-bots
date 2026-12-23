@@ -47,6 +47,16 @@ export function releaseEveryone() {
   setShared("bots.rests", {});
 }
 
+export async function whenFree(name, work) {
+  const turn = isResting(name) ? null : hold(name);
+  if (!turn) return null;
+  try {
+    return await work();
+  } finally {
+    release(turn);
+  }
+}
+
 export async function whileHeld(name, work) {
   const limit = Date.now() + longestWait;
   let turn = hold(name);

@@ -9,8 +9,8 @@ import { isPaused } from "./pause.js";
 import { bubble, centered, markdown, messageField, notice, roundButton, solidButton, submittedText, timed } from "./pieces.js";
 import { changeDelivery, postMessage, readDeliveries, readMessages, readMessagesNear, recipientsOf, roomChange, roomMembers, roomsVersion, stopRoom } from "./rooms.js";
 import { settingsButton } from "./settings.js";
-import { isFree, readBot, selectBot, selectedRoom, startBot } from "./team.js";
-import { roomWaitOf } from "./waits.js";
+import { isFree, openTerminalOf, readBot, selectBot, selectedRoom, startBot } from "./team.js";
+import { roomWaitOf, waitsForText } from "./waits.js";
 
 const endings = { failed: "didn't answer", interrupted: "was stopped before it answered" };
 
@@ -174,9 +174,11 @@ export class RoomChat {
   notices(waiting, unanswered) {
     const offline = waiting.filter((bot) => bot.status === "offline");
     const blocked = waiting.filter((bot) => bot.status === "blocked");
+    const withText = waiting.filter((bot) => isFree(bot) && waitsForText(bot.name));
     return [
       ...(offline.length ? [notice(`${offline.map((bot) => bot.name).join(", ")} ${offline.length === 1 ? "is" : "are"} offline`, solidButton("start-members", "Start").on_click((_event, cx) => cx.spawn(() => Promise.all(offline.map(startBot)))))] : []),
       ...blocked.map((bot) => notice(`${bot.name} needs you`, solidButton(`open-${bot.name}`, "Open").on_click(() => selectBot(bot.name)))),
+      ...withText.map((bot) => notice(`${bot.name} has text not sent in its terminal`, solidButton(`terminal-${bot.name}`, "Open terminal").on_click(() => openTerminalOf(bot.name)))),
       ...unanswered.map((delivery) => notice(`${delivery.bot} ${endings[delivery.state]}`, solidButton(`retry-${delivery.id}`, "Try again").on_click((_event, cx) => cx.spawn(() => changeDelivery(delivery.id, "waiting"))))),
     ];
   }

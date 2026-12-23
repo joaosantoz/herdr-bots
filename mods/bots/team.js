@@ -1,7 +1,8 @@
-import { agents, hc, home, knownAgents, notify, props, setShared, shared, terminals, window } from "herdr";
+import { agents, hc, home, knownAgents, notify, props, run, setShared, shared, terminals, window } from "herdr";
 import { whileHeld } from "./bot-lock.js";
 import { choiceOptions } from "./choices.js";
 import { query } from "./database.js";
+import { readDraft } from "./draft.js";
 import { hasConversation } from "./transcript.js";
 import { openView, showView } from "./views.js";
 
@@ -40,6 +41,11 @@ function select(key) {
 export const selectRoom = (name) => select(`#${name}`);
 
 export const selectBot = (name) => select(name);
+
+export function openTerminalOf(name) {
+  selectBot(name);
+  run("layout.show", { id: "panel" });
+}
 
 export function readBot(name) {
   const folder = `${botsRoot()}/${name}`;
@@ -151,11 +157,13 @@ export async function startBot(bot) {
 }
 
 export async function interruptBot(bot, lastItem) {
+  const draft = await readDraft(bot);
   const result = await hc(["interrupt", "--json", "--", bot.address]);
   if (result.code !== 0) {
     notify({ title: `Couldn't stop ${bot.name}`, body: result.stderr.trim(), level: "error" });
     return;
   }
+  if (draft !== "none") return;
   const last = lastItem();
   if (last?.kind !== "mine" && last?.kind !== "pending") return;
   const lines = last.text.split("\n").reduce((total, line) => total + 2 + Math.ceil(line.length / 40), 0);

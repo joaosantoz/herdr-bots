@@ -1,4 +1,5 @@
 import { setShared, shared } from "herdr";
+import { hasUnsentText } from "./unsent-text.js";
 
 const reasons = {
   draft: (name) => `Waiting: text not sent in the terminal of ${name}`,
@@ -15,8 +16,8 @@ export function showWait(name, wait) {
 
 export const forgetWaits = () => setShared("bots.waits", {});
 
-export const waitsForText = (name) => waits()[name] === "draft";
+export const waitsForText = (name) => waits()[name] === "draft" || hasUnsentText(name);
 
 export const roomWaitOf = (name) => (waitsForText(name) ? "Waiting: text not sent in its terminal" : null);
 
-export const waitOf = (name) => reasons[waits()[name]]?.(name) ?? null;
+export const waitOf = (name) => reasons[waitsForText(name) ? "draft" : waits()[name]]?.(name) ?? null;

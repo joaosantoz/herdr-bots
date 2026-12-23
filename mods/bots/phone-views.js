@@ -7,7 +7,7 @@ import { runningNote } from "./subagents-view.js";
 import { labelOfColumn } from "./task-history.js";
 import { columnOf } from "./tasks.js";
 import { isFree, readBot } from "./team.js";
-import { roomWaitOf } from "./waits.js";
+import { roomWaitOf, waitsForText } from "./waits.js";
 
 const mostCharacters = 200000;
 const longestPreview = 120;
@@ -67,7 +67,7 @@ function newest(items) {
 
 const outgoingFor = (messages) => messages.map((message) => {
   const { id, bot, room, text, time, state } = message;
-  return { id, bot, room, text, time, state, held: isHeldByFailed(messages, message) };
+  return { id, bot, room, text, time, state, held: isHeldByFailed(messages, message), ...(bot && state === "waiting" && waitsForText(bot) && { wait: "text" }) };
 });
 
 export function conversationFor(items, outgoing) {

@@ -1,9 +1,9 @@
 import { exec, hc } from "herdr";
 import { hold, isHeld, isResting, release } from "./bot-lock.js";
-import { hasDraft } from "./draft.js";
 import { awaitsHandoff } from "./handoff.js";
 import { runsInBackground } from "./subagents.js";
 import { commandFor, isFree, openTerminal, readBot } from "./team.js";
+import { hasDraft } from "./unsent-text.js";
 import { showWait } from "./waits.js";
 
 const timeToSettle = 5000;

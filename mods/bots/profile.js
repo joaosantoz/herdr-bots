@@ -165,7 +165,7 @@ export class ProfileView {
     const waiting = outgoing.findLast((message) => message.text === descriptionRequest);
     const { current, answer } = descriptionTurn(items);
     const answering = current && ["working", "blocked"].includes(bot.status);
-    const state = waiting ? shownState(outgoing, waiting) : "sent";
+    const state = waiting ? shownState(bot.name, outgoing, waiting) : "sent";
     if (waiting || answering) return div().text_size(12).text_color(theme().muted).child(requestStatus(bot.name, state, bot.status));
     if (answer) return h_flex().child(choiceButton("use-answer", `Use ${bot.name}'s answer`, false, (cx) => this.fill({ ...this.unsaved(), description: answer }, cx)));
     if (!enabled) return null;

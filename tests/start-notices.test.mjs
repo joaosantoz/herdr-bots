@@ -64,6 +64,24 @@ test("a card that ends tells the bot that started it, once, as information", asy
   assert.equal(courier.pending, false);
 });
 
+test("the news wait for text not sent in the terminal, and go once when it is gone", async () => {
+  const box = (text) => ({ stdout: `${"─".repeat(20)}\n❯ ${text}\n${"─".repeat(20)}` });
+  await make(1);
+  await courier.advance();
+  await t.finishRun(1, "The button works");
+  world.paint = () => box("half a text");
+  await courier.advance();
+  later(6);
+  await courier.advance();
+  assert.deepEqual(received("planner"), []);
+  world.paint = () => box("");
+  later(12);
+  await courier.advance();
+  await courier.advance();
+  world.paint = null;
+  assert.equal(received("planner").length, 1);
+});
+
 test("a card that fails tells why, and what it says to the user is not said to the bot", async () => {
   await make(1);
   await fail(1, "Blue or red?", "writer needs something from you");

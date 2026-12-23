@@ -1,6 +1,6 @@
 import { checking, hc, shared } from "herdr";
 import { forgetDelivered, keepDelivered, keepFirstReading, readChange } from "./agents-file.js";
-import { releaseEveryone } from "./bot-lock.js";
+import { releaseEveryone, whenFree } from "./bot-lock.js";
 import { BotOpener } from "./bot-opener.js";
 import { ConversationOpener } from "./conversation-opener.js";
 import { settleDelegations } from "./delegations.js";
@@ -19,6 +19,7 @@ import { acceptNotes, currentNotes, savingInstruction } from "./team-notes.js";
 import { agentOf, interruptBot, isBusy, isFree, readBot } from "./team.js";
 import { readTone } from "./tone.js";
 import { readTurn } from "./turns.js";
+import { canSendTo, isHeldByText } from "./unsent-text.js";
 import { waitsForText } from "./waits.js";
 
 const deepestAnswer = 3;
@@ -96,7 +97,7 @@ async function deliver(delivery, bot) {
   await loadProfiles();
   const notes = await currentNotes();
   const change = await readChange(bot);
-  if (!(await claimDelivery(delivery))) return;
+  if (!(await canSendTo(bot)) || !(await claimDelivery(delivery))) return;
   const messages = await readUnseen(delivery.id);
   if (!messages.length) {
     await changeDelivery(delivery.id, "stopped");
@@ -255,7 +256,7 @@ export class RoomCourier {
       await this.conversations.advance(delivery);
       return;
     }
-    await deliver(delivery, bot);
+    if (!isHeldByText(bot.name)) await whenFree(bot.name, () => deliver(delivery, bot));
   }
 
   async step(delivery) {

@@ -24,13 +24,16 @@ const edge = /^\s*─{8}/;
 export function draftIn(painted) {
   const lines = painted.split(/\r?\n/).map((line) => line.replace(suggestion, "").replace(codes, ""));
   const edges = lines.flatMap((line, index) => (edge.test(line) ? [index] : []));
-  if (edges.length < 2) return "";
+  if (edges.length < 2) return null;
   return lines.slice(edges.at(-2) + 1, edges.at(-1)).join("\n").replace(/^\s*[❯!]/, "").trim();
 }
 
-export async function hasDraft(bot) {
-  if (bot.agent !== "claude") return false;
+export async function readDraft(bot) {
+  if (bot.agent !== "claude") return "none";
   const screen = await exec("perl", ["-e", watch, "hc", "attach", "--observe", "--", bot.address]);
-  if (screen.stdout) return draftIn(screen.stdout) !== "";
-  return screen.code === notFound || screen.stderr ? false : null;
+  if (screen.code === notFound) return "none";
+  if (!screen.stdout) return screen.stderr ? "unclear" : "unread";
+  const draft = draftIn(screen.stdout);
+  if (draft === null) return "unclear";
+  return draft ? "text" : "none";
 }

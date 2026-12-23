@@ -1,12 +1,13 @@
 import { checking, notify } from "herdr";
 import { isHeld } from "./bot-lock.js";
-import { canReceive, isCommand, reserveBot, sendMessage, withoutRecorded } from "./direct-messages.js";
+import { canReceive, isCommand, reserveBot, sendUnlessTextWaits, withoutRecorded } from "./direct-messages.js";
 import { abandonMessages, changeMessage, conversationFile, finishMessage, forgetCopies, hasFile, readFile, readMessages, readSettings, saveFile, startServer } from "./phone-files.js";
 import { boardFor, cardFor, conversationFor, roomFor, roomItems, stateFor } from "./phone-views.js";
 import { postMessage, readDeliveries, readMessages as readRoomMessages, readRooms, recipientsOf, roomsVersion } from "./rooms.js";
 import { readTask, readTasks, tasksVersion } from "./tasks.js";
 import { readBot } from "./team.js";
 import { readTranscript } from "./transcript.js";
+import { canSendTo, isHeldByText } from "./unsent-text.js";
 
 const interval = 1000;
 const serverInterval = 10000;
@@ -142,7 +143,7 @@ export class PhonePage {
     targets.forEach((target) => {
       const message = messages.find((candidate) => keyOf(candidate) === target && ["waiting", "sending", "failed"].includes(candidate.state));
       if (message?.state !== "waiting" || this.sending.has(message.id)) return;
-      if (message.bot && (isHeld(message.bot) || !canReceive(readBot(message.bot)))) return;
+      if (message.bot && (isHeld(message.bot) || isHeldByText(message.bot) || !canReceive(readBot(message.bot)))) return;
       this.sending.add(message.id);
       cx.spawn(() => this.deliver(message));
     });
@@ -150,6 +151,7 @@ export class PhonePage {
 
   async deliver(message) {
     try {
+      if (message.bot && !(await canSendTo(readBot(message.bot)))) return;
       const claimed = await claim(message);
       if (!claimed) return;
       await (message.room ? this.deliverToRoom(claimed) : this.deliverToBot(claimed));
@@ -167,7 +169,11 @@ export class PhonePage {
       await changeMessage(message, { state: "waiting", sentAt: undefined });
       return;
     }
-    const result = await sendMessage(bot, message.text);
+    const result = await sendUnlessTextWaits(bot, message.text);
+    if (!result) {
+      await changeMessage(message, { state: "waiting", sentAt: undefined });
+      return;
+    }
     const sent = await changeMessage(message, { state: result.code === 0 ? "sent" : "failed" });
     if (sent.state === "failed") tellFailure(sent, result.stderr.trim());
     if (sent.state === "sent" && isCommand(sent.text)) await finishMessage(sent);

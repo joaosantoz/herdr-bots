@@ -16,9 +16,9 @@ import { runningNote } from "./subagents-view.js";
 import { isChecking } from "./task-check.js";
 import { labelOfColumn } from "./task-history.js";
 import { columnOf, mostCheckReturns, isHeld, moveTask, opensBot, readTasks, startTask, stopTask, tasksVersion } from "./tasks.js";
-import { isFree, readBot, selectBot, startBot } from "./team.js";
+import { isFree, openTerminalOf, readBot, selectBot, startBot } from "./team.js";
 import { openView } from "./views.js";
-import { waitOf } from "./waits.js";
+import { waitOf, waitsForText } from "./waits.js";
 
 const widthForColumns = 940;
 const cardsShown = 40;
@@ -98,6 +98,7 @@ export function noteFor(task, bot) {
   if (task.run_state === "waiting" && isPaused()) return "Paused. It is sent when you continue";
   if (bot.status === "offline") return `Starting ${bot.name}`;
   const fixing = task.check_return ? `The check failed, trying again (${task.check_return} of ${mostCheckReturns}). ` : "";
+  if (task.run_state === "sent" && isFree(bot) && !isChecking(task.id) && waitsForText(bot.name)) return waitOf(bot.name);
   if (task.run_state === "waiting") return `${fixing}${(isFree(bot) && waitOf(bot.name)) || `Waiting for ${bot.name}`}`;
   return isChecking(task.id) ? "Running the check" : `${fixing}${bot.action ?? "Working"}`;
 }
@@ -146,6 +147,7 @@ export function actionsFor(task, bot) {
   if (task.run_state === "planned" || isHeld(task)) return [stop];
   if (bot.status === "blocked") return [{ id: "open", label: "Open", main: true, press: () => selectBot(bot.name) }, stop];
   if (bot.status === "offline" && !opensBot(task)) return [{ id: "start-bot", label: `Start ${bot.name}`, main: true, press: () => startBot(bot) }, stop];
+  if (isFree(bot) && !isChecking(task.id) && waitsForText(bot.name)) return [{ id: "open-terminal", label: "Open terminal", main: true, press: () => openTerminalOf(bot.name) }, stop];
   return [stop];
 }
 
