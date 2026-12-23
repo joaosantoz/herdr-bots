@@ -58,7 +58,7 @@ beforeEach(async () => {
   rmSync(world.home, { recursive: true, force: true });
   team.forEach((name) => mkdirSync(folder(name), { recursive: true }));
   Object.assign(world, {
-    shared: {}, bots: {}, hc: [], notified: [], beforeExec: null, onHc: null, props: { botsRoot: "~/botz" },
+    shared: {}, bots: {}, hc: [], notified: [], beforeExec: null, diskOf: null, onHc: null, props: { botsRoot: "~/botz" },
     knownAgents: ["claude", "devin"].map((key) => ({ key, installed: true, run: [key] })),
     answerHc(args) {
       if (args[0] !== "run") return null;
@@ -214,14 +214,70 @@ for (const previous of [null, "{\"id\":\"mine\"}"]) {
   });
 }
 
-test("a disk that changed for all is answered at once", async () => {
+test("many folders that changed at the same time are answered at once", async () => {
   await checkFolders(team);
-  await query`update bot_folders set place = '7 ' || substr(place, instr(place, ' ') + 1)`;
+  team.forEach(replaceByHand);
   await checkFolders(team);
   assert.deepEqual(held(), team);
   await answerSame(held());
   await checkFolders(team);
   assert.deepEqual([held(), world.notified], [[], []]);
+});
+
+for (const file of ["without", "with"]) {
+  test(`another number for the disk of all the bots, ${file} the hidden file, asks nothing`, async () => {
+    if (file === "with") team.forEach((name) => writeFileSync(birthPath(name), JSON.stringify({ id: name })));
+    world.diskOf = "71";
+    await checkFolders(team);
+    const before = await savedPlaces();
+    world.diskOf = "72";
+    world.bots.bia = "idle";
+    assert.deepEqual([await start("ana"), await canSendTo(readBot("bia")), held()], [["claude"], true, []]);
+    await checkFolders(team);
+    assert.deepEqual([held(), await savedPlaces()], [[], before]);
+  });
+
+  test(`a bot already held stays held when the disk gets another number, ${file} the hidden file in the new folder`, async () => {
+    world.diskOf = "71";
+    await checkFolders(team);
+    replaceByHand("eva");
+    if (file === "with") writeFileSync(birthPath("eva"), JSON.stringify({ id: "another" }));
+    await checkFolders(team);
+    world.diskOf = "72";
+    assert.deepEqual([await start("eva"), await canSendTo(readBot("eva"))], [[], false]);
+    await checkFolders(team);
+    assert.deepEqual(held(), ["eva"]);
+  });
+}
+
+const evaOn = (disk, others) => `($_[0] =~ m{/eva$} ? ${disk} : ${others})`;
+
+test("a bot on another disk, by a link, is known by that disk, whatever number the disk of the others gets", async () => {
+  mkdirSync(`${world.home}/other`);
+  renameSync(folder("eva"), `${world.home}/other/eva`);
+  symlinkSync(`${world.home}/other/eva`, folder("eva"));
+  world.diskOf = evaOn(80, 71);
+  await checkFolders(team);
+  world.diskOf = evaOn(80, 72);
+  await checkFolders(team);
+  assert.deepEqual([held(), await canSendTo(readBot("eva"))], [[], true]);
+  for (const disks of [evaOn(81, 72), "80", "72"]) {
+    world.diskOf = disks;
+    await checkFolders(team);
+    assert.deepEqual(held(), ["eva"], disks);
+    assert.equal(await canSendTo(readBot("eva")), false);
+  }
+  world.diskOf = evaOn(80, 72);
+  await checkFolders(team);
+  assert.deepEqual(held(), []);
+});
+
+test("a folder with the same number on another disk is another folder", async () => {
+  world.diskOf = "71";
+  await checkFolders(team);
+  world.diskOf = evaOn(80, 71);
+  await checkFolders(team);
+  assert.deepEqual(held(), ["eva"]);
 });
 
 test("a folder of bots that can't be read asks nothing and saves nothing", async () => {
@@ -478,4 +534,13 @@ test("a card for a bot that is off waits for the answer, even if the list didn't
   replaceByHand("eva");
   await new BotOpener().open(run, readBot("eva"));
   assert.deepEqual([held(), (await query`select state from task_runs`)[0].state, called("run")], [["eva"], "waiting", []]);
+});
+
+test("while the folder of all the bots can't be measured, nobody is asked and nothing is sent", async () => {
+  world.diskOf = "71";
+  await checkFolders(team);
+  const before = await savedPlaces();
+  world.diskOf = "($_[0] =~ m{/botz$} ? return : 71)";
+  await checkFolders(team);
+  assert.deepEqual([held(), await savedPlaces(), await canSendTo(readBot("eva"))], [[], before, false]);
 });

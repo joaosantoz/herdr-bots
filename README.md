@@ -66,7 +66,8 @@ When a folder with the name of a bot you had appears and it isn't the folder tha
 - When several ask at the same time, **Same bot for all** answers for all of them. There is no **New bot** for all.
 - The app knows a folder by its number on the disk, and by the `.herdr-bot.json` inside it. A folder that you rename or move away and bring back on the same disk doesn't ask. A copy, such as a backup, asks only if it doesn't have that file.
 - After you update to this version, the bots you have don't ask. The names that `bots.db` knows without a folder ask if they come back, also if you had only moved the folder at that moment.
-- If the disk gets another number, for example when `~/botz` is on an external disk, every bot without `.herdr-bot.json` asks. Use **Same bot for all**.
+- The number of the disk may change when the Mac restarts. That asks nothing for the folders on the same disk as `~/botz`.
+- If you copy the whole `~/botz`, for example to another disk or another Mac, every bot without `.herdr-bot.json` asks. Use **Same bot for all**.
 
 ### Changes to AGENTS.md
 

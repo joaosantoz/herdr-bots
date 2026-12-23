@@ -3,7 +3,13 @@ import { birthIdOf } from "./birth.js";
 import { query } from "./database.js";
 import { botsRoot } from "./team.js";
 
-const readPlaces = String.raw`print join("", map { my @found = stat $_; (@found ? "$found[0] $found[1]" : "") . "\n" } @ARGV)`;
+const readPlaces = String.raw`
+  my ($shared) = stat shift;
+  for (@ARGV) {
+    my ($disk, $number) = stat $_;
+    exit 1 if defined $disk && !defined $shared;
+    print defined $disk ? ($disk == $shared ? "shared" : $disk) . " $number\n" : "\n";
+  }`;
 
 const firstReading = "";
 
@@ -33,7 +39,7 @@ function markUnknown(name) {
 
 async function placesOf(folders) {
   if (!folders.length) return [];
-  const { code, stdout } = await exec("perl", ["-e", readPlaces, ...folders]).catch(() => ({ code: 1 }));
+  const { code, stdout } = await exec("perl", ["-e", readPlaces, botsRoot(), ...folders]).catch(() => ({ code: 1 }));
   return code === 0 ? stdout.split("\n") : null;
 }
 
