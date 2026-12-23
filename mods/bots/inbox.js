@@ -7,6 +7,7 @@ import { plainPreview } from "./list.js";
 import { centered, choiceButton, messageField, notice, roundButton, solidButton, submittedText } from "./pieces.js";
 import { openPlan } from "./plan-dialog.js";
 import { questionCard } from "./question-card.js";
+import { answersFor, whatHappens } from "./returning-view.js";
 import { changeDelivery } from "./rooms.js";
 import { RowWindow } from "./row-window.js";
 import { selectBot, selectRoom, startBot } from "./team.js";
@@ -72,6 +73,13 @@ function answerCard(item) {
     open: () => selectRoom(answer.room),
   });
 }
+
+const returnedCard = (item) => card(item, {
+  title: `Is ${item.bot.name} the same bot or a new one?`,
+  text: whatHappens,
+  actions: answersFor(item.bot.name),
+  open: () => selectBot(item.bot.name),
+});
 
 function heldTask(task) {
   const colors = theme();
@@ -150,6 +158,7 @@ export class Inbox {
 
   item(item, cx) {
     if (item.kind === "question") return this.questionItem(item, cx);
+    if (item.kind === "returned") return returnedCard(item);
     return item.kind === "task" ? taskCard(item) : answerCard(item);
   }
 

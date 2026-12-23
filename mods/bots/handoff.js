@@ -2,6 +2,7 @@ import { hc, notify, setShared, shared } from "herdr";
 import { whileHeld } from "./bot-lock.js";
 import { readChoice, sameChoice } from "./choices.js";
 import { query } from "./database.js";
+import { refuseUnknown } from "./known-folders.js";
 import { saveChoiceOfUser } from "./model-changes.js";
 import { quotedText, shortQuote } from "./quotes.js";
 import { failDeliveriesOf } from "./rooms.js";
@@ -30,6 +31,7 @@ async function switchAgent(bot, agent, fresh) {
 }
 
 async function change(bot, agent, choice) {
+  await refuseUnknown(bot.name);
   if (bot.status === "working") await hc(["interrupt", "--json", "--", bot.address]);
   if (bot.address) {
     const stopped = await hc(["kill", "--json", "--", bot.address]);

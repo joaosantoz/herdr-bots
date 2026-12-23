@@ -1,6 +1,6 @@
 import { readTextFile, exec, home, terminals, watchFolder } from "herdr";
 import { exists } from "fs/promises";
-import { birthOf, since } from "./birth.js";
+import { birthOf, isFrom, since } from "./birth.js";
 import { compactionEvent } from "./conversations.js";
 import { query } from "./database.js";
 import { devinDatabase, devinFolder, readDevin, readDevinSessions } from "./devin.js";
@@ -280,7 +280,7 @@ export async function hasConversation(agent, bot) {
   const [{ opened }] = await query`select max(created_at) as opened from bot_conversations where bot = ${bot.name} and agent = ${agent} and state <> 'failed'`;
   const birth = await birthOf(bot.folder);
   const start = [opened ?? "", birth].toSorted().at(-1);
-  return (await readAgent(agent, bot, 60)).some((item) => !start || item.time >= start);
+  return (await readAgent(agent, bot, 60)).some((item) => !start || isFrom(item.time, start));
 }
 
 async function readPeriods(name, birth) {
