@@ -11,6 +11,8 @@ const { BotsList } = await import("../mods/bots/list.js");
 const { Preferences } = await import("../mods/bots/preferences.js");
 const { RoomCourier } = await import("../mods/bots/courier.js");
 const rooms = await import("../mods/bots/rooms.js");
+const { query } = await import("../mods/bots/database.js");
+const tasks = await import("../mods/bots/tasks.js");
 const { pauseAll } = await import("../mods/bots/pause.js");
 
 const power = `${world.home}/power`;
@@ -123,6 +125,42 @@ test("the messages of the rooms that wait are the ones that count, and none whil
   await pauseAll();
   await courier.nextDeliveries();
   assert.deepEqual(courier.waitingBots, []);
+});
+
+const waitForModel = (bot) => query`insert into model_changes (bot, agent, author_kind, reason, model, effort, label, state) values (${bot}, 'claude', 'user', 'x', 'opus', '', 'Opus', 'waiting')`;
+
+async function waitingBots() {
+  const courier = new RoomCourier();
+  courier.init(cx);
+  await courier.nextDeliveries();
+  return courier.waitingBots;
+}
+
+test("a change of model that waits doesn't hold the Mac", async () => {
+  await waitForModel("ana");
+  waiting = await waitingBots();
+  await awake.follow();
+  assert.deepEqual([waiting, await asked(0)], [[], []]);
+});
+
+test("a task or a room message behind a change of model still counts, unless it is held or everything is paused", async () => {
+  await waitForModel("ana");
+  await waitForModel("bia");
+  await tasks.createTask({ title: "Write", details: "", bot: "ana" });
+  await tasks.startTask(1, "todo");
+  assert.deepEqual(await waitingBots(), ["ana"]);
+  await rooms.createRoom("team", ["ana", "bia"]);
+  await rooms.postMessage("team", "", "hi", 0, ["bia"]);
+  assert.deepEqual(await waitingBots(), ["ana", "bia"]);
+  await tasks.createTask({ title: "First", details: "", bot: "bia" });
+  await query`insert into task_needs (task, needs) values (1, 2)`;
+  assert.deepEqual(await waitingBots(), ["bia"]);
+  await tasks.createTask({ title: "Second", details: "", bot: "ana" });
+  await tasks.startTask(3, "todo");
+  await query`update model_changes set state = 'restarting'`;
+  assert.deepEqual(await waitingBots(), ["ana", "bia"]);
+  await pauseAll();
+  assert.deepEqual(await waitingBots(), []);
 });
 
 test("below 20% on battery it lets go and says why, and with power it holds again", async () => {

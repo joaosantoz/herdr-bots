@@ -6,7 +6,7 @@ import { settleDelegations } from "./delegations.js";
 import { describedBot } from "./description.js";
 import { awaitsHandoff, deliverHandoff } from "./handoff.js";
 import { ModelChanger } from "./model-changer.js";
-import { readOpenChanges } from "./model-changes.js";
+import { readBotsWithWorkBehindChanges, readOpenChanges } from "./model-changes.js";
 import { loadProfiles, readDescribed } from "./profiles.js";
 import { beginningOf } from "./requests.js";
 import { changeDelivery, claimDelivery, markedDelivery, markerFor, mentionedBots, postAnswer, readOpenDeliveries, readUnseen, roomsVersion } from "./rooms.js";
@@ -206,7 +206,8 @@ export class RoomCourier {
       const notices = await this.notices.read(runs);
       const open = inOrder([...changes, ...deliveries, ...runs, ...notices.filter((notice) => isFree(readBot(notice.bot)))]);
       this.pending = open.length > 0;
-      this.waitingBots = open.filter((delivery) => delivery.state === "waiting").map((delivery) => delivery.bot);
+      const behindChanges = changes.length ? await readBotsWithWorkBehindChanges() : [];
+      this.waitingBots = [...open.filter(({ kind, state }) => kind !== "model" && state === "waiting"), ...behindChanges].map(({ bot }) => bot);
       const stopping = open.filter((delivery) => delivery.state === "stopping" && !busy.includes(delivery.bot));
       this.stops = new Map(stopping.map((delivery) => [keyOf(delivery), this.stops.get(keyOf(delivery)) ?? Date.now()]));
       this.settled = new Map(open.map(keyOf).filter((key) => this.settled.has(key)).map((key) => [key, this.settled.get(key)]));
