@@ -76,6 +76,7 @@ const list = Object.assign(new BotsList(), {
   error: null,
   width: 264,
   waiting: { follow() {}, items: () => [] },
+  changes: { follow() {} },
   results: { isActive: () => false, render: () => [] },
   hovered: null,
   search: S.InputState.new(),

@@ -2,6 +2,7 @@ import { div, svg } from "gpui-kit";
 import { Input, InputState, h_flex, v_flex } from "gpui-base";
 import { readdir } from "fs/promises";
 import { checking, exec, layouts, notify, openOverlay, props, run, setShared, settings, shared, spaces, theme, watchFolder, window } from "herdr";
+import { AgentChanges } from "./agent-changes.js";
 import { Alerts } from "./alerts.js";
 import { avatar } from "./avatar.js";
 import { loadChoices } from "./choices.js";
@@ -76,6 +77,8 @@ export class BotsList {
     this.width = widthForLayoutName;
     this.courier = new RoomCourier();
     this.courier.init(cx);
+    this.changes = new AgentChanges();
+    this.changes.init();
     this.outside = new OutsideChanges();
     this.outside.init(cx);
     this.phone = new PhonePage();
@@ -98,6 +101,7 @@ export class BotsList {
     cx.timer.every(500, writeDrafts);
     cx.timer.every(1500, (cx) => {
       followStarts(this.names);
+      this.changes.follow(cx);
       this.alerts.follow(cx);
       const pending = this.silentWrites;
       this.silentWrites = this.names.some((name) => writesSilently(readBot(name)));
@@ -301,6 +305,7 @@ export class BotsList {
     const colors = theme();
     const query = this.search.value().trim().toLowerCase();
     this.followRooms(cx);
+    this.changes.follow(cx);
     this.waiting.follow(cx);
     const bots = [...this.names.map((name) => this.bot(name)), ...this.rooms.map((room) => this.room(room))].sort(compareConversations);
     const read = this.readTimes(bots);
