@@ -408,11 +408,14 @@ test("the card shows the reason, and the dialogs also the answer and done when",
   assert.equal(open.error, null);
   assert.equal((await task(1)).run_state, "waiting");
   world.props.showRequest = true;
-  const edit = new TaskDialog();
-  edit.init(cx);
+  const request = new TaskDialog();
+  request.init(cx);
   await settle();
-  assert.equal(edit.condition.value(), "it works");
-  assert.ok(find(edit.render(), "save-task"));
+  assert.equal(find(request.render(), "save-task"), null);
+  assert.ok(texts(request.render()).includes("it works"));
+  press(request.render(), "edit-task", cx);
+  assert.equal(request.condition.value(), "it works");
+  assert.ok(find(request.render(), "save-task"));
 });
 test("search finds the answer of a task that the user marked done", async () => {
   await begin();
