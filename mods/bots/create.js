@@ -7,6 +7,7 @@ import { saveChoice } from "./choices.js";
 import { query } from "./database.js";
 import { recruiter, recruiterName } from "./hiring.js";
 import { setAside } from "./former-bots.js";
+import { acceptFolders, whileCreating } from "./known-folders.js";
 import { forgetChanges } from "./model-changes.js";
 import { forgetPermissions } from "./permissions.js";
 import { forgetConversations } from "./task-conversations.js";
@@ -87,7 +88,9 @@ export function form(fields, choices, error, hint, ready, label, create) {
 
 const installedAgents = async () => (await knownAgents()).filter((agent) => agent.installed && agentNames[agent.key]);
 
-async function saveBot(name, { agent, instructions = instructionsFor(name), profile, choice }) {
+const saveBot = (name, bot) => whileCreating(name, () => makeBot(name, bot));
+
+async function makeBot(name, { agent, instructions = instructionsFor(name), profile, choice }) {
   const folder = `${botsRoot()}/${name}`;
   if (!(await exists(folder)) && hasTerminal(name)) return `A terminal named ${name} is still open. Close it, then create the bot.`;
   const created = await exec("mkdir", [folder]);
@@ -104,6 +107,7 @@ async function saveBot(name, { agent, instructions = instructionsFor(name), prof
     if (profile) await saveProfile(name, { ...profile, reports_to: null });
     if (choice) await saveChoice(name, agent, choice);
     await saveAgent(name, agent);
+    await acceptFolders([name]);
   } catch (error) {
     await exec("rm", ["-r", folder]);
     return `Couldn't save the bot: ${error.message}`;

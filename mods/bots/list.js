@@ -7,13 +7,14 @@ import { Alerts } from "./alerts.js";
 import { avatar } from "./avatar.js";
 import { birthOf, since } from "./birth.js";
 import { loadChoices } from "./choices.js";
-import { compareConversations, conversationKey, isUnread, togglePinned, updatedRead } from "./conversations.js";
+import { compareConversations, conversationKey, isUnread, needsUser, togglePinned, updatedRead } from "./conversations.js";
 import { RoomCourier } from "./courier.js";
 import { addRecruiter } from "./create.js";
 import { writeDrafts } from "./drafts.js";
 import { categoryTag, groupTitle } from "./group-view.js";
 import { Groups, groupOf } from "./groups.js";
 import { KeepAwake } from "./keep-awake.js";
+import { checkFolders } from "./known-folders.js";
 import { forgetMissingQueues } from "./outgoing.js";
 import { OutsideChanges } from "./outside-changes.js";
 import { pauseButton, pausedNotice } from "./pause-view.js";
@@ -21,6 +22,7 @@ import { loadPause } from "./pause.js";
 import { forgetMissingBots, loadPermissions } from "./permissions.js";
 import { PhonePage } from "./phone-page.js";
 import { loadProfiles, readProfile } from "./profiles.js";
+import { askInList } from "./returning-view.js";
 import { readRooms, roomsVersion } from "./rooms.js";
 import { SearchResults } from "./search-results.js";
 import { botsRoot, followStarts, loadAgents, readBot, selectBot, selectRoom, selectedBot, selectedRoom, shortTime, statusLabels, writesSilently } from "./team.js";
@@ -162,8 +164,18 @@ export class BotsList {
       this.names = [];
       this.error = String(error);
     }
+    if (!this.error) await this.recognize();
     if (!this.error) await this.forgetMissing();
     await this.loadMessages(cx);
+  }
+
+  async recognize() {
+    if (checking()) return;
+    try {
+      await checkFolders(this.names);
+    } catch (error) {
+      notify({ title: "Couldn't check the folders of the bots", body: error.message, level: "error" });
+    }
   }
 
   async forgetMissing() {
@@ -276,7 +288,7 @@ export class BotsList {
       count: rows.length,
       open: keys.includes(shared("bots.selected")),
       unread: rows.some((row) => isUnread(row, read)),
-      blocked: rows.some((row) => row.status === "blocked"),
+      blocked: rows.some(needsUser),
     };
     return [groupTitle(state, (cx) => this.toggleGroup(id, cx)).on_mouse_down("left", stopWindowDrag), ...(closed ? [] : places)];
   }
@@ -423,6 +435,7 @@ export class BotsList {
         .children(found)
         .children(this.results.render())
         .when(Boolean(message), (element) => element.child(div().p(12).text_size(13).text_color(colors.muted).child(message ?? ""))))
+      .children(askInList())
       .children(pausedNotice())
       .child(h_flex()
         .flex_none()

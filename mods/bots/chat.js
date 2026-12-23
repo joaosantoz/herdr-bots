@@ -10,12 +10,14 @@ import { descriptionRequest } from "./description.js";
 import { canWrite, groupEvents, groupTitle, isCommand, isHeldByFailed, reserveBot, sendUnlessTextWaits } from "./direct-messages.js";
 import { chatDraft, giveBack, keepDraft, readDraft, saveDraft, timesForgotten } from "./drafts.js";
 import { FoundMessage, chooseFound } from "./found.js";
+import { identityOf } from "./known-folders.js";
 import { MemoryView } from "./memory.js";
 import { messageCard } from "./message-card.js";
-import { endDoubts, forgetArrived, forgetOldBot, forgetOldSent, freeAbandoned, identify, identityOf, namesInDoubt, namesWithSent, outgoingQueues, overdueDoubts, saveOutgoing } from "./outgoing.js";
+import { endDoubts, forgetArrived, forgetOldBot, forgetOldSent, freeAbandoned, identify, namesInDoubt, namesWithSent, outgoingQueues, overdueDoubts, saveOutgoing } from "./outgoing.js";
 import { bubble, centered, heightOfDay, heightOfTime, messageField, notice, quietButton, roundButton, solidButton, submittedText, timed, timedReply } from "./pieces.js";
 import { ProfileView, describeButton } from "./profile.js";
 import { readDescribed, readProfile } from "./profiles.js";
+import { askInChat } from "./returning-view.js";
 import { RowWindow, heightOfText } from "./row-window.js";
 import { heightOfQuote, quoteInField, quoteInMessage, replyAction } from "./quote-view.js";
 import { quoteOf, readQuote, saveQuote, sentText } from "./quotes.js";
@@ -578,6 +580,7 @@ export class BotsChat {
   }
 
   footer(bot, question) {
+    if (bot.status === "unknown") return askInChat(bot.name);
     if (bot.status === "offline") return notice(`${bot.name} is offline`, solidButton("start", "Start").on_click((_event, cx) => cx.spawn(() => startBot(bot))));
     return v_flex()
       .gap(8)

@@ -1,10 +1,27 @@
 import { randomBytes } from "crypto";
-import { readTextFile, writeTextFile } from "herdr";
+import { exec, readTextFile, writeTextFile } from "herdr";
 
 const birthFile = ".herdr-bot.json";
 const pathIn = (folder) => `${folder}/${birthFile}`;
 
-export const saveBirth = (folder) => writeTextFile(pathIn(folder), `${JSON.stringify({ id: randomBytes(16).toString("hex"), created_at: new Date().toISOString() })}\n`, null);
+export const saveBirth = (folder, previous = null) => writeTextFile(pathIn(folder), `${JSON.stringify({ id: randomBytes(16).toString("hex"), created_at: new Date().toISOString() })}\n`, previous);
+
+const readText = (folder) => readTextFile(pathIn(folder)).catch(() => null);
+
+export async function undoableBirth(folder) {
+  const previous = await readText(folder);
+  await saveBirth(folder, previous);
+  return async () => (previous === null ? exec("rm", [pathIn(folder)]) : writeTextFile(pathIn(folder), previous, await readText(folder)));
+}
+
+export async function birthIdOf(folder) {
+  try {
+    const { id } = JSON.parse(await readText(folder));
+    return typeof id === "string" && id ? id : null;
+  } catch {
+    return null;
+  }
+}
 
 async function savedTime(folder) {
   try {

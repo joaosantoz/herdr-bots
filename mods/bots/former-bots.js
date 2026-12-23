@@ -21,8 +21,10 @@ function clearShared(name, kept) {
   if (readTimes()[name] === kept.read) setShared("bots.read", others);
 }
 
-export async function setAside(name) {
-  const kept = readShared(name);
+export const loadKept = () => Promise.all([loadProfiles(), loadChoices()]);
+
+export async function moveAside(name, more = {}) {
+  const kept = { ...readShared(name), ...more };
   await query`
     begin immediate;
     insert into former_bots (bot, data)
@@ -37,5 +39,9 @@ export async function setAside(name) {
     delete from bot_models where bot = ${name};
     commit;`;
   clearShared(name, kept);
-  await Promise.all([loadProfiles(), loadChoices()]);
+}
+
+export async function setAside(name) {
+  await moveAside(name);
+  await loadKept();
 }

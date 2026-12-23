@@ -1,5 +1,6 @@
 import { exec, setShared, shared } from "herdr";
 import { readDraft } from "./draft.js";
+import { isRecognized } from "./known-folders.js";
 
 const mostLooks = 3;
 const timeToLookAgain = 5000;
@@ -42,7 +43,7 @@ async function lookAt(bot, looks = 1) {
 }
 
 export async function canSendTo(bot) {
-  if (isHeldByText(bot.name)) return false;
+  if (isHeldByText(bot.name) || !(await isRecognized(bot.name))) return false;
   const hasText = await lookAt(bot);
   show(bot, hasText);
   return !hasText;

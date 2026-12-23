@@ -93,6 +93,7 @@ export function noteFor(task, bot) {
   if (task.run_state === "failed") return noteForFailure(task);
   if (task.run_state === "stopping") return "Stopping";
   if (isHeld(task)) return waitsNote(task);
+  if (bot.status === "unknown") return `Waits for you to say if ${bot.name} is the same bot`;
   if (bot.status === "offline" && !opensBot(task)) return `${bot.name} is offline`;
   if (bot.status === "blocked") return `${bot.name} needs you`;
   if (task.run_state === "waiting" && isPaused()) return "Paused. It is sent when you continue";
@@ -190,7 +191,7 @@ export function actionButton(action) {
       cx.stop_propagation();
       if (event.click_count < 2) pressed(action, cx);
     })
-    .child(asks ? `Press again to ${action.label.toLowerCase()}` : action.label);
+    .child(asks ? action.asks ?? `Press again to ${action.label.toLowerCase()}` : action.label);
 }
 
 export class Board {

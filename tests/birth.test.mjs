@@ -10,6 +10,7 @@ const { createBot } = await import(base + "create.js");
 const { query } = await import(base + "database.js");
 const { BotsList } = await import(base + "list.js");
 const { findSaved, placeOf, readNear } = await import(base + "saved.js");
+const { sameBots } = await import(base + "returning-bots.js");
 const { readBot, startBot } = await import(base + "team.js");
 const { readSource, readTemplate, saveTemplate } = await import(base + "templates.js");
 const { hasConversation, readTranscript } = await import(base + "transcript.js");
@@ -115,6 +116,8 @@ test("the old folder brought back, moved or copied, has its conversation", async
   for (const place of ["away", "backup"]) {
     rmSync(folder(), { recursive: true });
     renameSync(`${world.home}/${place}`, folder());
+    assert.deepEqual([await start(), await shown()], [place === "away" ? [] : ["claude --continue"], both("old")]);
+    await sameBots(["eva"]);
     assert.deepEqual([await start(), await shown()], [["claude --continue"], both("old")]);
   }
 });

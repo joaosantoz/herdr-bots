@@ -1,4 +1,5 @@
 import { agents, exec, hc, home, knownAgents, notify, props, run, setShared, shared, terminals, window } from "herdr";
+import { isUnknown, refuseUnknown } from "./known-folders.js";
 import { sentText } from "./quotes.js";
 import { whileHeld } from "./bot-lock.js";
 import { choiceOptions } from "./choices.js";
@@ -16,6 +17,7 @@ export const statusLabels = {
   done: "Done",
   starting: "Starting",
   offline: "Offline",
+  unknown: "Same bot or a new one?",
 };
 
 export const agentNames = { claude: "Claude Code", devin: "Devin", droid: "Droid" };
@@ -54,6 +56,7 @@ export function readBot(name) {
   const folder = `${botsRoot()}/${name}`;
   const terminal = terminals().find((candidate) => candidate.state === "live" && candidate.name === name && candidate.cwd === folder);
   const savedAgent = shared("bots.agents")?.[name] ?? "claude";
+  if (isUnknown(name)) return { name, folder, agent: savedAgent, address: terminal?.address ?? null, status: "unknown", since: null, action: null };
   if (!terminal) return { name, folder, agent: savedAgent, address: null, status: "offline", since: null, action: null };
   const agent = agents().find((candidate) => candidate.address === terminal.address);
   const reported = agent?.status ?? terminal.status ?? "starting";
@@ -81,9 +84,16 @@ export const isBusy = (bot) => bot.status === "working" || bot.status === "block
 
 export const writesSilently = (bot) => bot.agent === "devin" && bot.status === "working" && window()?.visible !== false;
 
-export async function agentOf(name) {
+export async function savedAgentOf(name) {
   const [saved] = await query`select agent from bots where name = ${name}`;
-  return saved?.agent ?? "claude";
+  return saved?.agent ?? null;
+}
+
+export const agentOf = async (name) => (await savedAgentOf(name)) ?? "claude";
+
+export async function forgetAgent(name) {
+  await query`delete from bots where name = ${name}`;
+  setShared("bots.agents", { ...shared("bots.agents"), [name]: "claude" });
 }
 
 export async function saveAgent(name, agent) {
@@ -102,6 +112,7 @@ export async function loadAgents(names) {
 }
 
 export async function commandFor(bot) {
+  await refuseUnknown(bot.name);
   const installed = (await knownAgents()).filter((agent) => agent.installed);
   const wanted = await agentOf(bot.name);
   const agent = installed.find((candidate) => candidate.key === wanted);
