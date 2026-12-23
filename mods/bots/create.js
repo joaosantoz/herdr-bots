@@ -9,7 +9,8 @@ import { forgetChanges } from "./model-changes.js";
 import { forgetPermissions } from "./permissions.js";
 import { forgetConversations } from "./task-conversations.js";
 import { choiceButton } from "./pieces.js";
-import { saveProfile } from "./profiles.js";
+import { forgetCategory } from "./categories.js";
+import { loadProfiles, saveProfile } from "./profiles.js";
 import { createRoom } from "./rooms.js";
 import { openTemplate } from "./template-dialog.js";
 import { templateNames } from "./templates.js";
@@ -91,6 +92,8 @@ async function saveBot(name, { agent, instructions = instructionsFor(name), prof
   if (created.code !== 0) return `There is already a bot named ${name}`;
   try {
     await forgetPermissions(name);
+    await forgetCategory(name);
+    await loadProfiles();
     await forgetChanges(name);
     await forgetConversations(name);
     await writeTextFile(`${folder}/AGENTS.md`, instructions, null);
