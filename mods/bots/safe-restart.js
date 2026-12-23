@@ -3,7 +3,7 @@ import { hold, isHeld, isResting, release } from "./bot-lock.js";
 import { awaitsHandoff } from "./handoff.js";
 import { runsInBackground } from "./subagents.js";
 import { appearance, commandFor, isFree, openTerminal, readBot } from "./team.js";
-import { isClear, recordReading } from "./unsent-text.js";
+import { endRestartAnyway, isClear } from "./unsent-text.js";
 import { showWait } from "./waits.js";
 
 const timeToSettle = 5000;
@@ -67,6 +67,7 @@ export class SafeRestart {
   forget(name) {
     this.free.delete(name);
     this.held.delete(name);
+    endRestartAnyway(name);
     showWait(name, null);
   }
 
@@ -96,17 +97,16 @@ export class SafeRestart {
     if (Date.now() - this.free.get(bot.name).since < timeToSettle || Date.now() < (this.looks.get(bot.name) ?? 0)) return false;
     this.looks.set(bot.name, Date.now() + timeToLookAgain);
     const wait = await this.look(bot);
-    this.held.set(bot.name, { id: change.id, letsRoomsPass: wait === "background" });
+    this.held.set(bot.name, { id: change.id, letsRoomsPass: ["background", "unopened"].includes(wait) });
     showWait(bot.name, wait);
     return !wait;
   }
 
   async look(bot) {
-    const opened = await openedAt(bot.address);
-    if (opened === null) return recordReading(bot, "unknown", "restart") ? null : "terminal";
-    const [isWorking, isFreeOfText] = await Promise.all([runsInBackground(bot, opened), isClear(bot, "restart")]);
+    const [opened, isFreeOfText] = await Promise.all([openedAt(bot.address), isClear(bot, "restart")]);
     if (!isFreeOfText) return "terminal";
-    return isWorking ? "background" : null;
+    if (opened === null) return "unopened";
+    return (await runsInBackground(bot, opened)) ? "background" : null;
   }
 
   async begin(change, bot, terminal) {

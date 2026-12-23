@@ -4,6 +4,7 @@ import { continueAnyway, terminalWait } from "./unsent-text.js";
 const reasons = {
   text: (name) => `Waiting: text not sent in the terminal of ${name}`,
   unread: (name) => `Waiting: can't see the text box in the terminal of ${name}. A menu may be open there`,
+  unopened: (name) => `Waiting: can't check if ${name} has work in the background`,
   background: (name) => `Waiting: ${name} has work in the background`,
 };
 

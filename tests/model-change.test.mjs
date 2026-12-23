@@ -643,7 +643,6 @@ test("a room message posted during the restart stays behind the card", async () 
 
 const failures = {
   "the screen": () => (world.paint = () => ({ code: 1 })),
-  "the start of the terminal": () => (world.answerHc = (args) => (args[0] === "get" ? { code: 1, stdout: "", stderr: "timeout" } : programs[args[0]]?.(args))),
 };
 
 for (const [what, fail] of Object.entries(failures)) {
@@ -691,6 +690,34 @@ for (const [what, fail] of Object.entries(failures)) {
     assert.equal(calls("kill").length, 1);
   });
 }
+
+test("a terminal that doesn't say when it opened holds the restart with its own reason, and text there still counts", async () => {
+  const program = world.answerHc;
+  world.answerHc = (args) => (args[0] === "get" ? { code: 1, stdout: "", stderr: "timeout" } : programs[args[0]]?.(args));
+  await start();
+  await createRoom("team", ["writer", "planner"]);
+  for (let look = 0; look < 15; look += 1) await advance(6);
+  assert.deepEqual([calls("kill").length, await noteOfCard(), wayToContinue("writer")], [0, "Waiting: can't check if writer has work in the background", null]);
+  world.paint = () => painted("half a text");
+  await rest();
+  assert.deepEqual([calls("kill").length, await noteOfCard()], [0, "Waiting: text not sent in the terminal of writer"]);
+  Object.assign(world, { answerHc: program, paint: () => painted("") });
+  await rest();
+  await rest();
+  assert.equal(calls("kill").length, 1);
+});
+
+test("Restart and lose any text is only for the change that asked", async () => {
+  world.paint = () => ({ stdout: "Hello" });
+  await request();
+  for (let look = 0; look < 4; look += 1) await advance(6);
+  wayToContinue("writer").press();
+  await query`delete from model_changes`;
+  await advance();
+  await request();
+  for (let look = 0; look < 4; look += 1) await advance(6);
+  assert.deepEqual([calls("kill").length, await states()], [0, ["waiting"]]);
+});
 
 test("a cut screen is read again before the restart, so the text that it hid stays", async () => {
   let looks = 0;

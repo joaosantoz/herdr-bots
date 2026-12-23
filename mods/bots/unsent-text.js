@@ -28,7 +28,7 @@ function keepUnknown({ name, address }, previous) {
   keep(name, { address, hasText: mayHaveText(previous), looks: looks + 1, since, nextLook: Date.now() + (isShown ? timeToLookAgain : timeToRepeat) });
 }
 
-export function recordReading(bot, draft, purpose = "send") {
+function recordReading(bot, draft, purpose) {
   const last = terminals()[bot.name];
   const previous = last?.address === bot.address ? last : null;
   if (draft === "none") keep(bot.name, null);
@@ -53,6 +53,10 @@ export function terminalWait(name) {
 export function continueAnyway(name, purpose) {
   if (terminalWait(name) !== "unread") return;
   keep(name, { address: terminals()[name].address, hasText: false, trust: purpose, nextLook: 0 });
+}
+
+export function endRestartAnyway(name) {
+  if (terminals()[name]?.trust === "restart") keep(name, null);
 }
 
 export const unreadTerminals = () => Object.entries(terminals()).filter(([name]) => terminalWait(name) === "unread").map(([name, { since }]) => ({ name, since }));

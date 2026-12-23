@@ -17,6 +17,8 @@ const { createRoom, postMessage, readDeliveries, stopRoom } = await import(base 
 const tasks = await import(base + "tasks.js");
 const { canSendTo, continueAnyway, isClear } = await import(base + "unsent-text.js");
 const { readBot, selectRoom } = await import(base + "team.js");
+const { requestStatus } = await import(base + "requests.js");
+const { unreadTerminals } = await import(base + "unsent-text.js");
 const { wayToContinue } = await import(base + "waits.js");
 const { RoomChat } = await import(base + "room.js");
 const { press, texts } = await import("gpui-kit");
@@ -275,6 +277,29 @@ test("Continue anyway lasts until the next good reading", async () => {
   world.paint = () => ({ stdout: "Hello" });
   ahead += 6000;
   assert.equal(await canSendTo(readBot("writer")), false);
+});
+
+test("the room and the phone say that the box isn't visible, the wait keeps its start, and the button of the room sends", async () => {
+  world.paint = () => ({ stdout: "Hello" });
+  await createRoom("team", ["writer", "planner"]);
+  await postMessage("team", "", "Hi", 0, ["writer"]);
+  await advance();
+  await advance(2);
+  const [{ since }] = unreadTerminals();
+  for (let look = 0; look < 5; look += 1) await advance(6);
+  assert.equal(unreadTerminals()[0].since, since);
+  assert.match(requestStatus("writer", "unread", "idle"), /can't see the text box/);
+  const room = new RoomChat();
+  const view = { ...cx, notify() {} };
+  room.init(view);
+  selectRoom("team");
+  room.render(view);
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  const shown = room.render(view);
+  assert.match(texts(shown).join(" "), /Can't see the text box in the terminal of writer.*Continue anyway.*Open terminal/);
+  press(shown, "continue-writer", view);
+  await advance(1);
+  assert.deepEqual(firstLines(), ["[room team #1]"]);
 });
 
 for (const [what, change] of [
