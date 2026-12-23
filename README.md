@@ -550,7 +550,7 @@ Open the profile of a bot to see its tokens. The team view shows the total of to
 - Choose today, the last 7 days or all time. All time starts at the first answer that the app has, and the panel shows that date.
 - The bots go from the highest total to the lowest. Press a bot to see its agents and models. The numbers are exact, so the rows add up to the total of the team.
 - A bot that no longer exists stays in the list, marked as removed. If the bots folder can't be opened, no bot is marked, the numbers stop being updated, and the panel says so.
-- The panel says when the numbers were read. If a reading fails, the panel and the profile say so, with the time of the last good one, and the app tries again after a minute.
+- The panel says when the numbers were read. If a reading fails, the panel and the profile say so, with the time of the last good one, and the app tries again after a minute. If the folder of the bots can't be opened, the panel and the profile say that the numbers are not being updated, with the time of the last reading.
 
 - The numbers are the ones each agent saved on this computer. Nothing is estimated, and there are no prices.
 - **Input** is what the model read for the first time, including what it wrote to its cache. **Cached** is what it read again from the cache. The totals add input, output and cached.
