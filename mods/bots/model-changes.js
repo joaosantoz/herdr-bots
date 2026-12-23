@@ -6,6 +6,11 @@ export const readOpenChanges = () => query`
   select id, 'model' as kind, bot, state, terminal, label, created_at from model_changes
   where state in ('waiting', 'restarting', 'starting') and (state <> 'waiting' or not exists (select 1 from delivery_pauses)) order by state = 'waiting', id`;
 
+export const readBotsWithWorkBehindChanges = () => query`
+  select bot from room_deliveries where state = 'waiting' and bot in (select bot from changing_bots) and not exists (select 1 from delivery_pauses)
+  union select bot from task_runs where state = 'waiting' and bot in (select bot from changing_bots) and task not in (select task from held_tasks)
+    and not exists (select 1 from delivery_pauses)`;
+
 export async function claimChange({ id }, terminal) {
   const [claimed] = await query`
     update model_changes set state = 'restarting', terminal = ${terminal}
