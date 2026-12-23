@@ -1,5 +1,5 @@
 import "./support/register.mjs";
-import test, { after, beforeEach } from "node:test";
+import test, { after, afterEach, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { cleanUp, cx, prepare } from "./support/command.mjs";
 const { world } = await import("herdr");
@@ -50,7 +50,16 @@ async function until(isReady) {
   assert.ok(isReady());
 }
 
+async function rest() {
+  let quiet = 0;
+  while (quiet < 3) {
+    await new Promise((done) => setTimeout(done, 5));
+    quiet = world.running ? 0 : quiet + 1;
+  }
+}
+
 beforeEach(prepare);
+afterEach(rest);
 after(cleanUp);
 
 test("the icon opens the Inbox beside the chat, and closes it", () => {

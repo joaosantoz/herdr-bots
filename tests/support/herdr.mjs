@@ -17,6 +17,7 @@ export const world = {
   opened: [],
   beforeExec: null,
   afterExec: null,
+  running: 0,
 };
 process.on("exit", () => rmSync(temporaryHome, { recursive: true, force: true }));
 export const home = () => world.home;
@@ -58,7 +59,16 @@ export async function hc(args) {
 }
 const edge = "─".repeat(60);
 
-export async function exec(command, args, options = {}) {
+export async function exec(...given) {
+  world.running += 1;
+  try {
+    return await execute(...given);
+  } finally {
+    world.running -= 1;
+  }
+}
+
+async function execute(command, args, options = {}) {
   if (command === "osascript") return world.osascript(args);
   if (args.includes("attach")) return { code: 0, stdout: world.paint ? "" : `${edge}\n❯\n${edge}`, stderr: "", ...(await world.paint?.(args.at(-1))) };
   const sql = args.slice(args.findIndex((arg) => arg.endsWith(".db")) + 1).join(";\n");
