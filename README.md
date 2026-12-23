@@ -552,6 +552,18 @@ git pull
 ./install.sh
 ```
 
+If Herdr shows `bots did not load`, or `herdr-app status` shows an error with `interrupted`, the computer was too busy while the app loaded. Herdr tries again only when a file of the app is saved, so run this, which changes nothing in the file:
+
+```sh
+touch ~/.config/herdr-app/mods/bots/main.js
+```
+
+To know that the installed files are the ones running, compare the time of the last loading (in UTC) with the time of the installation. `herdr-app status` can still show an old error after a loading that worked:
+
+```sh
+jq -r '."bots.loadedAt"' ~/.config/herdr-app/shared.json
+```
+
 ## Agents in programs.json
 
 If `jq` is not installed, add this to `~/.config/herdr-app/programs.json`:
