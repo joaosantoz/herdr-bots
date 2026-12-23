@@ -8,6 +8,7 @@ const { world } = await import("herdr");
 const { find, press, texts } = await import("gpui-kit");
 const { BotsChat } = await import("../mods/bots/chat.js");
 const { BotsList } = await import("../mods/bots/list.js");
+const { Inbox } = await import("../mods/bots/inbox.js");
 const { PlanDialog } = await import("../mods/bots/plan-dialog.js");
 const { Questions } = await import("../mods/bots/questions.js");
 const { RoomChat } = await import("../mods/bots/room.js");
@@ -353,6 +354,12 @@ test("a room message that couldn't be saved comes back to its room, before what 
   await draw(room);
   assert.equal(world.notified.length, 1);
   assert.deepEqual([room.message.value(), readDraft("room team")], ["", "important\nnewer"]);
+  selectRoom("team");
+  await draw(room);
+  room.send("again", cx);
+  await rest();
+  assert.equal(room.message.value(), "again");
+  atEnd(room.message);
 });
 
 test("an answer that failed comes back to its conversation", async () => {
@@ -360,10 +367,10 @@ test("an answer that failed comes back to its conversation", async () => {
   const chat = openChat();
   await draw(chat);
   let fail;
-  chat.questions.answer = (_bot, _index, _text, _cx, onFailure) => {
+  chat.questions.answer = (_bot, _asked, _index, _text, _cx, onFailure) => {
     fail = onFailure;
   };
-  chat.answer({ name: "ana" }, 0, "my answer", cx);
+  chat.answer({ name: "ana" }, null, 0, "my answer", cx);
   selectBot("bia");
   await draw(chat);
   fail();
@@ -371,9 +378,13 @@ test("an answer that failed comes back to its conversation", async () => {
   selectBot("ana");
   await draw(chat);
   assert.equal(chat.message.value(), "my answer");
-  chat.answer({ name: "ana" }, 0, null, cx);
+  chat.answer({ name: "ana" }, null, 0, null, cx);
   fail();
   assert.equal(chat.message.value(), "my answer");
+  chat.answer({ name: "ana" }, null, 0, "again", cx);
+  fail();
+  assert.equal(chat.message.value(), "again\nmy answer");
+  atEnd(chat.message);
 });
 
 test("opening another room never copies the text of the one before, even if it draws first", async () => {
@@ -478,4 +489,105 @@ test("a new card that couldn't be saved keeps the draft of the next new card", a
   fail(new Error("no"));
   await rest();
   assert.equal(readDraft("card new").changes.title, "Second");
+});
+
+const atEnd = (field) => assert.deepEqual(field.selected_range(), { start: field.value().length, end: field.value().length });
+
+test("text that comes back to a chat or a room has the cursor at its end", async () => {
+  await rooms.createRoom("crew", ["ana", "bia"]);
+  saveDraft("chat ana", "half a thought 😀");
+  saveDraft("room crew", "for the room");
+  selectBot("ana");
+  const chat = openChat();
+  await draw(chat);
+  atEnd(chat.message);
+  selectRoom("crew");
+  const room = new RoomChat();
+  room.init(cx);
+  await draw(room);
+  assert.equal(room.message.value(), "for the room");
+  atEnd(room.message);
+});
+
+test("text that comes back to the windows of a card and of a plan has the cursor at its end", async () => {
+  await tasks.createTask({ title: "Write", details: "old", bot: "ana" });
+  await tasks.moveTask(1, "todo", "done");
+  const card = await openCard(1);
+  card.comment.type("change the end", cx);
+  card.edit(cx);
+  card.details.type("mine", cx);
+  const next = await openCard(1);
+  [next.details, next.comment].forEach(atEnd);
+  const dialog = openPlanOf(7);
+  dialog.subtasks[0].details.type("mine", cx);
+  const again = openPlanOf(7);
+  again.subtasks.forEach(({ title, details, condition }) => [title, details, condition].forEach(atEnd));
+});
+
+test("opening a chat or a room fills the field only after the drawing", async () => {
+  await rooms.createRoom("crew", ["ana", "bia"]);
+  saveDraft("chat ana", "for ana");
+  saveDraft("room crew", "for the room");
+  selectBot("ana");
+  const chat = openChat();
+  chat.render(cx);
+  assert.equal(chat.message.value(), "");
+  selectRoom("crew");
+  const room = new RoomChat();
+  room.init(cx);
+  room.render(cx);
+  await rest();
+  room.render(cx);
+  await rest();
+  assert.equal(room.message.value(), "for the room");
+});
+
+const sentToRoom = async () => (await query`select text from room_messages order by id`).map(({ text }) => text);
+const typing = { ...cx, bind_keys() {} };
+
+test("Enter sends a restored room draft whole, even when it ends in a mention", async () => {
+  await rooms.createRoom("crew", ["ana", "bia"]);
+  await rooms.readRooms();
+  saveDraft("room crew", "ask @ana");
+  selectRoom("crew");
+  const room = new RoomChat();
+  room.init(cx);
+  await draw(room);
+  assert.equal(find(room.render(cx), "mentions"), null);
+  room.message.enter(typing);
+  await rest();
+  assert.deepEqual(await sentToRoom(), ["ask @ana"]);
+  room.message.type("mail @", typing);
+  assert.ok(find(room.render(cx), "mentions"));
+});
+
+test("Enter sends whole a message that came back to the room after it failed", async () => {
+  await rooms.createRoom("crew", ["ana", "bia"]);
+  await rooms.readRooms();
+  selectRoom("crew");
+  const room = new RoomChat();
+  room.init(cx);
+  await draw(room);
+  await query`create trigger refuse before insert on room_messages begin select raise(abort, 'no'); end`;
+  room.send("mail @", cx);
+  await rest();
+  assert.equal(room.message.value(), "mail @");
+  assert.equal(find(room.render(cx), "mentions"), null);
+  await query`drop trigger refuse`;
+  room.message.enter(typing);
+  await rest();
+  assert.deepEqual(await sentToRoom(), ["mail @"]);
+});
+
+test("an answer that failed comes back to its field of the inbox with the cursor at the end", () => {
+  const inbox = new Inbox();
+  inbox.init(cx);
+  const field = new RoomChat();
+  field.init(cx);
+  inbox.fields = { ana: field.message };
+  inbox.waiting = { items: () => [{ kind: "question", bot: { name: "ana" } }] };
+  inbox.questions = { freeOption: () => 0, asked: () => null, answer: (_bot, _asked, _option, _text, _cx, onFailure) => onFailure() };
+  inbox.write("ana", "my answer", cx);
+  assert.equal(field.message.value(), "my answer");
+  atEnd(field.message);
 });

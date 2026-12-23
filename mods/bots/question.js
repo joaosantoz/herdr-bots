@@ -1,6 +1,8 @@
 import { exec, hc } from "herdr";
 
 const cursorMark = /^(\s*)[❯›❱❭](?=\s+\S)/;
+const divider = /^\s*[─╌]{5,}\s*$/;
+const keyHint = /^\s*(esc|enter|tab|↑\/↓|(ctrl|shift)[+-][a-z]+) to [a-z]+( · .*)?$/i;
 const withoutCursor = (line) => line.replace(cursorMark, "$1 ");
 const indentation = (line) => withoutCursor(line).search(/\S/);
 const optionNumber = (line) => Number(withoutCursor(line).match(/^\s*(\d+)\. /)?.[1] ?? 0);
@@ -34,7 +36,7 @@ function readOption(lines, row, nextRow) {
   const text = withoutCursor(lines[row]).trim().replace(/^\d+\. /, "");
   const checkbox = text.match(/^\[([^\]])\] /);
   const label = optionLabel(checkbox ? text.slice(checkbox[0].length) : text);
-  const description = lines.slice(row + 1, nextRow).filter((line) => indentation(line) > indentation(lines[row])).map((line) => line.trim()).join(" ");
+  const description = lines.slice(row + 1, nextRow).filter((line) => line.trim() && !divider.test(line)).map((line) => line.trim()).join(" ");
   return {
     label,
     description,
@@ -52,6 +54,11 @@ function questionLines(all) {
   return start < 0 ? [] : all.slice(start, footer);
 }
 
+function endOfOptions(lines, row) {
+  const end = lines.findIndex((line, index) => index > row && (divider.test(line) || (!lines[index - 1].trim() && keyHint.test(line))));
+  return end < 0 ? lines.length : end;
+}
+
 export function parseQuestion(screen) {
   const lines = questionLines(screen.split("\n"));
   const cursor = lines.findLastIndex((line) => cursorMark.test(line));
@@ -59,11 +66,14 @@ export function parseQuestion(screen) {
   const numbered = numberedRows(lines);
   const rows = numbered.includes(cursor) ? numbered : plainRows(lines, cursor);
   if (rows.length < 2) return null;
-  const body = lines.slice(0, rows[0]).filter((line) => line.trim() && !/^\s*╌+\s*$/.test(line) && !/^\s*Ask(\s{2,}| · )/.test(line)).map((line) => line.trimEnd());
+  const end = endOfOptions(lines, rows.at(-1));
+  const filled = lines.slice(0, rows[0]).filter((line) => line.trim() && !/^\s*╌+\s*$/.test(line)).map((line) => line.trimEnd());
+  const header = filled.slice(0, 1).filter((line) => /^\s*Ask(\s{2,}| · )/.test(line));
+  const body = filled.slice(header.length);
   const margin = Math.min(...body.map(indentation));
-  const options = rows.map((row, index) => readOption(lines, row, rows[index + 1] ?? row + 1));
+  const options = rows.map((row, index) => readOption(lines, row, rows[index + 1] ?? end));
   const text = body.map((line) => line.slice(margin)).join("\n");
-  return { text, options, signature: JSON.stringify([text, options.map(({ label, checked }) => [label, checked])]) };
+  return { text, options, signature: JSON.stringify([header, text, options.map(({ label, description, checked }) => [label, description, checked])]) };
 }
 
 const observeScreen = 'hc attach --observe "$1" & observer=$!; sleep 0.4; kill $observer';
@@ -91,7 +101,7 @@ export function parseBoxedQuestion(output) {
   return { text, options, signature: JSON.stringify([text, options.map((option) => option.label)]) };
 }
 
-async function readQuestion(bot) {
+export async function readQuestion(bot) {
   if (bot.agent === "droid") return parseBoxedQuestion((await exec("sh", ["-c", observeScreen, "sh", bot.address])).stdout);
   const result = await hc(["read", "--json", "--lines", "0", "--", bot.address]);
   if (result.code !== 0) throw new Error(result.stderr.trim());
@@ -101,13 +111,42 @@ async function readQuestion(bot) {
 async function readUntil(bot, accepted) {
   for (let attempt = 0; attempt < 15; attempt += 1) {
     const question = await readQuestion(bot);
-    if (accepted(question)) return question;
+    if (accepted(question)) return { question };
     await pause(0.15);
   }
   return null;
 }
 
-export const waitForQuestion = (bot) => readUntil(bot, Boolean);
+export const isSame = (question, other) => question?.signature === other?.signature;
+
+const withoutOption = ({ text, options }, index) => JSON.stringify([text, options.map(({ label, description, checked }, position) => (position === index ? null : [label, description, checked]))]);
+
+const isSameBeside = (question, other, index) => Boolean(question && other) && withoutOption(question, index) === withoutOption(other, index);
+
+const isMarkOf = (question, other, index) => question.options[index].checked !== other.options[index].checked;
+
+export const isOwnMark = (question, other, index) => isSameBeside(question, other, index) && isMarkOf(question, other, index) && question.options[index].label === other.options[index].label && question.options[index].description === other.options[index].description;
+
+const isOnlyTyped = (question, other, index) => isSameBeside(question, other, index) && !isMarkOf(question, other, index);
+
+async function readIgnored(bot, question, index, text) {
+  const latest = (await readQuestion(bot)) ?? question;
+  const isWaiting = isSame(latest, question) || (Boolean(text) && isOnlyTyped(question, latest, index));
+  return { outcome: isWaiting ? "ignored" : "answered", question: latest };
+}
+
+async function readSteady(bot) {
+  let last = await readQuestion(bot);
+  for (let attempt = 0; attempt < 4; attempt += 1) {
+    await pause(0.15);
+    const question = await readQuestion(bot);
+    if (isSame(question, last)) return question;
+    last = question;
+  }
+  return last;
+}
+
+export const waitForQuestion = async (bot) => ((await readUntil(bot, Boolean)) ? readSteady(bot) : null);
 
 async function press(bot, keys) {
   const result = await hc(["keys", "--json", "--", bot.address, ...keys]);
@@ -116,17 +155,19 @@ async function press(bot, keys) {
 
 export async function answerQuestion(bot, question, index, text) {
   const current = await readQuestion(bot);
-  if (current?.signature !== question.signature) return current;
+  if (!isSame(current, question)) return { outcome: "changed", question: await readSteady(bot) };
   const distance = index - current.options.findIndex((option) => option.current);
   if (distance) await press(bot, Array(Math.abs(distance)).fill(distance > 0 ? "down" : "up"));
-  const ready = await readUntil(bot, (latest) => latest?.signature === question.signature && latest.options[index].current);
-  if (!ready) throw new Error("The question changed before the answer. Check the terminal.");
+  const ready = await readUntil(bot, (latest) => !isSame(latest, question) || latest.options[index].current);
+  if (!ready) return { outcome: "ignored", question };
+  if (!isSame(ready.question, question)) return { outcome: "changed", question: await readSteady(bot) };
   if (!text) await press(bot, ["enter"]);
   if (text) {
     const result = await hc(["send", "--force", "--json", "--", bot.address, text]);
     if (result.code !== 0) throw new Error(result.stderr.trim());
   }
-  await readUntil(bot, (latest) => latest?.signature !== question.signature);
+  const next = await readUntil(bot, (latest) => !isSame(latest, question) && !(text && isOnlyTyped(question, latest, index)));
+  if (!next) return readIgnored(bot, question, index, text);
   await pause(0.3);
-  return readQuestion(bot);
+  return { outcome: "answered", question: await readSteady(bot) };
 }

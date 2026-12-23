@@ -211,6 +211,7 @@ Type at least 2 letters in the field at the top of the list. Names come first, t
 - Each group shows its newest results, up to 20.
 - Press a result to open it. An older message opens with the messages around it, and **Back to the latest** returns to the conversation.
 - Only the bots' own conversations, the rooms and the tasks are searched.
+- A search that gives no answer starts again by itself, and typing something else starts a new one.
 
 ## Agent, model and thinking
 
@@ -469,6 +470,8 @@ Click the inbox icon at the top right of any view. The Inbox opens in a panel on
 - Click the icon again, or the **x** of the panel, to close it. In a narrow window, use the **x**, because the Inbox covers the icon. It stays as you left it when you open Herdr again.
 - When there is little room, the Inbox covers the chat instead of squeezing it. Then it closes when you choose a bot, a room or another view. An answer that you are typing stays there.
 - Permissions and questions have the same card as in the conversation. Answer in either place.
+- The app answers only the request that the card shows. If the text, the command, the file, the options or their descriptions changed, it answers nothing, shows the new request with a notice, and the buttons wait one second so that you can read it. While the card is on the screen, it reads the terminal once a second, one card at a time.
+- If the bot doesn't take the answer, the card says it. **Try again** reads the request again before it answers. The app never repeats an answer by itself.
 - Tasks and epics that need you keep their reason and actions. A problem appears once: as the task that has it, or as the epic when the epic is what waits, such as a plan to review. A task held by a question appears under that question.
 - Room answers that failed have **Try again**, until your next message in that room.
 - A bot whose [folder came back](#a-folder-that-comes-back) asks whether it is the same one.
@@ -548,7 +551,7 @@ Open the profile of a bot to see its tokens. The team view shows the total of to
 - Choose today, the last 7 days or all time. All time starts at the first answer that the app has, and the panel shows that date.
 - The bots go from the highest total to the lowest. Press a bot to see its agents and models. The numbers are exact, so the rows add up to the total of the team.
 - A bot that no longer exists stays in the list, marked as removed. If the bots folder can't be opened, no bot is marked, the numbers stop being updated, and the panel says so.
-- The panel says when the numbers were read. If a reading fails, the panel and the profile say so, with the time of the last good one, and the app tries again after a minute.
+- The panel says when the numbers were read. If a reading fails, the panel and the profile say so, with the time of the last good one, and the app tries again after a minute. If the folder of the bots can't be opened, the panel and the profile say that the numbers are not being updated, with the time of the last reading.
 
 - The numbers are the ones each agent saved on this computer. Nothing is estimated, and there are no prices.
 - **Input** is what the model read for the first time, including what it wrote to its cache. **Cached** is what it read again from the cache. The totals add input, output and cached.
@@ -634,7 +637,7 @@ Each bot is a folder in `~/botz`. The agent, the model, the category and the per
 herdr-app check mods/bots
 ```
 
-The tests need Node 22.16 or later and `sqlite3`. Most queries run in the SQLite of Node, which is faster, and `tests/database.test.mjs` compares its answers with the ones of the program. What Node does differently (`regexp`, `readfile`, `generate_series` and a JSON subquery right after a name, as in `'name', (select json...`) goes to the program by itself. For any other JSON subquery inside other JSON, the test asks for the program with `world.usesProgram`. They install nothing, start no agent and use temporary folders instead of `~/botz`. The Herdr app is replaced by the small stand-ins in `tests/support`, so also open the app to check what a change looks like. To run one file: `node --test tests/rooms.test.mjs`.
+The tests need Node 22.16 or later and `sqlite3`. Most queries run in the SQLite of Node, which is faster, and `tests/database.test.mjs` compares its answers with the ones of the program. What Node does differently (`regexp`, `readfile` and `generate_series`) goes to the program by itself, and a test can ask for it with `world.usesProgram`. JSON from a subquery inside other JSON changes with the version of SQLite: put it in `json(...)`, as in `json((select json_group_array(...)))`. They install nothing, start no agent and use temporary folders instead of `~/botz`. The Herdr app is replaced by the small stand-ins in `tests/support`, so also open the app to check what a change looks like. To run one file: `node --test tests/rooms.test.mjs`.
 
 ## Status
 

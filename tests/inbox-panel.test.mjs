@@ -242,9 +242,10 @@ test("an answer given in one screen shows in the other, when it starts and when 
   let refreshed = 0;
   const questions = new Questions(() => (refreshed += 1));
   const bot = { name: "scout", address: "t-scout", status: "blocked", since: 1, action: "x", folder: "" };
-  questions.entries.set("scout", { key: "", read: true, question: { signature: "gone", options: [{ label: "Yes" }] } });
+  const asked = { signature: "gone", options: [{ label: "Yes" }] };
+  questions.entries.set("scout", { key: "", read: true, question: asked });
   world.screen = () => "nothing";
-  questions.answer(bot, 0, null, cx);
+  questions.answer(bot, asked, 0, null, cx);
   assert.equal(refreshed, 1);
   await until(() => refreshed === 2);
   world.screen = null;

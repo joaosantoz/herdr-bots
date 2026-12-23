@@ -1,11 +1,24 @@
-import { notify } from "herdr";
-import { answerQuestion, waitForQuestion } from "./question.js";
+import { notify, shared, window } from "herdr";
+import { answerQuestion, isOwnMark, isSame, readQuestion, waitForQuestion } from "./question.js";
+import { readBot, selectedBot, selectedRoom } from "./team.js";
+import { isInboxOpen, isShown } from "./views.js";
+
+const timeToRead = 1000;
+const timeToRedraw = timeToRead + 50;
 
 const answering = new Set();
+const left = new Map();
 
 const keyOf = (bot) => `${bot.address} ${bot.since} ${bot.action}`;
 
 export const isAnswering = (bot) => answering.has(bot.address);
+
+const isRecent = (time) => Math.abs(Date.now() - time) < timeToRead;
+
+function isOnScreen(name) {
+  if (window()?.visible === false || shared("bots.expanded") === true) return false;
+  return isInboxOpen() || (isShown("chat") && !selectedRoom() && selectedBot() === name);
+}
 
 export class Questions {
   constructor(refresh) {
@@ -13,31 +26,100 @@ export class Questions {
     this.entries = new Map();
   }
 
+  init(cx) {
+    cx.timer.every(timeToRead, (cx) => this.readShown(cx));
+  }
+
+  redraw(cx) {
+    cx.notify();
+    this.refresh?.();
+  }
+
+  leave(bot) {
+    const { question, notice } = this.entries.get(bot.name) ?? {};
+    if (question) left.set(bot.address, { time: Date.now(), question: isAnswering(bot) ? null : question, notice });
+    this.entries.delete(bot.name);
+  }
+
+  replace(bot, entry, question, notice) {
+    if (entry.question) left.set(bot.address, { time: Date.now(), question: null });
+    Object.assign(entry, { question, notice, tried: null, mustRead: true, readFrom: null });
+  }
+
+  finish(bot, entry, { outcome, question }, index, text) {
+    const current = this.entries.get(bot.name);
+    if (outcome === "changed" && current) current.notice = outcome;
+    if (outcome === "answered" && isOwnMark(entry.question, question, index)) return Object.assign(entry, { question, tried: null });
+    if (outcome === "ignored" && isSame(entry.question, question)) return Object.assign(entry, { notice: outcome, tried: text ? null : index });
+    return this.replace(bot, entry, question, outcome === "answered" ? null : outcome);
+  }
+
+  shown(entry, cx) {
+    if (!entry.question) return null;
+    if (entry.mustRead && !entry.readFrom) {
+      entry.readFrom = Date.now();
+      cx.timer.after(timeToRedraw, (cx) => this.redraw(cx));
+    }
+    return { ...entry.question, notice: entry.notice, tried: entry.tried, isReady: this.isReady(entry) };
+  }
+
+  isReady(entry) {
+    return !entry.mustRead || (Boolean(entry.readFrom) && !isRecent(entry.readFrom));
+  }
+
   follow(bot, cx, onRead) {
     if (bot.status !== "blocked") {
-      this.entries.delete(bot.name);
+      this.leave(bot);
       return null;
     }
     const key = keyOf(bot);
     const known = this.entries.get(bot.name);
     if (known?.key === key) {
       if (onRead && !known.read) known.onRead = onRead;
-      return known.question;
+      return this.shown(known, cx);
     }
-    const entry = { key, question: null, read: false, onRead };
+    this.leave(bot);
+    const before = left.get(bot.address);
+    const wasShown = Boolean(before) && isRecent(before.time);
+    const entry = { key, question: null, notice: null, tried: null, mustRead: wasShown, readFrom: null, read: false, readAt: 0, onRead };
     this.entries.set(bot.name, entry);
     cx.spawn(async (cx) => {
       try {
         entry.question = await waitForQuestion(bot);
+        if (wasShown && before.question && (before.notice === "changed" || !isSame(before.question, entry.question))) entry.notice = "changed";
       } finally {
         entry.read = true;
       }
       if (this.entries.get(bot.name) !== entry) return;
       entry.onRead?.();
-      cx.notify();
-      this.refresh?.();
+      this.redraw(cx);
     });
     return null;
+  }
+
+  readShown(cx) {
+    const shown = [...this.entries].map(([name, entry]) => ({ bot: readBot(name), entry })).filter(({ bot, entry }) => this.canReadAgain(bot, entry));
+    const [next] = shown.sort((one, other) => one.entry.readAt - other.entry.readAt);
+    if (next) cx.spawn((cx) => this.readAgain(next.bot, next.entry, cx));
+  }
+
+  canReadAgain(bot, entry) {
+    return entry.read && !entry.reading && keyOf(bot) === entry.key && bot.status === "blocked" && !isAnswering(bot) && isOnScreen(bot.name);
+  }
+
+  async readAgain(bot, entry, cx) {
+    const { question } = entry;
+    Object.assign(entry, { reading: true, readAt: Date.now() });
+    try {
+      const latest = await readQuestion(bot);
+      if (!latest || isAnswering(bot) || entry.question !== question || isSame(latest, question)) return;
+      this.replace(bot, entry, latest, question ? "changed" : null);
+      this.redraw(cx);
+    } catch {
+      return;
+    } finally {
+      entry.reading = false;
+    }
   }
 
   retry(name) {
@@ -50,23 +132,31 @@ export class Questions {
     return this.entries.get(bot.name)?.question?.options.findIndex((option) => option.free) ?? -1;
   }
 
-  answer(bot, index, text, cx, onFailure) {
+  answer(bot, asked, index, text, cx, onFailure) {
     const entry = this.entries.get(bot.name);
-    if (!entry?.question || isAnswering(bot)) return;
+    if (!entry?.question || isAnswering(bot) || !this.isReady(entry) || !isSame(asked, entry.question)) {
+      onFailure?.();
+      return;
+    }
     answering.add(bot.address);
-    cx.notify();
-    this.refresh?.();
+    entry.notice = null;
+    this.redraw(cx);
     cx.spawn(async (cx) => {
       try {
-        entry.question = await answerQuestion(bot, entry.question, index, text);
+        const result = await answerQuestion(bot, entry.question, index, text);
+        this.finish(bot, entry, result, index, text);
+        if (result.outcome !== "answered") onFailure?.();
       } catch (error) {
         onFailure?.();
         notify({ title: `Couldn't answer ${bot.name}`, body: error.message, level: "error" });
       } finally {
         answering.delete(bot.address);
       }
-      cx.notify();
-      this.refresh?.();
+      this.redraw(cx);
     });
+  }
+
+  asked(bot) {
+    return this.entries.get(bot.name)?.question;
   }
 }

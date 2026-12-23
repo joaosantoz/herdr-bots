@@ -14,7 +14,7 @@ import { identityOf } from "./known-folders.js";
 import { MemoryView } from "./memory.js";
 import { messageCard } from "./message-card.js";
 import { endDoubts, forgetArrived, forgetOldBot, forgetOldSent, freeAbandoned, identify, namesInDoubt, namesWithSent, outgoingQueues, overdueDoubts, saveOutgoing } from "./outgoing.js";
-import { bubble, centered, heightOfDay, heightOfTime, messageField, notice, quietButton, roundButton, solidButton, submittedText, timed, timedReply } from "./pieces.js";
+import { bubble, centered, heightOfDay, heightOfTime, messageField, notice, quietButton, restoreText, roundButton, solidButton, submittedText, timed, timedReply } from "./pieces.js";
 import { ProfileView, describeButton } from "./profile.js";
 import { readDescribed, readProfile } from "./profiles.js";
 import { askInChat } from "./returning-view.js";
@@ -182,8 +182,9 @@ export class BotsChat {
     this.opening = opening;
     this.filled = null;
     cx.spawn(async (cx) => {
+      await null;
       if (this.opening !== opening) return;
-      this.message.set_value(draft);
+      restoreText(this.message, draft);
       this.filled = name;
       while (this.opening === opening) {
         const changed = transcriptsChanged(foldersToFollow(name));
@@ -203,7 +204,7 @@ export class BotsChat {
     const freeOption = this.questions.freeOption(bot);
     if (text && freeOption >= 0) {
       this.clearMessage();
-      this.answer(bot, freeOption, text, cx);
+      this.answer(bot, this.questions.asked(bot), freeOption, text, cx);
       return;
     }
     if (!text || !this.canWrite(bot)) return;
@@ -396,11 +397,11 @@ export class BotsChat {
     this.rows.goToEnd();
   }
 
-  answer(bot, index, text, cx) {
-    this.questions.answer(bot, index, text, cx, () => {
+  answer(bot, asked, index, text, cx) {
+    this.questions.answer(bot, asked, index, text, cx, () => {
       if (!text) return;
       giveBack(chatDraft(bot.name), text);
-      if (this.name === bot.name) this.message.set_value(readDraft(chatDraft(bot.name)));
+      if (this.name === bot.name) restoreText(this.message, readDraft(chatDraft(bot.name)));
     });
   }
 
@@ -584,7 +585,7 @@ export class BotsChat {
   }
 
   blockedNotice(bot, question) {
-    if (question) return questionCard(bot, question, { label: "Open terminal", press: () => showTerminal(bot.address) }, (index, cx) => this.answer(bot, index, null, cx));
+    if (question) return questionCard(bot, question, { label: "Open terminal", press: () => showTerminal(bot.address) }, null, (index, cx) => this.answer(bot, question, index, null, cx));
     return notice(isSilent(bot) ? silentNotice(bot.name) : `${bot.name} needs you`, solidButton("open-terminal", "Open terminal").on_click(() => showTerminal(bot.address)));
   }
 

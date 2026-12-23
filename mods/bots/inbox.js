@@ -4,13 +4,13 @@ import { notify, theme } from "herdr";
 import { avatar } from "./avatar.js";
 import { actionButton, actionsFor, ageOf, noteFor, openTask, shortened, stopAction } from "./board.js";
 import { plainPreview } from "./list.js";
-import { centered, choiceButton, messageField, notice, roundButton, solidButton, submittedText } from "./pieces.js";
+import { centered, choiceButton, messageField, notice, roundButton, solidButton, submittedText, restoreText } from "./pieces.js";
 import { openPlan } from "./plan-dialog.js";
 import { questionCard } from "./question-card.js";
 import { answersFor, whatHappens } from "./returning-view.js";
 import { changeDelivery } from "./rooms.js";
 import { RowWindow } from "./row-window.js";
-import { selectBot, selectRoom, startBot } from "./team.js";
+import { openTerminalOf, selectBot, selectRoom, startBot } from "./team.js";
 import { closeInbox, isInboxOpen } from "./views.js";
 import { Waiting } from "./waiting.js";
 
@@ -133,7 +133,7 @@ export class Inbox {
     if (!text || option < 0) return;
     const field = this.fields[name];
     field.set_value("");
-    this.questions.answer(item.bot, option, text, cx, () => field.set_value(text));
+    this.questions.answer(item.bot, this.questions.asked(item.bot), option, text, cx, () => restoreText(field, text));
   }
 
   questionItem({ bot, tasks }, cx) {
@@ -143,7 +143,7 @@ export class Inbox {
     const free = question.options.some((option) => option.free);
     return v_flex()
       .gap(8)
-      .child(questionCard(bot, question, { label: "Open conversation", press: open }, (index, cx) => this.questions.answer(bot, index, null, cx)))
+      .child(questionCard(bot, question, { label: "Open conversation", press: open }, () => openTerminalOf(bot.name), (index, cx) => this.questions.answer(bot, question, index, null, cx)))
       .when(free, (element) => element.child(this.answerField(bot)))
       .children(tasks.map(heldTask));
   }
