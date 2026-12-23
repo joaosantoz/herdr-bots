@@ -80,6 +80,7 @@ export async function whileRunning(work) {
 export const exec = (...given) => whileRunning(() => execute(...given));
 
 async function execute(command, args, options = {}) {
+  world.programs?.push([command, ...args]);
   if (command === "osascript") return world.osascript(args);
   if (args.includes("attach")) return { code: 0, stdout: world.paint ? "" : `${edge}\n❯\n${edge}`, stderr: "", ...(await world.paint?.(args.at(-1))) };
   const sql = args.slice(args.findIndex((arg) => arg.endsWith(".db")) + 1).join(";\n");
