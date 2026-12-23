@@ -25,4 +25,8 @@ export default class Bots extends View {
   render(cx) {
     return this.part.render(cx);
   }
+
+  async close(cx) {
+    await this.part.close?.(cx);
+  }
 }

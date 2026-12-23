@@ -479,6 +479,7 @@ A macOS notification appears when a bot needs a permission or an answer, a task 
 - Alerts need Herdr open in the `bots` layout. The window can be hidden, minimized or covered. In another layout, or with Herdr closed, there are none, and what started in the meantime is only in the Inbox or on the board.
 - macOS shows them as coming from **Script Editor**, because mods can't send notifications as Herdr. If none appear, allow Script Editor in **System Settings > Notifications** and in your Focus.
 - Pressing an alert doesn't open the bot. Open the Inbox in Herdr.
+- The icon of Herdr on the Dock shows the same number as the Inbox, and nothing at zero. It goes away when you turn the alerts off or change to another layout.
 
 ## Settings
 
