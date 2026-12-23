@@ -187,7 +187,7 @@ export class UsageReader {
   }
 
   isDue() {
-    const canRetry = this.failedAt !== null && Date.now() - this.failedAt >= oneMinute;
+    const canRetry = this.failedAt !== null && Math.abs(Date.now() - this.failedAt) >= oneMinute;
     return this.pending || canRetry || this.day !== today();
   }
 

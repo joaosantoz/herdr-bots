@@ -12,6 +12,12 @@ const { todayText, usageSection } = await import(base + "usage-view.js");
 const { projectFolder } = await import(base + "transcript.js");
 const { UsagePanel } = await import(base + "usage-panel.js");
 const { TeamView } = await import(base + "team-view.js");
+const { BotsList } = await import(base + "list.js");
+const { openUsage } = await import(base + "usage-panel.js");
+const { openTask } = await import(base + "board.js");
+const { openPlan } = await import(base + "plan-dialog.js");
+const { openAgent } = await import(base + "agent.js");
+const { openDuplicate } = await import(base + "template-dialog.js");
 
 const oneMinute = 60000;
 const oneDay = 24 * 60 * oneMinute;
@@ -257,4 +263,62 @@ test("the team view opens the panel", () => {
   team.init();
   press(team.render(), "open-usage", cx);
   assert.equal(world.opened.at(-1).props.part, "usage");
+});
+
+test("a clock that goes back doesn't stop the new try of a reading that failed", (context) => {
+  const now = Date.now();
+  useClock(context, now);
+  reader.failedAt = now;
+  context.mock.timers.setTime(now + oneMinute - 1);
+  assert.equal(reader.isDue(), false);
+  reader.failedAt = now + 60 * oneMinute;
+  assert.equal(reader.isDue(), true);
+});
+
+test("a bots folder that can't be opened marks no bot as removed, and the panel says so", async () => {
+  await useTeam();
+  const root = `${world.home}/botz`;
+  const list = new BotsList();
+  list.init({ ...cx, spawn() {}, timer: { every() {} } });
+  const failure = `Couldn't open ${root}, so the bots that have no usage in this period are missing.`;
+  chmodSync(root, 0o300);
+  try {
+    await list.load(cx).catch(() => {});
+  } finally {
+    chmodSync(root, 0o700);
+  }
+  const shown = drawn();
+  assert.ok(shown.includes(failure));
+  assert.ok(!shown.includes("removed"));
+  assert.deepEqual(after(shown, "▸ writer"), ["115", "10", "5", "100"]);
+  clickOn("usage-writer");
+  assert.ok(drawn().includes("Claude Code · opus"));
+  await list.load(cx);
+  assert.ok(!drawn().includes(failure));
+  assert.equal(drawn().filter((text) => text === "removed").length, 1);
+});
+
+test("a dialog that is taller than the window takes a share of it, with the zoom counted", () => {
+  const heights = (height, zoom) => {
+    world.opened = [];
+    world.settings = zoom ? { zoom } : {};
+    globalThis.window = { viewport_size: () => ({ width: 760, height }) };
+    openUsage();
+    openTask(1);
+    openPlan({ id: 1, title: "x", bot: "writer", plan: "[]" });
+    openAgent({ name: "writer" });
+    openDuplicate("writer");
+    return world.opened.map((opened) => opened.height);
+  };
+  try {
+    assert.deepEqual(heights(900), [600, 600, 560, 520, 520]);
+    assert.deepEqual(heights(900, 1.25), [600, 600, 560, 520, 520]);
+    assert.deepEqual(heights(600), [0.95, 0.95, 560, 520, 520]);
+    assert.deepEqual(heights(600, 1.25), [0.95, 0.95, 0.95, 0.95, 0.95]);
+  } finally {
+    delete globalThis.window;
+    world.settings = null;
+  }
+  openUsage();
+  assert.equal(world.opened.at(-1).height, 600);
 });

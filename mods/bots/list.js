@@ -161,6 +161,7 @@ export class BotsList {
       this.names = [];
       this.error = String(error);
     }
+    if (Boolean(shared("bots.unlisted")) !== !this.listed) setShared("bots.unlisted", !this.listed);
     if (!this.error) await this.forgetMissing();
     await this.loadMessages(cx);
   }

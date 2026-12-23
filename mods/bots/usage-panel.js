@@ -1,13 +1,16 @@
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { openOverlay, props, theme } from "herdr";
+import { openOverlay, props, shared, theme } from "herdr";
+import { fittingHeight } from "./dialog-height.js";
 import { teamNames } from "./manager.js";
 import { choiceButton } from "./pieces.js";
-import { agentNames, readBot } from "./team.js";
+import { agentNames, botsRoot, readBot } from "./team.js";
 import { accountLimits, agentName, dayAndTime, missingText, notes, readUsage, rowsIn, teamFailures } from "./usage-view.js";
 
 const periods = { today: "Today", week: "Last 7 days", total: "All time" };
 const columns = { total: "Total", input: "Input", output: "Output", cached: "Cached" };
+
+const isUnlisted = () => Boolean(shared("bots.unlisted"));
 
 const exact = (count) => String(count).replace(/\B(?=(\d{3})+$)/g, ",");
 
@@ -41,15 +44,15 @@ const small = (text) => div().text_size(12).text_color(theme().muted).child(text
 export function usageOfTeam(period, usage) {
   const rows = rowsIn(period, usage);
   const names = teamNames();
-  const removed = [...new Set(rows.map((row) => row.bot))].filter((name) => !names.includes(name));
-  return [...names, ...removed]
-    .map((name) => ({ name, isRemoved: removed.includes(name), rows: rows.filter((row) => row.bot === name) }))
+  const others = [...new Set(rows.map((row) => row.bot))].filter((name) => !names.includes(name));
+  return [...names, ...others]
+    .map((name) => ({ name, isListed: names.includes(name), rows: rows.filter((row) => row.bot === name) }))
     .sort((first, second) => totalOf(second.rows) - totalOf(first.rows) || second.rows.length - first.rows.length);
 }
 
 function agentsOf({ team }) {
   const used = team.flatMap(({ rows }) => rows.map((row) => row.agent));
-  const chosen = team.filter(({ isRemoved }) => !isRemoved).map(({ name }) => readBot(name).agent);
+  const chosen = team.filter(({ isListed }) => isListed).map(({ name }) => readBot(name).agent);
   return Object.keys(agentNames).filter((agent) => used.includes(agent) || chosen.includes(agent));
 }
 
@@ -59,7 +62,7 @@ function sinceText({ since }) {
   return `All time starts on ${month} ${Number(day)}, ${year}, the date of the first answer that the app has.`;
 }
 
-export const openUsage = () => openOverlay({ mod: "bots", kind: "dialog", width: 720, height: 600, props: { part: "usage", botsRoot: props()?.botsRoot } });
+export const openUsage = () => openOverlay({ mod: "bots", kind: "dialog", width: 720, height: fittingHeight(600), props: { part: "usage", botsRoot: props()?.botsRoot } });
 
 export class UsagePanel {
   init() {
@@ -77,9 +80,9 @@ export class UsagePanel {
     cx.notify();
   }
 
-  details({ name, isRemoved, rows }) {
+  details({ name, isListed, rows }) {
     const colors = theme();
-    const { agent } = isRemoved ? {} : readBot(name);
+    const { agent } = isListed ? readBot(name) : {};
     return v_flex()
       .pl(16)
       .children(rows.map((row) => line(div().flex_1().min_w(0).text_size(12).text_color(colors.muted).child(`${agentName(row.agent)} · ${row.model}`), numbers([row]))))
@@ -88,14 +91,14 @@ export class UsagePanel {
 
   bot(used, usage) {
     const colors = theme();
-    const { name, isRemoved, rows } = used;
+    const { name, isListed, rows } = used;
     const isOpen = this.opened.includes(name);
     const label = h_flex()
       .flex_1()
       .min_w(0)
       .gap(6)
       .child(div().min_w(0).truncate().text_size(13).font_semibold().text_color(colors.foreground).child(`${isOpen ? "▾" : "▸"} ${name}`))
-      .when(isRemoved, (element) => element.child(small("removed").flex_none()));
+      .when(!isListed && !isUnlisted(), (element) => element.child(small("removed").flex_none()));
     return v_flex()
       .flex_none()
       .child(line(label, numbers(rows, () => missingText([name], this.period, usage)))
@@ -115,6 +118,7 @@ export class UsagePanel {
     const colors = theme();
     const rows = team.flatMap((used) => used.rows);
     const names = team.map(({ name }) => name);
+    const failures = [isUnlisted() && `Couldn't open ${botsRoot()}, so the bots that have no usage in this period are missing.`, ...teamFailures(names, usage)].filter(Boolean);
     const texts = [
       "From the highest total to the lowest. The total adds input, output and cached.",
       this.period === "total" && sinceText(usage),
@@ -126,9 +130,9 @@ export class UsagePanel {
       .flex_1()
       .min_h(0)
       .overflow_y_scroll()
-      .children(teamFailures(names, usage).map((text) => div().flex_none().px(8).pb(8).text_size(12).text_color(colors.blocked).child(text)))
+      .children(failures.map((text) => div().flex_none().px(8).pb(8).text_size(12).text_color(colors.blocked).child(text)))
       .child(line(div().flex_1(), Object.values(columns).map((column) => cell(column, colors.muted))))
-      .child(line(title("Team"), numbers(rows, () => missingText(names, this.period, usage))).border_b(1).border_color(colors.border))
+      .child(line(title("Team"), numbers(rows, () => (isUnlisted() ? "Not read" : missingText(names, this.period, usage)))).border_b(1).border_color(colors.border))
       .children(team.map((used) => this.bot(used, usage)))
       .child(v_flex().flex_none().px(8).pt(14).gap(6).children(texts.map(small)));
   }
