@@ -1,6 +1,7 @@
 import { div } from "gpui-kit";
 import { Input, InputState, Textarea, TextareaState, h_flex, v_flex } from "gpui-base";
 import { home, theme } from "herdr";
+import { keepDraft, profileDraft, readDraft, saveDraft } from "./drafts.js";
 import { openAgent } from "./agent.js";
 import { avatar, drawing } from "./avatar.js";
 import { categoriesOfOthers, categoryFrom } from "./categories.js";
@@ -8,7 +9,7 @@ import { descriptionRequest, descriptionTurn, longestDescription } from "./descr
 import { lookChoices, lookOf, surprisingLook, unchosenLook } from "./look.js";
 import { ModelHistory } from "./model-history.js";
 import { allow, hasPermission, permissionChoices, refuse } from "./permissions.js";
-import { centered, choiceButton, notice, quietButton, solidButton } from "./pieces.js";
+import { centered, choiceButton, notice, quietButton, solidButton, restoreText } from "./pieces.js";
 import { readProfile, saveProfile } from "./profiles.js";
 import { shownState } from "./direct-messages.js";
 import { requestStatus } from "./requests.js";
@@ -65,7 +66,6 @@ export class ProfileView {
   init(ask) {
     this.ask = ask;
     this.name = null;
-    this.drafts = {};
     this.saving = false;
     this.error = null;
     this.permissionError = null;
@@ -90,17 +90,22 @@ export class ProfileView {
     this.models.open(name);
     this.tools.open(name);
     this.fill(this.unsaved(), cx);
+    cx.spawn(async () => {
+      await null;
+      const fields = { role: this.role, description: this.description, category: this.category };
+      Object.entries(this.unsaved()).filter(([field]) => field in fields && this.name === name).forEach(([field, value]) => restoreText(fields[field], value ?? ""));
+    });
     cx.spawn((cx) => this.models.refresh(cx));
     cx.spawn((cx) => this.tools.read(cx));
   }
 
-  forget(name) {
-    delete this.drafts[name];
+  keep(name, draft) {
+    keepDraft(profileDraft(name), Object.keys(draft).length ? draft : null);
   }
 
   fill(draft, cx) {
     this.error = null;
-    this.drafts[this.name] = draft;
+    this.keep(this.name, draft);
     const { role, description, category } = { ...readProfile(this.name), ...draft };
     this.role.set_value(role ?? "");
     this.description.set_value(description ?? "");
@@ -110,12 +115,12 @@ export class ProfileView {
 
   change(changes, cx) {
     this.error = null;
-    this.drafts[this.name] = unsavedFields(this.name, { ...this.unsaved(), ...changes });
+    this.keep(this.name, unsavedFields(this.name, { ...this.unsaved(), ...changes }));
     cx.notify();
   }
 
   unsaved() {
-    return unsavedFields(this.name, this.drafts[this.name] ?? {});
+    return unsavedFields(this.name, readDraft(profileDraft(this.name)) ?? {});
   }
 
   chooseCategory(category, cx) {
@@ -146,7 +151,7 @@ export class ProfileView {
     cx.spawn(async (cx) => {
       try {
         await saveProfile(name, Object.fromEntries(Object.entries(draft).map(([field, value]) => [field, value?.trim() ?? null])));
-        this.drafts[name] = unsavedFields(name, this.drafts[name]);
+        saveDraft(profileDraft(name), Object.keys(unsavedFields(name, readDraft(profileDraft(name)) ?? {})).length ? unsavedFields(name, readDraft(profileDraft(name))) : null);
       } catch (error) {
         if (this.name === name) this.error = `Couldn't save the profile: ${error.message}`;
       }

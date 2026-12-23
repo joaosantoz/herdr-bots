@@ -8,7 +8,7 @@ const { query } = await import(base + "database.js");
 const { BotsChat } = await import(base + "chat.js");
 const { choiceOptions, loadChoices, readChoice, saveChoice } = await import(base + "choices.js");
 const { createBot } = await import(base + "create.js");
-const { chatDraft, readDraft, roomDraft, saveDraft } = await import(base + "drafts.js");
+const { chatDraft, forgetDraft, noteDraft, profileDraft, readDraft, roomDraft, saveDraft } = await import(base + "drafts.js");
 const { BotsList } = await import(base + "list.js");
 const { allow } = await import(base + "permissions.js");
 const { loadProfiles, readProfile, saveProfile } = await import(base + "profiles.js");
@@ -183,17 +183,17 @@ function openChat() {
   world.shared["bots.selected"] = "eva";
   chat.render(cx);
   chat.message.set_value("old text");
-  chat.profile.drafts.eva = { role: "Unsaved" };
-  chat.profile.drafts.ana = { role: "Hers" };
-  chat.memory.drafts.eva = "old note";
+  saveDraft(profileDraft("eva"), { role: "Unsaved" });
+  saveDraft(profileDraft("ana"), { role: "Hers" });
+  saveDraft(noteDraft("eva"), "old note");
   chat.render(cx);
   assert.deepEqual([chat.opened, readDraft(chatDraft("eva"))], [["eva"], "old text"]);
   rmSync(folder("eva"), { recursive: true });
   return chat;
 }
 
-const unsaved = (chat) => [readDraft(chatDraft("eva")), chat.profile.drafts, chat.memory.drafts];
-const onlyOfAna = [null, { ana: { role: "Hers" } }, {}];
+const unsaved = () => [readDraft(chatDraft("eva")), readDraft(profileDraft("eva")), readDraft(noteDraft("eva")), readDraft(profileDraft("ana"))];
+const onlyOfAna = [null, null, null, { role: "Hers" }];
 
 test("a chat that still has the text of the old bot opens the new one empty", async () => {
   const chat = openChat();
@@ -201,7 +201,7 @@ test("a chat that still has the text of the old bot opens the new one empty", as
   chat.render(cx);
   chat.render(cx);
   assert.deepEqual(chat.opened, ["eva", "eva"]);
-  assert.deepEqual(unsaved(chat), onlyOfAna);
+  assert.deepEqual(unsaved(), onlyOfAna);
 });
 
 test("what wasn't saved of the old bot is gone also when the list moved to another bot", async () => {
@@ -213,7 +213,7 @@ test("what wasn't saved of the old bot is gone also when the list moved to anoth
   world.shared["bots.selected"] = "eva";
   chat.render(cx);
   assert.deepEqual(chat.opened, ["eva", "ana", "eva"]);
-  assert.deepEqual(unsaved(chat), onlyOfAna);
+  assert.deepEqual(unsaved(), onlyOfAna);
 });
 
 test("the note for the memory of the old bot doesn't return while the new one opens", () => {
@@ -231,13 +231,14 @@ test("the note for the memory of the old bot doesn't return while the new one op
   memory.note.set_value("old note");
   draw();
   memory.requests.eva = { message: { state: "waiting" }, started: false };
-  assert.equal(memory.drafts.eva, "old note");
+  assert.equal(readDraft(noteDraft("eva")), "old note");
+  forgetDraft(noteDraft("eva"), "old note");
   memory.forget("eva");
   draw();
   draw();
   settle();
   draw();
-  assert.deepEqual([memory.note.value(), memory.drafts.eva, memory.requests], ["", "", {}]);
+  assert.deepEqual([memory.note.value(), readDraft(noteDraft("eva")), memory.requests], ["", null, {}]);
 });
 
 test("what changes while the old data is being kept isn't lost", async () => {

@@ -1,7 +1,8 @@
 import { div } from "gpui-kit";
 import { Input, InputState, h_flex, v_flex } from "gpui-base";
 import { theme } from "herdr";
-import { centered, messageField, quietButton, roundButton } from "./pieces.js";
+import { keepDraft, readDraft, saveDraft } from "./drafts.js";
+import { centered, messageField, quietButton, restoreText, roundButton } from "./pieces.js";
 import { addNote, changeNote, fittingNotes, notesVersion, readNotes, removeNote, restoreNote } from "./team-notes.js";
 import { shortTime } from "./team.js";
 
@@ -25,7 +26,16 @@ export class TeamNotes {
     this.error = null;
     this.added = InputState.new({ placeholder: "Add a note for the whole team…" });
     this.edited = InputState.new({ placeholder: "Team note" });
-    [this.added, this.edited].forEach((state) => state.on("change", (_event, cx) => this.typed(cx)));
+    this.added.on("change", (_event, cx) => {
+      keepDraft("team-note", this.added.value() || null);
+      this.typed(cx);
+    });
+    this.edited.on("change", (_event, cx) => {
+      const note = this.editing;
+      if (note) keepDraft(`team-note ${note.id}`, this.edited.value() === note.text ? null : this.edited.value());
+      this.typed(cx);
+    });
+    this.added.set_value(readDraft("team-note") ?? "");
     this.added.on("submit", (_event, cx) => this.add(cx));
     this.edited.on("submit", (_event, cx) => this.saveEdit(cx));
   }
@@ -76,18 +86,21 @@ export class TeamNotes {
     if (!text.trim()) return;
     this.finish(async () => {
       await addNote(text);
-      if (this.added.value() === text) this.added.set_value("");
+      if (this.added.value() !== text) return;
+      this.added.set_value("");
+      saveDraft("team-note", null);
     }, cx);
   }
 
   edit(note, cx) {
     this.editing = note;
-    this.edited.set_value(note.text);
+    restoreText(this.edited, readDraft(`team-note ${note.id}`) ?? note.text);
     this.edited.focus();
     this.typed(cx);
   }
 
   leaveEdit(cx) {
+    saveDraft(`team-note ${this.editing.id}`, null);
     this.editing = null;
     this.typed(cx);
   }
@@ -97,6 +110,7 @@ export class TeamNotes {
     if (!note) return;
     this.finish(async () => {
       await changeNote(note, this.edited.value());
+      saveDraft(`team-note ${note.id}`, null);
       this.editing = null;
     }, cx);
   }

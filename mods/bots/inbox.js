@@ -1,6 +1,7 @@
 import { div, svg } from "gpui-kit";
 import { ScrollHandle, TextareaState, h_flex, v_flex } from "gpui-base";
 import { notify, theme } from "herdr";
+import { answerDraft, keepDraft, readDraft, saveDraft } from "./drafts.js";
 import { avatar } from "./avatar.js";
 import { actionButton, actionsFor, ageOf, noteFor, openTask, shortened, stopAction } from "./board.js";
 import { plainPreview } from "./list.js";
@@ -121,8 +122,12 @@ export class Inbox {
     field.on("submit", (event, cx) => {
       if (!event.shift) this.write(name, submittedText(field), cx);
     });
-    field.on("change", (_event, cx) => cx.notify());
+    field.on("change", (_event, cx) => {
+      keepDraft(answerDraft(name), field.value() || null);
+      cx.notify();
+    });
     this.fields[name] = field;
+    restoreText(field, readDraft(answerDraft(name)) ?? "");
     field.focus();
     cx.notify();
   }
@@ -133,7 +138,11 @@ export class Inbox {
     if (!text || option < 0) return;
     const field = this.fields[name];
     field.set_value("");
-    this.questions.answer(item.bot, this.questions.asked(item.bot), option, text, cx, () => restoreText(field, text));
+    saveDraft(answerDraft(name), null);
+    this.questions.answer(item.bot, this.questions.asked(item.bot), option, text, cx, () => {
+      saveDraft(answerDraft(name), text);
+      restoreText(field, text);
+    });
   }
 
   questionItem({ bot, tasks }, cx) {
@@ -150,7 +159,7 @@ export class Inbox {
 
   answerField(bot) {
     const field = this.fields[bot.name];
-    if (!field) return h_flex().px(14).child(choiceButton(`write-${bot.name}`, "Write an answer", false, (cx) => this.openField(bot.name, cx)));
+    if (!field) return h_flex().px(14).child(choiceButton(`write-${bot.name}`, readDraft(answerDraft(bot.name)) ? "Continue your answer" : "Write an answer", false, (cx) => this.openField(bot.name, cx)));
     const text = field.value().trim();
     const enabled = this.questions.freeOption(bot) >= 0;
     return div().id(`field-${bot.name}`).child(messageField(field, enabled, roundButton("send", "Send", enabled && Boolean(text), (cx) => this.write(bot.name, text, cx))));
