@@ -5,6 +5,7 @@ import { appendFileSync, chmodSync, mkdirSync, renameSync, rmSync, statSync, uti
 const { world } = await import("herdr");
 const { LatestMessages } = await import("../mods/bots/latest-messages.js");
 const { readBot } = await import("../mods/bots/team.js");
+const { query } = await import("../mods/bots/database.js");
 
 const names = ["editor", "scout"];
 const project = (bot) => `${world.home}/.claude/projects/${`${world.home}/botz/${bot}`.replace(/[^a-zA-Z0-9]/g, "-")}`;
@@ -180,19 +181,75 @@ test("a reading that is thrown away reads again, so what it saw isn't lost", asy
   assert.equal((await older).editor.text, "third");
 });
 
-test("a file that can't be read for a moment is read when it can", async () => {
-  const path = `${project("editor")}/s.jsonl`;
-  write("editor", "new editor");
+async function readWithoutFolder(bot) {
   const real = LatestMessages.prototype.readLast;
-  latest.readLast = async (bot) => {
-    if (bot.name === "editor") chmodSync(path, 0o000);
-    const found = await real.call(latest, bot);
-    chmodSync(path, 0o644);
+  latest.readLast = async (read) => {
+    if (read.name === bot) chmodSync(project(bot), 0o000);
+    const found = await real.call(latest, read);
+    chmodSync(project(bot), 0o755);
     return found;
   };
-  await latest.read(names.map(readBot));
+  shown = await latest.read(names.map(readBot));
+}
+
+test("a folder that can't be read for a moment is read when it can, with no change in the file", async () => {
+  write("editor", "new editor");
+  await readWithoutFolder("editor");
   assert.deepEqual(await read(), ["editor"]);
   assert.equal(texts()[0], "new editor");
+});
+
+test("two readings at the same time that find nothing count as one", async () => {
+  const real = LatestMessages.prototype.readLast;
+  const gates = [];
+  latest.readLast = async (bot) => {
+    await new Promise((resolve) => gates.push(resolve));
+    return real.call(latest, bot);
+  };
+  write("editor", "new editor");
+  const readings = [latest.read(names.map(readBot)), latest.read(names.map(readBot))];
+  while (gates.length < 2) await new Promise((resolve) => setTimeout(resolve, 5));
+  chmodSync(project("editor"), 0o000);
+  gates[0]();
+  await readings[0];
+  gates[1]();
+  await readings[1];
+  chmodSync(project("editor"), 0o755);
+  assert.deepEqual(await read(), ["editor"]);
+  assert.equal(texts()[0], "new editor");
+});
+
+test("a bot that changed its model is read again after a reading that fails", async () => {
+  await query`insert into bot_switches (bot, previous, agent, created_at) values ('editor', 'claude', 'claude', '2026-12-01T00:00:00.500Z')`;
+  write("editor", "new editor");
+  await readWithoutFolder("editor");
+  assert.deepEqual(await read(), ["editor"]);
+  assert.equal(texts()[0], "new editor");
+});
+
+test("a conversation without messages is read twice, and no more until it changes", async () => {
+  writeFileSync(`${project("editor")}/s.jsonl`, "");
+  assert.deepEqual(await read(), ["editor"]);
+  assert.deepEqual(await read(), ["editor"]);
+  assert.deepEqual(await read(), []);
+  write("editor", "new editor");
+  assert.deepEqual(await read(), ["editor"]);
+  assert.equal(texts()[0], "new editor");
+});
+
+test("a reading that repeats keeps the message of a bot that arrived meanwhile", async () => {
+  const real = LatestMessages.prototype.readLast;
+  const gates = [];
+  latest.readLast = async (bot) => {
+    if (!gates.length) await new Promise((resolve) => gates.push(resolve));
+    return real.call(latest, bot);
+  };
+  write("editor", "second");
+  const older = latest.read([readBot("editor")]);
+  while (!gates.length) await new Promise((resolve) => setTimeout(resolve, 5));
+  await latest.read(names.map(readBot));
+  gates[0]();
+  assert.equal((await older).scout.text, "old scout");
 });
 
 test("a conversation that comes back empty is read again, and a bot without files isn't", async () => {

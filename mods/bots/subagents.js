@@ -13,23 +13,45 @@ const endings = { completed: "done", failed: "failed", killed: "failed", stopped
 const ending = /^<task-notification>\n<task-id>([^<]+)<\/task-id>(?:\n<[a-z-]+>[^<]*<\/[a-z-]+>)*?\n<status>(\w+)<\/status>/;
 const found = new Map();
 const held = new Map();
+const readings = new Map();
+const mostReadings = 40;
+const mostKnown = 300000;
 
 const linesOfSubagents = String.raw`
 use strict;
 use POSIX qw(strftime);
-my ($since, @paths) = @ARGV;
+my ($since, @sources) = @ARGV;
 
 sub newest_time {
   my ($newest) = sort { $b cmp $a } $_[0] =~ /"timestamp":"(\d{4}-[\d:.TZ-]+)"/g;
   return $newest // "";
 }
 
-for my $path (@paths) {
-  my $written = (stat $path)[9] or next;
-  next if strftime("%Y-%m-%dT%H:%M:%S.999Z", gmtime($written)) lt $since;
+sub edge_at {
+  my ($file, $position) = @_;
+  my $size = $position < 200 ? $position : 200;
+  seek $file, $position - $size, 0;
+  read $file, my $text, $size;
+  return unpack("H*", $text // "");
+}
+
+while (my ($path, $known) = splice(@sources, 0, 2)) {
   open(my $file, "<", $path) or next;
-  my (%calls, %agents, %outputs, $last);
+  my ($device, $inode, $written) = (stat $file)[0, 1, 9];
+  next if strftime("%Y-%m-%dT%H:%M:%S.999Z", gmtime($written)) lt $since;
+  my $identity = "$device:$inode";
+  my ($same, $position, $edge, $stopped, @lists) = split /\t/, $known, -1;
+  my $continues = $known ne "" && $same eq $identity && edge_at($file, $position) eq $edge;
+  ($position, $stopped, @lists) = (0, "", "", "", "") unless $continues;
+  my %calls = map { $_ => 1 } split /\x1f/, $lists[0];
+  my %agents = map { $_ => 1 } split /\x1f/, $lists[1];
+  my %outputs = split /\x1f/, $lists[2];
+  my $last;
+  print $continues ? "more" : "whole", "\t$path\n";
+  seek $file, $position, 0;
   while (my $line = <$file>) {
+    last unless $line =~ /\n\z/;
+    $position += length $line;
     $last = $line if index($line, '"timestamp":"') >= 0 && $line =~ /"type":"(?:user|assistant)"/;
     my $starts = index($line, '"name":"Agent"') >= 0 && $line =~ /"type":"assistant"/;
     my $ends = index($line, '<task-notification>') >= 0 && $line =~ /"type":"(?:user|queued_command)"/;
@@ -52,7 +74,9 @@ for my $path (@paths) {
     chomp $line;
     print "$line\n";
   }
-  my $stopped = newest_time($last // "");
+  $stopped = newest_time($last) if defined $last;
+  my @found = (join("\x1f", sort keys %calls), join("\x1f", sort keys %agents), join("\x1f", %outputs));
+  print join("\t", "known", $identity, $position, edge_at($file, $position), $stopped, @found), "\n";
   print qq({"type":"last","timestamp":"$stopped"}\n) if $stopped;
   for my $task (sort keys %outputs) {
     my $changed = (stat $outputs{$task})[9] or next;
@@ -125,19 +149,37 @@ function commandIn({ toolUseResult: result, timestamp }, ends, signs) {
 
 const startsCommand = ({ type, toolUseResult: result }) => type === "user" && Boolean(result?.backgroundTaskId || (result?.taskId && Number.isFinite(result.timeoutMs)));
 
-function subagentsIn(lines) {
-  const entries = lines.map(parsed).filter((entry) => entry && !entry.isSidechain);
-  const calls = entries.filter((entry) => entry.type === "assistant").flatMap((entry) => blocksOf(entry, "tool_use").filter((block) => block.name === "Agent").map((block) => ({ id: block.id, title: titleOf(block.input?.description), started_at: entry.timestamp })));
-  const answers = new Map(entries.filter((entry) => entry.type === "user").flatMap((entry) => blocksOf(entry, "tool_result").map((block) => [block.tool_use_id, { failed: block.is_error === true, result: entry.toolUseResult, time: entry.timestamp }])));
-  const ends = new Map(entries.flatMap(endOf));
-  const signs = new Map(entries.filter((entry) => entry.type === "sign").map((entry) => [entry.agentId, entry.timestamp]));
-  const commands = entries.filter(startsCommand).map((entry) => commandIn(entry, ends, signs));
-  const subagents = calls.map((call) => {
+function callsIn(entry) {
+  if (entry.type !== "assistant") return [];
+  return blocksOf(entry, "tool_use").filter((block) => block.name === "Agent").map((block) => ({ id: block.id, title: titleOf(block.input?.description), started_at: entry.timestamp }));
+}
+
+function answersIn(entry) {
+  if (entry.type !== "user") return [];
+  const { isAsync, agentId, status } = entry.toolUseResult ?? {};
+  return blocksOf(entry, "tool_result").map((block) => [block.tool_use_id, { failed: block.is_error === true, isAsync, agentId, status, time: entry.timestamp }]);
+}
+
+function commandStartIn({ toolUseResult: result, timestamp, ...entry }) {
+  if (!startsCommand({ ...entry, toolUseResult: result })) return [];
+  const { backgroundTaskId, taskId, timeoutMs, persistent } = result;
+  return [{ toolUseResult: { backgroundTaskId, taskId, timeoutMs, persistent }, timestamp }];
+}
+
+const factsOf = (entry) => ({ calls: callsIn(entry), answers: answersIn(entry), ends: endOf(entry), commands: commandStartIn(entry) });
+
+const factsIn = (lines) => lines.map(parsed).filter((entry) => entry && !entry.isSidechain).map(factsOf);
+
+function worksIn(facts, signs) {
+  const answers = new Map(facts.flatMap((fact) => fact.answers));
+  const ends = new Map(facts.flatMap((fact) => fact.ends));
+  const commands = facts.flatMap((fact) => fact.commands).map((command) => commandIn(command, ends, signs));
+  const subagents = facts.flatMap((fact) => fact.calls).map((call) => {
     const start = { ...call, ended_at: null, closes: 0 };
     const answer = answers.get(call.id);
     if (!answer) return { ...start, state: "running" };
-    if (answer.result?.isAsync) return inBackground(start, ends.get(answer.result.agentId), signs.get(answer.result.agentId));
-    return { ...start, state: answer.failed ? "failed" : endings[answer.result?.status] ?? "unknown", ended_at: answer.time };
+    if (answer.isAsync) return inBackground(start, ends.get(answer.agentId), signs.get(answer.agentId));
+    return { ...start, state: answer.failed ? "failed" : endings[answer.status] ?? "unknown", ended_at: answer.time };
   });
   return [...subagents, ...commands];
 }
@@ -148,12 +190,47 @@ async function conversationsOf(bot) {
   return (await readdir(folder)).filter((name) => name.endsWith(".jsonl")).map((name) => `${folder}/${name}`);
 }
 
+function remember(key, reading) {
+  readings.delete(key);
+  readings.set(key, reading);
+  if (readings.size > mostReadings) readings.delete(readings.keys().next().value);
+}
+
+const isSign = (line) => line.startsWith('{"type":"sign"') || line.startsWith('{"type":"last"');
+const hasFacts = (fact) => Object.values(fact).some((found) => found.length);
+
+function readingOf([heading, ...lines], since, before) {
+  const [start, path] = heading.split("\t");
+  const known = lines.find((line) => line.startsWith("known\t"))?.slice("known\t".length);
+  const earlier = start === "more" ? before.get(path).facts : [];
+  const facts = [...earlier, ...factsIn(lines.filter((line) => !isSign(line))).filter(hasFacts)];
+  if (known) remember(`${since}\n${path}`, { known, facts });
+  return { facts, signs: lines.filter(isSign).map(parsed) };
+}
+
+function readingsBefore(paths, since) {
+  const before = new Map(paths.map((path) => [path, readings.get(`${since}\n${path}`)]));
+  const size = [...before.values()].reduce((total, reading) => total + (reading?.known.length ?? 0), 0);
+  return size > mostKnown ? new Map() : before;
+}
+
+function sectionsOf(lines) {
+  return lines.reduce((sections, line) => {
+    if (/^(?:more|whole)\t/.test(line)) return [...sections, [line]];
+    sections.at(-1)?.push(line);
+    return sections;
+  }, []);
+}
+
 async function readWork(paths, since) {
   if (!paths.length) return { works: [], stopped: 0 };
-  const output = await exec("perl", ["-e", linesOfSubagents, since, ...paths]);
-  const lines = output.stdout.split("\n");
-  const lasts = lines.filter((line) => line.startsWith('{"type":"last"')).map((line) => Date.parse(parsed(line).timestamp));
-  return { works: subagentsIn(lines).filter((work) => work.started_at >= since), stopped: Math.max(0, ...lasts) };
+  const before = readingsBefore(paths, since);
+  const output = await exec("perl", ["-e", linesOfSubagents, since, ...paths.flatMap((path) => [path, before.get(path)?.known ?? ""])]);
+  const found = sectionsOf(output.stdout.split("\n")).map((lines) => readingOf(lines, since, before));
+  const signs = found.flatMap((reading) => reading.signs);
+  const times = new Map(signs.filter((sign) => sign.type === "sign").map((sign) => [sign.agentId, sign.timestamp]));
+  const lasts = signs.filter((sign) => sign.type === "last").map((sign) => Date.parse(sign.timestamp));
+  return { works: worksIn(found.flatMap((reading) => reading.facts), times).filter((work) => work.started_at >= since), stopped: Math.max(0, ...lasts) };
 }
 
 const readSubagentsIn = async (paths, since) => (await readWork(paths, since)).works;

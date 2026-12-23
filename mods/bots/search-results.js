@@ -11,6 +11,7 @@ import { showView } from "./views.js";
 
 const typingPause = 250;
 const hitsShown = 3;
+const longestSearch = 10000;
 const markdownSigns = /[!-/:-@[-`{-~]/g;
 
 const openers = {
@@ -43,7 +44,9 @@ export class SearchResults {
     this.groups = [];
     this.opened = new Set();
     this.searching = false;
-    this.running = false;
+    this.running = null;
+    this.started = 0;
+    this.applied = 0;
     this.stale = false;
     this.error = null;
   }
@@ -64,6 +67,7 @@ export class SearchResults {
     this.names = names;
     if (key === this.key) return;
     this.key = key;
+    this.running = null;
     this.words = words;
     this.error = null;
     this.opened.clear();
@@ -80,19 +84,28 @@ export class SearchResults {
   refresh(cx) {
     if (!this.isActive()) return;
     this.stale = true;
-    if (this.running) return;
-    this.running = true;
+    if (this.running?.key !== this.key) this.start(cx, longestSearch);
+  }
+
+  start(cx, limit) {
+    const run = { key: this.key, number: ++this.started };
+    this.running = run;
+    this.stale = true;
     cx.spawn(async (cx) => {
-      while (this.stale) await this.search(cx);
-      this.running = false;
+      while (this.stale && this.running === run && this.key === run.key) await this.search(run, cx);
+      if (this.running === run) this.running = null;
+    });
+    cx.timer.after(limit, (cx) => {
+      if (this.running === run && this.key === run.key) this.start(cx, limit * 2);
     });
   }
 
-  async search(cx) {
-    const { key, words, names } = this;
+  async search(run, cx) {
+    const { words, names } = this;
     this.stale = false;
     const result = await searchMessages(words, names).then((groups) => ({ groups, error: null }), (error) => ({ groups: [], error: error.message }));
-    if (this.key !== key) return;
+    if (this.key !== run.key || run.number < this.applied) return;
+    this.applied = run.number;
     this.groups = result.groups;
     this.error = result.error;
     this.searching = false;

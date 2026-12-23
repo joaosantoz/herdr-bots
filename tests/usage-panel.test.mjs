@@ -322,6 +322,17 @@ test("the team view doesn't say that there are no bots when their folder can't b
   assert.ok(texts(team.render()).includes("writer"));
 });
 
+test("the profile says that the numbers aren't being updated, with the time of the panel, until the folder opens again", async () => {
+  await useTeam();
+  const list = await loseFolder();
+  const read = drawn().find((text) => text.startsWith("Read "));
+  const notice = `Couldn't open ${world.home}/botz. The numbers are not being updated · ${read}`;
+  assert.ok(texts(usageSection("writer")).includes(notice));
+  assert.equal(todayText("writer"), "115 today · may be old");
+  await list.load(cx);
+  assert.ok(!texts(usageSection("writer")).some((text) => text.includes("not being updated")));
+});
+
 test("a bots folder that can't be opened marks no bot as removed, and the panel says so", async () => {
   await useTeam();
   const list = await loseFolder();
