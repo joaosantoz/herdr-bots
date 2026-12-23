@@ -1,7 +1,7 @@
 import { reasonFor } from "./alerts.js";
 import { ageOf, columns, epicsInOrder, groupsOf, noteFor, shortened, stateLabel } from "./board.js";
 import { compareConversations } from "./conversations.js";
-import { canWrite, groupEvents, groupTitle } from "./direct-messages.js";
+import { canWrite, groupEvents, groupTitle, isHeldByFailed } from "./direct-messages.js";
 import { isPaused } from "./pause.js";
 import { runningNote } from "./subagents-view.js";
 import { labelOfColumn } from "./task-history.js";
@@ -64,7 +64,10 @@ function newest(items) {
   return items.slice(Math.min(first + 1, items.length - 1));
 }
 
-const outgoingFor = (messages) => messages.map(({ id, bot, room, text, time, state }) => ({ id, bot, room, text, time, state }));
+const outgoingFor = (messages) => messages.map((message) => {
+  const { id, bot, room, text, time, state } = message;
+  return { id, bot, room, text, time, state, held: isHeldByFailed(messages, message) };
+});
 
 export function conversationFor(items, outgoing) {
   const shown = groupEvents(items).map(itemFor);

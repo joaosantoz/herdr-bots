@@ -7,6 +7,9 @@ const { BotsChat } = await import("../mods/bots/chat.js");
 const { Questions } = await import("../mods/bots/questions.js");
 const { answerQuestion, parseQuestion } = await import("../mods/bots/question.js");
 const { readBot } = await import("../mods/bots/team.js");
+const { descriptionRequest } = await import("../mods/bots/description.js");
+const { isHeldByFailed } = await import("../mods/bots/direct-messages.js");
+const { find, press, texts } = await import("gpui-kit");
 
 const pending = [];
 const cx = {
@@ -37,6 +40,7 @@ beforeEach(() => {
     bots: { editor: "idle" },
     hc: [],
     onHc: null,
+    failedHc: null,
     screen: null,
     notified: [],
     props: { botsRoot: "~/botz" },
@@ -81,4 +85,94 @@ test("an answer to a question that ends with a name is sent as it was written", 
   };
   await answerQuestion(readBot("editor"), parseQuestion(question(0)), 2, "ask @nilo");
   assert.deepEqual(world.hc.find(([name]) => name === "send"), ["send", "--force", "--json", "--", "t-editor", "ask @nilo"]);
+});
+
+const states = () => chat.outgoingOf("editor").map(({ text, state }) => [text, state]);
+async function tick(times = 3) {
+  for (const _time of Array(times).keys()) {
+    chat.deliverWaiting(cx);
+    await Promise.all(pending.splice(0));
+  }
+}
+async function failFirst() {
+  world.failedHc = "send";
+  await deliver("first");
+  world.failedHc = null;
+  chat.enqueue("editor", "second", null);
+  chat.enqueue("editor", "third", null);
+  await tick();
+}
+const rowOf = (text) => {
+  const message = chat.outgoingOf("editor").find((candidate) => candidate.text === text);
+  return { message, row: chat.pending(readBot("editor"), message) };
+};
+const heldLabel = "Waits for the message above, which may not have arrived";
+const pressOn = (text, action) => {
+  const { message, row } = rowOf(text);
+  press(row, `${action}-${message.id}`, cx);
+};
+
+test("after a failed message the next ones wait and say why", async () => {
+  await failFirst();
+  assert.deepEqual(sent(), ["first"]);
+  assert.deepEqual(states(), [["first", "failed"], ["second", "waiting"], ["third", "waiting"]]);
+  assert.ok(texts(rowOf("first").row).includes("May not have arrived"));
+  for (const text of ["second", "third"]) {
+    assert.ok(texts(rowOf(text).row).includes(heldLabel));
+    assert.ok(!find(rowOf(text).row, `remove-${rowOf(text).message.id}`));
+  }
+});
+test("removing the failed message sends the next ones once, in order", async () => {
+  await failFirst();
+  pressOn("first", "remove");
+  assert.ok(texts(rowOf("second").row).includes("Will be delivered when the bot is ready"));
+  await tick(5);
+  assert.deepEqual(sent(), ["first", "second", "third"]);
+  assert.deepEqual(states(), [["second", "sent"], ["third", "sent"]]);
+});
+test("trying the failed message again sends it first and then the next ones", async () => {
+  await failFirst();
+  pressOn("first", "retry");
+  assert.ok(texts(rowOf("second").row).includes("Will be delivered when the bot is ready"));
+  await tick(5);
+  assert.deepEqual(sent(), ["first", "first", "second", "third"]);
+  assert.deepEqual(states(), [["first", "sent"], ["second", "sent"], ["third", "sent"]]);
+});
+test("a message that fails again holds the next ones again", async () => {
+  await failFirst();
+  pressOn("first", "retry");
+  world.failedHc = "send";
+  await tick(5);
+  assert.deepEqual(sent(), ["first", "first"]);
+  assert.ok(texts(rowOf("second").row).includes(heldLabel));
+});
+test("a failed message to one bot doesn't hold the messages to another", async () => {
+  Object.assign(world, { bots: { editor: "idle", other: "idle" } });
+  world.shared["bots.agents"].other = "claude";
+  await failFirst();
+  chat.enqueue("other", "hello", null);
+  await tick();
+  assert.deepEqual(sent(), ["first", "hello"]);
+});
+test("only a message that waits after a failed one is held", () => {
+  const messages = ["waiting", "failed", "sent", "waiting", "unsent"].map((state) => ({ state }));
+  assert.deepEqual(messages.map((message) => isHeldByFailed(messages, message)), [false, false, false, true, false]);
+});
+test("the memory view says that a note waits for a failed message, and forgets a note that was removed", async () => {
+  await failFirst();
+  const noteField = () => texts(chat.memory.noteField(readBot("editor"), true, chat.outgoingOf("editor"))).join(" ");
+  chat.memory.requests.editor = { message: rowOf("second").message, started: false };
+  assert.match(noteField(), /Waits for another message, which may not have arrived/);
+  chat.memory.requests.editor = { message: rowOf("first").message, started: false };
+  assert.match(noteField(), /May not have arrived/);
+  pressOn("first", "remove");
+  chat.memory.followRequests();
+  assert.equal(chat.memory.requests.editor, undefined);
+  assert.doesNotMatch(noteField(), /arrived|Sent/);
+});
+test("the profile says that the request for a description waits for a failed message", async () => {
+  await failFirst();
+  chat.enqueue("editor", descriptionRequest, null);
+  chat.profile.open("editor", cx);
+  assert.match(texts(chat.profile.describing(readBot("editor"), true, [], chat.outgoingOf("editor"))).join(" "), /Waits for another message/);
 });

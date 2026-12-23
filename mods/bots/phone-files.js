@@ -55,7 +55,7 @@ export const conversationFile = (name) => `conversations/${hashOf(name)}.json`;
 export async function readMessages() {
   const names = await namesIn("messages", messageFile);
   const texts = await Promise.all(names.map((name) => readText(`messages/${name}`)));
-  return texts.map((text) => ({ ...parsed(text), saved: text })).filter((message) => message.id).sort((first, second) => first.time - second.time);
+  return texts.map((text) => ({ ...parsed(text), saved: text })).filter((message) => message.id).sort((first, second) => (first.place ?? first.time) - (second.place ?? second.time));
 }
 
 export async function changeMessage({ saved, ...message }, changes) {

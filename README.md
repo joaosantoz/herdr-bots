@@ -93,6 +93,13 @@ Press the name of a bot at the top of its conversation.
 - A permission works as soon as you press **Allow** or **Remove**. Only you can do that: no command gives or takes a permission.
 - A new bot starts without permissions, also when it is a copy of another. When you delete the folder of a bot, the app takes its permissions away, but only while it shows the `bots` layout. If another bot with the same name is made before that, for example in another layout, with Herdr closed or right after deleting, check the permissions of the new one.
 
+## Your messages to a bot
+
+A message that you write while the bot can't receive it waits, and goes out when the bot is ready.
+
+- If a message may not have arrived, it is never sent again by itself, and the next ones to that bot wait for it and say so. The [phone](#phone) has its own line.
+- **Try again** sends it again before the others. **Remove** takes it out of the line. Then the next ones go out, in order.
+
 ## Messages between bots
 
 When one bot writes to another, both conversations show a card with who wrote, who received it and when.
@@ -404,7 +411,7 @@ The code works once, for 5 minutes, and five wrong tries in total cancel it, no 
 
 **What to expect**
 
-- A message from the phone goes to the bot as yours, with the same rules as in the app, and appears in the conversation on the Mac. It waits while the bot is starting, and the page shows if it is waiting, was sent or failed. If the connection drops, the phone sends it when it comes back, and only once. If Herdr closes while a message goes out, the page says that it may not have arrived, and never repeats it by itself.
+- A message from the phone goes to the bot as yours, with the same rules as in the app, and appears in the conversation on the Mac. It waits while the bot is starting, and the page shows if it is waiting, was sent or failed. If the connection drops, the phone sends it when it comes back, and only once. If Herdr closes while a message goes out, the page says that it may not have arrived, and never repeats it by itself. The next messages wait for it, as in the app, until you press **Send again**, which keeps its place in the line, or **Remove**.
 - Permissions and questions are answered on the Mac. The page only says that the bot needs you.
 - The Mac must stay awake, with Herdr open in the `bots` layout. The window can be hidden and the screen can be off, but a Mac that sleeps delivers nothing: change it in **System Settings**, in the battery or energy options, or use an app that keeps it awake. When Herdr is closed or in another layout, the page says so and takes no messages.
 
