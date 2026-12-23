@@ -6,6 +6,7 @@ const { find, texts } = await import("gpui-kit");
 const base = "../mods/bots/";
 const { BotsChat } = await import(base + "chat.js");
 const { RoomChat } = await import(base + "room.js");
+const { heightOfText } = await import(base + "row-window.js");
 const { readBot } = await import(base + "team.js");
 
 const at = (daysAgo, hours, minutes) => {
@@ -42,6 +43,53 @@ test("an old message shows its date in the line, and the tooltip shows the full 
   assert.ok(texts(row).includes("Dec 20"));
   assert.deepEqual(find(row, "time-a").node.calls.find(([name]) => name === "tooltip")[1], ["Friday, Dec 20, 2024, 14:05"]);
 });
+
+const long = (kind) => Array.from({ length: 300 }, (_, index) => {
+  const time = at(1, 12, 0);
+  time.setMinutes(time.getMinutes() + index * 4);
+  return { ...item(kind, `m${index}`, time), sender: "" };
+});
+const drawnRows = (timeline, items) => items.map((message) => [message, find(timeline, `place-${message.id}`)]).filter(([, row]) => row.node.kids.length > 0);
+const lists = {
+  conversation: (items) => {
+    chat.items = items;
+    chat.rows.clear();
+    return { rows: chat.rows, draw: () => chat.timeline(readBot("writer")) };
+  },
+  room: (items) => {
+    const room = new RoomChat();
+    room.init({ ...cx, notify() {} });
+    room.messages = items;
+    return { rows: room.rows, draw: () => room.timeline([]) };
+  },
+};
+
+for (const [place, build] of Object.entries(lists)) {
+  test(`a long ${place} that draws only the rows near the screen shows the right time in each one, and the day only where it starts`, () => {
+    const items = long("mine");
+    const { rows, draw } = build(items);
+    const firstOfToday = items.findIndex(({ time }) => new Date(time).getDate() !== new Date(items[0].time).getDate());
+    for (const target of [0, 40, firstOfToday, 299]) {
+      rows.goTo(target);
+      const shown = drawnRows(draw(), items);
+      assert.ok(shown.length > 0 && shown.length < 60 && shown.some(([message]) => message === items[target]));
+      shown.forEach(([message, row]) => {
+        const words = texts(row).filter((text) => isTime(text) || ["Today", "Yesterday"].includes(text));
+        const date = new Date(message.time);
+        const clock = [date.getHours(), date.getMinutes()].map((part) => String(part).padStart(2, "0")).join(":");
+        const day = { 0: ["Yesterday"], [firstOfToday]: ["Today"] }[items.indexOf(message)] ?? [];
+        assert.deepEqual(words, [...day, clock]);
+      });
+    }
+  });
+
+  test(`the guessed height of a row of the ${place} counts its time and the line of the day`, () => {
+    const items = [item("mine", "a", at(1, 9, 0)), item("mine", "b", at(1, 9, 1)), item("mine", "c", at(0, 9, 0))].map((message) => ({ ...message, sender: "", text: "Hi" }));
+    const { rows } = build(items);
+    const [first, second, third] = rows.place(items).map(({ height }) => height);
+    assert.deepEqual([first - second, third - second, second - heightOfText("Hi")], [31, 31, 21]);
+  });
+}
 
 test("a message between bots shows its hour also on another day", () => {
   assert.ok(drawn([{ ...item("message", "a", at(1, 8, 30)), from: "planner", to: "writer" }]).includes("08:30"));

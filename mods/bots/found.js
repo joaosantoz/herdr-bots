@@ -10,8 +10,8 @@ const chosen = () => shared("bots.found") ?? { token: 0, key: null };
 export const chooseFound = (key, { id, time, source = null }) => setShared("bots.found", { token: Date.now(), key, id, time, source });
 
 export class FoundMessage {
-  constructor(scroll, readAround) {
-    this.scroll = scroll;
+  constructor(rows, readAround) {
+    this.rows = rows;
     this.readAround = readAround;
     this.token = chosen().token;
     this.leave();
@@ -62,13 +62,13 @@ export class FoundMessage {
     const place = this.placeIn(past ?? items, target);
     if (place < 0) {
       notify({ title: "Couldn't find this message", body: "It is no longer in the saved conversation", level: "error" });
-      this.scroll.scroll_to_item(items.length);
+      this.rows.goToEnd();
       cx.notify();
       return;
     }
     this.past = past;
     this.highlighted = target;
-    this.scroll.scroll_to_item(place);
+    this.rows.goTo(place);
     cx.notify();
     cx.timer.after(highlightTime, (cx) => {
       if (this.highlighted !== target) return;

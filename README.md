@@ -218,7 +218,7 @@ Click the board icon at the foot of the list, then **+** to write a **Task** or 
 - A bot does one thing at a time: tasks and room messages wait for each other.
 - The card moves to **Done** only when the bot says that the work is done. It moves to **Needs you** when the bot asks something, is offline or didn't finish.
 - **Done when** is an optional text that says how to check that the task is finished. The bot receives it.
-- The board draws only the cards near the part that you see. If the Mac is too busy to finish a drawing, the board tries again by itself.
+- The board, the chats, the rooms and the Inbox draw only what is near the part that you see. If the Mac is too busy to finish a drawing, the app tries again by itself.
 - On the board, a card shows its title, in at most two lines, its bot, and what it waits for or needs from you. Open it to see the details, **Done when** and the skill. A card with an answer opens on the answer, and **Edit** shows the others.
 - Open a card with an answer to read it, reply or send it back with a comment.
 - **Try again** and **Send back** give the bot its last answer, your comments and what went wrong, so it can continue. After 3 attempts in a row without done, the card says so. A new attempt starts only when you or a bot asks for it.

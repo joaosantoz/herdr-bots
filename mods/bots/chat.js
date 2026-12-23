@@ -13,9 +13,10 @@ import { FoundMessage } from "./found.js";
 import { MemoryView } from "./memory.js";
 import { messageCard } from "./message-card.js";
 import { endDoubts, forgetArrived, forgetOldBot, forgetOldSent, freeAbandoned, identify, identityOf, namesInDoubt, namesWithSent, outgoingQueues, overdueDoubts, saveOutgoing } from "./outgoing.js";
-import { bubble, centered, messageField, notice, quietButton, roundButton, solidButton, submittedText, timed, timedReply } from "./pieces.js";
+import { bubble, centered, heightOfDay, heightOfTime, messageField, notice, quietButton, roundButton, solidButton, submittedText, timed, timedReply } from "./pieces.js";
 import { ProfileView, describeButton } from "./profile.js";
 import { readDescribed, readProfile } from "./profiles.js";
+import { RowWindow, heightOfText } from "./row-window.js";
 import { questionCard } from "./question-card.js";
 import { messageRequest } from "./requests.js";
 import { readNear } from "./saved.js";
@@ -29,6 +30,11 @@ const transcriptLines = 400;
 const timeToCheckSent = 30000;
 
 const foldersToFollow = (name) => [...new Set([name, ...Object.keys(shared("bots.agents") ?? {})])].map((bot) => `${botsRoot()}/${bot}`);
+
+const spaceAbove = 12;
+const heightOfEvents = 34;
+
+const heightOfRow = (item, previous) => heightOfDay(item, previous) + (item.kind === "events" ? heightOfEvents : heightOfText(item.text ?? "") + heightOfTime);
 
 const textReason = "Waits for text not sent in the terminal";
 
@@ -58,8 +64,9 @@ export class BotsChat {
     this.profile.init((name, cx) => this.askDescription(name, cx));
     this.showProfile = false;
     this.scroll = ScrollHandle.new();
+    this.rows = new RowWindow(this.scroll, heightOfRow, { top: spaceAbove });
     this.messages = new BotMessages();
-    this.found = new FoundMessage(this.scroll, async (target) => {
+    this.found = new FoundMessage(this.rows, async (target) => {
       const items = await readNear(readBot(target.key), target.source);
       return this.withMessages(target.key, items, items.at(-1)?.time);
     });
@@ -80,7 +87,7 @@ export class BotsChat {
   }
 
   atEnd() {
-    return this.scroll.offset().y + this.scroll.viewport_size().height >= this.scroll.content_size().height - 24;
+    return this.rows.isFollowing();
   }
 
   async withMessages(name, items, end) {
@@ -97,7 +104,7 @@ export class BotsChat {
     this.items = items;
     this.loaded = true;
     this.error = null;
-    if (follow && !this.found.holdsPosition()) this.scroll.scroll_to_item(items.length + this.outgoingOf(name).length);
+    if (follow && !this.found.holdsPosition()) this.rows.goToEnd();
     cx.notify();
     await this.found.show(items, cx);
   }
@@ -108,7 +115,7 @@ export class BotsChat {
 
   showLatest(cx) {
     this.found.leave();
-    this.scroll.scroll_to_item(this.items.length + this.outgoingOf(this.name).length);
+    this.rows.goToEnd();
     cx.notify();
   }
 
@@ -137,6 +144,7 @@ export class BotsChat {
   open(name, cx) {
     this.name = name;
     this.items = [];
+    this.rows.clear();
     this.loaded = false;
     this.error = null;
     this.showProfile = false;
@@ -178,7 +186,7 @@ export class BotsChat {
     this.clearMessage();
     this.enqueue(bot.name, text, null);
     this.found.leave();
-    this.scroll.scroll_to_item(this.items.length + this.outgoing[bot.name].length);
+    this.rows.goToEnd();
     cx.notify();
   }
 
@@ -199,7 +207,7 @@ export class BotsChat {
     if (!this.canWrite(readBot(name))) return null;
     const follow = this.name === name && this.isFollowing();
     const message = this.enqueue(name, text, source);
-    if (follow) this.scroll.scroll_to_item(this.items.length + this.outgoing[name].length);
+    if (follow) this.rows.goToEnd();
     cx.notify();
     return message;
   }
@@ -335,7 +343,7 @@ export class BotsChat {
 
   scrollToEnd(name) {
     if (this.name !== name || this.found.holdsPosition()) return;
-    this.scroll.scroll_to_item(this.items.length + this.outgoingOf(name).length);
+    this.rows.goToEnd();
   }
 
   answer(bot, index, text, cx) {
@@ -502,17 +510,23 @@ export class BotsChat {
       .when(!description && this.canWrite(bot), (element) => element.child(describeButton(bot, (cx) => this.askDescription(bot.name, cx))));
   }
 
+  recover() {
+    if (this.filled !== this.name) this.name = null;
+  }
+
   timeline(bot) {
     const active = !this.found.past && (bot.status === "working" || bot.status === "starting");
     const items = this.found.past ?? [...this.items, ...this.outgoingOf(bot.name)];
+    this.rows.choose(items);
     return v_flex()
       .id(`timeline-${bot.name}`)
       .flex_1()
       .min_h(0)
-      .pt(12)
+      .pt(spaceAbove)
       .overflow_y_scroll()
       .track_scroll(this.scroll)
-      .children(items.map((item, index) => this.row(bot, item, items[index - 1])))
+      .on_scroll_wheel((_event, cx) => this.rows.followScroll(cx))
+      .children(items.map((item, index) => this.rows.draw(item, () => this.row(bot, item, items[index - 1]))))
       .child(div().min_h(1).flex_none().when(active, (element) => element.child(this.activity(bot))));
   }
 

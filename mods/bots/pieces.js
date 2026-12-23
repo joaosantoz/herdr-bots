@@ -107,12 +107,17 @@ export function bubble(item) {
 
 export const timedReply = (item) => v_flex().min_w(0).gap(4).child(markdown(item.id, item.text)).child(h_flex().child(timeOf(item)));
 
+const startsDay = (item, previous) => !previous || !isSameDay(item.time, previous.time);
+
+export const heightOfTime = 21;
+
+export const heightOfDay = (item, previous) => (startsDay(item, previous) ? 31 : 0);
+
 export function timed(item, previous, content) {
-  const startsDay = !previous || !isSameDay(item.time, previous.time);
   return centered(v_flex()
     .min_w(0)
     .gap(14)
-    .when(startsDay, (element) => element.child(div().w_full().text_center().text_size(11).text_color(theme().dim).child(dayOf(item.time))))
+    .when(startsDay(item, previous), (element) => element.child(div().w_full().text_center().text_size(11).text_color(theme().dim).child(dayOf(item.time))))
     .child(content));
 }
 
