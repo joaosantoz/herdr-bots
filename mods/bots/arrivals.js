@@ -1,4 +1,5 @@
 import { setShared, shared } from "herdr";
+import { sentText } from "./quotes.js";
 import { botsRoot } from "./team.js";
 
 const longestDoubt = 90000;
@@ -10,7 +11,7 @@ const used = () => shared("bots.usedRecords") ?? {};
 
 const singleSpaced = (text) => text.replace(/\s+/g, " ").trim();
 
-const isRecordOf = (message, item) => singleSpaced(item.text) === singleSpaced(message.text) && Date.parse(item.time) >= Math.floor(message.sentAt / 1000) * 1000;
+const isRecordOf = (message, item) => singleSpaced(sentText(item)) === singleSpaced(sentText(message)) && Date.parse(item.time) >= Math.floor(message.sentAt / 1000) * 1000;
 
 export const isFromBefore = (sentAt) => sentAt < openedAt;
 

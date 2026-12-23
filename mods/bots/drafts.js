@@ -2,6 +2,7 @@ import { setShared, shared } from "herdr";
 import { botsRoot } from "./team.js";
 
 const pending = new Map();
+const forgotten = new Map();
 
 const placeOf = (key) => `${botsRoot()} ${key}`;
 const saved = () => shared("bots.drafts") ?? {};
@@ -26,6 +27,13 @@ export function writeDrafts() {
 export function saveDraft(key, draft) {
   keepDraft(key, draft);
   writeDrafts();
+}
+
+export const timesForgotten = (key) => forgotten.get(placeOf(key)) ?? 0;
+
+export function forgetDraft(key, kept) {
+  forgotten.set(placeOf(key), timesForgotten(key) + 1);
+  replaceDraft(key, kept, null);
 }
 
 export function replaceDraft(key, old, draft) {

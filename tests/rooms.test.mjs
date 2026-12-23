@@ -59,6 +59,7 @@ beforeEach(async () => {
     notified: [],
     closed: [],
     opened: [],
+    failedHc: null,
     beforeExec: null,
     afterExec: null,
     props: { botsRoot: "~/botz" },
@@ -262,6 +263,17 @@ test("with 30 unseen messages nothing is said to be missing", async () => {
   await courier.advance();
   assert.ok(sends()[0][4].includes("User: message 1."));
   assert.ok(!sends()[0][4].includes("left out"));
+});
+
+test("a message whose delivery failed is sent again with the next one", async () => {
+  Object.assign(world, { onHc: null, failedHc: "send" });
+  await rooms.postMessage("one", "", "the first", 0, ["editor"]);
+  await courier.advance();
+  assert.deepEqual(await states(), { 1: "failed" });
+  Object.assign(world, { onHc: arrive, failedHc: null });
+  await rooms.postMessage("one", "", "the second", 0, ["editor"]);
+  await courier.advance();
+  assert.match(sends()[1][4], /\n\nUser: the first\n\nUser: the second\n\n/);
 });
 
 test("rename keeps everything; an answer to the old marker lands in the new name", async () => {
@@ -677,10 +689,13 @@ const remove = (room) => pressInSettings(room, (dialog) => {
 
 test("a room that isn't open keeps its draft through a rename and loses it on delete", async () => {
   saveDraft("room one", "unfinished");
+  saveDraft("quote room one", { text: "quoted" });
   await rename("one", "two");
+  assert.deepEqual([readDraft("quote room one"), readDraft("quote room two")], [null, { text: "quoted" }]);
   assert.deepEqual([readDraft("room one"), readDraft("room two")], [null, "unfinished"]);
   await remove("two");
   assert.equal(readDraft("room two"), null);
+  assert.equal(readDraft("quote room two"), null);
 });
 
 test("the open room keeps its draft through a rename and loses it on delete", async () => {

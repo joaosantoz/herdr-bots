@@ -8,17 +8,20 @@ import { release } from "./bot-lock.js";
 import { BotMessages } from "./bot-messages.js";
 import { descriptionRequest } from "./description.js";
 import { canWrite, groupEvents, groupTitle, isCommand, isHeldByFailed, reserveBot, sendUnlessTextWaits } from "./direct-messages.js";
-import { chatDraft, giveBack, keepDraft, readDraft, saveDraft } from "./drafts.js";
-import { FoundMessage } from "./found.js";
+import { chatDraft, giveBack, keepDraft, readDraft, saveDraft, timesForgotten } from "./drafts.js";
+import { FoundMessage, chooseFound } from "./found.js";
 import { MemoryView } from "./memory.js";
 import { messageCard } from "./message-card.js";
 import { endDoubts, forgetArrived, forgetOldBot, forgetOldSent, freeAbandoned, identify, identityOf, namesInDoubt, namesWithSent, outgoingQueues, overdueDoubts, saveOutgoing } from "./outgoing.js";
-import { bubble, centered, markdown, messageField, notice, quietButton, roundButton, solidButton, submittedText, timed } from "./pieces.js";
+import { bubble, centered, heightOfDay, heightOfTime, messageField, notice, quietButton, roundButton, solidButton, submittedText, timed, timedReply } from "./pieces.js";
 import { ProfileView, describeButton } from "./profile.js";
 import { readDescribed, readProfile } from "./profiles.js";
+import { RowWindow, heightOfText } from "./row-window.js";
+import { heightOfQuote, quoteInField, quoteInMessage, replyAction } from "./quote-view.js";
+import { quoteOf, readQuote, saveQuote, sentText } from "./quotes.js";
 import { questionCard } from "./question-card.js";
 import { messageRequest } from "./requests.js";
-import { readNear } from "./saved.js";
+import { placeOf, readNear } from "./saved.js";
 import { botsRoot, interruptBot, memoryPath, readBot, selectedBot, startBot, statusLabels, writesSilently } from "./team.js";
 import { readTranscript, transcriptsChanged } from "./transcript.js";
 import { isHeldByText, terminalWait } from "./unsent-text.js";
@@ -29,6 +32,11 @@ const transcriptLines = 400;
 const timeToCheckSent = 30000;
 
 const foldersToFollow = (name) => [...new Set([name, ...Object.keys(shared("bots.agents") ?? {})])].map((bot) => `${botsRoot()}/${bot}`);
+
+const spaceAbove = 12;
+const heightOfEvents = 34;
+
+const heightOfRow = (item, previous) => heightOfDay(item, previous) + (item.kind === "events" ? heightOfEvents : heightOfText(item.text ?? "") + heightOfQuote(item) + heightOfTime);
 
 const terminalReasons = { text: "Waits for text not sent in the terminal", unread: "Waits: can't see the text box in the terminal. A menu may be open there" };
 
@@ -41,6 +49,7 @@ export class BotsChat {
   init(cx, questions) {
     this.questions = questions;
     this.name = null;
+    this.forgotten = {};
     this.items = [];
     this.loaded = false;
     this.checked = new Set();
@@ -58,10 +67,13 @@ export class BotsChat {
     this.profile.init((name, cx) => this.askDescription(name, cx));
     this.showProfile = false;
     this.scroll = ScrollHandle.new();
+    this.rows = new RowWindow(this.scroll, heightOfRow, { top: spaceAbove, followsEnd: true });
     this.messages = new BotMessages();
-    this.found = new FoundMessage(this.scroll, async (target) => {
-      const items = await readNear(readBot(target.key), target.source);
-      return this.withMessages(target.key, items, items.at(-1)?.time);
+    this.found = new FoundMessage(this.rows, async (target) => {
+      const source = target.source ?? (await placeOf(readBot(target.key).folder, target));
+      if (!source) return [];
+      const items = await readNear(readBot(target.key), source);
+      return this.withMessages(target.key, items, [items.at(-1)?.time ?? "", target.time].sort().at(-1));
     });
     this.message = TextareaState.new({ placeholder: "Message", rows: 1 });
     this.message.set_auto_grow(1, 8);
@@ -80,7 +92,7 @@ export class BotsChat {
   }
 
   atEnd() {
-    return this.scroll.offset().y + this.scroll.viewport_size().height >= this.scroll.content_size().height - 24;
+    return this.rows.isFollowing();
   }
 
   async withMessages(name, items, end) {
@@ -97,7 +109,7 @@ export class BotsChat {
     this.items = items;
     this.loaded = true;
     this.error = null;
-    if (follow && !this.found.holdsPosition()) this.scroll.scroll_to_item(items.length + this.outgoingOf(name).length);
+    if (follow && !this.found.holdsPosition()) this.rows.goToEnd();
     cx.notify();
     await this.found.show(items, cx);
   }
@@ -108,7 +120,7 @@ export class BotsChat {
 
   showLatest(cx) {
     this.found.leave();
-    this.scroll.scroll_to_item(this.items.length + this.outgoingOf(this.name).length);
+    this.rows.goToEnd();
     cx.notify();
   }
 
@@ -137,6 +149,7 @@ export class BotsChat {
   open(name, cx) {
     this.name = name;
     this.items = [];
+    this.rows.clear();
     this.loaded = false;
     this.error = null;
     this.showProfile = false;
@@ -176,9 +189,9 @@ export class BotsChat {
     this.showMemory = false;
     this.showProfile = false;
     this.clearMessage();
-    this.enqueue(bot.name, text, null);
+    this.enqueue(bot.name, text, null, this.takeQuote(text));
     this.found.leave();
-    this.scroll.scroll_to_item(this.items.length + this.outgoing[bot.name].length);
+    this.rows.goToEnd();
     cx.notify();
   }
 
@@ -187,8 +200,32 @@ export class BotsChat {
     saveDraft(chatDraft(this.name), null);
   }
 
-  enqueue(name, text, source) {
-    const message = { kind: "pending", id: `message-${Date.now()}`, time: new Date().toISOString(), text, source, state: "waiting", sentAt: 0, folder: null };
+  takeQuote(text) {
+    const quote = isCommand(text) ? null : readQuote(chatDraft(this.name));
+    if (quote) saveQuote(chatDraft(this.name), null);
+    return quote;
+  }
+
+  reply(bot, item, cx) {
+    saveQuote(chatDraft(bot.name), quoteOf(item, item.kind === "mine" ? "User" : item.from ?? bot.name));
+    this.message.focus();
+    cx.notify();
+  }
+
+  cancelQuote(cx) {
+    saveQuote(chatDraft(this.name), null);
+    cx.notify();
+  }
+
+  bubble(item) {
+    return bubble(item, item.quote && quoteInMessage(item.id, item.quote, (quote, cx) => {
+      chooseFound(this.name, quote);
+      cx.notify();
+    }));
+  }
+
+  enqueue(name, text, source, quote = null) {
+    const message = { kind: "pending", id: `message-${Date.now()}`, time: new Date().toISOString(), text, source, state: "waiting", sentAt: 0, folder: null, ...(quote && { quote }) };
     this.outgoing[name] = [...this.outgoingOf(name), message];
     saveOutgoing();
     identify(message, readBot(name).folder);
@@ -199,7 +236,7 @@ export class BotsChat {
     if (!this.canWrite(readBot(name))) return null;
     const follow = this.name === name && this.isFollowing();
     const message = this.enqueue(name, text, source);
-    if (follow) this.scroll.scroll_to_item(this.items.length + this.outgoing[name].length);
+    if (follow) this.rows.goToEnd();
     cx.notify();
     return message;
   }
@@ -309,7 +346,7 @@ export class BotsChat {
       message.sentAt = Date.now();
       saveOutgoing();
     };
-    const result = await sendUnlessTextWaits(bot, message.text, begin).catch((error) => ({ code: 1, stderr: error.message }));
+    const result = await sendUnlessTextWaits(bot, sentText(message), begin).catch((error) => ({ code: 1, stderr: error.message }));
     release(bot.turn);
     if (!isCurrent() || (!message.sentAt && !isInLine())) return;
     if (!result) {
@@ -335,7 +372,7 @@ export class BotsChat {
 
   scrollToEnd(name) {
     if (this.name !== name || this.found.holdsPosition()) return;
-    this.scroll.scroll_to_item(this.items.length + this.outgoingOf(name).length);
+    this.rows.goToEnd();
   }
 
   answer(bot, index, text, cx) {
@@ -347,6 +384,7 @@ export class BotsChat {
   }
 
   toggle(id, cx) {
+    this.rows.holdStill();
     if (!this.expanded.delete(id)) this.expanded.add(id);
     cx.notify();
   }
@@ -433,7 +471,7 @@ export class BotsChat {
     const labels = { waiting, checking: "Checking if it arrived before Herdr closed", failed: "May not have arrived", ...(waitsForTerminal && { waiting: terminalReason, sending: terminalReason }) };
     return v_flex()
       .gap(4)
-      .child(bubble(item.text))
+      .child(this.bubble(item))
       .when(Boolean(labels[item.state]), (element) => element.child(h_flex()
         .justify_end()
         .items_center()
@@ -462,8 +500,8 @@ export class BotsChat {
 
   row(bot, item, previous) {
     if (item.kind === "events") return timed(item, previous, this.events(item)).pb(14);
-    const views = { mine: () => bubble(item.text), pending: () => this.pending(bot, item), reply: () => markdown(item.id, item.text), message: () => messageCard(item, this.expanded.has(item.id), (cx) => this.toggle(item.id, cx)) };
-    const actions = item.kind === "pending" ? [this.copyAction(item)] : [this.copyAction(item), this.rememberAction(bot, item)];
+    const views = { mine: () => this.bubble(item), pending: () => this.pending(bot, item), reply: () => timedReply(item), message: () => messageCard(item, this.expanded.has(item.id), (cx) => this.toggle(item.id, cx)) };
+    const actions = item.kind === "pending" ? [this.copyAction(item)] : [replyAction(item, this.canWrite(bot), (cx) => this.reply(bot, item, cx)), this.copyAction(item), this.rememberAction(bot, item)];
     return this.found.mark(item, timed(item, previous, withActions(views[item.kind](), this.hovered === item.id, actions)))
       .id(`row-${item.id}`)
       .pb(14)
@@ -505,17 +543,22 @@ export class BotsChat {
       .when(!description && this.canWrite(bot), (element) => element.child(describeButton(bot, (cx) => this.askDescription(bot.name, cx))));
   }
 
+  recover() {
+    if (this.filled !== this.name) this.name = null;
+  }
+
   timeline(bot) {
     const active = !this.found.past && (bot.status === "working" || bot.status === "starting");
     const items = this.found.past ?? [...this.items, ...this.outgoingOf(bot.name)];
+    this.rows.choose(items);
     return v_flex()
       .id(`timeline-${bot.name}`)
       .flex_1()
       .min_h(0)
-      .pt(12)
       .overflow_y_scroll()
       .track_scroll(this.scroll)
-      .children(items.map((item, index) => this.row(bot, item, items[index - 1])))
+      .on_scroll_wheel((_event, cx) => this.rows.followScroll(cx))
+      .children(items.map((item, index) => this.rows.draw(item, () => this.row(bot, item, items[index - 1]))))
       .child(div().min_h(1).flex_none().when(active, (element) => element.child(this.activity(bot))));
   }
 
@@ -530,7 +573,11 @@ export class BotsChat {
     const ready = enabled && written;
     const stoppable = bot.status === "working" && !written;
     const button = stoppable ? roundButton("stop", "Stop", true, (cx) => cx.spawn(() => this.interrupt(bot))) : roundButton("send", "Send", ready, (cx) => this.send(this.message.value().trim(), cx));
-    return messageField(this.message, enabled, button);
+    const quote = readQuote(chatDraft(bot.name));
+    return v_flex()
+      .gap(8)
+      .children(quote ? [quoteInField(quote, (cx) => this.cancelQuote(cx))] : [])
+      .child(messageField(this.message, enabled, button));
   }
 
   footer(bot, question) {
@@ -608,8 +655,20 @@ export class BotsChat {
     return this.timeline(bot);
   }
 
+  leaveFormerBot(name) {
+    const forgotten = timesForgotten(chatDraft(name));
+    if ((this.forgotten[name] ?? 0) === forgotten) return;
+    this.forgotten[name] = forgotten;
+    this.profile.forget(name);
+    this.memory.forget(name);
+    if (this.name !== name) return;
+    this.name = null;
+    this.filled = null;
+  }
+
   render(cx) {
     const name = selectedBot();
+    if (name) this.leaveFormerBot(name);
     const root = v_flex().size_full().bg(theme().background);
     if (name && this.filled === name) keepDraft(chatDraft(name), this.message.value() || null);
     if (name && this.name !== name) this.open(name, cx);

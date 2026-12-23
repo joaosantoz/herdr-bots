@@ -1,5 +1,5 @@
 import { div, svg } from "gpui-kit";
-import { TextareaState, h_flex, v_flex } from "gpui-base";
+import { ScrollHandle, TextareaState, h_flex, v_flex } from "gpui-base";
 import { notify, theme } from "herdr";
 import { avatar } from "./avatar.js";
 import { actionButton, actionsFor, ageOf, noteFor, openTask, shortened, stopAction } from "./board.js";
@@ -8,9 +8,14 @@ import { centered, choiceButton, messageField, notice, roundButton, solidButton,
 import { openPlan } from "./plan-dialog.js";
 import { questionCard } from "./question-card.js";
 import { changeDelivery } from "./rooms.js";
+import { RowWindow } from "./row-window.js";
 import { selectBot, selectRoom, startBot } from "./team.js";
 import { openView } from "./views.js";
 import { Waiting } from "./waiting.js";
+
+const usualItem = 130;
+const itemGap = 14;
+const spaceAbove = 4;
 
 async function retryAnswer(answer) {
   try {
@@ -95,6 +100,8 @@ export class Inbox {
     this.questions = questions;
     this.waiting = new Waiting();
     this.fields = {};
+    this.scroll = ScrollHandle.new();
+    this.rows = new RowWindow(this.scroll, () => usualItem, { gap: itemGap, top: spaceAbove });
     cx.timer.every(60000, (cx) => {
       if (openView() === "inbox") cx.notify();
     });
@@ -146,6 +153,10 @@ export class Inbox {
     return item.kind === "task" ? taskCard(item) : answerCard(item);
   }
 
+  recover() {
+    this.waiting.version = null;
+  }
+
   empty() {
     const colors = theme();
     return v_flex()
@@ -159,15 +170,18 @@ export class Inbox {
 
   body(items, cx) {
     if (this.waiting.loaded && !items.length) return this.empty();
+    this.rows.choose(items);
     return v_flex()
       .id("inbox-items")
       .flex_1()
       .min_h(0)
-      .gap(14)
-      .pt(4)
-      .pb(18)
+      .gap(itemGap)
+      .pb(4)
       .overflow_y_scroll()
-      .children(items.map((item) => centered(this.item(item, cx))));
+      .track_scroll(this.scroll)
+      .on_scroll_wheel((_event, cx) => this.rows.followScroll(cx))
+      .children(items.map((item) => this.rows.draw(item, () => centered(this.item(item, cx)))))
+      .child(div().flex_none());
   }
 
   render(cx) {

@@ -23,7 +23,7 @@ A layout and mod for the Herdr app that show terminal agents as a list of bots, 
 - Templates: make a new bot from one that already works
 - Usage: what each bot used today, in the last 7 days and in total, by agent and model
 - Unread marks, and pins to keep a conversation at the top
-- Copy a message, or ask the bot to remember it
+- Copy a message, reply to it, or ask the bot to remember it
 - Terminal hidden until you click the monitor icon
 
 ## Install
@@ -48,6 +48,12 @@ Click **+** and give it a name.
 - **What does it do?** is optional. The app writes it as the job in the bot's `AGENTS.md`, and as **How other bots see it** in its profile.
 - Every new bot is told its own name, so it doesn't introduce itself as the agent that runs it. Bots that already exist don't change: add that line to their `AGENTS.md` if you want it.
 - Some agents ask something before they start, such as whether you trust the folder. If a bot doesn't finish starting in 10 seconds, it shows **Needs you**, and you answer in the conversation or in the terminal.
+- A bot that you create in the app takes nothing from a deleted one that had its name: no role, description, look, manager, category, model, unsent text, pin or read mark. The app first keeps all that in the table `former_bots` of `bots.db`, with the name and the time, and if it can't, the bot isn't created. There is no screen to bring it back.
+- A new bot doesn't continue or show the conversation of a deleted one that had its name, and search doesn't find it there. The files of the agent stay on the computer. To know when it was born, the app writes a small hidden file in its folder, `.herdr-bot.json`. In a Git repository, the file shows as untracked.
+  - The file goes with the folder, so a folder that you move or bring back from a backup shows its whole conversation. So does a bot without the file, or with one that can't be read, such as the bots you already have.
+  - If you delete a bot, talk to a new one with its name and then put the old folder back, the two conversations mix: the agents save both under the same path.
+- If a terminal with the name is still open, the app asks you to close it before it creates the bot. Without that, the new bot would take the agent of the old one.
+- A folder that you move away and bring back is the same bot, and keeps all that. Only creating another bot with its name in the app clears it. A folder made in another way, by you or by Bot Resources, counts as one that came back, and gets what the old bot left. Its [permissions](#permissions) don't come back, and neither do the messages that were waiting to be sent.
 - To change the job later, edit `AGENTS.md`. A bot that is running receives [what changed](#changes-to-agentsmd). The profile is separate, and the bot itself doesn't receive it.
 
 ### Changes to AGENTS.md
@@ -99,6 +105,16 @@ Press the name of a bot at the top of its conversation.
 - The text in the profile is not sent to the bot itself. Its own instructions live in the `AGENTS.md` of its folder.
 - Without a role and without either text, the other bots see only the name.
 
+### Categories
+
+Write a category in the profile of a bot, or choose one that another bot has, then **Save**. The list then groups the bots, and each bot shows its category in a tag. **None** takes it away.
+
+- At the top come the bots that wait for a permission or an answer, then the pinned ones. They don't repeat in their group. After them come **Rooms**, the categories in alphabetical order, and the bots with **No category**.
+- Click the title of a group to close or open it. A closed group shows a dot when a bot in it has an unread message, and its title is marked when the open conversation is in it. Herdr remembers what you closed.
+- While the pointer is over the list, the order waits, so a click doesn't land on another bot. If a bot in a closed group needs you meanwhile, the title shows a red dot.
+- A category has up to 24 characters. It doesn't change the folder or the `@name` of the bot, and other bots don't receive it. Only you change it: the `bots` command can't.
+- If you rename the folder of a bot, it loses its category. While no bot has a category, the list has no groups.
+
 ### Permissions
 
 **Manage the board** makes the bot an owner of the board: with the [bots command](#the-bots-command), it can create cards for any bot, and change, assign and move any card. More than one bot can have it. Without it, a bot creates cards only for itself and changes only its own.
@@ -110,6 +126,10 @@ Press the name of a bot at the top of its conversation.
 
 ## Your messages to a bot
 
+Every message shows its time, in conversations, rooms and on the phone. A line divides the days, such as "Yesterday" or "Dec 20". On the Mac, keep the pointer on the time to see the full date.
+
+On the Mac, an image that a bot writes in a message, such as `![chart](chart.png)`, shows its text and its path. An image from the internet shows a link, and nothing is loaded.
+
 A message that you write while the bot can't receive it waits, and goes out when the bot is ready. It also waits for [text left in the terminal](#text-left-in-a-terminal).
 
 - If a message may not have arrived, it is never sent again by itself, and the next ones to that bot wait for it and say so. The [phone](#phone) has its own line.
@@ -118,6 +138,18 @@ A message that you write while the bot can't receive it waits, and goes out when
 - If Herdr closes while a message goes out, the app looks for the same text in the conversation of the bot. If it isn't there 90 seconds after Herdr opens, the app says that it may not have arrived and leaves the choice to you. This can happen with a command such as `/compact`, which may not appear in the conversation. A message that arrived may also be asked about, when the bot is still busy or its text was joined to another one.
 - The line is in `shared.json`, in the folder of the Herdr app, as plain text, so don't send a password. Each message leaves the file when the conversation has it.
 - If you delete a bot, its line is erased without a notice, and a new bot with the same name doesn't receive it. The same happens when you rename its folder or put it back from a backup. This doesn't cover a message from the [phone](#phone) when the bot is deleted and made again while Herdr is closed.
+
+### Reply to a message
+
+Keep the pointer on a message and press **Reply**. The field shows who you quote and the start of the text, and **Cancel** takes the quote away.
+
+- The bot receives the quoted text with its author, marked as a quote and not as a new request, and then your text.
+- In a room, a reply to a bot calls that bot. If your text has `@name`, it calls the ones you name. A name inside the quote calls nobody.
+- Your message shows the quote. Press it to go to the original. If the original is gone, the app says so, and your message stays.
+- A quote has up to 6,000 characters. When a longer text is cut, the bot is told. A reply to a reply quotes only its new text.
+- The quote stays in the field when Herdr closes, like the [text you didn't send](#text-you-didnt-send).
+- A command, such as `/compact`, and the answer to a question of the bot go without the quote, which stays in the field.
+- The phone shows the quotes, but can't reply to a message yet.
 
 ### Text you didn't send
 
@@ -218,7 +250,7 @@ Click the board icon at the foot of the list, then **+** to write a **Task** or 
 - A bot does one thing at a time: tasks and room messages wait for each other.
 - The card moves to **Done** only when the bot says that the work is done. It moves to **Needs you** when the bot asks something, is offline or didn't finish.
 - **Done when** is an optional text that says how to check that the task is finished. The bot receives it.
-- The board draws only the cards near the part that you see. If the Mac is too busy to finish a drawing, the board tries again by itself.
+- The board, the chats, the rooms and the Inbox draw only what is near the part that you see. If the Mac is too busy to finish a drawing, the app tries again by itself.
 - On the board, a card shows its title, in at most two lines, its bot, and what it waits for or needs from you. Open it to see the details, **Done when** and the skill. A card with an answer opens on the answer, and **Edit** shows the others.
 - Open a card with an answer to read it, reply or send it back with a comment.
 - **Try again** and **Send back** give the bot its last answer, your comments and what went wrong, so it can continue. After 3 attempts in a row without done, the card says so. A new attempt starts only when you or a bot asks for it.
@@ -476,10 +508,15 @@ The page keeps its files in `~/.config/herdr-app/bots-phone`, which only your us
 
 ## Usage
 
-Open the profile of a bot to see its tokens. The team view shows the total of today on each card.
+Open the profile of a bot to see its tokens. The team view shows the total of today on each card. **Usage**, at the top of the team view, opens the panel of the whole team:
+
+- Choose today, the last 7 days or all time. All time starts at the first answer that the app has, and the panel shows that date.
+- The bots go from the highest total to the lowest. Press a bot to see its agents and models. The numbers are exact, so the rows add up to the total of the team.
+- A bot that no longer exists stays in the list, marked as removed.
+- The panel says when the numbers were read. If a reading fails, the panel and the profile say so, with the time of the last good one, and the app tries again after a minute.
 
 - The numbers are the ones each agent saved on this computer. Nothing is estimated, and there are no prices.
-- **Input** is what the model read for the first time, including what it wrote to its cache. **Cached** is what it read again from the cache. The total of today adds input, output and cached.
+- **Input** is what the model read for the first time, including what it wrote to its cache. **Cached** is what it read again from the cache. The totals add input, output and cached.
 - When an agent saves that a limit was reached, it appears next to the agent name until the next answer. Press it to change the agent.
 - **Limits** are the ones of the whole Claude Code account, not of one bot, and are as recent as the last time Claude Code saved them.
 
@@ -521,6 +558,28 @@ git pull
 ./install.sh
 ```
 
+If Herdr shows `bots did not load`, or `herdr-app status` shows an error with `interrupted`, the computer was too busy while the app loaded. Herdr tries again only when a file of the app is saved, so run this, which changes nothing in the file:
+
+```sh
+touch ~/.config/herdr-app/mods/bots/main.js
+```
+
+To know if the installed files are running, look at two signs together: the time when the app last loaded its files, and the errors in `herdr-app status`. These commands show that time and the time of the newest installed file, both in UTC:
+
+```sh
+jq -r '."bots.loadedAt"' ~/.config/herdr-app/shared.json
+find ~/.config/herdr-app/mods/bots -type f -exec stat -f %m {} + | sort -n | tail -1 | xargs -I{} date -u -r {} +%Y-%m-%dT%H:%M:%SZ
+```
+
+| What you see | What it means |
+|---|---|
+| The app loaded after the newest file, and `herdr-app status` has no error of `bots` | The installed files are running. |
+| The app loaded after the newest file, but there is an error | A part of the app may not have loaded, such as the Board beside a list that works, or the error is old: Herdr can keep it after a loading that worked. Run the `touch` above. |
+| Both times are in the same second, or the app loaded while the files were being copied | The times don't prove it. Run the `touch` above. |
+| The app loaded before the newest file, or the time is `null` | The installed files are not running yet. Run the `touch` above. |
+
+After the `touch`, wait a few seconds and look again. If the time of the app changed and there is no error, the installed files are running. If it didn't change, the loading was interrupted again: repeat it when the computer is less busy.
+
 ## Agents in programs.json
 
 If `jq` is not installed, add this to `~/.config/herdr-app/programs.json`:
@@ -531,7 +590,7 @@ If `jq` is not installed, add this to `~/.config/herdr-app/programs.json`:
 
 ## Data
 
-Each bot is a folder in `~/botz`. The agent, the model and the permissions chosen for each one, the changes of model, the rooms, the tasks, the pause, the team notes and the version of `AGENTS.md` that each running bot knows are stored in `~/botz/bots.db`. The model for Droid is also written to `~/botz/.droid`, because Droid reads it from a file. The mod reads the conversations that agents save on this computer and never changes them.
+Each bot is a folder in `~/botz`. The agent, the model, the category and the permissions chosen for each one, the changes of model, the rooms, the tasks, the pause, the team notes and the version of `AGENTS.md` that each running bot knows are stored in `~/botz/bots.db`. The model for Droid is also written to `~/botz/.droid`, because Droid reads it from a file. The mod reads the conversations that agents save on this computer and never changes them.
 
 ## Tests
 

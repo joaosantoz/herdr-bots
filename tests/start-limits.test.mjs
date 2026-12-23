@@ -68,23 +68,22 @@ test("two starts at the same time never pass the limit", async () => {
 });
 
 test("the 21st start of the day is refused without open cards, retries count, and the attempts of the app don't", async () => {
-  await fill(21);
-  for (let id = 1; id <= 18; id += 1) {
-    await start("planner", id);
-    await end(id);
-  }
-  await start("planner", 19);
-  await send(19);
-  assert.equal(await t.returnToBot(await lastRun(19), "Half", "The check failed"), true);
-  await fail(19);
-  assert.equal((await start("planner", 19)).code, 0);
-  await end(19);
+  await fill(4);
+  await query`insert into bot_starts (run, bot) select 100 + value, 'planner' from json_each('[1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17]')`;
+  assert.equal((await start("planner", 1)).code, 0);
+  await end(1);
+  assert.equal((await start("planner", 2)).code, 0);
+  await send(2);
+  assert.equal(await t.returnToBot(await lastRun(2), "Half", "The check failed"), true);
+  await fail(2);
+  assert.equal((await start("planner", 2)).code, 0);
+  await end(2);
   const refusal = "You already started 20 cards today, and 20 is the most for one day. Start this one tomorrow, or ask the user to start it.";
-  await refused(await start("planner", 20), refusal, await total());
+  await refused(await start("planner", 3), refusal, await total());
   await t.deleteTask(1);
-  await refused(await start("planner", 20), refusal, await total());
-  assert.equal((await start("writer", 20)).code, 0);
-  assert.equal(await t.startTask(21, "backlog"), true);
+  await refused(await start("planner", 3), refusal, await total());
+  assert.equal((await start("writer", 3)).code, 0);
+  assert.equal(await t.startTask(4, "backlog"), true);
 });
 
 test("the day is the one of the calendar of the computer", async () => {

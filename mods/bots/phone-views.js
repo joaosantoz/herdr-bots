@@ -52,8 +52,10 @@ export function stateFor({ bots, rooms, waiting }) {
   };
 }
 
+const quoteFor = ({ quote }) => quote && { quote: { author: quote.author, text: preview(quote.text) } };
+
 function itemFor(item) {
-  if (item.kind !== "events") return { kind: item.kind, id: item.id, time: item.time, text: item.text };
+  if (item.kind !== "events") return { kind: item.kind, id: item.id, time: item.time, text: item.text, ...quoteFor(item) };
   return { kind: "steps", id: item.id, time: item.time, title: groupTitle(item), count: item.events.length, failed: item.events.some((event) => event.failed) };
 }
 
@@ -77,7 +79,7 @@ export function conversationFor(items, outgoing) {
   return { older: kept.length < shown.length, items: kept, outgoing: outgoingFor(outgoing) };
 }
 
-export const roomItems = (messages) => messages.map(({ id, sender, text, time }) => ({ kind: sender ? "reply" : "mine", id, sender, text, time }));
+export const roomItems = (messages) => messages.map(({ id, sender, text, time, quote }) => ({ kind: sender ? "reply" : "mine", id, sender, text, time, ...quoteFor({ quote }) }));
 
 const isOver = ({ state }) => ["failed", "interrupted"].includes(state);
 

@@ -1,4 +1,5 @@
 import { agents, exec, hc, home, knownAgents, notify, props, run, setShared, shared, terminals, window } from "herdr";
+import { sentText } from "./quotes.js";
 import { whileHeld } from "./bot-lock.js";
 import { choiceOptions } from "./choices.js";
 import { query } from "./database.js";
@@ -62,6 +63,8 @@ export function readBot(name) {
   const status = { error: "blocked", working: rests ? "idle" : "working", starting: isStuck ? "blocked" : "starting" }[reported] ?? reported;
   return { name, folder, agent: savedAgent, address: terminal.address, status, since: agent?.since ?? null, action };
 }
+
+export const hasTerminal = (name) => terminals().some((terminal) => terminal.state === "live" && terminal.name === name);
 
 export function followStarts(names) {
   const starting = names.map(readBot).filter((bot) => bot.status === "starting").map((bot) => bot.address);
@@ -174,20 +177,36 @@ export async function interruptBot(bot, lastItem) {
   if (draft !== "none") return;
   const last = lastItem();
   if (last?.kind !== "mine" && last?.kind !== "pending") return;
-  const lines = last.text.split("\n").reduce((total, line) => total + 2 + Math.ceil(line.length / 40), 0);
+  const lines = sentText(last).split("\n").reduce((total, line) => total + 2 + Math.ceil(line.length / 40), 0);
   await hc(["keys", "--json", "--", bot.address, ...Array(lines).fill("ctrl+u")]);
 }
 
+const weekdays = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+const twoDigits = (number) => String(number).padStart(2, "0");
+
+export function clockTime(timestamp) {
+  const date = new Date(timestamp);
+  return `${twoDigits(date.getHours())}:${twoDigits(date.getMinutes())}`;
+}
+
+export function fullTime(timestamp) {
+  const date = new Date(timestamp);
+  return `${weekdays[date.getDay()]}, ${months[date.getMonth()]} ${date.getDate()}, ${date.getFullYear()}, ${clockTime(timestamp)}`;
+}
+
+export const isSameDay = (first, second) => new Date(first).toDateString() === new Date(second).toDateString();
+
+export const dayOf = (timestamp) => (isSameDay(timestamp, Date.now()) ? "Today" : shortTime(timestamp));
+
 export function shortTime(timestamp) {
   const date = new Date(timestamp);
-  const midnight = new Date();
-  midnight.setHours(0, 0, 0, 0);
-  const daysAgo = Math.ceil((midnight - date) / 86400000);
-  const two = (number) => String(number).padStart(2, "0");
-  if (daysAgo <= 0) return `${two(date.getHours())}:${two(date.getMinutes())}`;
+  const daysAgo = Math.round((new Date().setHours(0, 0, 0, 0) - new Date(timestamp).setHours(0, 0, 0, 0)) / 86400000);
+  if (daysAgo <= 0) return clockTime(timestamp);
   if (daysAgo === 1) return "Yesterday";
-  if (daysAgo < 7) return ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"][date.getDay()];
-  return `${["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][date.getMonth()]} ${date.getDate()}`;
+  if (daysAgo < 7) return weekdays[date.getDay()];
+  return `${months[date.getMonth()]} ${date.getDate()}`;
 }
 
 export const memoryPath = (bot) => `${bot.folder}/MEMORY.md`;

@@ -1,13 +1,12 @@
 import { div, svg } from "gpui-kit";
 import { TextView, Textarea, h_flex, v_flex } from "gpui-base";
 import { theme } from "herdr";
-import { shortTime } from "./team.js";
-
-const pauseBetweenTimes = 30 * 60 * 1000;
+import { showImagesAsText } from "./image-text.js";
+import { clockTime, dayOf, fullTime, isSameDay } from "./team.js";
 
 export const centered = (element) => h_flex().w_full().flex_none().justify_center().px(24).child(element.w_full().max_w(720));
 
-export const markdown = (id, text) => div().min_w(0).text_size(14).text_color(theme().foreground).child(TextView.markdown(id, text).raw_html(false).selectable(true));
+export const markdown = (id, text) => div().min_w(0).text_size(14).text_color(theme().foreground).child(TextView.markdown(id, showImagesAsText(text)).raw_html(false).selectable(true));
 
 export function solidButton(id, label) {
   const colors = theme();
@@ -86,9 +85,17 @@ export function notice(text, button) {
     .child(button);
 }
 
-export function bubble(text) {
+export const timeOf = ({ id, time }) => div()
+  .id(`time-${id}`)
+  .flex_none()
+  .text_size(11)
+  .text_color(theme().dim)
+  .tooltip(fullTime(time))
+  .child(clockTime(time));
+
+export function bubble(item, quote = null) {
   const colors = theme();
-  return h_flex().justify_end().child(div()
+  return v_flex().items_end().gap(4).child(div()
     .max_w("80%")
     .px(14)
     .py(9)
@@ -96,15 +103,23 @@ export function bubble(text) {
     .bg(colors.raised)
     .text_size(14)
     .text_color(colors.foreground)
-    .child(text));
+    .children(quote ? [quote] : [])
+    .child(item.text)).child(timeOf(item));
 }
 
+export const timedReply = (item) => v_flex().min_w(0).gap(4).child(markdown(item.id, item.text)).child(h_flex().child(timeOf(item)));
+
+const startsDay = (item, previous) => !previous || !isSameDay(item.time, previous.time);
+
+export const heightOfTime = 21;
+
+export const heightOfDay = (item, previous) => (startsDay(item, previous) ? 31 : 0);
+
 export function timed(item, previous, content) {
-  const showTime = !previous || new Date(item.time) - new Date(previous.time) > pauseBetweenTimes;
   return centered(v_flex()
     .min_w(0)
     .gap(14)
-    .when(showTime, (element) => element.child(div().w_full().text_center().text_size(11).text_color(theme().dim).child(shortTime(item.time))))
+    .when(startsDay(item, previous), (element) => element.child(div().w_full().text_center().text_size(11).text_color(theme().dim).child(dayOf(item.time))))
     .child(content));
 }
 
