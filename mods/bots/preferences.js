@@ -2,9 +2,20 @@ import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { setShared, theme } from "herdr";
 import { alertsAreOn } from "./alerts.js";
+import { awakeState, staysAwake } from "./keep-awake.js";
 import { PhoneSettings } from "./phone-settings.js";
 import { centered, choiceButton } from "./pieces.js";
 import { readTone, tones } from "./tone.js";
+
+const awakeNow = { awake: "Keeping it awake now.", low: "The battery is below 20%, so it can sleep now.", failed: "macOS did not accept the request, so it can sleep. Trying again.", free: "Nothing needs it now, so it can sleep." };
+
+const onOrOff = (id) => [{ id: `${id}-on`, label: "On", value: true }, { id: `${id}-off`, label: "Off", value: false }];
+
+function awakeLine() {
+  const state = awakeState();
+  if (staysAwake()) return ` ${awakeNow[state]}`;
+  return state === "awake" ? " It can sleep again within a minute." : "";
+}
 
 function preference(title, description, key, choices, selected) {
   const colors = theme();
@@ -54,8 +65,15 @@ export class Preferences {
           "Alerts",
           "A macOS notification when a bot needs you or finishes a task.",
           "bots.alerts",
-          [{ id: "alerts-on", label: "On", value: true }, { id: "alerts-off", label: "Off", value: false }],
+          onOrOff("alerts"),
           alertsAreOn(),
+        ))
+        .child(preference(
+          "Keep the Mac awake",
+          `While a bot works, a task or room message waits to be sent, or the phone page is on. The screen can turn off. Closing the lid still sleeps.${awakeLine()}`,
+          "bots.keepAwake",
+          onOrOff("awake"),
+          staysAwake(),
         ))
         .child(this.phone.render()));
   }
