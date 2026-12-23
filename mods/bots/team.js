@@ -64,6 +64,8 @@ export function readBot(name) {
   return { name, folder, agent: savedAgent, address: terminal.address, status, since: agent?.since ?? null, action };
 }
 
+export const hasTerminal = (name) => terminals().some((terminal) => terminal.state === "live" && terminal.name === name);
+
 export function followStarts(names) {
   const starting = names.map(readBot).filter((bot) => bot.status === "starting").map((bot) => bot.address);
   [...startsSeen.keys()].filter((address) => !starting.includes(address)).forEach((address) => startsSeen.delete(address));

@@ -49,6 +49,10 @@ Click **+** and give it a name.
 - Every new bot is told its own name, so it doesn't introduce itself as the agent that runs it. Bots that already exist don't change: add that line to their `AGENTS.md` if you want it.
 - Some agents ask something before they start, such as whether you trust the folder. If a bot doesn't finish starting in 10 seconds, it shows **Needs you**, and you answer in the conversation or in the terminal.
 - A bot that you create in the app takes nothing from a deleted one that had its name: no role, description, look, manager, category, model, unsent text, pin or read mark. The app first keeps all that in the table `former_bots` of `bots.db`, with the name and the time, and if it can't, the bot isn't created. There is no screen to bring it back.
+- A new bot doesn't continue or show the conversation of a deleted one that had its name, and search doesn't find it there. The files of the agent stay on the computer. To know when it was born, the app writes a small hidden file in its folder, `.herdr-bot.json`. In a Git repository, the file shows as untracked.
+  - The file goes with the folder, so a folder that you move or bring back from a backup shows its whole conversation. So does a bot without the file, or with one that can't be read, such as the bots you already have.
+  - If you delete a bot, talk to a new one with its name and then put the old folder back, the two conversations mix: the agents save both under the same path.
+- If a terminal with the name is still open, the app asks you to close it before it creates the bot. Without that, the new bot would take the agent of the old one.
 - A folder that you move away and bring back is the same bot, and keeps all that. Only creating another bot with its name in the app clears it. A folder made in another way, by you or by Bot Resources, counts as one that came back, and gets what the old bot left. Its [permissions](#permissions) don't come back, and neither do the messages that were waiting to be sent.
 - To change the job later, edit `AGENTS.md`. A bot that is running receives [what changed](#changes-to-agentsmd). The profile is separate, and the bot itself doesn't receive it.
 
@@ -551,6 +555,28 @@ Notes for the whole team, separate from the `MEMORY.md` of each bot. They appear
 git pull
 ./install.sh
 ```
+
+If Herdr shows `bots did not load`, or `herdr-app status` shows an error with `interrupted`, the computer was too busy while the app loaded. Herdr tries again only when a file of the app is saved, so run this, which changes nothing in the file:
+
+```sh
+touch ~/.config/herdr-app/mods/bots/main.js
+```
+
+To know if the installed files are running, look at two signs together: the time when the app last loaded its files, and the errors in `herdr-app status`. These commands show that time and the time of the newest installed file, both in UTC:
+
+```sh
+jq -r '."bots.loadedAt"' ~/.config/herdr-app/shared.json
+find ~/.config/herdr-app/mods/bots -type f -exec stat -f %m {} + | sort -n | tail -1 | xargs -I{} date -u -r {} +%Y-%m-%dT%H:%M:%SZ
+```
+
+| What you see | What it means |
+|---|---|
+| The app loaded after the newest file, and `herdr-app status` has no error of `bots` | The installed files are running. |
+| The app loaded after the newest file, but there is an error | A part of the app may not have loaded, such as the Board beside a list that works, or the error is old: Herdr can keep it after a loading that worked. Run the `touch` above. |
+| Both times are in the same second, or the app loaded while the files were being copied | The times don't prove it. Run the `touch` above. |
+| The app loaded before the newest file, or the time is `null` | The installed files are not running yet. Run the `touch` above. |
+
+After the `touch`, wait a few seconds and look again. If the time of the app changed and there is no error, the installed files are running. If it didn't change, the loading was interrupted again: repeat it when the computer is less busy.
 
 ## Agents in programs.json
 

@@ -235,3 +235,27 @@ test("the note for the memory of the old bot doesn't return while the new one op
   draw();
   assert.deepEqual([memory.note.value(), memory.drafts.eva, memory.requests], ["", "", {}]);
 });
+
+test("what changes while the old data is being kept isn't lost", async () => {
+  const other = quoteOf({ id: "2", time: "2026-12-23T11:00:00.000Z", text: "Another" }, "eva");
+  rmSync(folder("eva"), { recursive: true });
+  world.beforeExec = () => {
+    world.beforeExec = null;
+    saveDraft(chatDraft("eva"), "written meanwhile");
+    saveQuote(chatDraft("eva"), other);
+    world.shared["bots.read"] = { ...world.shared["bots.read"], eva: 9 };
+  };
+  assert.equal(await createBot("eva", { agent: "claude" }), null);
+  assert.deepEqual([stateOf("eva").draft, stateOf("eva").quote, stateOf("eva").read, stateOf("eva").pinned], ["written meanwhile", other, 9, false]);
+  const [{ data }] = await former();
+  assert.deepEqual([data.draft, data.quote, data.read], ["old \"text\"\n🚀", quote, 5]);
+});
+
+test("a bot pinned while there was nothing to keep stays pinned", async () => {
+  world.beforeExec = () => {
+    world.beforeExec = null;
+    world.shared["bots.pinned"] = ["ana", "dan"];
+  };
+  assert.equal(await createBot("dan", { agent: "claude" }), null);
+  assert.deepEqual(world.shared["bots.pinned"], ["ana", "dan"]);
+});

@@ -5,6 +5,7 @@ import { checking, exec, layouts, notify, openOverlay, props, run, setShared, se
 import { AgentChanges } from "./agent-changes.js";
 import { Alerts } from "./alerts.js";
 import { avatar } from "./avatar.js";
+import { birthOf, since } from "./birth.js";
 import { loadChoices } from "./choices.js";
 import { compareConversations, conversationKey, isUnread, togglePinned, updatedRead } from "./conversations.js";
 import { RoomCourier } from "./courier.js";
@@ -28,6 +29,7 @@ import { UsageReader } from "./usage.js";
 import { viewButtons } from "./views.js";
 import { Waiting } from "./waiting.js";
 
+const loadedAt = new Date().toISOString();
 const widthForLayoutName = 250;
 
 const stopWindowDrag = (_event, cx) => cx.stop_propagation();
@@ -78,6 +80,7 @@ export class BotsList {
   }
 
   init(cx) {
+    if (!checking()) setShared("bots.loadedAt", loadedAt);
     this.names = [];
     this.listed = false;
     this.last = {};
@@ -185,8 +188,10 @@ export class BotsList {
   async loadMessages(cx) {
     await Promise.all([this.loadTeam(), loadProfiles(), loadPermissions(), loadChoices()]);
     const found = await Promise.all(this.names.map(async (name) => {
-      const items = await readTranscript(this.bot(name), 60);
-      return [name, items.filter((item) => item.kind !== "event").at(-1) ?? this.last[name]];
+      const bot = this.bot(name);
+      const [items, birth] = await Promise.all([readTranscript(bot, 60), birthOf(bot.folder)]);
+      const shown = [this.last[name], ...items.filter((item) => item.kind !== "event")].filter(Boolean);
+      return [name, shown.findLast(since(birth))];
     }));
     this.last = Object.fromEntries(found);
     if (this.listed) this.usage.follow(this.names);

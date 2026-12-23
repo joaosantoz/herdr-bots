@@ -1,4 +1,5 @@
 import { exec } from "herdr";
+import { birthOf, since } from "./birth.js";
 import { findInDevin, readDevin } from "./devin.js";
 import { droidProject } from "./droid.js";
 import { bytePattern, matcher, sqlPatterns } from "./matching.js";
@@ -166,7 +167,7 @@ export async function findSaved(folder, words) {
     findInFiles("droid", droidProject(folder), folder, words),
     findInDevin(folder, sqlPatterns(words), hiddenPrompts, mostFound),
   ]);
-  const messages = found.flat().filter((item) => isMessage(item) && matches(item.text));
+  const messages = found.flat().filter(since(await birthOf(folder))).filter((item) => isMessage(item) && matches(item.text));
   return [...new Map(messages.map((item) => [`${item.id} ${item.time}`, item])).values()];
 }
 
@@ -185,4 +186,7 @@ export async function placeOf(folder, { id, time }) {
   return { agent: path.startsWith(`${projects.droid}/`) ? "droid" : "claude", path, entry };
 }
 
-export const readNear = async (bot, source) => foldedItems(bot.name, await itemsNear(bot.folder, source));
+export async function readNear(bot, source) {
+  const items = await itemsNear(bot.folder, source);
+  return foldedItems(bot.name, items.filter(since(await birthOf(bot.folder))));
+}
