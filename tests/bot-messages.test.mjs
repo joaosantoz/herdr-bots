@@ -64,11 +64,16 @@ for (const [how, content] of [["pasted", '\n\n<pasted_content id="1">\n<hc from=
   });
 }
 
-test("a message of the user that quotes a message of a bot stays whole", async () => {
-  const quoted = 'What is <hc from="t20 reviewer">One problem</hc> about?';
-  save("planner", mine(1, quoted));
-  assert.deepEqual(words(await shown("planner")), [quoted]);
+test("text of the user that was pasted is also shown apart from the message of the bot", async () => {
+  save("planner", mine(1, '\n\n<pasted_content id="1">\nOne\nTwo\n</pasted_content id="1">\n\n\n<pasted_content id="1">\n<hc from="t20 reviewer">One problem</hc>\n</pasted_content id="1">\n'));
+  assert.deepEqual(words(await shown("planner")), ["One\nTwo", "reviewer > planner: One problem"]);
 });
+for (const [place, quoted] of [["in the middle", 'What is <hc from="t20 reviewer">One problem</hc> about?'], ["at the end", 'What is this? <hc from="t20 reviewer">One problem</hc>'], ["in the last line", 'What is this?\n<hc from="t20 reviewer">One problem</hc>']]) {
+  test(`a message of the user that quotes a message of a bot ${place} stays whole`, async () => {
+    save("planner", mine(1, quoted), mine(2, `\n\n<pasted_content id="1">\n${quoted}\n</pasted_content id="1">\n`));
+    assert.deepEqual(words(await shown("planner")), [quoted, quoted]);
+  });
+}
 test("only what is new is read, and a line is read only when it is complete", async () => {
   save("writer", peer(1, "planner", "One"));
   await messages.refresh(start);
