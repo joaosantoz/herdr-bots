@@ -1,9 +1,10 @@
 import { div, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { checking, notify, openOverlay, props, settings, shared, theme } from "herdr";
+import { checking, notify, openOverlay, props, settings, shared, theme, window } from "herdr";
 import { avatar } from "./avatar.js";
 import { chooseBot, chooseEpic, emptyMessage, filtered, showEverything } from "./board-filter.js";
 import { CardDrag, dropLine } from "./board-drag.js";
+import { BoardWindow } from "./board-window.js";
 import { delegateTask } from "./delegations.js";
 import { epicsRow } from "./epics-row.js";
 import { isPaused } from "./pause.js";
@@ -27,6 +28,7 @@ const boardPadding = 36;
 const cardPadding = 26;
 const columnGap = 14;
 const manyAttempts = 3;
+const retryInterval = 500;
 export const columns = [
   { id: "backlog", empty: "Nothing in the backlog" },
   { id: "todo", empty: "Nothing to do" },
@@ -183,13 +185,22 @@ export class Board {
     this.width = 0;
     this.column = "todo";
     this.shown = {};
+    this.unfinished = false;
     this.drag = new CardDrag();
     this.drag.init(columns.map((column) => column.id), (column) => {
       this.column = column;
     });
+    this.window = new BoardWindow(this.drag.scrolls);
     cx.timer.every(60000, (cx) => {
       if (openView() === "board") cx.notify();
     });
+    cx.timer.every(retryInterval, (cx) => this.tryAgain(cx));
+  }
+
+  tryAgain(cx) {
+    if (openView() !== "board" || window()?.visible === false || !(this.unfinished || this.window.isAnyBehind())) return;
+    if (this.unfinished) this.version = null;
+    cx.notify();
   }
 
   follow(cx) {
@@ -241,6 +252,14 @@ export class Board {
     return titleLines * Math.max(1, Math.floor(width / widthOfCharacter));
   }
 
+  space(task, column, index, last) {
+    return div()
+      .id(`task-${task.id}`)
+      .flex_none()
+      .h(this.window.heightOf(task.id))
+      .on_mouse_move((event) => this.drag.overCard(column, task.id, index, last, event));
+  }
+
   card(task, bot, column, index, last) {
     const colors = theme();
     const note = noteFor(task, bot);
@@ -261,6 +280,7 @@ export class Board {
       .cursor_pointer()
       .hover((style) => style.bg(colors.raised))
       .when(this.drag.isDragging(task.id), (element) => element.opacity(0.4))
+      .on_size_change((size) => this.window.measure(task.id, size))
       .on_mouse_down("left", () => this.drag.press(task, bot))
       .on_mouse_move((event) => this.drag.overCard(column, task.id, index, last, event))
       .on_click(() => {
@@ -279,6 +299,8 @@ export class Board {
     const colors = theme();
     const limit = this.shown[column.id] ?? cardsShown;
     const message = this.loaded && !found.length ? column.empty : null;
+    const shown = found.slice(0, limit);
+    const near = this.window.choose(column.id, shown.map(({ task }) => task.id));
     return v_flex()
       .id(`cards-${column.id}`)
       .flex_1()
@@ -287,7 +309,10 @@ export class Board {
       .pb(18)
       .overflow_y_scroll()
       .track_scroll(this.drag.scrolls[column.id])
-      .children(found.slice(0, limit).map(({ task, bot }, index, shown) => this.card(task, bot, column.id, index, shown.length - 1)))
+      .on_scroll_wheel((_event, cx) => {
+        if (this.window.isBehind(column.id)) cx.notify();
+      })
+      .children(shown.map(({ task, bot }, index) => (near.includes(task.id) ? this.card(task, bot, column.id, index, shown.length - 1) : this.space(task, column.id, index, shown.length - 1))))
       .when(found.length > limit, (element) => element.child(div()
         .id("show-more")
         .flex_none()
@@ -448,8 +473,16 @@ export class Board {
   }
 
   render(cx) {
+    this.unfinished = true;
+    const board = this.draw(cx);
+    this.unfinished = false;
+    return board;
+  }
+
+  draw(cx) {
     const colors = theme();
     this.follow(cx);
+    this.window.clear();
     return v_flex()
       .id("board")
       .relative()

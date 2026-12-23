@@ -281,7 +281,7 @@ test("a click still opens the card, a drag doesn't, and a button never begins a 
 
 test("near the edge the column shows the next card, not more than once in a moment", async () => {
   const asked = [];
-  board.drag.scrolls.todo = { scroll_to_item: (index) => asked.push(index) };
+  board.drag.scrolls.todo = { ...ScrollHandle.new(), scroll_to_item: (index) => asked.push(index) };
   take(3);
   onCard(2, "todo", "bottom");
   onCard(2, "todo", "bottom");
