@@ -3,13 +3,13 @@ import { ScrollHandle, TextareaState, h_flex, v_flex } from "gpui-base";
 import { notify, theme } from "herdr";
 import { withActions } from "./actions.js";
 import { avatar } from "./avatar.js";
-import { giveBack, keepDraft, readDraft, roomDraft, saveDraft } from "./drafts.js";
+import { keepDraft, readDraft, roomDraft, saveDraft } from "./drafts.js";
 import { FoundMessage, chooseFound } from "./found.js";
 import { MentionMenu } from "./mention-menu.js";
 import { isPaused } from "./pause.js";
 import { bubble, centered, heightOfDay, heightOfTime, markdown, messageField, notice, quietButton, restoreText, roundButton, solidButton, submittedText, timed, timeOf } from "./pieces.js";
 import { heightOfQuote, quoteInField, quoteInMessage, replyAction } from "./quote-view.js";
-import { giveQuoteBack, quoteOf, readQuote, saveQuote } from "./quotes.js";
+import { giveMessageBack, quoteOf, readQuote, saveQuote } from "./quotes.js";
 import { RowWindow, heightOfText } from "./row-window.js";
 import { changeDelivery, postMessage, readDeliveries, readMessages, readMessagesNear, recipientsOf, roomChange, roomMembers, roomsVersion, stopRoom } from "./rooms.js";
 import { settingsButton } from "./settings.js";
@@ -183,8 +183,7 @@ export class RoomChat {
       try {
         await postMessage(name, "", text, 0, recipientsOf(text, members, this.messages, quote), quote);
       } catch (error) {
-        giveBack(roomDraft(name), text);
-        giveQuoteBack(roomDraft(name), quote);
+        giveMessageBack(roomDraft(name), text, quote);
         if (this.name === name) {
           restoreText(this.message, readDraft(roomDraft(name)));
           this.mentions.restored();
@@ -302,7 +301,7 @@ export class RoomChat {
       .overflow_y_scroll()
       .track_scroll(this.scroll)
       .on_scroll_wheel((_event, cx) => this.rows.followScroll(cx))
-      .children(messages.map((message, index) => this.rows.draw(message, () => this.found.mark(message, this.row(message, messages[index - 1])))))
+      .children(messages.map((message, index) => this.rows.draw(message, () => this.found.mark(message, this.row(message, messages[index - 1]), -8))))
       .child(v_flex().min_h(1).flex_none().gap(8).children((this.found.past ? [] : active).map((bot) => this.activity(bot))));
   }
 

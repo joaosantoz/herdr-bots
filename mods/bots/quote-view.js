@@ -1,13 +1,15 @@
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { theme } from "herdr";
-import { quietButton } from "./pieces.js";
+import { plainPreview, quietButton } from "./pieces.js";
 
 const longestBeginning = 200;
 
 export const heightOfQuote = ({ quote }) => (quote ? 48 : 0);
 
-const beginningOfQuote = ({ text }) => text.slice(0, longestBeginning).toWellFormed().replace(/\s+/g, " ").trim();
+const listMarks = /^\s*(?:[-*+]|\d+\.)\s+/gm;
+
+const beginningOfQuote = ({ text }) => plainPreview(text.slice(0, longestBeginning).toWellFormed().replace(listMarks, ""), longestBeginning);
 
 function quoteLines(title, quote) {
   const colors = theme();

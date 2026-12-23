@@ -2,6 +2,7 @@ import { div, svg } from "gpui-kit";
 import { Input, InputState, h_flex, v_flex } from "gpui-base";
 import { readdir } from "fs/promises";
 import { checking, exec, layouts, notify, openOverlay, props, run, setShared, settings, shared, spaces, theme, watchFolder, window } from "herdr";
+import { plainPreview } from "./pieces.js";
 import { AgentChanges } from "./agent-changes.js";
 import { Alerts } from "./alerts.js";
 import { avatar } from "./avatar.js";
@@ -39,7 +40,6 @@ const widthForLayoutName = 250;
 
 const stopWindowDrag = (_event, cx) => cx.stop_propagation();
 
-export const plainPreview = (text) => text.replace(/[*_`#>]/g, "").replace(/\s+/g, " ").trim().slice(0, 120);
 
 function noticeOf({ room, status, action }) {
   if (room) return null;

@@ -1,4 +1,4 @@
-import { readDraft, saveDraft } from "./drafts.js";
+import { giveBack, readDraft, saveDraft } from "./drafts.js";
 import { beginningOf, cleaned, quoted } from "./requests.js";
 
 const longestQuote = 6000;
@@ -12,9 +12,13 @@ export const readQuote = (draftKey) => readDraft(quoteKey(draftKey));
 
 export const saveQuote = (draftKey, quote) => saveDraft(quoteKey(draftKey), quote);
 
-export const giveQuoteBack = (draftKey, quote) => {
-  if (quote && !readQuote(draftKey)) saveQuote(draftKey, quote);
-};
+export function giveMessageBack(draftKey, text, quote) {
+  const newerQuote = readQuote(draftKey);
+  const isFree = !readDraft(draftKey) && !newerQuote;
+  if (quote && isFree) saveQuote(draftKey, quote);
+  const isAttached = !quote || isFree || newerQuote?.id === quote.id;
+  giveBack(draftKey, isAttached ? text : `${quoted(`${quote.author}: ${quote.text}`)}\n\n${text}`);
+}
 
 export const shortQuote = (quote, limit) => (quote.text.length > limit ? { ...quote, text: beginningOf(quote.text, limit), isCut: true } : quote);
 
