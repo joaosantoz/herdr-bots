@@ -18,7 +18,7 @@ export const roomMembers = (room) => shared("bots.rooms")?.[room] ?? [];
 
 export const roomsOf = (bot) => Object.entries(shared("bots.rooms") ?? {}).filter(([, members]) => members.includes(bot)).map(([room]) => room).sort();
 
-const announce = () => setShared("bots.roomsVersion", roomsVersion() + 1);
+export const announce = () => setShared("bots.roomsVersion", roomsVersion() + 1);
 
 export const markerFor = (room, delivery) => `[room ${room} #${delivery}]`;
 
@@ -153,7 +153,7 @@ export const readOpenDeliveries = () => query`
   select room_deliveries.id, 'room' as kind, bot, state, sent_at, depth, room_messages.created_at,
     (select json_group_array(room_members.bot) from room_members where room_members.room = room_deliveries.room) as members
   from room_deliveries join room_messages on room_messages.id = message_id
-  where state in ('waiting', 'sending', 'sent', 'stopping')
+  where state in ('waiting', 'sending', 'sent', 'stopping') and (state <> 'waiting' or not exists (select 1 from delivery_pauses))
   order by state <> 'stopping', state = 'waiting', room_deliveries.id`;
 
 export const readUnseen = (id) => query`
@@ -170,7 +170,7 @@ export const readUnseen = (id) => query`
 export async function claimDelivery(delivery) {
   const [claimed] = await query`
     update room_deliveries set state = 'sending', sent_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
-    where id = ${String(delivery.id)} and bot = ${delivery.bot} and state = 'waiting' and bot not in (select bot from busy_bots) returning id`;
+    where id = ${String(delivery.id)} and bot = ${delivery.bot} and state = 'waiting' and bot not in (select bot from busy_bots) and not exists (select 1 from delivery_pauses) returning id`;
   announce();
   return Boolean(claimed);
 }

@@ -4,10 +4,13 @@ import { notify, theme } from "herdr";
 import { avatar } from "./avatar.js";
 import { FoundMessage } from "./found.js";
 import { MentionMenu } from "./mention-menu.js";
+import { isPaused } from "./pause.js";
 import { bubble, centered, markdown, messageField, notice, roundButton, solidButton, submittedText, timed } from "./pieces.js";
 import { changeDelivery, mentionedBots, postMessage, readDeliveries, readMessages, readMessagesNear, roomChange, roomMembers, roomsVersion, stopRoom } from "./rooms.js";
 import { settingsButton } from "./settings.js";
 import { readBot, selectBot, selectedRoom, startBot } from "./team.js";
+
+const idleLabel = () => (isPaused() ? "Paused" : "Waiting");
 
 export class RoomChat {
   init(cx) {
@@ -164,7 +167,7 @@ export class RoomChat {
   }
 
   activity(bot) {
-    const label = bot.status === "working" ? bot.action ?? "Working" : "Waiting";
+    const label = bot.status === "working" ? bot.action ?? "Working" : idleLabel();
     return centered(h_flex()
       .gap(10)
       .items_center()

@@ -9,6 +9,8 @@ import { compareConversations, conversationKey, isUnread, togglePinned, updatedR
 import { RoomCourier } from "./courier.js";
 import { addRecruiter } from "./create.js";
 import { OutsideChanges } from "./outside-changes.js";
+import { pauseButton, pausedNotice } from "./pause-view.js";
+import { loadPause } from "./pause.js";
 import { forgetMissingBots, loadPermissions } from "./permissions.js";
 import { loadProfiles } from "./profiles.js";
 import { readRooms, roomsVersion } from "./rooms.js";
@@ -109,6 +111,11 @@ export class BotsList {
       await addRecruiter();
     } catch (error) {
       notify({ title: "Couldn't create Bot Resources", body: error.message, level: "error" });
+    }
+    try {
+      await loadPause();
+    } catch (error) {
+      notify({ title: "Couldn't read if everything is paused", body: error.message, level: "error" });
     }
   }
 
@@ -315,6 +322,7 @@ export class BotsList {
         .on_mouse_down("left", stopWindowDrag)
         .child(svg("mods/workspace-chrome/search.svg").size(14).flex_none().text_color(colors.dim))
         .child(div().flex_1().min_w(0).child(Input.new(this.search).w_full().text_color(colors.foreground))))
+        .child(pauseButton())
         .child(div()
           .id("new-bot")
           .size(34)
@@ -338,6 +346,7 @@ export class BotsList {
         .children(found.map((bot) => this.row(bot, read)))
         .children(this.results.render())
         .when(Boolean(message), (element) => element.child(div().p(12).text_size(13).text_color(colors.muted).child(message ?? ""))))
+      .children(pausedNotice())
       .child(h_flex()
         .flex_none()
         .items_center()
