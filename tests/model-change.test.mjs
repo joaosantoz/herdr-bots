@@ -684,7 +684,7 @@ for (const [what, fail] of Object.entries(failures)) {
     await start();
     for (let look = 0; look < 4; look += 1) await advance(6);
     const way = actionsFor((await t.readTasks())[0], readBot("writer")).find(({ id }) => id === "continue-anyway");
-    assert.deepEqual([way.label, calls("kill").length], ["Restart anyway and lose any text there", 0]);
+    assert.deepEqual([way.label, calls("kill").length], ["Restart and lose any text", 0]);
     way.press();
     await rest();
     await rest();
@@ -713,7 +713,7 @@ test("a change of model waits while the screen has no box, and the profile says 
   const shown = history.waiting(change, readBot("writer"));
   assert.deepEqual([calls("kill").length, await states(), world.notified.length], [0, ["waiting"], 0]);
   assert.ok(texts(shown).includes(unread));
-  assert.ok(["Open terminal", "Restart anyway and lose any text there", "Cancel"].every((label) => texts(shown).includes(label)));
+  assert.ok(["Open terminal", "Restart and lose any text", "Cancel"].every((label) => texts(shown).includes(label)));
   world.paint = () => painted("");
   await rest();
   assert.deepEqual([calls("kill").length, await states()], [1, ["applied"]]);

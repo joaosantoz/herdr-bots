@@ -277,6 +277,23 @@ test("Continue anyway lasts until the next good reading", async () => {
   assert.equal(await canSendTo(readBot("writer")), false);
 });
 
+for (const [what, change] of [
+  ["a good reading", async () => (type(""), await canSendTo(readBot("writer")))],
+  ["a new terminal", async () => (world.addresses = { writer: "t9" })],
+]) {
+  test(`${what} ends what Continue anyway allowed`, async () => {
+    world.paint = () => ({ stdout: "Hello" });
+    await canSendTo(readBot("writer"));
+    ahead += 2000;
+    await canSendTo(readBot("writer"));
+    continueAnyway("writer", "send");
+    assert.equal(await canSendTo(readBot("writer")), true);
+    await change();
+    world.paint = () => ({ stdout: "Hello" });
+    assert.equal(await canSendTo(readBot("writer")), false);
+  });
+}
+
 test("a room message and a direct message never go out at the same time", async () => {
   const chat = new BotsChat();
   chat.init({ ...cx, notify() {} }, null);

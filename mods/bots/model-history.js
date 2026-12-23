@@ -99,9 +99,9 @@ export class ModelHistory {
     const cancel = change.state === "waiting" ? choiceButton("cancel-model-change", "Cancel", false, (cx) => this.press(() => cancelChange(change), cx)) : null;
     const way = change.state === "waiting" && isFree(bot) ? wayToContinue(bot.name) : null;
     const open = change.state === "waiting" && isFree(bot) && waitsForText(bot.name) ? choiceButton("open-terminal", "Open terminal", false, () => openTerminalOf(bot.name)) : null;
-    const buttons = h_flex().gap(8).flex_wrap().children([open, way && choiceButton("continue-anyway", way.label, false, () => way.press()), cancel].filter(Boolean));
+    const buttons = h_flex().gap(8).flex_wrap().children([open, way && choiceButton("continue-anyway", way.label, false, () => way.press())].filter(Boolean));
     const previous = change.state === "starting" ? change.previous_label : readChoice(bot.name, change.agent).label;
-    return line("waiting-model-change", `${nameOf(previous)} to ${nameOf(change.label)}`, [describe(change, change.created_at), progress, buttons], null);
+    return line("waiting-model-change", `${nameOf(previous)} to ${nameOf(change.label)}`, [describe(change, change.created_at), progress, ...(open ? [buttons] : [])], cancel);
   }
 
   ended(change, bot, last) {

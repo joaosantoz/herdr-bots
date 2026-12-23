@@ -40,5 +40,5 @@ export const waitOf = (name) => reasons[terminalWait(name) ?? waits()[name]]?.(n
 export function wayToContinue(name) {
   if (terminalWait(name) !== "unread") return null;
   const purpose = isRestarting(name) ? "restart" : "send";
-  return { label: purpose === "restart" ? "Restart anyway and lose any text there" : "Continue anyway", press: () => continueAnyway(name, purpose) };
+  return { label: purpose === "restart" ? "Restart and lose any text" : "Continue anyway", press: () => continueAnyway(name, purpose) };
 }
