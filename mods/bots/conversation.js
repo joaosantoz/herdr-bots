@@ -23,7 +23,7 @@ export class Conversation extends Steady {
     const questions = new Questions(() => cx.notify());
     this.chat = new BotsChat();
     this.room = new RoomChat();
-    this.chat.init(cx, questions);
+    this.chat.init(cx, questions, () => this.current() === this.chat);
     this.room.init(cx);
     this.screens = Object.fromEntries(Object.entries(screens).map(([id, Screen]) => [id, new Screen()]));
     Object.values(this.screens).forEach((screen) => screen.init(cx, questions));

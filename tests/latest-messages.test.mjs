@@ -23,11 +23,11 @@ const write = (bot, text, file = "s") => appendFileSync(`${project(bot)}/${file}
 
 async function read() {
   const reads = [];
-  latest.readLast = async (bot, before) => {
+  latest.readLast = async (bot) => {
     reads.push(bot.name);
-    return LatestMessages.prototype.readLast.call(latest, bot, before);
+    return LatestMessages.prototype.readLast.call(latest, bot);
   };
-  shown = await latest.read(names.map(readBot), shown);
+  shown = await latest.read(names.map(readBot));
   return reads;
 }
 
@@ -122,9 +122,9 @@ test("the database of Devin reads only the bots of Devin, and one that works is 
 test("everyone is read when the files can't be compared", async () => {
   const { diskOf } = world;
   world.diskOf = "broken(";
-  const reads = await read().catch(() => null);
+  const reads = [await read(), await read()];
   world.diskOf = diskOf;
-  assert.deepEqual(reads, names);
+  assert.deepEqual(reads, [names, names]);
   assert.deepEqual(await read(), names);
 });
 
@@ -133,7 +133,64 @@ test("a reading that fails is tried again", async () => {
   latest.readLast = async () => {
     throw new Error("no");
   };
-  await assert.rejects(latest.read(names.map(readBot), shown));
+  await assert.rejects(latest.read(names.map(readBot)));
   assert.deepEqual(await read(), ["editor"]);
   assert.equal(texts()[0], "new editor");
+});
+
+test("the size and the date count alone", async () => {
+  const path = `${project("editor")}/s.jsonl`;
+  const { atime, mtime } = statSync(path);
+  appendFileSync(path, "\n");
+  utimesSync(path, atime, mtime);
+  assert.deepEqual(await read(), ["editor"]);
+  utimesSync(path, atime, new Date(mtime.getTime() + 5000));
+  assert.deepEqual(await read(), ["editor"]);
+});
+
+test("another process in the terminal is read, because it may have another conversation", async () => {
+  world.pids = { editor: 41 };
+  await read();
+  world.pids = { editor: 42 };
+  const reads = await read();
+  world.pids = {};
+  assert.deepEqual(reads, ["editor"]);
+});
+
+test("two readings at the same time never bring an old message back", async () => {
+  const real = LatestMessages.prototype.readLast;
+  const gates = [];
+  latest.readLast = async (bot) => {
+    const item = await real.call(latest, bot);
+    await new Promise((resolve) => gates.push(resolve));
+    return item;
+  };
+  const opened = async (count) => {
+    while (gates.length < count) await new Promise((resolve) => setTimeout(resolve, 5));
+  };
+  write("editor", "second");
+  const older = latest.read(names.map(readBot));
+  await opened(1);
+  write("editor", "third");
+  const newer = latest.read(names.map(readBot));
+  await opened(2);
+  gates[1]();
+  assert.equal((await newer).editor.text, "third");
+  gates[0]();
+  assert.equal((await older).editor.text, "third");
+  assert.deepEqual(await read(), []);
+  assert.equal(texts()[0], "third");
+});
+
+test("a comparison that ends after another reading keeps the newer message", async () => {
+  write("editor", "second");
+  const bots = names.map(readBot);
+  for (let wait = 0; wait < 60; wait += 6) {
+    const text = `after ${wait}`;
+    write("editor", text);
+    const first = latest.read(bots);
+    await new Promise((resolve) => setTimeout(resolve, wait));
+    await Promise.all([first, latest.read(bots)]);
+    assert.equal((await latest.read(bots)).editor.text, text);
+  }
 });

@@ -10,6 +10,7 @@ import { botsRoot, readBot, selectBot, statusLabels } from "./team.js";
 import { quietButton } from "./pieces.js";
 import { openUsage } from "./usage-panel.js";
 import { isUnlisted, todayText } from "./usage-view.js";
+import { inboxButton } from "./views.js";
 
 const shortestDrag = 6;
 
@@ -231,7 +232,7 @@ export class TeamView {
     return v_flex()
       .size_full()
       .bg(colors.background)
-      .child(h_flex().h(52).px(18).flex_none().items_center().text_size(15).font_semibold().text_color(colors.foreground).child(div().flex_1().child("Team")).child(quietButton("open-usage", "Usage", openUsage)))
+      .child(h_flex().h(52).px(18).flex_none().items_center().text_size(15).font_semibold().text_color(colors.foreground).child(div().flex_1().child("Team")).child(h_flex().flex_none().gap(12).items_center().child(inboxButton()).child(quietButton("open-usage", "Usage", openUsage))))
       .child(div()
         .id("team-area")
         .flex_1()

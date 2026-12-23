@@ -3,14 +3,14 @@ import test, { after, afterEach, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { appendFileSync, mkdirSync, rmSync } from "node:fs";
 const { world } = await import("herdr");
-const { BotsChat } = await import("../mods/bots/chat.js");
+const { Conversation } = await import("../mods/bots/conversation.js");
 const { chooseFound } = await import("../mods/bots/found.js");
-const { Questions } = await import("../mods/bots/questions.js");
 
 const cx = {
+  new: () => ({}),
   notify() {},
   spawn: (work) => new Promise((resolve) => setImmediate(resolve)).then(() => work(cx)),
-  timer: { every(_time, work) { tick = () => work(cx); }, after() {} },
+  timer: { every(time, work) { if (time === 1500) tick ??= () => work(cx); }, after() {} },
 };
 const transcript = () => `${world.home}/.claude/projects/${`${world.home}/botz/editor`.replace(/[^a-zA-Z0-9]/g, "-")}`;
 const sent = () => world.hc.filter(([name]) => name === "send").map((args) => args.at(-1));
@@ -63,8 +63,10 @@ beforeEach(async () => {
     watchFolder: () => Object.assign(new Promise((resolve) => changes.push(resolve)), { cancel() {} }),
   });
   record("first");
-  chat = new BotsChat();
-  chat.init(cx, new Questions());
+  tick = null;
+  const conversation = new Conversation();
+  conversation.init(cx);
+  chat = conversation.chat;
   chat.render(cx);
   await until(() => shown().length === 1, "the chat opens");
 });
@@ -91,11 +93,14 @@ for (const [what, shared] of Object.entries(hiddenBy)) {
   });
 }
 
-test("a chat on the screen reads each change", async () => {
-  record("second");
-  await fileChanges();
-  await until(() => shown().length === 2, "the chat reads the change");
-});
+for (const view of ["chat", "", "a view that is gone", "inbox"]) {
+  test(`a chat on the screen reads each change, with the saved view "${view}"`, async () => {
+    world.shared["bots.view"] = view;
+    record("second");
+    await fileChanges();
+    await until(() => shown().length === 2, "the chat reads the change");
+  });
+}
 
 test("a chat that missed nothing doesn't read again when it comes back", async () => {
   world.shared["bots.view"] = "board";
