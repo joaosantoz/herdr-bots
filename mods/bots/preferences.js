@@ -2,6 +2,7 @@ import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { setShared, theme } from "herdr";
 import { alertsAreOn } from "./alerts.js";
+import { PhoneSettings } from "./phone-settings.js";
 import { centered, choiceButton } from "./pieces.js";
 import { readTone, tones } from "./tone.js";
 
@@ -21,7 +22,13 @@ function preference(title, description, key, choices, selected) {
 }
 
 export class Preferences {
-  init() {}
+  constructor() {
+    this.phone = new PhoneSettings();
+  }
+
+  init(cx) {
+    this.phone.init(cx);
+  }
 
   render() {
     const colors = theme();
@@ -49,6 +56,7 @@ export class Preferences {
           "bots.alerts",
           [{ id: "alerts-on", label: "On", value: true }, { id: "alerts-off", label: "Off", value: false }],
           alertsAreOn(),
-        )));
+        ))
+        .child(this.phone.render()));
   }
 }

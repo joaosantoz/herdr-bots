@@ -1,0 +1,53 @@
+import { hc } from "herdr";
+import { hold, release } from "./bot-lock.js";
+import { awaitsHandoff } from "./handoff.js";
+import { readBot } from "./team.js";
+
+const timeToStart = 5000;
+
+const endsWithName = /(?:^|\s)@\S+$/;
+
+const withClosedName = (text) => (endsWithName.test(text) ? `${text} ` : text);
+
+const singleSpaced = (text) => text.replace(/\s+/g, " ").trim();
+
+export function groupEvents(items) {
+  return items.reduce((groups, item) => {
+    const last = groups.at(-1);
+    if (item.kind !== "event") return [...groups, item];
+    if (last?.kind !== "events" || item.switched || last.events[0].switched) return [...groups, { kind: "events", id: `group-${item.id}`, time: item.time, events: [item] }];
+    return [...groups.slice(0, -1), { ...last, events: [...last.events, item] }];
+  }, []);
+}
+
+export const groupTitle = (group) => (group.events.findLast((item) => item.detail) ?? group.events[0]).title;
+
+export function withoutRecorded(messages, items) {
+  const recorded = items.filter((item) => item.kind === "mine");
+  return messages.filter((message) => {
+    if (!message.sentAt) return true;
+    const index = recorded.findIndex((item) => singleSpaced(item.text) === singleSpaced(message.text) && Date.parse(item.time) >= Math.floor(message.sentAt / 1000) * 1000);
+    if (index < 0) return true;
+    recorded.splice(index, 1);
+    return false;
+  });
+}
+
+export const canWrite = (bot) => ["starting", "idle", "working", "done"].includes(bot.status);
+
+export const canReceive = (bot) => canWrite(bot) && bot.status !== "starting" && !awaitsHandoff(bot.name);
+
+export const isCommand = (text) => text.startsWith("/");
+
+export function reserveBot(name) {
+  const bot = readBot(name);
+  return canReceive(bot) && hold(name) ? bot : null;
+}
+
+export async function sendMessage(bot, text) {
+  try {
+    return await hc(["send", "--json", "--", bot.address, withClosedName(text)]);
+  } finally {
+    release(bot.name, timeToStart);
+  }
+}

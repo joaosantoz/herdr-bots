@@ -20,6 +20,7 @@ export const world = {
 };
 process.on("exit", () => rmSync(temporaryHome, { recursive: true, force: true }));
 export const home = () => world.home;
+export const appHome = () => `${world.home}/.config/herdr-app`;
 export const shared = (key) => world.shared[key];
 export const setShared = (key, value) => {
   world.shared[key] = value;
@@ -42,7 +43,7 @@ export const layout = () => ({});
 export const knownAgents = async () => world.knownAgents ?? [];
 export const openOverlay = (spec) => world.opened.push(spec);
 export const closeOverlay = (id) => world.closed.push(id);
-export const writeTextFile = async (path, text) => world.writeTextFile?.(path, text) ?? null;
+export const writeTextFile = async (path, text, expected) => world.writeTextFile?.(path, text, expected) ?? null;
 export const readTextFile = async (path) => readFileSync(path, "utf8");
 export const watchFolder = () => new Promise(() => {});
 export async function hc(args) {

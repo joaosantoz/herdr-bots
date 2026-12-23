@@ -14,7 +14,7 @@ const hasExactStart = (item) => item.kind === "question" || item.kind === "finis
 
 export const alertsAreOn = () => shared("bots.alerts") !== false;
 
-function reasonFor({ kind, bot, task }) {
+export function reasonFor({ kind, bot, task }) {
   if (kind === "question") return "needs a permission or an answer";
   if (kind === "finished") return "finished a task";
   if (kind === "answer") return "didn't answer in a room";
