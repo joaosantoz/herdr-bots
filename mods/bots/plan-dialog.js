@@ -4,7 +4,7 @@ import { checking, closeOverlay, openOverlay, props, theme } from "herdr";
 import { approvePlan, savePlan, teamOf } from "./delegations.js";
 import { fittingHeight } from "./dialog-height.js";
 import { keepDraft, readDraft, saveDraft } from "./drafts.js";
-import { choiceButton, solidButton } from "./pieces.js";
+import { choiceButton, restoreText, solidButton } from "./pieces.js";
 import { mostRounds, problemWithPlan } from "./plan.js";
 import { beginningOf } from "./requests.js";
 import { skillChoices } from "./skill-choices.js";
@@ -29,7 +29,7 @@ export class PlanDialog {
     this.original = JSON.stringify(this.values());
     const draft = readDraft(this.draftKey());
     this.isBack = draft?.original === this.original;
-    if (this.isBack) this.subtasks = this.fieldsFor(draft.subtasks);
+    if (this.isBack) this.bringBack(draft.subtasks);
     if (!this.isBack) keepDraft(this.draftKey(), null);
     if (checking()) return;
     teamOf(props().task.bot).forEach((name) => cx.spawn(async (cx) => {
@@ -37,6 +37,11 @@ export class PlanDialog {
       this.skills = { ...this.skills, [name]: skills };
       cx.notify();
     }));
+  }
+
+  bringBack(subtasks) {
+    this.subtasks = this.fieldsFor(subtasks);
+    this.subtasks.flatMap(({ title, details, condition }) => [title, details, condition]).forEach((field) => restoreText(field, field.value()));
   }
 
   fieldsFor(plan) {

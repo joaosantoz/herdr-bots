@@ -56,33 +56,37 @@ beforeEach(async () => {
 });
 after(() => rmSync(world.home, { recursive: true, force: true }));
 
-test("a new bot takes nothing from the deleted one, all is kept with the name and the time, and the others lose nothing", async () => {
-  const others = stateOf("ana");
-  saveDraft(roomDraft("eva"), "for the room eva");
-  world.shared["bots.pinned"] = [...world.shared["bots.pinned"], "#eva"];
-  rmSync(folder("eva"), { recursive: true });
-  assert.equal(await createBot("eva", { agent: "claude" }), null);
-  const empty = { choice: { model: "", effort: "", label: "" }, draft: null, quote: null, pinned: false, read: undefined };
-  assert.deepEqual(stateOf("eva"), empty);
-  await reload();
-  assert.deepEqual(stateOf("eva"), empty);
-  assert.deepEqual(await choiceOptions("eva", "claude"), []);
-  assert.deepEqual(stateOf("ana"), others);
-  assert.deepEqual([readDraft(roomDraft("eva")), world.shared["bots.pinned"]], ["for the room eva", ["ana", "#eva"]]);
-  const [kept, ...more] = await former();
-  assert.equal(more.length, 0);
-  assert.equal(kept.bot, "eva");
-  assert.ok(Math.abs(Date.now() - Date.parse(kept.created_at)) < 60000);
-  assert.deepEqual(kept.data, {
-    draft: "old \"text\"\n🚀",
-    quote,
-    pinned: true,
-    read: 5,
-    profile: { role: "Old role", description: "It's old", reports_to: "ana", color: "ansi3" },
-    category: "Old",
-    models: [{ agent: "claude", ...opus }, { agent: "devin", ...opus, model: "swe" }],
+for (const [version, usesProgram] of Object.entries({ "the SQLite of Node": false, "the sqlite3 program": true })) {
+  test(`a new bot takes nothing from the deleted one, all is kept with the name and the time, and the others lose nothing, with ${version}`, async (context) => {
+    world.usesProgram = usesProgram;
+    context.after(() => (world.usesProgram = false));
+    const others = stateOf("ana");
+    saveDraft(roomDraft("eva"), "for the room eva");
+    world.shared["bots.pinned"] = [...world.shared["bots.pinned"], "#eva"];
+    rmSync(folder("eva"), { recursive: true });
+    assert.equal(await createBot("eva", { agent: "claude" }), null);
+    const empty = { choice: { model: "", effort: "", label: "" }, draft: null, quote: null, pinned: false, read: undefined };
+    assert.deepEqual(stateOf("eva"), empty);
+    await reload();
+    assert.deepEqual(stateOf("eva"), empty);
+    assert.deepEqual(await choiceOptions("eva", "claude"), []);
+    assert.deepEqual(stateOf("ana"), others);
+    assert.deepEqual([readDraft(roomDraft("eva")), world.shared["bots.pinned"]], ["for the room eva", ["ana", "#eva"]]);
+    const [kept, ...more] = await former();
+    assert.equal(more.length, 0);
+    assert.equal(kept.bot, "eva");
+    assert.ok(Math.abs(Date.now() - Date.parse(kept.created_at)) < 60000);
+    assert.deepEqual(kept.data, {
+      draft: "old \"text\"\n🚀",
+      quote,
+      pinned: true,
+      read: 5,
+      profile: { role: "Old role", description: "It's old", reports_to: "ana", color: "ansi3" },
+      category: "Old",
+      models: [{ agent: "claude", ...opus }, { agent: "devin", ...opus, model: "swe" }],
+    });
   });
-});
+}
 
 test("what is chosen for the new bot stays, and a name that left nothing keeps nothing", async () => {
   rmSync(folder("eva"), { recursive: true });

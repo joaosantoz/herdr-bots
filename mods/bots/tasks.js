@@ -58,7 +58,7 @@ export async function readTasks() {
     delegations.id as delegation, delegation_runs.purpose,
     (select count(*) from check_returns where task = tasks.id and exists (select 1 from check_returns where run = last.id)) as check_return,
     case when last.state = 'planned' and delegations.state = 'plan' then (select json_group_array(json_object('bot', bot, 'title', title, 'details', details, 'skill', skill, 'done_when', coalesce(done_when, ''),
-        'waits_for', (select json_group_array(needs) from (select needs from delegation_item_needs as needed where needed.delegation = item.delegation and needed.position = item.position order by needs))))
+        'waits_for', json((select json_group_array(needs) from (select needs from delegation_item_needs as needed where needed.delegation = item.delegation and needed.position = item.position order by needs)))))
       from (select * from delegation_items left join delegation_item_skills using (delegation, position) left join delegation_item_conditions using (delegation, position) where delegation = delegations.id order by position) as item) end as plan,
     (select coalesce(max(coalesce(round, 1)), 0) from subtasks left join subtask_rounds using (task) where delegation = delegations.id) + (delegations.state = 'plan') as round,
     (select count(*) from subtasks join tasks as part on part.id = subtasks.task join delegations as round on round.id = delegation where round.task = tasks.id) as parts,
