@@ -38,6 +38,14 @@ const stopWindowDrag = (_event, cx) => cx.stop_propagation();
 
 export const plainPreview = (text) => text.replace(/[*_`#>]/g, "").replace(/\s+/g, " ").trim().slice(0, 120);
 
+function noticeOf({ room, status, action }) {
+  if (room) return null;
+  if (status === "offline") return { text: statusLabels.offline };
+  if (status === "blocked") return { label: statusLabels.blocked, text: (action ?? "").replace(/\s+/g, " ") };
+  if (needsUser({ status })) return { text: statusLabels[status], alert: true };
+  return null;
+}
+
 const pinnedKeys = () => shared("bots.pinned") ?? [];
 
 const closedGroups = () => shared("bots.closedGroups") ?? [];
@@ -357,6 +365,7 @@ export class BotsList {
     const key = conversationKey(bot);
     const unread = isUnread(bot, read);
     const showPin = bot.pinned || this.hovered === key;
+    const notice = noticeOf(bot);
     const selected = bot.name === (bot.room ? selectedRoom() : selectedBot());
     return h_flex()
       .id(`${bot.room ? "room" : "bot"}-${bot.name}`)
@@ -383,12 +392,13 @@ export class BotsList {
           .child(div().flex_1().min_w(0).truncate().text_size(14).font_medium().when(unread, (element) => element.font_bold()).text_color(colors.foreground).child(bot.name))
           .when(!bot.last && showPin, (element) => element.child(this.pinButton(bot)))
           .when(Boolean(bot.last), (element) => element.child(div().flex_none().text_size(11).text_color(colors.dim).child(shortTime(bot.last.time)))))
-        .when(Boolean(bot.last || bot.category), (element) => element.child(h_flex()
+        .when(Boolean(bot.last || bot.category || notice), (element) => element.child(h_flex()
           .h(20)
           .gap(6)
           .items_center()
-          .when(Boolean(bot.category), (line) => line.child(categoryTag(bot.name, bot.category)))
-          .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(colors.muted).child(plainPreview(bot.last?.text ?? "")))
+          .when(Boolean(bot.category), (line) => line.child(categoryTag(bot.name, bot.category).when(Boolean(notice?.label), (tag) => tag.flex_shrink(1))))
+          .when(Boolean(notice?.label), (line) => line.child(div().id(`needs-you-${bot.name}`).flex_none().text_size(12).text_color(colors.blocked).child(notice?.label ?? "")))
+          .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(notice?.alert ? colors.blocked : colors.muted).child(notice?.text ?? plainPreview(bot.last?.text ?? "")))
           .when(unread, (line) => line.child(div().id(`unread-${key}`).role("image").accessibility_label("Unread").size(8).flex_none().rounded(4).bg(colors.accent)))
           .when(Boolean(bot.last) && showPin, (line) => line.child(this.pinButton(bot))))));
   }
