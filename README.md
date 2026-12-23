@@ -211,6 +211,7 @@ Type at least 2 letters in the field at the top of the list. Names come first, t
 - Each group shows its newest results, up to 20.
 - Press a result to open it. An older message opens with the messages around it, and **Back to the latest** returns to the conversation.
 - Only the bots' own conversations, the rooms and the tasks are searched.
+- A search that gives no answer starts again by itself, and typing something else starts a new one.
 
 ## Agent, model and thinking
 

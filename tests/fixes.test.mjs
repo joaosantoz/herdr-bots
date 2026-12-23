@@ -191,7 +191,7 @@ test("usage: own files only, no write when nothing changed", async () => {
 });
 test("search refreshes and keeps what was opened", async () => {
   const jobs = [];
-  const cx = { notify() {}, spawn: (f) => jobs.push(f(cx)), timer: { after: (_ms, f) => f(cx) } };
+  const cx = { notify() {}, spawn: (f) => jobs.push(f(cx)), timer: { after: (ms, f) => ms < 1000 && f(cx) } };
   const wait = async () => {
     while (jobs.length) await jobs.shift();
   };
@@ -208,11 +208,51 @@ test("search refreshes and keeps what was opened", async () => {
   await wait();
   assert.equal(results.groups.length, 2);
   assert.equal(results.opened.has("k"), true);
-  assert.equal(results.running, false);
+  assert.equal(results.running, null);
   results.follow("", ["editor"], cx);
   assert.equal(results.groups.length, 0);
   results.refresh(cx);
   assert.equal(jobs.length, 0);
+});
+function interruptible() {
+  const jobs = [];
+  const timers = [];
+  const cx = { notify() {}, spawn: (f) => jobs.push(f(cx)), timer: { after: (ms, run) => timers.push({ ms, run }) } };
+  const fire = () => timers.splice(0).forEach(({ run }) => run(cx));
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 300));
+  const held = [];
+  world.beforeExec = (sql) => (sql.includes("regexp") && held.length < 2 ? new Promise((resolve) => held.push(resolve)) : undefined);
+  return { cx, fire, settle, held };
+}
+test("a search that never answers doesn't stop the next one, and a late answer doesn't replace it", async () => {
+  const { cx, fire, settle, held } = interruptible();
+  await t.createTask({ title: "beacon one", details: "", bot: "editor" });
+  await t.createTask({ title: "lantern two", details: "", bot: "editor" });
+  const results = new SearchResults();
+  results.follow("beacon", ["editor"], cx);
+  fire();
+  await settle();
+  assert.equal(results.message(0), "Searching");
+  results.follow("lantern", ["editor"], cx);
+  fire();
+  await settle();
+  assert.deepEqual(results.groups.map((group) => group.name), ["lantern two"]);
+  held.forEach((answer) => answer());
+  await settle();
+  assert.deepEqual(results.groups.map((group) => group.name), ["lantern two"]);
+});
+test("a search that never answers tries again by itself", async () => {
+  const { cx, fire, settle } = interruptible();
+  await t.createTask({ title: "beacon one", details: "", bot: "editor" });
+  const results = new SearchResults();
+  results.follow("beacon", ["editor"], cx);
+  fire();
+  await settle();
+  assert.equal(results.message(0), "Searching");
+  fire();
+  await settle();
+  assert.deepEqual(results.groups.map((group) => group.name), ["beacon one"]);
+  assert.equal(results.message(1), null);
 });
 test("the agent picker shows a failed check", () => {
   const picker = Object.assign(new AgentPicker(), {
