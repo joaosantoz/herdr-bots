@@ -677,10 +677,13 @@ const remove = (room) => pressInSettings(room, (dialog) => {
 
 test("a room that isn't open keeps its draft through a rename and loses it on delete", async () => {
   saveDraft("room one", "unfinished");
+  saveDraft("quote room one", { text: "quoted" });
   await rename("one", "two");
+  assert.deepEqual([readDraft("quote room one"), readDraft("quote room two")], [null, { text: "quoted" }]);
   assert.deepEqual([readDraft("room one"), readDraft("room two")], [null, "unfinished"]);
   await remove("two");
   assert.equal(readDraft("room two"), null);
+  assert.equal(readDraft("quote room two"), null);
 });
 
 test("the open room keeps its draft through a rename and loses it on delete", async () => {

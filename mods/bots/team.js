@@ -1,4 +1,5 @@
 import { agents, exec, hc, home, knownAgents, notify, props, run, setShared, shared, terminals, window } from "herdr";
+import { sentText } from "./quotes.js";
 import { whileHeld } from "./bot-lock.js";
 import { choiceOptions } from "./choices.js";
 import { query } from "./database.js";
@@ -174,7 +175,7 @@ export async function interruptBot(bot, lastItem) {
   if (draft !== "none") return;
   const last = lastItem();
   if (last?.kind !== "mine" && last?.kind !== "pending") return;
-  const lines = last.text.split("\n").reduce((total, line) => total + 2 + Math.ceil(line.length / 40), 0);
+  const lines = sentText(last).split("\n").reduce((total, line) => total + 2 + Math.ceil(line.length / 40), 0);
   await hc(["keys", "--json", "--", bot.address, ...Array(lines).fill("ctrl+u")]);
 }
 

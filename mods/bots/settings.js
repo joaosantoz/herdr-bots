@@ -5,6 +5,7 @@ import { closeOverlay, openOverlay, props, theme } from "herdr";
 import { fewestMembers, folderName, form, mostMembers } from "./create.js";
 import { choiceButton } from "./pieces.js";
 import { moveDraft, roomDraft } from "./drafts.js";
+import { quoteKey } from "./quotes.js";
 import { changeRoom, deleteRoom, roomMembers } from "./rooms.js";
 import { botsRoot } from "./team.js";
 
@@ -90,6 +91,7 @@ export class RoomSettings {
     this.finish(async () => {
       await changeRoom(this.room, name, this.members);
       moveDraft(roomDraft(this.room), roomDraft(name));
+      moveDraft(quoteKey(roomDraft(this.room)), quoteKey(roomDraft(name)));
     }, cx);
   }
 
@@ -103,6 +105,7 @@ export class RoomSettings {
     this.finish(async () => {
       await deleteRoom(this.room, this.bots[0] ?? null);
       moveDraft(roomDraft(this.room), null);
+      moveDraft(quoteKey(roomDraft(this.room)), null);
     }, cx);
   }
 

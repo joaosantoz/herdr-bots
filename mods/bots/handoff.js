@@ -3,6 +3,7 @@ import { whileHeld } from "./bot-lock.js";
 import { readChoice, sameChoice } from "./choices.js";
 import { query } from "./database.js";
 import { saveChoiceOfUser } from "./model-changes.js";
+import { quotedText, shortQuote } from "./quotes.js";
 import { failDeliveriesOf } from "./rooms.js";
 import { failRunsOf } from "./tasks.js";
 import { agentNames, isBusy, readBot, restartBot, saveAgent } from "./team.js";
@@ -11,6 +12,7 @@ import { canSendTo, isHeldByText } from "./unsent-text.js";
 
 const longestHistory = 12000;
 const longestMessage = 2000;
+const longestQuoteInHistory = 300;
 
 const handoffs = () => shared("bots.handoffs") ?? {};
 
@@ -45,6 +47,7 @@ export const changeBot = ({ name }, agent, choice) => whileHeld(name, () => chan
 function historyLine(bot, item) {
   if (item.kind === "event") return `(${item.title}${item.failed ? ": failed" : ""})`;
   const text = item.text.length > longestMessage ? `${item.text.slice(0, longestMessage).toWellFormed()}…` : item.text;
+  if (item.quote) return `User: ${quotedText(shortQuote(item.quote, longestQuoteInHistory))}\n\n${text}`;
   return `${item.kind === "mine" ? "User" : bot.name}: ${text}`;
 }
 

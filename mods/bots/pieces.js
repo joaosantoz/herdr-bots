@@ -1,11 +1,12 @@
 import { div, svg } from "gpui-kit";
 import { TextView, Textarea, h_flex, v_flex } from "gpui-base";
 import { theme } from "herdr";
+import { showImagesAsText } from "./image-text.js";
 import { clockTime, dayOf, fullTime, isSameDay } from "./team.js";
 
 export const centered = (element) => h_flex().w_full().flex_none().justify_center().px(24).child(element.w_full().max_w(720));
 
-export const markdown = (id, text) => div().min_w(0).text_size(14).text_color(theme().foreground).child(TextView.markdown(id, text).raw_html(false).selectable(true));
+export const markdown = (id, text) => div().min_w(0).text_size(14).text_color(theme().foreground).child(TextView.markdown(id, showImagesAsText(text)).raw_html(false).selectable(true));
 
 export function solidButton(id, label) {
   const colors = theme();
@@ -92,7 +93,7 @@ export const timeOf = ({ id, time }) => div()
   .tooltip(fullTime(time))
   .child(clockTime(time));
 
-export function bubble(item) {
+export function bubble(item, quote = null) {
   const colors = theme();
   return v_flex().items_end().gap(4).child(div()
     .max_w("80%")
@@ -102,6 +103,7 @@ export function bubble(item) {
     .bg(colors.raised)
     .text_size(14)
     .text_color(colors.foreground)
+    .children(quote ? [quote] : [])
     .child(item.text)).child(timeOf(item));
 }
 

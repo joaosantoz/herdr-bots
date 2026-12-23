@@ -9,6 +9,7 @@ import { awaitsHandoff, deliverHandoff } from "./handoff.js";
 import { ModelChanger } from "./model-changer.js";
 import { readBotsWithWorkBehindChanges, readOpenChanges } from "./model-changes.js";
 import { loadProfiles, readDescribed } from "./profiles.js";
+import { quotedText, shortQuote } from "./quotes.js";
 import { beginningOf } from "./requests.js";
 import { changeDelivery, claimDelivery, markedDelivery, markerFor, mentionedBots, postAnswer, readOpenDeliveries, readUnseen, roomsVersion } from "./rooms.js";
 import { StartNotices } from "./start-notices.js";
@@ -25,6 +26,7 @@ import { waitsForText } from "./waits.js";
 const deepestAnswer = 3;
 const patience = 20000;
 const longestOlderMessage = 6000;
+const longestOlderQuote = 300;
 const workVersion = () => `${roomsVersion()} ${tasksVersion()}`;
 const keyOf = (delivery) => `${delivery.kind}-${delivery.id}`;
 const placeInLine = (delivery) => ["restarting", "starting", "stopping", "sending", "sent", "waiting"].indexOf(delivery.state);
@@ -44,8 +46,9 @@ function callFor(bot, called) {
   return `(The last message asks something of ${others}, not of you. Do not do it, answer it or comment on it: only ${others} will. Answer only what it says to the whole room.)`;
 }
 
-function shownMessage({ sender, text }, isWhole) {
-  const author = sender || "User";
+function shownMessage({ sender, text, quote }, isWhole) {
+  const name = sender || "User";
+  const author = quote ? `${name}, in reply to ${quote.author}: ${quotedText(isWhole ? quote : shortQuote(quote, longestOlderQuote))}\n\n${name}` : name;
   if (isWhole || text.length <= longestOlderMessage) return `${author}: ${text}`;
   const kept = beginningOf(text, longestOlderMessage);
   return `${author}: ${kept}\n(This message is longer. Its last ${text.length - kept.length} characters were left out.)`;

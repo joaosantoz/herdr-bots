@@ -1,12 +1,15 @@
 import { div } from "gpui-kit";
 import { ScrollHandle, TextareaState, h_flex, v_flex } from "gpui-base";
 import { notify, theme } from "herdr";
+import { withActions } from "./actions.js";
 import { avatar } from "./avatar.js";
 import { giveBack, keepDraft, readDraft, roomDraft, saveDraft } from "./drafts.js";
-import { FoundMessage } from "./found.js";
+import { FoundMessage, chooseFound } from "./found.js";
 import { MentionMenu } from "./mention-menu.js";
 import { isPaused } from "./pause.js";
 import { bubble, centered, heightOfDay, heightOfTime, markdown, messageField, notice, roundButton, solidButton, submittedText, timed, timeOf } from "./pieces.js";
+import { heightOfQuote, quoteInField, quoteInMessage, replyAction } from "./quote-view.js";
+import { giveQuoteBack, quoteOf, readQuote, saveQuote } from "./quotes.js";
 import { RowWindow, heightOfText } from "./row-window.js";
 import { changeDelivery, postMessage, readDeliveries, readMessages, readMessagesNear, recipientsOf, roomChange, roomMembers, roomsVersion, stopRoom } from "./rooms.js";
 import { settingsButton } from "./settings.js";
@@ -16,7 +19,7 @@ import { roomWaitOf, waitsForText } from "./waits.js";
 const rowGap = 18;
 const spaceAbove = 12;
 
-const heightOfRow = (message, previous) => heightOfText(message.text) + heightOfDay(message, previous) + (message.sender ? 0 : heightOfTime);
+const heightOfRow = (message, previous) => heightOfText(message.text) + heightOfQuote(message) + heightOfDay(message, previous) + (message.sender ? 0 : heightOfTime);
 
 const endings = { failed: "didn't answer", interrupted: "was stopped before it answered" };
 
@@ -27,6 +30,7 @@ export class RoomChat {
     this.name = null;
     this.change = roomChange().version;
     this.sending = false;
+    this.hovered = null;
     this.noticeCount = 0;
     this.scroll = ScrollHandle.new();
     this.rows = new RowWindow(this.scroll, heightOfRow, { gap: rowGap, top: spaceAbove });
@@ -143,14 +147,17 @@ export class RoomChat {
     const name = this.name;
     this.mentions.forget();
     this.message.set_value("");
+    const quote = readQuote(roomDraft(name));
     saveDraft(roomDraft(name), null);
+    saveQuote(roomDraft(name), null);
     this.sending = true;
     this.found.leave();
     cx.spawn(async (cx) => {
       try {
-        await postMessage(name, "", text, 0, recipientsOf(text, members, this.messages));
+        await postMessage(name, "", text, 0, recipientsOf(text, members, this.messages, quote), quote);
       } catch (error) {
         giveBack(roomDraft(name), text);
+        giveQuoteBack(roomDraft(name), quote);
         if (this.name === name) this.message.set_value(readDraft(roomDraft(name)));
         notify({ title: "Couldn't send the message", body: error.message, level: "error" });
       }
@@ -158,9 +165,38 @@ export class RoomChat {
     });
   }
 
+  reply(message, cx) {
+    saveQuote(roomDraft(this.name), quoteOf(message, message.sender || "User"));
+    this.message.focus();
+    cx.notify();
+  }
+
+  cancelQuote(cx) {
+    saveQuote(roomDraft(this.name), null);
+    cx.notify();
+  }
+
+  openQuote(quote, cx) {
+    chooseFound(`#${this.name}`, { ...quote, id: Number(quote.id) });
+    cx.notify();
+  }
+
+  hover(id, hovered, cx) {
+    if (!hovered && this.hovered !== id) return;
+    this.hovered = hovered ? id : null;
+    cx.notify();
+  }
+
   row(message, previous) {
-    if (!message.sender) return timed(message, previous, bubble(message));
-    return timed(message, previous, h_flex()
+    const action = replyAction(message, true, (cx) => this.reply(message, cx));
+    return timed(message, previous, withActions(this.content(message), this.hovered === message.id, [action]))
+      .id(`row-${message.id}`)
+      .on_hover((hovered, cx) => this.hover(message.id, hovered, cx));
+  }
+
+  content(message) {
+    if (!message.sender) return bubble(message, message.quote && quoteInMessage(message.id, message.quote, (quote, cx) => this.openQuote(quote, cx)));
+    return h_flex()
       .id(`message-${message.id}`)
       .min_w(0)
       .gap(12)
@@ -175,7 +211,7 @@ export class RoomChat {
           .items_center()
           .child(div().min_w(0).truncate().text_size(12).font_semibold().text_color(theme().muted).child(message.sender))
           .child(timeOf(message)))
-        .child(markdown(`room-message-${message.id}`, message.text))));
+        .child(markdown(`room-message-${message.id}`, message.text)));
   }
 
   activity(bot) {
@@ -245,6 +281,7 @@ export class RoomChat {
     const unanswered = this.deliveries.filter((delivery) => endings[delivery.state]);
     const notices = this.notices(waiting, unanswered);
     this.keepEndVisible(notices);
+    const quote = readQuote(roomDraft(name));
     return v_flex()
       .size_full()
       .bg(colors.background)
@@ -263,6 +300,7 @@ export class RoomChat {
         .when(Boolean(this.error), (element) => element.child(div().text_size(12).text_color(colors.blocked).child(this.error ?? "")))
         .children(this.found.notices((cx) => this.showLatest(cx)))
         .children(notices)
+        .children(quote ? [quoteInField(quote, (cx) => this.cancelQuote(cx))] : [])
         .child(this.mentions.render(messageField(this.message, true, this.buttons(open.length > 0))))).pt(12).pb(18));
   }
 }
