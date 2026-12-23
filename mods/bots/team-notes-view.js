@@ -35,7 +35,7 @@ export class TeamNotes {
       if (note) keepDraft(`team-note ${note.id}`, this.edited.value() === note.text ? null : this.edited.value());
       this.typed(cx);
     });
-    this.added.set_value(readDraft("team-note") ?? "");
+    restoreText(this.added, readDraft("team-note") ?? "");
     this.added.on("submit", (_event, cx) => this.add(cx));
     this.edited.on("submit", (_event, cx) => this.saveEdit(cx));
   }

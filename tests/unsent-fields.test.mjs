@@ -86,6 +86,7 @@ test("a new team note and the edit of one are kept until saved or cancelled", ()
   reopenHerdr();
   const next = openNotes();
   assert.equal(next.added.value(), "new one");
+  assert.deepEqual(next.added.selected_range(), { start: 7, end: 7 });
   next.edit(note, cx);
   assert.equal(next.edited.value(), "old and more");
   next.leaveEdit(cx);
