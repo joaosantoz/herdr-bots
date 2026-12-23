@@ -345,6 +345,53 @@ test("when the bots folder opens again, the team is loaded before a bot is marke
   assert.equal(removedBots(), 1);
 });
 
+function holdAgents() {
+  const held = Promise.withResolvers();
+  const reached = Promise.withResolvers();
+  world.afterExec = async (sql) => {
+    if (!sql.includes("select name, agent from bots")) return;
+    world.afterExec = null;
+    reached.resolve();
+    await held.promise;
+  };
+  return { reached: reached.promise, release: held.resolve };
+}
+
+test("a loading that began before the bots folder failed doesn't hide the failure", async () => {
+  await useTeam();
+  const list = new BotsList();
+  list.init({ ...cx, spawn() {}, timer: { every() {} } });
+  await list.load(cx);
+  const held = holdAgents();
+  const older = list.loadTeam();
+  await held.reached;
+  chmodSync(`${world.home}/botz`, 0o300);
+  try {
+    await list.load(cx).catch(() => {});
+  } finally {
+    chmodSync(`${world.home}/botz`, 0o700);
+  }
+  held.release();
+  await older;
+  assert.ok(drawn().includes(unlistedText()));
+  assert.equal(removedBots(), 0);
+});
+
+test("a loading that began before the bots were listed doesn't empty the team", async () => {
+  await useTeam();
+  const list = new BotsList();
+  list.init({ ...cx, spawn() {}, timer: { every() {} } });
+  const held = holdAgents();
+  const older = list.loadTeam();
+  await held.reached;
+  await list.load(cx);
+  held.release();
+  await older;
+  assert.ok(!drawn().includes(unlistedText()));
+  assert.equal(removedBots(), 1);
+  assert.equal(list.usage.isDue(), true);
+});
+
 test("while the bots folder can't be opened, the usage is not read again and keeps its time", async () => {
   await useTeam();
   const list = await loseFolder();

@@ -176,9 +176,10 @@ export class BotsList {
   }
 
   async loadTeam() {
-    const { names, listed } = this;
+    const { names } = this;
     await loadAgents(names);
-    if (Boolean(shared("bots.unlisted")) === listed) setShared("bots.unlisted", !listed);
+    if (this.names !== names) return this.loadTeam();
+    if (this.listed && shared("bots.unlisted")) setShared("bots.unlisted", false);
   }
 
   async loadMessages(cx) {
