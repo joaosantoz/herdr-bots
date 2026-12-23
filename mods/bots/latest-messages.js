@@ -45,6 +45,8 @@ async function readMarks(bots) {
 export class LatestMessages {
   constructor() {
     this.marks = new Map();
+    this.emptyMarks = new Map();
+    this.bots = [];
     this.shown = {};
     this.readings = 0;
     this.shownReading = 0;
@@ -55,14 +57,18 @@ export class LatestMessages {
   }
 
   async read(bots) {
+    this.bots = bots;
     this.readings += 1;
     const reading = this.readings;
+    const { emptyMarks } = this;
     const marks = await readMarks(bots);
     const found = await Promise.all(bots.map(async (bot) => [bot.name, this.isSame(bot, marks) ? { item: this.shown[bot.name] } : await this.readLast(bot)]));
-    if (reading < this.shownReading) return this.read(bots);
+    if (reading < this.shownReading) return this.read(this.bots);
     this.shownReading = reading;
     const empty = new Set(found.filter(([, { isEmpty }]) => isEmpty).map(([name]) => name));
-    this.marks = new Map([...marks].filter(([name, mark]) => !empty.has(name) || !mark.includes(".jsonl")));
+    const isUncertain = ([name, mark]) => empty.has(name) && emptyMarks.get(name) !== mark;
+    this.marks = new Map([...marks].filter((entry) => !isUncertain(entry)));
+    this.emptyMarks = new Map([...marks].filter(isUncertain));
     this.shown = Object.fromEntries(found.map(([name, { item }]) => [name, item]));
     return this.shown;
   }
@@ -71,6 +77,6 @@ export class LatestMessages {
     const before = this.shown[bot.name];
     const [items, birth] = await Promise.all([readTranscript(bot, linesRead), birthOf(bot.folder)]);
     const item = [before, ...items.filter((found) => found.kind !== "event")].filter(Boolean).findLast(since(birth));
-    return { item, isEmpty: !items.length };
+    return { item, isEmpty: items.every((found) => found.switched) };
   }
 }
