@@ -21,7 +21,7 @@ const writes = [];
 let visible = true,
   layoutNames = ["main"],
   ran = [],
-  blocked = [];
+  live = [];
 globalThis.S = {
   div: () => el("div"),
   svg: (s) => el(s),
@@ -46,7 +46,7 @@ const H = (globalThis.H = {
     writes.push(k);
   },
   spaces: none,
-  terminals: none,
+  terminals: () => live,
   agents: none,
   theme: () => new Proxy({}, { get: (_t, k) => String(k) }),
   window: () => (visible === null ? null : { visible }),
@@ -162,4 +162,43 @@ test("whole flow through the real list", () => {
     ran.map((r) => r[1].name),
     ["main", "main-uso"],
   );
+});
+
+const terminal = (name, status, msg = null) => ({ state: "live", name, cwd: `/b/${name}`, address: `t-${name}`, status, report: { msg } });
+const secondLine = (name) => {
+  const [, words] = draw().find(`bot-${name}`).kids;
+  const line = words.node.kids[1]?.node;
+  const [label] = line?.kids.filter((kid) => kid.node.calls.id?.[0] === `needs-you-${name}`) ?? [];
+  const text = line?.kids.find((kid) => kid.node.calls.flex_1).node;
+  return text && { label: label && `${label.node.kids[0]} in ${label.node.calls.text_color[0]}`, text: text.kids[0], color: text.calls.text_color[0] };
+};
+const open = (terminals, last = { a: reply(1), b: reply(2) }) => {
+  live = terminals;
+  store["bots.unknown"] = {};
+  Object.assign(list, { last, rooms: [] });
+};
+test("a bot that waits for the user says so in its row, with the reason", () => {
+  open([terminal("a", "blocked", "Permission to run\n  my_script.sh"), terminal("b", "error")]);
+  assert.deepEqual(secondLine("a"), { label: "Needs you in blocked", text: "Permission to run my_script.sh", color: "muted" });
+  assert.deepEqual(secondLine("b"), { label: "Needs you in blocked", text: "", color: "muted" });
+});
+test("a bot that is off says Offline, also before its first message", () => {
+  open([terminal("b", "idle")], { a: reply(1) });
+  assert.deepEqual(secondLine("a"), { label: undefined, text: "Offline", color: "muted" });
+  open([], {});
+  assert.deepEqual(secondLine("a"), { label: undefined, text: "Offline", color: "muted" });
+});
+test("a folder that came back asks its own question", () => {
+  open([]);
+  store["bots.unknown"] = { a: 1 };
+  assert.deepEqual(secondLine("a"), { label: undefined, text: "Same bot or a new one?", color: "blocked" });
+});
+test("a bot that works or is free, and a room with a blocked bot, keep the last message", () => {
+  open([terminal("a", "working", "Running the tests"), terminal("b", "idle")]);
+  assert.deepEqual(secondLine("a"), { label: undefined, text: "hi", color: "muted" });
+  assert.deepEqual(secondLine("b"), { label: undefined, text: "hi", color: "muted" });
+  open([terminal("a", "blocked", "Permission")]);
+  list.rooms = [{ name: "team", members: ["a", "b"], last: { sender: "b", text: "x", time: at(3) } }];
+  const [, words] = draw().find("room-team").kids;
+  assert.ok(all(words).some((node) => node.kids[0] === "b: x"));
 });
