@@ -1,10 +1,11 @@
 const longestQuote = 1000;
 const visibleCharacter = /[\u{1f1e6}-\u{1f1ff}]{2}|[\s\S](?:[\p{M}\u{1f3fb}-\u{1f3ff}\u{e0020}-\u{e007f}]|\u200d[\s\S])*/gu;
+const lineSeparators = /[\n\u2028\u2029]/;
 const controlCharacters = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/g;
 
 export const cleaned = (text) => text.replace(/\r\n?/g, "\n").replace(controlCharacters, "").trim();
 
-export const quoted = (text) => text.split("\n").map((line) => `> ${line}`.trimEnd()).join("\n");
+export const quoted = (text) => text.split(lineSeparators).map((line) => `> ${line}`.trimEnd()).join("\n");
 
 export function beginningOf(text, limit) {
   let length = 0;

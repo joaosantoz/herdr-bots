@@ -256,7 +256,7 @@ test("a parent waits for a subtask that is not done, then ends with its own resu
   assert.equal(await note(1), "planner says it is not finished");
   await act(1, "start");
   await courier.advance();
-  assert.match(sent().at(-1), /Result from reviewer, for the task Check:\n2 bugs\./);
+  assert.match(sent().at(-1), /Result from reviewer, for the task with this title, written by planner, a bot:\n> Check\n\n2 bugs\./);
   assert.match(sent().at(-1), /Almost\./);
   await answer("planner", "Live.\nRESULT: done");
   assert.equal(await place(1), "done");
@@ -269,8 +269,8 @@ test("marking a subtask done passes on what the bot said, and says who decided",
   await act(3, "move-done");
   await courier.advance();
   await courier.advance();
-  assert.match(sent().at(-1), /task Check \(the bot did not say it is done, the user marked it as done\):\nHalf\./);
-  assert.match(sent().at(-1), /task Write:\nText\./);
+  assert.match(sent().at(-1), /\(the bot did not say it is done, the user marked it as done\), for the task with this title, written by planner, a bot:\n> Check\n\nHalf\./);
+  assert.match(sent().at(-1), /a bot:\n> Write\n\nText\./);
   assert.doesNotMatch(sent().at(-1), /last attempt/);
 });
 test("a subtask moved back to do holds the parent, and the inbox shows it", async () => {

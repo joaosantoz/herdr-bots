@@ -1,7 +1,7 @@
 import { query } from "./database.js";
 import { reportsOf } from "./hierarchy.js";
 import { currentManagers } from "./manager.js";
-import { mostRounds, planInstructions, problemWithPlan, readPlan, resemblesPlan, resultInstructions } from "./plan.js";
+import { changedTexts, mostRounds, planInstructions, problemWithPlan, readPlan, resemblesPlan, resultInstructions } from "./plan.js";
 import { loadProfiles, readDescribed } from "./profiles.js";
 import { readSkills, skillProblem, subtaskSkill } from "./skills.js";
 import { announce, endStoppedRun, failRun, leaveUnfinished } from "./tasks.js";
@@ -36,7 +36,7 @@ export async function instructionsFor(run) {
   const reports = directReports(run.bot).map(readDescribed);
   if (run.purpose === "plan") return planInstructions(run.bot, reports);
   const results = await query`
-    select bot, title, reply, marked_by_user as is_marked, (select author_kind from task_changes where task = task_results.task and field = 'column' order by id desc limit 1) as moved_by, coalesce(round, 1) as round
+    select bot, title, (select card_writers.bot from card_writers where card_writers.task = task_results.task and field = 'title') as title_writer, reply, marked_by_user as is_marked, (select author_kind from task_changes where task = task_results.task and field = 'column' order by id desc limit 1) as moved_by, coalesce(round, 1) as round
     from subtasks join task_results using (task) left join subtask_rounds using (task) where delegation = ${String(run.delegation)} order by position`;
   return resultInstructions(run.bot, results, reports);
 }
@@ -136,11 +136,15 @@ async function withSkill(subtask, inherited) {
   return { ...subtask, skill };
 }
 
+const readPlanAnswer = (delegation) => query`
+  select reply from delegation_runs join task_runs on task_runs.id = run where delegation = ${String(delegation)} and task_runs.state = 'planned' order by run desc limit 1`;
+
 export async function approvePlan(task, planned) {
   await loadProfiles();
   const problem = problemWithPlan(planned, task.bot, teamOf(task.bot));
   if (problem) throw new Error(problem);
-  const subtasks = await Promise.all(planned.map((subtask) => withSkill(subtask, task.skill)));
+  const [answered] = await readPlanAnswer(task.delegation);
+  const subtasks = (await Promise.all(planned.map((subtask) => withSkill(subtask, task.skill)))).map((subtask) => ({ ...subtask, changed: changedTexts(subtask, answered?.reply ?? "") }));
   const [approved] = await query`
     begin immediate;
     create temp table approved_items as
@@ -148,7 +152,7 @@ export async function approvePlan(task, planned) {
         key + (select coalesce(max(position), -1) + 1 from subtasks where delegation = delegations.id) as position,
         1 + (select coalesce(max(coalesce(round, 1)), 0) from subtasks left join subtask_rounds using (task) where delegation = delegations.id) as round,
         value ->> 'bot' as bot, value ->> 'title' as title, value ->> 'details' as details, value ->> 'skill' as skill,
-        coalesce(value ->> 'done_when', '') as done_when, value -> 'waits_for' as waits_for
+        coalesce(value ->> 'done_when', '') as done_when, value -> 'waits_for' as waits_for, value -> 'changed' as changed
       from delegations, json_each(${JSON.stringify(subtasks)})
       where delegations.id = ${String(task.delegation)} and delegations.state = 'plan'
         and exists (select 1 from delegation_runs join task_runs on task_runs.id = run where delegation = delegations.id and task_runs.state = 'planned');
@@ -163,6 +167,8 @@ export async function approvePlan(task, planned) {
     insert into task_changes (task, author_kind, field, value) select task, 'user', 'plan', 'approved' from delegations where id in (select delegation from approved_items);
     insert into task_changes (task, author_kind, author, field) select item.task, 'bot', lead.bot, 'created'
       from approved_items as item join delegations on delegations.id = item.delegation join tasks as lead on lead.id = delegations.task order by position;
+    insert into task_changes (task, author_kind, field, value) select task, 'user', text.value, case text.value when 'title' then title when 'details' then details else done_when end
+      from approved_items, json_each(changed) as text order by position, text.key;
     insert into task_changes (task, author_kind, field, value, run) select task, 'user', 'column', 'doing', id from task_runs where task in (select task from approved_items) order by id;
     update delegations set state = 'working' where id in (select delegation from approved_items) returning id;
     commit;`;

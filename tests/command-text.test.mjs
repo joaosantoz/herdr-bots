@@ -105,7 +105,7 @@ test("the message says that a bot changed the card of the user, also after the u
   await as("planner", ["edit", "1", "--title", "Fix all", "--details", "every page", ...(await read(1))]);
   await as("writer", ["edit", "1", "--done-when", "all open", ...(await read(1))]);
   await t.changeTask(1, { details: "every page, please" });
-  assert.match(await messageOf(1), /^\[task #1\] Fix all\n\n\(The user created this card\. planner, a bot, changed the title and details\. writer, a bot, changed the Done when\. The user started this attempt\.\)\n\nevery page, please/);
+  assert.match(await messageOf(1), /^\[task #1\] Fix all\n\n\(The user created this card\. planner, a bot, changed the title and details\. writer, a bot, changed the Done when\. The user started this attempt\.\)\n\n\(planner, a bot, wrote the title above\. [^\n]+\)\n\nevery page, please\n\nDone when, written by writer, a bot:\n> all open\n/);
 });
 
 test("comments arrive with the next attempt, with their author, as information", async () => {

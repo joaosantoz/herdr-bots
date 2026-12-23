@@ -251,6 +251,7 @@ export async function claimRun(run) {
       coalesce((select skill from task_skills where task = tasks.id), '') as skill,
       coalesce((select done_when from task_conditions where task = tasks.id), '') as done_when,
       exists (select 1 from subtasks where task = tasks.id) as belongs_to_epic,
+      (select json_group_object(field, bot) from card_writers where task = tasks.id) as written_by,
       (select json_object('kind', author_kind, 'name', author) from task_changes where task = tasks.id and field = 'created' order by id limit 1) as created_by,
       (select json_object('kind', author_kind, 'name', author) from task_changes where task = tasks.id and field = 'column' and run = current.id order by id limit 1) as started_by,
       (select json_group_array(json_object('name', author, 'fields', json(fields))) from (select author, json_group_array(distinct field) as fields from task_changes
@@ -259,12 +260,12 @@ export async function claimRun(run) {
         and created_at >= coalesce((select max(sent_at) from task_runs where task = tasks.id and id < current.id and state = 'answered'), '') order by id)) as comments,
       (select group_concat(distinct author_kind) from task_changes where task = tasks.id and field = 'column' and value = 'doing' and note is not null and author_kind <> 'app'
         and run > coalesce((select max(id) from task_runs where task = tasks.id and id < current.id and state = 'answered'), 0)) as commented_by,
-      (select json_group_array(json_object('bot', bot, 'title', title, 'reply', reply, 'is_marked', marked_by_user, 'moved_by', moved_by))
-        from (select task_results.*, (select author_kind from task_changes where task = task_results.task and field = 'column' order by id desc limit 1) as moved_by from task_needs join task_results on task_results.task = needs where task_needs.task = tasks.id order by needs)) as needed_results
+      (select json_group_array(json_object('bot', bot, 'title', title, 'title_writer', title_writer, 'reply', reply, 'is_marked', marked_by_user, 'moved_by', moved_by))
+        from (select task_results.*, (select card_writers.bot from card_writers where card_writers.task = task_results.task and field = 'title') as title_writer, (select author_kind from task_changes where task = task_results.task and field = 'column' order by id desc limit 1) as moved_by from task_needs join task_results on task_results.task = needs where task_needs.task = tasks.id order by needs)) as needed_results
     from task_runs as current join tasks on tasks.id = current.task
     left join kept_answers as previous on previous.id = (select max(id) from kept_answers where task = current.task)
     where current.id = ${String(run.id)}`;
-  return { ...request, created_by: JSON.parse(request.created_by), started_by: JSON.parse(request.started_by), edited_by: JSON.parse(request.edited_by), comments: JSON.parse(request.comments), needed_results: JSON.parse(request.needed_results) };
+  return { ...request, written_by: JSON.parse(request.written_by), created_by: JSON.parse(request.created_by), started_by: JSON.parse(request.started_by), edited_by: JSON.parse(request.edited_by), comments: JSON.parse(request.comments), needed_results: JSON.parse(request.needed_results) };
 }
 
 export async function markSent(id) {
@@ -279,9 +280,10 @@ export async function markSent(id) {
 export async function claimReminder(id, answer) {
   const [claimed] = await query`
     insert or ignore into run_reminders (run, answer) select id, ${answer} from task_runs where id = ${String(id)} and state in ('sending', 'sent')
-    returning (select title from tasks where id = (select task from task_runs where id = run)) as title`;
+    returning (select title from tasks where id = (select task from task_runs where id = run)) as title,
+      (select bot from card_writers where task = (select task from task_runs where id = run) and field = 'title') as writer`;
   announce();
-  return claimed ?? null;
+  return claimed ? { title: claimed.title, written_by: { title: claimed.writer } } : null;
 }
 
 export async function finishRun(id, reply) {
