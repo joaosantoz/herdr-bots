@@ -40,6 +40,8 @@ const shown = {
   "an escaped sign in the path": ["![a](my\\_chart.png)", "a (`my_chart.png`)"],
   "a web address": ["![web](https://example.com/a.png)", "[web](<https://example.com/a.png>)"],
   "a web address without text": ["![](https://example.com/a.png)", "<https://example.com/a.png>"],
+  "a web address with signs that end a link": ["![a](http://a/b>c)", "[a](<http://a/b%3Ec>)"],
+  "a web address with spaces and no text": ["![](<https://a.com/a<b c.png>)".replace("a<b", "a\\<b"), "<https://a.com/a%3Cb%20c.png>"],
   "an image inside a link": [`[${image}](https://example.com)`, "[chart (`chart.png`)](https://example.com)"],
   "a web image inside a link": ["[![web](https://a.com/i.png)](https://b.com)", "[web (`https://a.com/i.png`)](https://b.com)"],
   "a reference": ["![chart][One]\n\n[one]: chart.png", "chart (`chart.png`)\n\n[one]: chart.png"],
@@ -84,8 +86,36 @@ const unchanged = {
 for (const [name, text] of Object.entries(unchanged)) test(`${name} stays as it was written`, () => assert.equal(showImagesAsText(text), text));
 
 test("a hard text does not hold the drawing", () => {
-  const hard = ["![".repeat(10000), `![${"[a]".repeat(7000)}`, `![a](${"(".repeat(20000)}`, '![a](b "'.repeat(2500), `![a](b) ${"` `` ".repeat(4000)}`, "![a](a.png)".repeat(4500), "![](https://a.com/a.png) ".repeat(2000), `![a](b) ${"!".repeat(60000)}`];
+  const hard = ["![".repeat(10000), `![${"[a]".repeat(6600)}`, `![a](${"(".repeat(19000)}`, '![a](b "'.repeat(2500), `![a](b) ${"` `` ".repeat(3900)}`, "![a](a.png)".repeat(1800), "![](https://a.com/a.png) ".repeat(750), `![a](b) ${"!".repeat(19000)}`];
   const start = performance.now();
   hard.forEach(showImagesAsText);
   assert.ok(performance.now() - start < 1000);
+});
+
+test("a block of code in many quotes does not hold the drawing", () => {
+  const quotes = (count) => "> ".repeat(count);
+  const text = `${image}\n\n${quotes(30)}\`\`\`\n${quotes(30)}x\n${quotes(29)}y`;
+  const start = performance.now();
+  assert.ok(showImagesAsText(text).startsWith("chart (`chart.png`)"));
+  assert.ok(performance.now() - start < 2000);
+});
+
+test("a message is read once, and only the last 200 are kept", (context) => {
+  const split = context.mock.method(String.prototype, "split");
+  const readings = (text) => {
+    const before = split.mock.callCount();
+    const result = showImagesAsText(text);
+    return { result, isRead: split.mock.callCount() > before };
+  };
+  const first = `${image} first`;
+  assert.deepEqual(readings(first), { result: "chart (`chart.png`) first", isRead: true });
+  assert.deepEqual(readings(first), { result: "chart (`chart.png`) first", isRead: false });
+  Array.from({ length: 200 }, (_empty, index) => showImagesAsText(`${image} ${index}`));
+  assert.equal(readings(first).isRead, true);
+});
+
+test("a message that is too long stays as it was written", () => {
+  const fitting = image + "a".repeat(20000 - image.length);
+  assert.notEqual(showImagesAsText(fitting), fitting);
+  assert.equal(showImagesAsText(`${fitting}a`), `${fitting}a`);
 });

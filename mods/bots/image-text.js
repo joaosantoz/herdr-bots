@@ -10,7 +10,8 @@ const fence = /^ *(?:(?:[-*+]|\d{1,9}[.)]) +)*(`{3,}(?!.*`)|~{3,})/;
 const quoteMarks = /^ {0,3}(?:> ?)+/;
 
 const heading = /^ {0,3}#{1,6}(?: |$)/;
-const longestText = 1000000;
+const longestText = 20000;
+const mostKept = 200;
 const around = 500;
 const simpleImage = /!\[[^\[\]]*\]\([^()\s]*\)/g;
 
@@ -21,7 +22,8 @@ const indentOf = (line) => line.search(/\S|$/);
 const quotesOf = (line) => (line.match(quoteMarks)?.[0].match(/>/g) ?? []).length;
 
 function withoutQuotes(line, count) {
-  const marks = line.match(new RegExp(`^(?: {0,3}> ?){${count}}`));
+  if (!count) return line.replace(/\t/g, "    ");
+  const marks = line.match(new RegExp(`^ {0,3}>(?: {0,4}>){${count - 1}} ?`));
   return marks && line.slice(marks[0].length).replace(/\t/g, "    ");
 }
 
@@ -52,8 +54,10 @@ function apart(result, before, after) {
   return `${start}${result}${end}`;
 }
 
+const linkTo = (path) => `<${path.replace(/[<>\\\s]/g, encodeURIComponent)}>`;
+
 function shown(text, path, canLink) {
-  if (isWeb(path) && canLink) return text ? `[${text}](<${path}>)` : `<${path}>`;
+  if (isWeb(path) && canLink) return text ? `[${text}](${linkTo(path)})` : linkTo(path);
   return text ? `${text} (${code(readable(path))})` : code(readable(path));
 }
 
@@ -90,9 +94,13 @@ class Reader {
     if (end.length >= marks.length && end === marks[0].repeat(end.length) && indentOf(inside) < indent + 4) this.fence = null;
   }
 
+  leave(indent) {
+    this.indents = this.indents.filter((width) => width <= indent);
+  }
+
   enter(line) {
     const item = isRule(line) ? null : line.match(listItem);
-    this.indents = this.indents.filter((width) => width <= indentOf(line));
+    this.leave(indentOf(line));
     if (item) this.indents = [...this.indents, item[0].length];
   }
 
@@ -108,17 +116,18 @@ class Reader {
       this.wasText = false;
       return "blank";
     }
+    const indent = indentOf(inside);
     const marks = inside.match(fence)?.[1];
-    const parent = this.indents.filter((width) => width <= indentOf(inside)).at(-1) ?? 0;
-    if (marks && indentOf(inside) < parent + 4) {
+    const parent = this.indents.findLast((width) => width <= indent) ?? 0;
+    if (marks && indent < parent + 4) {
       this.enter(inside);
       this.fence = { marks, quotes, indent: this.indents.at(-1) ?? 0 };
       this.wasText = false;
       return "code";
     }
     const isContinued = this.wasText && !listItem.test(inside);
-    if (!isContinued) this.indents = this.indents.filter((width) => width <= indentOf(inside));
-    if (!this.wasText && indentOf(inside) >= (this.indents.at(-1) ?? 0) + 4) return "code";
+    if (!isContinued) this.leave(indent);
+    if (!this.wasText && indent >= (this.indents.at(-1) ?? 0) + 4) return "code";
     if (!isContinued) this.enter(inside);
     this.wasText = !isRule(inside) && !heading.test(inside);
     return "text";
@@ -144,9 +153,19 @@ function addressesIn(parts) {
   return new Map(found.reverse().map(([, reference, bracketed, plain]) => [keyOf(reference), bracketed ?? plain]));
 }
 
-export function showImagesAsText(text) {
-  if (!text.includes("![") || text.length > longestText) return text;
+function converted(text) {
   const parts = partsOf(text);
   const addresses = addressesIn(parts);
   return parts.map(({ kind, lines }) => (kind === "text" ? withImagesAsText(lines.join("\n"), addresses) : lines.join("\n"))).join("\n");
+}
+
+const kept = new Map();
+
+export function showImagesAsText(text) {
+  if (text.length > longestText || !text.includes("![")) return text;
+  const result = kept.get(text) ?? converted(text);
+  kept.delete(text);
+  kept.set(text, result);
+  if (kept.size > mostKept) kept.delete(kept.keys().next().value);
+  return result;
 }
