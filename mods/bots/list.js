@@ -5,7 +5,6 @@ import { checking, exec, layouts, notify, openOverlay, props, run, setShared, se
 import { AgentChanges } from "./agent-changes.js";
 import { Alerts } from "./alerts.js";
 import { avatar } from "./avatar.js";
-import { birthOf, since } from "./birth.js";
 import { loadChoices } from "./choices.js";
 import { compareConversations, conversationKey, isUnread, needsUser, togglePinned, updatedRead } from "./conversations.js";
 import { RoomCourier } from "./courier.js";
@@ -16,6 +15,7 @@ import { categoryTag, groupTitle } from "./group-view.js";
 import { Groups, groupOf } from "./groups.js";
 import { KeepAwake } from "./keep-awake.js";
 import { checkFolders, hasCutCreation } from "./known-folders.js";
+import { LatestMessages } from "./latest-messages.js";
 import { forgetMissingQueues } from "./outgoing.js";
 import { OutsideChanges } from "./outside-changes.js";
 import { pauseButton, pausedNotice } from "./pause-view.js";
@@ -28,8 +28,8 @@ import { askInList } from "./returning-view.js";
 import { readRooms, roomsVersion } from "./rooms.js";
 import { SearchResults } from "./search-results.js";
 import { botsRoot, followStarts, loadAgents, readBot, selectBot, selectRoom, selectedBot, selectedRoom, shortTime, statusLabels, writesSilently } from "./team.js";
-import { readTranscript, transcriptsChanged } from "./transcript.js";
 import { showTabBefore } from "./terminal-guard.js";
+import { transcriptsChanged } from "./transcript.js";
 import { UsageReader } from "./usage.js";
 import { shareInboxCount, viewButtons } from "./views.js";
 import { Waiting } from "./waiting.js";
@@ -95,6 +95,7 @@ export class BotsList {
     this.names = [];
     this.listed = false;
     this.last = {};
+    this.latest = new LatestMessages();
     this.rooms = [];
     this.version = roomsVersion();
     this.waiting = new Waiting();
@@ -234,13 +235,7 @@ export class BotsList {
 
   async loadMessages(cx) {
     await Promise.all([this.loadTeam(), loadProfiles(), loadPermissions(), loadChoices()]);
-    const found = await Promise.all(this.names.map(async (name) => {
-      const bot = this.bot(name);
-      const [items, birth] = await Promise.all([readTranscript(bot, 60), birthOf(bot.folder)]);
-      const shown = [this.last[name], ...items.filter((item) => item.kind !== "event")].filter(Boolean);
-      return [name, shown.findLast(since(birth))];
-    }));
-    this.last = Object.fromEntries(found);
+    this.last = await this.latest.read(this.names.map(readBot));
     if (this.listed) this.usage.follow(this.names);
     await this.loadRooms(cx);
     this.settleGroups();
