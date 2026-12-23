@@ -2,7 +2,8 @@ import { hc, notify, setShared, shared } from "herdr";
 import { whenFree } from "./bot-lock.js";
 import { readDraft } from "./draft.js";
 import { runsInBackground } from "./subagents.js";
-import { appearance, neverReported, openTerminal, readBot } from "./team.js";
+import { opened, terminalOf } from "./safe-restart.js";
+import { appearance, neverReported, readBot } from "./team.js";
 
 const timeToLookAgain = 5000;
 const working = /esc to interrupt/;
@@ -17,9 +18,11 @@ function keep(name, seen) {
 
 const isStuck = (bot) => bot.agent === "claude" && bot.status === "blocked" && Boolean(shared("bots.stuck")?.includes(bot.address)) && neverReported(bot.address);
 
+const isClosed = (bot) => bot.status === "offline" && Boolean(silent()[bot.name]?.isOpening);
+
 export const isSilent = (bot) => isStuck(bot) && silent()[bot.name]?.address === bot.address;
 
-export const silentNotice = (name) => `${name} is on, but the app can't see its state. Messages from other bots reach it without their names. Type /exit in its terminal, then press Start`;
+export const silentNotice = (name) => `${name} is on, but the app can't see its state. Type /exit in its terminal, then press Start`;
 
 async function readTerminal(address, command) {
   const result = await hc([...command, "--", address]);
@@ -32,23 +35,33 @@ export class SilentStarts {
     this.screens = new Map();
     this.nextLook = new Map();
     this.looking = new Set();
+    this.told = new Set();
   }
 
   follow(bots, cx) {
     bots.filter((bot) => !["starting", "blocked", "offline", "unknown"].includes(bot.status)).forEach((bot) => keep(bot.name, null));
-    bots.filter((bot) => isStuck(bot) && !this.looking.has(bot.name) && Date.now() >= (this.nextLook.get(bot.name) ?? 0)).forEach((bot) => {
+    bots.filter((bot) => (isStuck(bot) || isClosed(bot)) && !this.looking.has(bot.name) && Date.now() >= (this.nextLook.get(bot.name) ?? 0)).forEach((bot) => {
       this.looking.add(bot.name);
       this.nextLook.set(bot.name, Date.now() + timeToLookAgain);
       cx.spawn(async () => {
         try {
-          await whenFree(bot.name, () => this.look(bot));
+          await whenFree(bot.name, async () => {
+            await (isClosed(bot) ? this.open(bot) : this.look(bot));
+            this.told.delete(bot.name);
+          });
         } catch (error) {
-          notify({ title: `Couldn't restart ${bot.name}`, body: error.message, level: "error" });
+          this.tell(bot.name, error.message);
         } finally {
           this.looking.delete(bot.name);
         }
       });
     });
+  }
+
+  tell(name, body) {
+    if (this.told.has(name)) return;
+    this.told.add(name);
+    notify({ title: `Couldn't restart ${name}`, body, level: "error" });
   }
 
   async look(bot) {
@@ -70,10 +83,19 @@ export class SilentStarts {
   }
 
   async restart(bot) {
-    keep(bot.name, { address: bot.address, restarted: true });
+    keep(bot.name, { address: bot.address, restarted: true, isOpening: true });
     const stopped = await hc(["kill", "--json", "--", bot.address]);
     if (stopped.code !== 0) throw new Error(stopped.stderr.trim());
     this.screens.delete(bot.address);
-    await appearance(bot.name, await openTerminal(bot));
+    await this.open(bot);
+  }
+
+  async open(bot) {
+    const { address: closed } = silent()[bot.name];
+    const terminal = await terminalOf(bot);
+    const { value: address, problem } = terminal && terminal.address !== closed ? { value: terminal.address } : await opened(bot, null, closed);
+    keep(bot.name, { address: closed, restarted: true });
+    if (problem) throw new Error(problem);
+    await appearance(bot.name, address);
   }
 }

@@ -54,7 +54,13 @@ export function openTerminalOf(name) {
 
 const agentAt = (address) => agents().find((candidate) => candidate.address === address);
 
-const reportedBy = (terminal) => agentAt(terminal.address)?.status ?? terminal.status ?? "starting";
+const starter = "herdr-bots";
+const stateThenProgram = `printf '\\033]7501;state=idle:app=${starter}\\033\\\\'; exec "$@"`;
+
+function reportedBy(terminal) {
+  const agent = agentAt(terminal.address);
+  return agent?.app === starter ? "starting" : (agent?.status ?? terminal.status ?? "starting");
+}
 
 export const neverReported = (address) => terminals().some((terminal) => terminal.state === "live" && terminal.address === address && reportedBy(terminal) === "starting");
 
@@ -140,7 +146,7 @@ export async function earlyExit(address) {
 
 export async function openTerminal(bot, label = null) {
   const command = await commandFor(bot);
-  const result = await hc(["run", "--json", "--bg", "--no-parent", "--name", bot.name, "--cwd", bot.folder, "--label", "herdr.space=bots", ...(label ? ["--label", label] : []), "--", ...command]);
+  const result = await hc(["run", "--json", "--bg", "--no-parent", "--name", bot.name, "--cwd", bot.folder, "--label", "herdr.space=bots", ...(label ? ["--label", label] : []), "--", "sh", "-c", stateThenProgram, "--", ...command]);
   if (result.code !== 0) throw new Error(result.stderr.trim());
   return JSON.parse(result.stdout).address;
 }

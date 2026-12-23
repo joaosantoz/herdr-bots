@@ -1,10 +1,13 @@
 import "./support/register.mjs";
 import test, { afterEach, beforeEach } from "node:test";
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { cleanUp, prepare } from "./support/command.mjs";
 const { world } = await import("herdr");
 const { isSilent, SilentStarts } = await import("../mods/bots/silent-starts.js");
-const { followStarts, readBot } = await import("../mods/bots/team.js");
+const { followStarts, openTerminal, readBot } = await import("../mods/bots/team.js");
+const { runsInBackground } = await import("../mods/bots/subagents.js");
 
 const realNow = Date.now;
 const edge = "─".repeat(60);
@@ -13,7 +16,10 @@ let ahead;
 let starts;
 let screen;
 let next;
+let failures;
 
+const project = () => `${world.home}/.claude/projects/${`${world.home}/botz/writer`.replace(/[^a-zA-Z0-9]/g, "-")}`;
+const background = () => ({ type: "user", timestamp: new Date(realNow() + 1000).toISOString(), toolUseResult: { backgroundTaskId: "b1" }, message: { content: [{ type: "tool_result", tool_use_id: "c1", content: "running" }] } });
 const did = (name) => world.hc.filter(([command]) => command === name).length;
 
 async function pass(seconds) {
@@ -31,6 +37,7 @@ beforeEach(async () => {
   ahead = 0;
   screen = () => empty;
   next = "starting";
+  failures = 0;
   starts = new SilentStarts();
   const begin = realNow();
   Date.now = () => begin + ahead;
@@ -39,13 +46,16 @@ beforeEach(async () => {
     bots: { writer: "starting" },
     addresses: { writer: "t1" },
     hc: [],
+    notified: [],
     knownAgents: [{ key: "claude", installed: true, run: ["claude"] }],
     paint: () => ({ stdout: screen() }),
     answerHc: ([name]) => {
       if (name === "read") return { stdout: JSON.stringify({ text: screen() }) };
+      if (name === "ls") return { stdout: JSON.stringify({ terminals: world.bots.writer === "offline" ? [] : [{ state: "live", name: "writer", cwd: readBot("writer").folder, address: world.addresses.writer }] }) };
       if (name === "get") return { stdout: JSON.stringify({ created_ms: begin }) };
       if (name === "kill") world.bots.writer = "offline";
       if (name !== "run") return null;
+      if (failures-- > 0) return { code: 1, stderr: "no space left" };
       world.addresses.writer = `t${did("run") + 1}`;
       world.bots.writer = next;
       return { stdout: JSON.stringify({ address: world.addresses.writer }) };
@@ -56,7 +66,7 @@ beforeEach(async () => {
 
 afterEach(async () => {
   Date.now = realNow;
-  Object.assign(world, { paint: null, answerHc: null, addresses: null, knownAgents: null, shared: {} });
+  Object.assign(world, { paint: null, answerHc: null, addresses: null, apps: null, knownAgents: null, shared: {} });
   await cleanUp();
 });
 
@@ -97,3 +107,84 @@ for (const [what, painted] of [
     assert.equal(did("kill"), 0);
   });
 }
+
+test("the first thing that a terminal says is a state, and then its program runs in the same process", async () => {
+  await openTerminal(readBot("writer"));
+  const [program, ...args] = world.hc.at(-1).slice(world.hc.at(-1).indexOf("--") + 1, -1);
+  const output = execFileSync(program, [...args, "sh", "-c", "echo $PPID; printf 'my  words'"], { encoding: "utf8" });
+  assert.equal(output, `\x1b]7501;state=idle:app=herdr-bots\x1b\\${process.pid}\nmy  words`);
+});
+
+test("the first state is still a start, until the agent tells its own", async () => {
+  Object.assign(world, { bots: { writer: "idle" }, apps: { writer: "herdr-bots" }, shared: { ...world.shared, "bots.stuck": [] } });
+  assert.equal(readBot("writer").status, "starting");
+  world.apps.writer = "claude-code";
+  assert.equal(readBot("writer").status, "idle");
+});
+
+test("a new terminal that fails once is tried again", async () => {
+  failures = 1;
+  next = "idle";
+  await pass(40);
+  assert.deepEqual([did("kill"), did("run"), readBot("writer").status, world.notified.length], [1, 2, "idle", 0]);
+});
+
+test("a new terminal that fails twice says it once, and doesn't try for ever", async () => {
+  failures = 9;
+  await pass(120);
+  assert.deepEqual([did("kill"), did("run"), readBot("writer").status, world.notified.length], [1, 2, "offline", 1]);
+});
+
+test("a terminal that can't be read gives one notice, and another one after it was read", async () => {
+  const answer = world.answerHc;
+  let isBroken = true;
+  world.answerHc = (args) => (args[0] === "read" && isBroken ? { code: 1, stderr: "no answer" } : answer(args));
+  await pass(60);
+  assert.deepEqual([did("kill"), world.notified.map(({ body }) => body)], [0, ["no answer"]]);
+  isBroken = false;
+  await pass(60);
+  assert.equal(did("kill"), 1);
+  isBroken = true;
+  Object.assign(world, { addresses: { writer: "t8" }, shared: { ...world.shared, "bots.silent": {} } });
+  await pass(60);
+  assert.equal(world.notified.length, 2);
+});
+
+test("a command in the background keeps the bot open", async () => {
+  mkdirSync(project(), { recursive: true });
+  writeFileSync(`${project()}/s.jsonl`, `${JSON.stringify(background())}\n`);
+  assert.equal(await runsInBackground(readBot("writer"), realNow() - 60000), true);
+  await pass(60);
+  assert.equal(did("kill"), 0);
+});
+
+test("a bot that another part of the app holds is not restarted until it is free", async () => {
+  world.shared["bots.held"] = { writer: { id: "other", until: realNow() + 600000 } };
+  await pass(60);
+  assert.equal(did("kill"), 0);
+  world.shared["bots.held"] = {};
+  await pass(20);
+  assert.equal(did("kill"), 1);
+});
+
+test("an app that reloads after the terminal closed opens the bot again, once", async () => {
+  next = "idle";
+  const answer = world.answerHc;
+  world.answerHc = (args) => (args[0] === "run" ? new Promise(() => {}) : answer(args));
+  for (let second = 0; second < 30 && !did("run"); second += 1) {
+    ahead += 1000;
+    followStarts(["writer"]);
+    starts.follow([readBot("writer")], { spawn: (run) => void run() });
+    await new Promise((done) => setTimeout(done, 60));
+  }
+  assert.deepEqual([did("kill"), did("run"), readBot("writer").status], [1, 1, "offline"]);
+  world.answerHc = answer;
+  starts = new SilentStarts();
+  world.shared["bots.held"] = {};
+  ahead += 120000;
+  await pass(20);
+  assert.deepEqual([did("kill"), did("run"), readBot("writer").status], [1, 2, "idle"]);
+  world.bots.writer = "offline";
+  await pass(20);
+  assert.equal(did("run"), 2);
+});
