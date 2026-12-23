@@ -123,6 +123,11 @@ function usageRow(row) {
     .children(numbers(row));
 }
 
+function emptyText(name, period) {
+  const text = missingText([name], period);
+  return text === "Reading" && isUnlisted() ? unlistedText() : text;
+}
+
 function periodRows(name, period) {
   const colors = theme();
   const rows = rowsOf(name, period);
@@ -130,7 +135,7 @@ function periodRows(name, period) {
     .gap(6)
     .child(div().text_size(12).text_color(colors.muted).child(periods[period]))
     .children(rows.map(usageRow))
-    .when(!rows.length, (element) => element.child(div().text_size(13).text_color(colors.dim).child(missingText([name], period))));
+    .when(!rows.length, (element) => element.child(div().text_size(13).text_color(colors.dim).child(emptyText(name, period))));
 }
 
 export function notes(rows, everyRow, total) {

@@ -333,6 +333,17 @@ test("the profile says that the numbers aren't being updated, with the time of t
   assert.ok(!texts(usageSection("writer")).some((text) => text.includes("not being updated")));
 });
 
+test("after midnight, with the bots folder closed, today in the profile says why instead of Reading", async (context) => {
+  useClock(context, new Date(2026, 2, 10, 23, 59).getTime());
+  await useTeam();
+  const list = await loseFolder();
+  context.mock.timers.setTime(new Date(2026, 2, 11, 0, 1).getTime());
+  const reason = `Couldn't open ${world.home}/botz. The numbers are not being updated`;
+  assert.equal(after(texts(usageSection("writer")), "Today", 1)[0], reason);
+  await list.load(cx);
+  assert.equal(after(texts(usageSection("writer")), "Today", 1)[0], "Reading");
+});
+
 test("a bots folder that can't be opened marks no bot as removed, and the panel says so", async () => {
   await useTeam();
   const list = await loseFolder();
