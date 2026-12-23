@@ -466,6 +466,8 @@ Click the inbox icon at the top right of any view. The Inbox opens in a panel on
 - Click the icon again, or the **x** of the panel, to close it. It stays as you left it when you open Herdr again.
 - When there is little room, the Inbox covers the chat instead of squeezing it. Then it closes when you choose a bot, a room or another view. An answer that you are typing stays there.
 - Permissions and questions have the same card as in the conversation. Answer in either place.
+- The app answers only the request that the card shows. If the text, the command, the file or the options changed, it answers nothing, shows the new request with a notice, and the buttons wait one second so that you can read it. While the card is on the screen, it reads the terminal once a second.
+- If the bot doesn't take the answer, the card says it. **Try again** reads the request again before it answers. The app never repeats an answer by itself.
 - Tasks and epics that need you keep their reason and actions. A problem appears once: as the task that has it, or as the epic when the epic is what waits, such as a plan to review. A task held by a question appears under that question.
 - Room answers that failed have **Try again**, until your next message in that room.
 - A bot whose [folder came back](#a-folder-that-comes-back) asks whether it is the same one.

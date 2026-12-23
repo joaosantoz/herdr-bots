@@ -45,7 +45,7 @@ function noticeOf(bot, { notice, tried }, enabled, openTerminal, answer) {
     .items_center()
     .child(div().flex_1().min_w(0).text_size(12).text_color(theme().blocked).child(notices[notice]))
     .when(notice === "ignored" && tried !== null && enabled, (element) => element.child(quietButton("question-again", "Try again", (cx) => answer(tried, cx))))
-    .child(quietButton("question-terminal", "Open terminal", openTerminal))];
+    .when(Boolean(openTerminal), (element) => element.child(quietButton("question-terminal", "Open terminal", openTerminal)))];
 }
 
 export function questionCard(bot, question, link, openTerminal, answer) {

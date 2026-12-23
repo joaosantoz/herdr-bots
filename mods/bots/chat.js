@@ -569,7 +569,7 @@ export class BotsChat {
   }
 
   blockedNotice(bot, question) {
-    if (question) return questionCard(bot, question, { label: "Open terminal", press: () => openTerminal(bot) }, () => openTerminal(bot), (index, cx) => this.answer(bot, question, index, null, cx));
+    if (question) return questionCard(bot, question, { label: "Open terminal", press: () => openTerminal(bot) }, null, (index, cx) => this.answer(bot, question, index, null, cx));
     return notice(`${bot.name} needs you`, solidButton("open-terminal", "Open terminal").on_click(() => openTerminal(bot)));
   }
 

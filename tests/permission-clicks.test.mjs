@@ -141,7 +141,7 @@ for (const [name, before, after] of [["command", ["rm a1"], ["rm a2"]], ["file",
     const { draw } = await openCard();
     const card = draw();
     screen = () => request(after);
-    click(card);
+    click(card, "option-1");
     await settle();
     assert.deepEqual([world.hc.filter(([command]) => command === "keys"), noticeOf(draw()), says(draw(), after.at(-1)), canClick(draw())], [[], [changed], true, false]);
     pass(1000);
