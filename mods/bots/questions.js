@@ -2,6 +2,7 @@ import { notify, shared, window } from "herdr";
 import { answerQuestion, isOwnMark, isSame, readQuestion, waitForQuestion } from "./question.js";
 import { readBot, selectedBot, selectedRoom } from "./team.js";
 import { isInboxOpen, isShown } from "./views.js";
+import { proofOf } from "./whole-request.js";
 
 const timeToRead = 1000;
 const timeToRedraw = timeToRead + 50;
@@ -41,17 +42,30 @@ export class Questions {
     this.entries.delete(bot.name);
   }
 
-  replace(bot, entry, question, notice) {
-    if (entry.question) left.set(bot.address, { time: Date.now(), question: null });
-    Object.assign(entry, { question, notice, tried: null, mustRead: true, readFrom: null });
+  check(bot, entry, cx) {
+    const { question } = entry;
+    entry.proof = null;
+    if (!question) return;
+    cx.spawn(async (cx) => {
+      const proof = await proofOf(bot, question).catch(() => "partial");
+      if (entry.question !== question) return;
+      entry.proof = proof;
+      this.redraw(cx);
+    });
   }
 
-  finish(bot, entry, { outcome, question }, index, text) {
+  replace(bot, entry, question, notice, cx) {
+    if (entry.question) left.set(bot.address, { time: Date.now(), question: null });
+    Object.assign(entry, { question, notice, tried: null, mustRead: true, readFrom: null });
+    this.check(bot, entry, cx);
+  }
+
+  finish(bot, entry, { outcome, question }, index, text, cx) {
     const current = this.entries.get(bot.name);
     if (outcome === "changed" && current) current.notice = outcome;
     if (outcome === "answered" && isOwnMark(entry.question, question, index)) return Object.assign(entry, { question, tried: null });
     if (outcome === "ignored" && isSame(entry.question, question)) return Object.assign(entry, { notice: outcome, tried: text ? null : index });
-    return this.replace(bot, entry, question, outcome === "answered" ? null : outcome);
+    return this.replace(bot, entry, question, outcome === "answered" ? null : outcome, cx);
   }
 
   shown(entry, cx) {
@@ -60,11 +74,11 @@ export class Questions {
       entry.readFrom = Date.now();
       cx.timer.after(timeToRedraw, (cx) => this.redraw(cx));
     }
-    return { ...entry.question, notice: entry.notice, tried: entry.tried, isReady: this.isReady(entry) };
+    return { ...entry.question, notice: entry.notice, tried: entry.tried, isPartial: entry.proof === "partial", isReady: this.isReady(entry) };
   }
 
   isReady(entry) {
-    return !entry.mustRead || (Boolean(entry.readFrom) && !isRecent(entry.readFrom));
+    return entry.proof === "whole" && (!entry.mustRead || (Boolean(entry.readFrom) && !isRecent(entry.readFrom)));
   }
 
   follow(bot, cx, onRead) {
@@ -81,7 +95,7 @@ export class Questions {
     this.leave(bot);
     const before = left.get(bot.address);
     const wasShown = Boolean(before) && isRecent(before.time);
-    const entry = { key, question: null, notice: null, tried: null, mustRead: wasShown, readFrom: null, read: false, readAt: 0, onRead };
+    const entry = { key, question: null, proof: null, notice: null, tried: null, mustRead: wasShown, readFrom: null, read: false, readAt: 0, onRead };
     this.entries.set(bot.name, entry);
     cx.spawn(async (cx) => {
       try {
@@ -91,6 +105,7 @@ export class Questions {
         entry.read = true;
       }
       if (this.entries.get(bot.name) !== entry) return;
+      this.check(bot, entry, cx);
       entry.onRead?.();
       this.redraw(cx);
     });
@@ -113,7 +128,7 @@ export class Questions {
     try {
       const latest = await readQuestion(bot);
       if (!latest || isAnswering(bot) || entry.question !== question || isSame(latest, question)) return;
-      this.replace(bot, entry, latest, question ? "changed" : null);
+      this.replace(bot, entry, latest, question ? "changed" : null, cx);
       this.redraw(cx);
     } catch {
       return;
@@ -128,8 +143,9 @@ export class Questions {
   }
 
   freeOption(bot) {
-    if (bot.status !== "blocked" || isAnswering(bot)) return -1;
-    return this.entries.get(bot.name)?.question?.options.findIndex((option) => option.free) ?? -1;
+    const entry = this.entries.get(bot.name);
+    if (bot.status !== "blocked" || isAnswering(bot) || entry?.proof !== "whole") return -1;
+    return entry.question?.options.findIndex((option) => option.free) ?? -1;
   }
 
   answer(bot, asked, index, text, cx, onFailure) {
@@ -144,7 +160,7 @@ export class Questions {
     cx.spawn(async (cx) => {
       try {
         const result = await answerQuestion(bot, entry.question, index, text);
-        this.finish(bot, entry, result, index, text);
+        this.finish(bot, entry, result, index, text, cx);
         if (result.outcome !== "answered") onFailure?.();
       } catch (error) {
         onFailure?.();
@@ -154,6 +170,11 @@ export class Questions {
       }
       this.redraw(cx);
     });
+  }
+
+  isUnknown(bot) {
+    const entry = this.entries.get(bot.name);
+    return Boolean(entry?.read) && !entry.question;
   }
 
   asked(bot) {

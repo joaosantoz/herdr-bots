@@ -2,7 +2,10 @@ import { exec, hc } from "herdr";
 
 const cursorMark = /^(\s*)[❯›❱❭](?=\s+\S)/;
 const divider = /^\s*[─╌]{5,}\s*$/;
-const keyHint = /^\s*(esc|enter|tab|↑\/↓|(ctrl|shift)[+-][a-z]+) to [a-z]+( · .*)?$/i;
+const keyHint = /^\s*(esc|enter|tab|↑\/↓|(ctrl|shift)[+-][a-z]+) to [a-z]+( in [\w ]+)?( · .*)?$/i;
+const frame = /^[─▔]{10,}\s*$/;
+const dashes = /^\s*╌+\s*$/;
+const moreLines = /^\s*[↑↓] \d+ more lines?\b/;
 const withoutCursor = (line) => line.replace(cursorMark, "$1 ");
 const indentation = (line) => withoutCursor(line).search(/\S/);
 const optionNumber = (line) => Number(withoutCursor(line).match(/^\s*(\d+)\. /)?.[1] ?? 0);
@@ -49,7 +52,7 @@ function readOption(lines, row, nextRow) {
 
 function questionLines(all) {
   const footer = all.findLastIndex((line) => /↑↓ select\s+·.*confirm\s+·\s+esc cancel/.test(line));
-  if (footer < 0) return all.slice(all.findLastIndex((line) => /^─{10,}/.test(line)) + 1 || all.length);
+  if (footer < 0) return all.slice(all.findLastIndex((line) => frame.test(line)) + 1 || all.length);
   const start = all.findLastIndex((line, index) => index < footer && /^\s*[●•⏺]\s/.test(line));
   return start < 0 ? [] : all.slice(start, footer);
 }
@@ -59,21 +62,31 @@ function endOfOptions(lines, row) {
   return end < 0 ? lines.length : end;
 }
 
+function insideDashes(lines) {
+  const marks = lines.flatMap((line, index) => (dashes.test(line) ? [index] : []));
+  const part = marks.length ? lines.slice(marks[0] + 1, marks.at(-1)) : lines;
+  return { dashes: marks.length, inside: part.map((line) => line.replace(/^\s*│ ?/, "")).join("\n") };
+}
+
 export function parseQuestion(screen) {
-  const lines = questionLines(screen.split("\n"));
+  const all = screen.split("\n");
+  const lines = questionLines(all);
   const cursor = lines.findLastIndex((line) => cursorMark.test(line));
   if (cursor < 0) return null;
   const numbered = numberedRows(lines);
   const rows = numbered.includes(cursor) ? numbered : plainRows(lines, cursor);
   if (rows.length < 2) return null;
   const end = endOfOptions(lines, rows.at(-1));
-  const filled = lines.slice(0, rows[0]).filter((line) => line.trim() && !/^\s*╌+\s*$/.test(line)).map((line) => line.trimEnd());
+  const closing = lines.findLastIndex((line) => dashes.test(line));
+  const isRule = (line, index) => dashes.test(line) || (closing >= 0 && index > closing && divider.test(line));
+  const filled = lines.slice(0, rows[0]).filter((line, index) => line.trim() && !isRule(line, index)).map((line) => line.trimEnd());
   const header = filled.slice(0, 1).filter((line) => /^\s*Ask(\s{2,}| · )/.test(line));
   const body = filled.slice(header.length);
   const margin = Math.min(...body.map(indentation));
   const options = rows.map((row, index) => readOption(lines, row, rows[index + 1] ?? end));
   const text = body.map((line) => line.slice(margin)).join("\n");
-  return { text, options, signature: JSON.stringify([header, text, options.map(({ label, description, checked }) => [label, description, checked])]) };
+  const request = { title: (body[0] ?? "").trim(), text, isQuestion: header.length > 0, isCut: all.some((line) => moreLines.test(line)), ...insideDashes(lines.slice(0, rows[0])) };
+  return { text, options, request, signature: JSON.stringify([header, text, options.map(({ label, description, checked }) => [label, description, checked])]) };
 }
 
 const observeScreen = 'hc attach --observe "$1" & observer=$!; sleep 0.4; kill $observer';
@@ -87,8 +100,8 @@ export function parseBoxedQuestion(output) {
   const bottom = lines.findLastIndex((line, index) => index < footer && /^\s*╰/.test(line));
   const top = lines.findLastIndex((line, index) => index < bottom && /^\s*╭/.test(line));
   if (top < 0) return null;
-  const start = lines.findLastIndex((line, index) => index < top && !line.trim()) + 1;
-  const text = lines.slice(start, top).map((line) => line.trim()).join("\n");
+  const start = lines.findLastIndex((line, index) => index < top && !line.trim() && !lines[index - 1]?.trim()) + 1;
+  const text = lines.slice(start, top).filter((line) => line.trim()).map((line) => line.trim()).join("\n");
   const options = rows.slice(top + 1, bottom).map((row, index) => ({
     label: lines[top + 1 + index].replace(/^\s*│|│$/g, "").trim(),
     description: "",
@@ -98,7 +111,8 @@ export function parseBoxedQuestion(output) {
     current: selectedOption.test(row),
   }));
   if (options.filter((option) => option.current).length !== 1) return null;
-  return { text, options, signature: JSON.stringify([text, options.map((option) => option.label)]) };
+  const request = { title: "", text, inside: text, dashes: 0, isQuestion: false, isCut: false };
+  return { text, options, request, signature: JSON.stringify([text, options.map((option) => option.label)]) };
 }
 
 export async function readQuestion(bot) {

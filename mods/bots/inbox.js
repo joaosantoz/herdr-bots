@@ -6,7 +6,7 @@ import { actionButton, actionsFor, ageOf, noteFor, openTask, shortened, stopActi
 import { plainPreview } from "./list.js";
 import { centered, choiceButton, messageField, notice, roundButton, solidButton, submittedText } from "./pieces.js";
 import { openPlan } from "./plan-dialog.js";
-import { questionCard } from "./question-card.js";
+import { questionCard, unknownNotice } from "./question-card.js";
 import { answersFor, whatHappens } from "./returning-view.js";
 import { changeDelivery } from "./rooms.js";
 import { RowWindow } from "./row-window.js";
@@ -139,6 +139,7 @@ export class Inbox {
   questionItem({ bot, tasks }, cx) {
     const question = this.questions.follow(bot, cx);
     const open = () => selectBot(bot.name);
+    if (!question && this.questions.isUnknown(bot)) return v_flex().gap(8).child(notice(unknownNotice(bot.name), solidButton(`terminal-${bot.name}`, "Open terminal").on_click(() => openTerminalOf(bot.name)))).children(tasks.map(heldTask));
     if (!question) return v_flex().gap(8).child(notice(`${bot.name} needs you`, solidButton(`open-${bot.name}`, "Open").on_click(open))).children(tasks.map(heldTask));
     const free = question.options.some((option) => option.free);
     return v_flex()

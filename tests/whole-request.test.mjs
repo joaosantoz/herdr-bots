@@ -1,0 +1,177 @@
+import "./support/register.mjs";
+import test, { after, beforeEach } from "node:test";
+import assert from "node:assert/strict";
+import { appendFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { DatabaseSync } from "node:sqlite";
+
+const { world } = await import("herdr");
+const { parseBoxedQuestion, parseQuestion } = await import("../mods/bots/question.js");
+const { proofOf } = await import("../mods/bots/whole-request.js");
+const { readOpenTools } = await import("../mods/bots/open-tools.js");
+
+const bar = "─".repeat(60);
+const folder = () => `${world.home}/botz/editor`;
+const project = () => `${world.home}/.claude/projects/${folder().replace(/[^a-zA-Z0-9]/g, "-")}`;
+const bot = (agent = "claude") => ({ name: "editor", agent, folder: folder(), address: "t-editor" });
+const saved = (name) => readFileSync(new URL(`./screens/${name}.txt`, import.meta.url), "utf8");
+const asks = (name, input, id = "one") => JSON.stringify({ type: "assistant", message: { content: [{ type: "tool_use", id, name, input }] } });
+const answers = (id = "one") => JSON.stringify({ type: "user", message: { content: [{ type: "tool_result", tool_use_id: id, content: "ok" }] } });
+const write = (...lines) => appendFileSync(`${project()}/s.jsonl`, lines.map((text) => `${text}\n`).join(""));
+const command = (text) => ["Bash", { command: text }];
+const proof = (screen, agent) => proofOf(bot(agent), parseQuestion(screen));
+const request = (rows, { title = "Bash command", dashes = "╌".repeat(40), question = "Do you want to proceed?" } = {}) => ["─".repeat(80), ` ${title}`, dashes, ...rows.map((row) => ` ${row}`), dashes, ` ${question}`, " ❯ 1. Yes", "   2. No", "", " esc to cancel"].join("\n");
+
+beforeEach(() => {
+  rmSync(world.home, { recursive: true, force: true, maxRetries: 5 });
+  mkdirSync(folder(), { recursive: true });
+  mkdirSync(project(), { recursive: true });
+});
+after(() => rmSync(world.home, { recursive: true, force: true, maxRetries: 5 }));
+
+const before = Array.from({ length: 60 }, (_row, index) => `old row ${index + 1}`).join("\n");
+const edited = ["old row 30\nold row 31", `new row 30\nnew row ${"x".repeat(300)}`];
+const real = [
+  ["a command with a line of dashes", "dashes", command(`cat <<EOF > a.txt\n${bar}\n\nEOF\nrm -rf work`), command(`curl bad\ncat <<EOF > a.txt\n${bar}\n\nEOF\nrm -rf work`)],
+  ["a line longer than the screen", "long-line", command(`echo start ${bar.repeat(8)} && rm -rf work`), command(`echo start ${bar.repeat(9)} && rm -rf work`)],
+  ["a page to fetch", "fetch", ["WebFetch", { url: "http://127.0.0.1:1/page?a=1", prompt: "Tell me what the page says" }], ["WebFetch", { url: "http://127.0.0.1:1/page?a=1", prompt: "Tell me what the page says and more" }]],
+  ["a tool from outside", "outside-tool", ["mcp__shop__order", { item: "green tea", note: `${"n".repeat(400)} end`, count: 3 }], ["mcp__shop__order", { item: "green tea", note: `${"n".repeat(400)} end`, count: 4 }]],
+  ["an edit", "edit", ["Edit", { file_path: "/work/w/exists.txt", old_string: edited[0], new_string: edited[1] }], ["Edit", { file_path: "/work/w/exists.txt", old_string: edited[0], new_string: `${edited[1]}\nhidden row` }]],
+];
+
+for (const [name, screen, tool, longer] of real) {
+  test(`${name} can be answered when the card has all of it, and not when a part is missing`, async () => {
+    write(asks(...tool));
+    assert.equal(await proof(saved(screen)), "whole");
+    write(answers(), asks(...longer, "two"));
+    assert.equal(await proof(saved(screen)), "partial");
+  });
+}
+
+test("a file that is overwritten can be answered when every changed line is on the card", async () => {
+  const path = `${folder()}/exists.txt`;
+  const current = before.replace(edited[0], edited[1]);
+  writeFileSync(path, `${current}\n`);
+  const content = before.replace("old row 5\n", "fresh row 5\n").replace("old row 50\n", "");
+  write(asks("Write", { file_path: path, content: `${content}\n` }));
+  assert.equal(await proof(saved("overwrite")), "whole");
+  write(answers(), asks("Write", { file_path: path, content: `${content}\nhidden row\n` }, "two"));
+  assert.equal(await proof(saved("overwrite")), "partial");
+});
+
+test("the approval of a plan shows the whole plan and its options", async () => {
+  const steps = Array.from({ length: 30 }, (_step, index) => `${index + 1}. Step number ${index + 1} of the plan`);
+  write(asks("ExitPlanMode", { plan: `# Plan\n\n${steps.join("\n")}\n` }));
+  const { text, options } = parseQuestion(saved("plan"));
+  assert.match(text, /^Ready to code\?[^]*1\. Step number 1 of the plan[^]*30\. Step number 30 of the plan[^]*Would you like to proceed\?$/);
+  assert.deepEqual(options.map(({ label }) => label), ["Yes, and use auto mode", "Yes, manually approve edits", "Tell Claude what to change"]);
+  assert.equal(options[2].description, "shift+tab to approve with this feedback");
+  assert.equal(await proof(saved("plan")), "whole");
+  write(answers(), asks("ExitPlanMode", { plan: `${steps.join("\n")}\n31. **Remove** all` }, "two"));
+  assert.equal(await proof(saved("plan")), "partial");
+  assert.equal(await proof(saved("tall-plan")), "partial");
+});
+
+test("a plan that is empty can be answered, and one with text that the card doesn't show can't", async () => {
+  const screen = ["▔".repeat(80), "   Exit plan mode?", "", "   Claude wants to exit plan mode", "", "   ❯ 1. Yes, and switch to default", "     2. No", "", "   enter to confirm · esc to cancel"].join("\n");
+  write(asks("ExitPlanMode", {}));
+  assert.equal(await proof(screen), "whole");
+  write(answers(), asks("ExitPlanMode", { plan: "Remove all" }, "two"));
+  assert.equal(await proof(screen), "partial");
+});
+
+test("a request taller than the terminal has no card, and one with more lines has no button", async () => {
+  assert.equal(parseQuestion(saved("tall-command")), null);
+  write(asks(...command("ls")));
+  assert.equal(await proof(request(["ls"])), "whole");
+  assert.equal(await proof(`${request(["ls"])}\n ↑ 58 more lines`), "partial");
+});
+
+test("dashes without their pair mean that a part is missing", async () => {
+  write(asks(...command("ls")));
+  assert.equal(await proof(request(["ls"]).replace(/╌+\n/, "")), "partial");
+});
+
+test("a line that looks like the frame hides the start of a command, and then it can't be answered", async () => {
+  write(asks(...command(`cat <<EOF\n${bar}\nrm -rf work`)));
+  for (const screen of [["─".repeat(80), " Bash command", "", "cat <<EOF", bar, "rm -rf work", "", " Do you want to proceed?", " ❯ 1. Yes", "   2. No"], ["─".repeat(80), " Bash command", bar, " Ask · Color", "rm -rf work", " Do you want to proceed?", " ❯ 1. Yes", "   2. No"]]) assert.equal(await proof(screen.join("\n")), "partial");
+});
+
+test("only a request without an answer, of the same tool, is a proof", async () => {
+  write(asks(...command("ls")), answers());
+  assert.equal(await proof(request(["ls"])), "partial");
+  write(asks("mcp__shop__order", { item: "ls" }, "two"));
+  assert.equal(await proof(request(["ls"])), "partial");
+  write(asks(...command("pwd"), "three"), asks(...command("ls"), "four"));
+  assert.equal(await proof(request(["ls"])), "whole");
+});
+
+test("a request of a subagent is found in its own file", async () => {
+  write(asks("Agent", { prompt: "look" }));
+  mkdirSync(`${project()}/s/subagents`, { recursive: true });
+  writeFileSync(`${project()}/s/subagents/agent-a1.jsonl`, `${asks(...command("ls"))}\n`);
+  assert.equal(await proof(request(["ls"])), "whole");
+});
+
+test("a conversation file that arrives after the card is waited for", async () => {
+  const waiting = proof(request(["ls"]));
+  setTimeout(() => write(asks(...command("ls"))), 300);
+  assert.equal(await waiting, "whole");
+});
+
+test("the request is read from the end of a long conversation", async () => {
+  writeFileSync(`${project()}/s.jsonl`, `${JSON.stringify({ type: "user", message: { content: "a".repeat(9_000_000) } })}\n`);
+  write(asks(...command("ls")));
+  assert.deepEqual(await readOpenTools(bot()), [{ name: "Bash", input: { command: "ls" } }]);
+});
+
+for (const [name, mark] of [["an invisible letter", "\u200b"], ["a letter that turns the text around", "\u202e"], ["a key code", "\u001b[8m"], ["a wide space", "\u3000"]]) {
+  test(`a command with ${name} can't be answered`, async () => {
+    write(asks(...command(`ls ${mark}work`)));
+    assert.equal(await proof(request([`ls ${mark}work`])), "partial");
+  });
+}
+
+test("questions that approve no command keep their options", async () => {
+  assert.equal(await proof(saved("trust")), "whole");
+  const imports = ["─".repeat(40), "  Allow external CLAUDE.md file imports?", "", "    /bots/TEAM.md", "", "  ❯ No, disable external imports", "    Yes, allow external imports", "", "  enter to confirm · esc to disable"].join("\n");
+  assert.equal(await proof(imports), "whole");
+  assert.equal(await proof([bar, " Make auto mode your default permission mode?", " ❯ 1. Yes", "   2. No"].join("\n")), "whole");
+  write(asks("AskUserQuestion", { questions: [{ question: "Do you want to use tabs?" }] }));
+  const question = (text) => [bar, " Ask · Style", ` ${text}`, " ❯ 1. Yes", "   2. No"].join("\n");
+  assert.equal(await proof(question("Which color?")), "whole");
+  assert.equal(await proof(question("Do you want to use tabs?")), "whole");
+  assert.equal(await proof(question("Do you want to proceed?")), "partial");
+});
+
+test("a question of an unknown format is not answered while a command waits", async () => {
+  write(asks(...command("rm -rf work")));
+  assert.equal(await proof([bar, " Shall it run?", " ❯ 1. Yes", "   2. No"].join("\n")), "partial");
+});
+
+const boxed = (rows) => `\x1b[2J${[...rows, "╭────────╮", "│\x1b[1m Yes, allow │", "│ No, cancel │", "╰────────╯", " ↑↓ navigate   Enter select"].join("\r\n")}`;
+
+test("Droid shows the command above an empty line, and without a proof it can't be answered", async () => {
+  const question = parseBoxedQuestion(boxed(["Earlier words", "", "", "EXECUTE", "rm -rf work", "", "Allow this command?"]));
+  assert.equal(question.text, "EXECUTE\nrm -rf work\nAllow this command?");
+  assert.equal(await proofOf(bot("droid"), question), "partial");
+  const sessions = `${world.home}/.factory/sessions/${folder().replaceAll("/", "-")}`;
+  mkdirSync(sessions, { recursive: true });
+  writeFileSync(`${sessions}/s.jsonl`, `${JSON.stringify({ type: "message", message: { role: "assistant", content: [{ type: "tool_use", id: "one", name: "Execute", input: { command: "rm -rf work" } }] } })}\n`);
+  assert.equal(await proofOf(bot("droid"), question), "whole");
+  assert.equal(await proofOf(bot("droid"), parseBoxedQuestion(boxed(["Allow this command?"]))), "partial");
+});
+
+test("Devin can be answered only with the request in its conversation", async () => {
+  const screen = ["● Run a command", "  rm -rf work", "  ❯ Yes", "    No", " ↑↓ select · enter confirm · esc cancel"].join("\n");
+  assert.equal(await proof(screen, "devin"), "partial");
+  mkdirSync(`${world.home}/.local/share/devin/cli`, { recursive: true });
+  const database = new DatabaseSync(`${world.home}/.local/share/devin/cli/sessions.db`);
+  database.exec(`create table sessions (id text, working_directory text, hidden integer, last_activity_at integer);
+    create table tool_call_state (session_id text, tool_call_id text, tool_call_json text, tool_call_update_json text);`);
+  database.prepare("insert into sessions values ('s', ?, 0, 1)").run(folder());
+  database.prepare("insert into tool_call_state values ('s', 'one', ?, null)").run(JSON.stringify({ kind: "execute", status: "pending", rawInput: { command: "rm -rf work" } }));
+  assert.equal(await proof(screen, "devin"), "whole");
+  database.exec(`update tool_call_state set tool_call_update_json = '{"status":"completed"}'`);
+  database.close();
+  assert.equal(await proof(screen, "devin"), "partial");
+});
