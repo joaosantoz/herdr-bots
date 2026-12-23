@@ -5,12 +5,12 @@ import { closeOverlay, exec, knownAgents, openOverlay, props, theme, writeTextFi
 import { saveChoice } from "./choices.js";
 import { query } from "./database.js";
 import { recruiter, recruiterName } from "./hiring.js";
+import { setAside } from "./former-bots.js";
 import { forgetChanges } from "./model-changes.js";
 import { forgetPermissions } from "./permissions.js";
 import { forgetConversations } from "./task-conversations.js";
 import { choiceButton } from "./pieces.js";
-import { forgetCategory } from "./categories.js";
-import { loadProfiles, saveProfile } from "./profiles.js";
+import { saveProfile } from "./profiles.js";
 import { createRoom } from "./rooms.js";
 import { openTemplate } from "./template-dialog.js";
 import { templateNames } from "./templates.js";
@@ -91,9 +91,8 @@ async function saveBot(name, { agent, instructions = instructionsFor(name), prof
   const created = await exec("mkdir", [folder]);
   if (created.code !== 0) return `There is already a bot named ${name}`;
   try {
+    await setAside(name);
     await forgetPermissions(name);
-    await forgetCategory(name);
-    await loadProfiles();
     await forgetChanges(name);
     await forgetConversations(name);
     await writeTextFile(`${folder}/AGENTS.md`, instructions, null);
