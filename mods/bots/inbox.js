@@ -4,7 +4,7 @@ import { notify, theme } from "herdr";
 import { avatar } from "./avatar.js";
 import { actionButton, actionsFor, ageOf, noteFor, openTask, shortened, stopAction } from "./board.js";
 import { plainPreview } from "./list.js";
-import { centered, choiceButton, messageField, notice, roundButton, solidButton, submittedText } from "./pieces.js";
+import { centered, choiceButton, messageField, notice, roundButton, solidButton, submittedText, restoreText } from "./pieces.js";
 import { openPlan } from "./plan-dialog.js";
 import { questionCard, unknownNotice } from "./question-card.js";
 import { answersFor, whatHappens } from "./returning-view.js";
@@ -133,7 +133,7 @@ export class Inbox {
     if (!text || option < 0) return;
     const field = this.fields[name];
     field.set_value("");
-    this.questions.answer(item.bot, this.questions.asked(item.bot), option, text, cx, () => field.set_value(text));
+    this.questions.answer(item.bot, this.questions.asked(item.bot), option, text, cx, () => restoreText(field, text));
   }
 
   questionItem({ bot, tasks }, cx) {

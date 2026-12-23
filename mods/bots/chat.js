@@ -14,7 +14,7 @@ import { identityOf } from "./known-folders.js";
 import { MemoryView } from "./memory.js";
 import { messageCard } from "./message-card.js";
 import { endDoubts, forgetArrived, forgetOldBot, forgetOldSent, freeAbandoned, identify, namesInDoubt, namesWithSent, outgoingQueues, overdueDoubts, saveOutgoing } from "./outgoing.js";
-import { bubble, centered, heightOfDay, heightOfTime, messageField, notice, quietButton, roundButton, solidButton, submittedText, timed, timedReply } from "./pieces.js";
+import { bubble, centered, heightOfDay, heightOfTime, messageField, notice, quietButton, restoreText, roundButton, solidButton, submittedText, timed, timedReply } from "./pieces.js";
 import { ProfileView, describeButton } from "./profile.js";
 import { readDescribed, readProfile } from "./profiles.js";
 import { askInChat } from "./returning-view.js";
@@ -182,8 +182,9 @@ export class BotsChat {
     this.opening = opening;
     this.filled = null;
     cx.spawn(async (cx) => {
+      await null;
       if (this.opening !== opening) return;
-      this.message.set_value(draft);
+      restoreText(this.message, draft);
       this.filled = name;
       while (this.opening === opening) {
         const changed = transcriptsChanged(foldersToFollow(name));
@@ -400,7 +401,7 @@ export class BotsChat {
     this.questions.answer(bot, asked, index, text, cx, () => {
       if (!text) return;
       giveBack(chatDraft(bot.name), text);
-      if (this.name === bot.name) this.message.set_value(readDraft(chatDraft(bot.name)));
+      if (this.name === bot.name) restoreText(this.message, readDraft(chatDraft(bot.name)));
     });
   }
 
