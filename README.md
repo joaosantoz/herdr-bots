@@ -72,6 +72,7 @@ Click **+**, then **New room**.
 - **Stop** interrupts only the bots that are answering in that room.
 - If you stop a bot in its own conversation or terminal while it answers a room, the unfinished answer is not posted and calls no other bot. The room says that the bot was stopped, with **Try again**. With Devin, the app doesn't see the stop, so a text cut while it is being written may still be posted.
 - The message that calls a bot arrives whole. With it go the newest messages that the bot has not seen, up to 30 in all, and each older one up to 6,000 characters. If something was left out, the bot is told how much.
+- The first message after the app opens [a new conversation](#tasks) also carries up to 10 of the latest messages that the bot already saw or wrote, marked as a record.
 - Rooms share the conversation. Memory stays with each bot.
 - Each message to a bot includes the role of the other members and how other bots see them, so it can call the right one. Write both in the [profile](#profile) of each bot, or how other bots see it in its `AGENTS.md`.
 
@@ -192,6 +193,12 @@ Click the board icon at the foot of the list, then **+** to write a **Task** or 
 - On the board, a card shows its title, in at most two lines, its bot, and what it waits for or needs from you. Open it to see the details, **Done when** and the skill. A card with an answer opens on the answer, and **Edit** shows the others.
 - Open a card with an answer to read it, reply or send it back with a comment.
 - **Try again** and **Send back** give the bot its last answer, your comments and what went wrong, so it can continue. After 3 attempts in a row without done, the card says so. A new attempt starts only when you or a bot asks for it.
+- **Each card starts in a new conversation,** so the bot doesn't read again what came before. It knows its `AGENTS.md`, its `MEMORY.md` and what the card says. It forgets what was only in the old conversation.
+  - **Send back**, **Try again** and a fix after a failed **Check** stay in the conversation of the card. If the bot already moved to another one, they start a new one, with the earlier result and the comments.
+  - If you wrote to the bot in the last hour, in the app, from the phone or in its terminal, the task stays in the current conversation.
+  - To open it, the app restarts the bot, with the same care as in [a change of model](#changing-the-model-of-a-bot): it waits for subagents, background commands and text that you did not send. While it waits for one of these, the card says which. It sees these three only in Claude Code: in Devin and Droid the restart stops what runs in the background and loses that text. A change of model that waits uses the same restart. Room messages and direct messages never open a new conversation, and a card that waits for a subagent or a command doesn't hold them: they go to the current conversation. Text that you did not send holds the room messages too, because they would be sent together with it. The room says so, and all go on when you send or erase the text.
+  - The app still shows the old conversations above the new one, from the five newest, and search finds them all.
+  - If the new conversation doesn't open, the card goes to **Needs you** with the reason.
 - A message you send while the bot works on a task is part of that task.
 - With Claude Code, a task stays in progress while a background subagent works, and the card keeps the answer that comes after the last one ends. If a subagent writes nothing for 30 minutes, the app stops waiting for it. The app also stops waiting when the terminal closes, the agent changes or you press **Stop**. **Stop** may leave a background subagent running in the terminal.
 - With Claude Code, a command or a monitor left running in the background also counts as work, but only until the bot says `done` or `needs you`. A server that never stops doesn't hold a finished task. The card says how many commands are running, and the app waits at most 30 minutes after the last thing the bot wrote.
@@ -398,7 +405,7 @@ If the Mac sleeps, tasks, rooms and the phone page stop. So the app asks macOS n
 - The screen can still turn off, and closing the lid still sleeps.
 - It changes no setting of macOS. The app asks for 1 minute at a time with `caffeinate`, so the Mac can sleep again up to a minute after the work ends, you turn this off or Herdr shows another layout. If Herdr closes, it ends at once.
 - On battery, it stops below 20%.
-- A message that needs you first doesn't count: when everything is paused, or when its bot is offline or waits for your answer. Commands that a bot left in the background don't count either.
+- A message that needs you first doesn't count: when everything is paused, or when its bot is offline, waits for your answer or has text that you did not send. Commands that a bot left in the background don't count either.
 
 ## Phone
 

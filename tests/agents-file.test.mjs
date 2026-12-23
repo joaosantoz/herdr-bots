@@ -13,6 +13,7 @@ const { RoomCourier } = await import(source + "courier.js");
 const { changeBot } = await import(source + "handoff.js");
 const { readBot, saveAgent } = await import(source + "team.js");
 const { readTranscript } = await import(source + "transcript.js");
+const { keepConversation } = await import("./support/conversations.mjs");
 
 const pending = [];
 const cx = { notify() {}, spawn: (task) => pending.push(task(cx)), timer: { every() {} } };
@@ -95,6 +96,7 @@ async function prepare(name) {
   await rooms.createRoom("one", ["editor", "reviewer"]);
   await rooms.readRooms();
   await openApp();
+  await keepConversation();
 }
 
 const answer = async (reply) => {

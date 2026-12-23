@@ -2,7 +2,7 @@ import { readTextFile, exec, home, terminals, watchFolder } from "herdr";
 import { exists } from "fs/promises";
 import { compactionEvent } from "./conversations.js";
 import { query } from "./database.js";
-import { devinDatabase, devinFolder, readDevin } from "./devin.js";
+import { devinDatabase, devinFolder, readDevin, readDevinSessions } from "./devin.js";
 import { droidEntries, droidFolder, droidProject, readDroidLines } from "./droid.js";
 import { followSubagents } from "./subagents.js";
 import { markedTitle, noticeMarker, readRuns, taskMarker } from "./tasks.js";
@@ -12,7 +12,7 @@ const projectsFolder = () => `${home()}/.claude/projects`;
 export const projectFolder = (folder) => `${projectsFolder()}/${folder.replace(/[^a-zA-Z0-9]/g, "-")}`;
 const newestMessages = String.raw`
 use strict;
-my ($path, $limit) = @ARGV;
+my ($limit, @paths) = @ARGV;
 my ($block, $message_space, $step_space, $longest) = (1_048_576, 4_000_000, 2_000_000, 3000);
 my $character = qr/[^"\\\x80-\xff]|\\u[0-9a-fA-F]{4}|\\.|[\xc0-\xff][\x80-\xbf]*|[\x80-\xbf]/s;
 my @kept;
@@ -59,24 +59,31 @@ sub reads_on {
   return 1;
 }
 
-open(my $file, "<", $path) or exit;
-my ($position, $rest, $going) = (-s $file, "", 1);
-while ($going && $limit > 0 && $position > 0) {
-  my $size = $position < $block ? $position : $block;
-  $position -= $size;
-  seek $file, $position, 0;
-  read $file, my $text, $size;
-  my @lines = split /\n/, $text . $rest, -1;
-  $rest = $position > 0 ? shift @lines : "";
-  while ($going && $limit > 0 && @lines) {
-    $going = reads_on(pop @lines);
+my ($going, $between) = (1, "\f");
+for my $path (@paths) {
+  last unless $going && $limit > 0;
+  push @kept, $between if @kept;
+  open(my $file, "<", $path) or next;
+  my ($position, $rest) = (-s $file, "");
+  while ($going && $limit > 0 && $position > 0) {
+    my $size = $position < $block ? $position : $block;
+    $position -= $size;
+    seek $file, $position, 0;
+    read $file, my $text, $size;
+    my @lines = split /\n/, $text . $rest, -1;
+    $rest = $position > 0 ? shift @lines : "";
+    while ($going && $limit > 0 && @lines) {
+      $going = reads_on(pop @lines);
+    }
   }
 }
 print map { "$_\n" } reverse @kept;`;
+const mostConversations = 5;
 const pastedMarks = /^<\/?pasted_content(?: id="[^"]*")?>\n?/gm;
 const roomMarker = /^\[room (\S+) #\d+\]/;
 const handoffMarker = /^\[handoff (.+) to (.+)\]/;
 export const hiddenPrompts = [roomMarker, taskMarker, handoffMarker, noticeMarker].map((marker) => marker.source).join("|");
+export const isFromTerminal = (text) => /^<hc from="/.test(text.replace(pastedMarks, "").trim());
 const fileName = (path) => String(path ?? "").split("/").pop();
 const quietTools = ["ToolSearch", "ListAgents", "TodoWrite", "TaskCreate", "TaskUpdate"];
 
@@ -212,21 +219,24 @@ async function liveTranscript(bot) {
   return (await exists(path)) ? path : null;
 }
 
-async function newestTranscript(bot) {
+async function savedTranscripts(bot) {
   const folder = projectFolder(bot.folder);
-  if (!(await exists(folder))) return null;
+  if (!(await exists(folder))) return [];
   const listing = await exec("ls", ["-t", folder]);
-  const newest = listing.stdout.split("\n").find((name) => name.endsWith(".jsonl"));
-  return newest ? `${folder}/${newest}` : null;
+  return listing.stdout.split("\n").filter((name) => name.endsWith(".jsonl")).map((name) => `${folder}/${name}`);
 }
 
-export const claudeTranscript = async (bot) => (await liveTranscript(bot)) ?? (await newestTranscript(bot));
+export const claudeTranscript = async (bot) => (await liveTranscript(bot)) ?? (await savedTranscripts(bot))[0] ?? null;
 
-async function readClaude(bot, lines) {
-  const path = await claudeTranscript(bot);
-  if (!path) return [];
-  const output = await exec("perl", ["-e", newestMessages, path, String(lines)]);
-  return parsers.claude(output.stdout.split("\n"));
+async function claudeTranscripts(bot) {
+  const [live, saved] = await Promise.all([liveTranscript(bot), savedTranscripts(bot)]);
+  return [...new Set([live, ...saved].filter(Boolean))].slice(0, mostConversations);
+}
+
+async function readClaude(paths, lines) {
+  if (!paths.length) return [];
+  const output = await exec("perl", ["-e", newestMessages, String(lines), ...paths]);
+  return output.stdout.split("\f\n").map((conversation) => parsers.claude(conversation.split("\n")));
 }
 
 export const parsers = {
@@ -235,12 +245,39 @@ export const parsers = {
 };
 
 const readers = {
-  claude: readClaude,
+  claude: async (bot, lines) => (await readClaude([await claudeTranscript(bot)].filter(Boolean), lines)).flat(),
   devin: (bot, lines) => readDevin(bot.folder, lines),
   droid: async (bot, lines) => parsers.droid(await readDroidLines(bot.folder, lines)),
 };
 
+const joinedReaders = {
+  droid: async (bot, lines) => [await readers.droid(bot, lines)],
+  claude: async (bot, lines) => readClaude(await claudeTranscripts(bot), lines),
+  devin: (bot, lines) => readDevinSessions(bot.folder, lines, mostConversations),
+};
+
 export const readAgent = async (agent, bot, lines) => (await readers[agent]?.(bot, lines)) ?? [];
+
+function inOrder(conversations) {
+  const placed = conversations.flatMap((items, conversation) => {
+    let latest = "";
+    return items.map((item) => {
+      latest = item.time > latest ? item.time : latest;
+      return { item: { ...item, conversation }, place: latest };
+    });
+  });
+  return placed.toSorted((first, second) => (first.place < second.place ? -1 : Number(first.place > second.place))).map(({ item }) => item);
+}
+
+async function readConversations(agent, bot, lines) {
+  const items = inOrder((await joinedReaders[agent]?.(bot, lines)) ?? []);
+  return [...new Map(items.map((item) => [item.id, item])).values()];
+}
+
+export async function hasConversation(agent, bot) {
+  const [{ opened }] = await query`select max(created_at) as opened from bot_conversations where bot = ${bot.name} and agent = ${agent} and state <> 'failed'`;
+  return (await readAgent(agent, bot, 60)).some((item) => !opened || item.time >= opened);
+}
 
 async function readPeriods(name) {
   const [{ agent, switches }] = await query`
@@ -304,7 +341,7 @@ function cutTurn(turn, runs) {
 function foldedTurns(items, runs) {
   const turns = items.reduce((found, item) => {
     const isAsked = item.kind === "mine" || (item.received && found.at(-1)?.at(-1).kind === "reply");
-    if (isAsked || !found.length) return [...found, [item]];
+    if (isAsked || item.conversation !== found.at(-1)?.at(-1).conversation || !found.length) return [...found, [item]];
     found.at(-1).push(item);
     return found;
   }, []);
@@ -316,10 +353,10 @@ export async function foldedItems(name, items) {
   return foldedTurns(items, isCut ? await readRuns(name) : []);
 }
 
-export async function readTranscript(bot, lines) {
+export async function readTranscript(bot, lines, read = readConversations) {
   const periods = await readPeriods(bot.name);
   const agents = [...new Set(periods.map((period) => period.agent))];
-  const items = Object.fromEntries(await Promise.all(agents.map(async (agent) => [agent, await readAgent(agent, bot, lines)])));
+  const items = Object.fromEntries(await Promise.all(agents.map(async (agent) => [agent, await read(agent, bot, lines)])));
   const isCut = Object.values(items).some((found) => found.length && found[0].kind !== "mine");
   const runs = isCut ? await readRuns(bot.name) : [];
   return periods.flatMap((period) => periodItems(period, items[period.agent], runs));

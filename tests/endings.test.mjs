@@ -7,6 +7,7 @@ const base = "../mods/bots/";
 const rooms = await import(base + "rooms.js");
 const tasks = await import(base + "tasks.js");
 const { query } = await import(base + "database.js");
+const { keepConversation } = await import("./support/conversations.mjs");
 const { RoomCourier } = await import(base + "courier.js");
 const { readAgent, transcriptsChanged } = await import(base + "transcript.js");
 const { runningNote } = await import(base + "subagents-view.js");
@@ -101,6 +102,7 @@ beforeEach(async () => {
   courier = new RoomCourier();
   courier.init(cx);
 });
+beforeEach(keepConversation);
 after(() => {
   Date.now = realNow;
   rmSync(world.home, { recursive: true, force: true });

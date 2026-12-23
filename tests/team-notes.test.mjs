@@ -15,6 +15,7 @@ const { taskSteps } = await import(b + "task-courier.js");
 const { RoomCourier } = await import(b + "courier.js");
 const { TeamNotes } = await import(b + "team-notes-view.js");
 const { readBot } = await import(b + "team.js");
+const { keepConversation } = await import("./support/conversations.mjs");
 const pending = [];
 const cx = {
   notify() {},
@@ -87,6 +88,7 @@ beforeEach(async () => {
   await rooms.createRoom("one", ["writer", "reviewer"]);
   await rooms.readRooms();
 });
+beforeEach(keepConversation);
 after(() => rmSync(world.home, { recursive: true, force: true }));
 
 test("only readable lines at the end are taken", () => {
