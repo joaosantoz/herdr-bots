@@ -21,6 +21,7 @@ export const exec = async (c, a) => {
       code: 0,
       stdout: a.some((part) => part.includes("json_group_array(json_object('id', id")) ? JSON.stringify([{ agent: "claude", switches: "[]" }]) : "[]",
     };
+  if (a.includes("attach")) return { stdout: `${"─".repeat(20)}\n❯\n${"─".repeat(20)}` };
   if (c === "ls") return { stdout: "s.jsonl" };
   if (c === "perl" && a.at(-1).endsWith("/s.jsonl")) return { stdout: world.transcript };
   if (c === "perl" && a[1]?.includes("stat $_")) return { code: 0, stdout: "1 1\n".repeat(a.length - 2) };

@@ -32,8 +32,7 @@ export async function readDraft(bot) {
   if (bot.agent !== "claude") return "none";
   const screen = await exec("perl", ["-e", watch, "hc", "attach", "--observe", "--", bot.address]);
   if (screen.code === notFound) return "none";
-  if (!screen.stdout) return screen.stderr ? "unclear" : "unread";
   const draft = draftIn(screen.stdout);
-  if (draft === null) return "unclear";
+  if (draft === null) return "unknown";
   return draft ? "text" : "none";
 }

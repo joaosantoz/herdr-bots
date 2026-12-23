@@ -9,6 +9,7 @@ const { AgentDialog } = await import(base + "agent.js");
 const { AgentChanges } = await import(base + "agent-changes.js");
 const { BotsChat } = await import(base + "chat.js");
 const { RoomCourier } = await import(base + "courier.js");
+const { BotsList } = await import(base + "list.js");
 const { readBot } = await import(base + "team.js");
 
 const sonnet = { model: "sonnet", effort: "", label: "Sonnet" };
@@ -124,4 +125,15 @@ test("the messages for a new agent wait for its terminal", async () => {
   tick(cx);
   assert.equal(courier.handing.size, 1);
   await ended();
+});
+
+test("the list makes the change also when it isn't drawn", async () => {
+  const timers = [];
+  const list = new BotsList();
+  list.init({ notify() {}, spawn() {}, timer: { every: (time, work) => timers.push([time, work]) } });
+  const { dialog, view } = openWindow();
+  dialog.change(view);
+  timers.find(([time]) => time === 1500)[1](cx);
+  await ended();
+  assert.deepEqual([calls("kill").length, calls("run").length, readBot("writer").address], [1, 1, "t2"]);
 });

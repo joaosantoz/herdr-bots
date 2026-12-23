@@ -1,12 +1,26 @@
 import { setShared, shared } from "herdr";
-import { hasUnsentText } from "./unsent-text.js";
+import { continueAnyway, isRestartAllowed, terminalWait } from "./unsent-text.js";
 
 const reasons = {
-  draft: (name) => `Waiting: text not sent in the terminal of ${name}`,
+  text: (name) => `Waiting: text not sent in the terminal of ${name}`,
+  unread: (name) => `Waiting: can't see the text box in the terminal of ${name}. A menu may be open there`,
+  unopened: (name) => `Waiting: can't check if ${name} has work in the background`,
   background: (name) => `Waiting: ${name} has work in the background`,
 };
 
+const roomReasons = {
+  text: "Waiting: text not sent in its terminal",
+  unread: "Waiting: can't see the text box in its terminal",
+};
+
+const notices = {
+  text: (name) => `${name} has text not sent in its terminal`,
+  unread: (name) => `Can't see the text box in the terminal of ${name}. A menu may be open there`,
+};
+
 const waits = () => shared("bots.waits") ?? {};
+
+const isRestarting = (name) => waits()[name] === "terminal";
 
 export function showWait(name, wait) {
   const { [name]: shown = null, ...others } = waits();
@@ -16,8 +30,21 @@ export function showWait(name, wait) {
 
 export const forgetWaits = () => setShared("bots.waits", {});
 
-export const waitsForText = (name) => waits()[name] === "draft" || hasUnsentText(name);
+const shownWait = (name) => terminalWait(name) ?? (isRestarting(name) ? terminalWait(name, "restart") : null);
 
-export const roomWaitOf = (name) => (waitsForText(name) ? "Waiting: text not sent in its terminal" : null);
+export const waitsForText = (name) => Boolean(shownWait(name));
 
-export const waitOf = (name) => reasons[waitsForText(name) ? "draft" : waits()[name]]?.(name) ?? null;
+export const roomWaitOf = (name) => roomReasons[shownWait(name)] ?? null;
+
+export const terminalNotice = (name) => notices[shownWait(name)]?.(name) ?? null;
+
+export function waitOf(name) {
+  const wait = isRestarting(name) || isRestartAllowed(name) ? terminalWait(name, "restart") : terminalWait(name);
+  return reasons[wait ?? waits()[name]]?.(name) ?? null;
+}
+
+export function wayToContinue(name) {
+  const purpose = isRestarting(name) ? "restart" : "send";
+  if (terminalWait(name, purpose) !== "unread" || isRestartAllowed(name)) return null;
+  return { label: purpose === "restart" ? "Restart and lose any text" : "Continue anyway", press: () => continueAnyway(name, purpose) };
+}
