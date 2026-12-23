@@ -41,6 +41,7 @@ class State {
   selected_range() {
     return { start: this.v.length };
   }
+  set_selected_range() {}
 }
 export const TextareaState = State,
   InputState = State;
