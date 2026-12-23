@@ -67,6 +67,7 @@ export class SearchResults {
     this.names = names;
     if (key === this.key) return;
     this.key = key;
+    this.running = null;
     this.words = words;
     this.error = null;
     this.opened.clear();

@@ -254,6 +254,20 @@ test("a search that never answers tries again by itself", async () => {
   assert.deepEqual(results.groups.map((group) => group.name), ["beacon one"]);
   assert.equal(results.message(1), null);
 });
+test("a search that never answered starts again when its text comes back to the field", async () => {
+  const { cx, fire, settle } = interruptible();
+  await t.createTask({ title: "beacon one", details: "", bot: "editor" });
+  const results = new SearchResults();
+  results.follow("beacon", ["editor"], cx);
+  fire();
+  await settle();
+  results.follow("", ["editor"], cx);
+  fire();
+  results.follow("beacon", ["editor"], cx);
+  fire();
+  await settle();
+  assert.deepEqual(results.groups.map((group) => group.name), ["beacon one"]);
+});
 test("the agent picker shows a failed check", () => {
   const picker = Object.assign(new AgentPicker(), {
     agents: [],
