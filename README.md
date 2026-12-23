@@ -213,6 +213,9 @@ bots board confirm 57
 - A bot starts at most 20 cards in a day, by the calendar of the Mac. New attempts that it asks for count, also after the card ends or is deleted. The ones that the app makes after a **Check** that failed don't.
 - The app checks all of this and starts the card in one step, so two starts at the same time can't pass a limit.
 - If the bot of a card that a bot started is offline, the app turns it on and sends the task. If it doesn't start, the card moves to **Needs you** with the reason. The app never does this for a card that you started: there, **Start** turns the bot on.
+- The bot that started a card receives a short message when the card is done, fails or needs someone. A bot that waits for you counts after 1 minute. The message has the number, the title and the beginning of the answer, as a quote with the name of who wrote it. Several arrive as one message.
+- That message is not a task, and it starts with `[board notice]`. It comes when the bot is free, once for each result, and what the bot answers goes to no other bot. In the conversation it is one line. A bot that starts its own card receives none. While everything is paused or the bot is offline, it waits, and the app doesn't turn a bot on for it.
+- If you stop the card or take it out of Doing, no message is sent. If you try it again, the bot that started it still receives the result.
 - The command says when the task has to wait, because everything is paused, another card comes first or Herdr shows another layout.
 
 **Did this task come from the board?** Anyone who can write to a bot can copy the format of a task. `confirm` tells the bot if the task is real, and every task message asks the bot to run it first. The number is the one in `[task #57]`, which is the attempt, not the card.

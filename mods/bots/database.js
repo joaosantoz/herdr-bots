@@ -65,6 +65,11 @@ const schema = `
     where start.field = 'column' and start.value = 'doing' and start.author_kind = 'bot'
       and not exists (select 1 from task_changes as later where later.task = start.task and later.field = 'column' and later.id > start.id
         and (later.value in ('backlog', 'todo') or (later.value = 'doing' and later.author_kind = 'bot') or (later.value = 'done' and later.id < latest.id)));
+  create table if not exists start_notices (change integer not null, reason text not null, bot text not null, state text not null, primary key (change, reason));
+  create view if not exists card_news as
+    select bot_cards.bot, bot_cards.task, change, bot_cards.run, coalesce(task_runs.bot, tasks.bot) as worker, case place when 'doing' then 'blocked' else place end as reason
+    from bot_cards join tasks on tasks.id = bot_cards.task left join task_runs on task_runs.id = bot_cards.run
+    where coalesce(task_runs.bot, tasks.bot) <> bot_cards.bot;
   create table if not exists delivery_pauses (id integer primary key check (id = 1), created_at text not null default (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')));
   create table if not exists read_instructions (bot text primary key, reader text not null, text text not null, previous text, delivery text);
   create table if not exists team_notes (id integer primary key autoincrement, text text not null, fingerprint text not null, first_fingerprint text not null,

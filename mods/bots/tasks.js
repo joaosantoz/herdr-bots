@@ -5,6 +5,8 @@ import { readBot } from "./team.js";
 
 export const taskMarker = /^\[task #(\d+)\] (.+)/;
 
+export const noticeMarker = /^\[board notice\]/;
+
 const changes = () => shared("bots.tasksVersion") ?? 0;
 
 export const tasksVersion = () => `${changes()} ${JSON.stringify(shared("bots.agents") ?? {})}`;
@@ -164,6 +166,7 @@ export async function deleteTask(id) {
     delete from task_needs where ${String(id)} in (task, needs) and not exists (select 1 from tasks where id = ${String(id)});
     delete from task_conditions where task = ${String(id)} and not exists (select 1 from tasks where id = ${String(id)});
     delete from task_changes where task = ${String(id)} and not exists (select 1 from tasks where id = ${String(id)});
+    delete from start_notices where change not in (select id from task_changes);
     commit;`;
   announce();
   if (!deleted) throw new Error("The bot has this task now. Stop it first");

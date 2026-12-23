@@ -6,6 +6,7 @@ import { describedBot } from "./description.js";
 import { awaitsHandoff, deliverHandoff } from "./handoff.js";
 import { loadProfiles, readDescribed } from "./profiles.js";
 import { changeDelivery, claimDelivery, markedDelivery, markerFor, mentionedBots, postAnswer, readOpenDeliveries, readUnseen, roomsVersion } from "./rooms.js";
+import { StartNotices } from "./start-notices.js";
 import { taskSteps } from "./task-courier.js";
 import { readOpenRuns, tasksVersion } from "./tasks.js";
 import { acceptNotes, currentNotes, savingInstruction } from "./team-notes.js";
@@ -120,6 +121,7 @@ export class RoomCourier {
     this.handing = new Set();
     this.readers = new Map();
     this.opener = new BotOpener();
+    this.notices = new StartNotices();
     if (checking()) return;
     cx.timer.every(1000, (cx) => {
       this.followHandoffs(cx);
@@ -162,13 +164,14 @@ export class RoomCourier {
       this.version = version;
       const [deliveries, runs] = await Promise.all([readOpenDeliveries(), readOpenRuns()]);
       this.opener.keepOnly(runs);
-      const open = inOrder([...deliveries, ...runs]);
-      this.pending = open.length > 0;
+      const notices = await this.notices.read(runs);
+      const open = inOrder([...deliveries, ...runs, ...notices.filter((notice) => isFree(readBot(notice.bot)))]);
+      this.pending = open.length > 0 || notices.length > 0;
       const stopping = open.filter((delivery) => delivery.state === "stopping" && !busy.includes(delivery.bot));
       this.stops = new Map(stopping.map((delivery) => [keyOf(delivery), this.stops.get(keyOf(delivery)) ?? Date.now()]));
       this.settled = new Map(open.map(keyOf).filter((key) => this.settled.has(key)).map((key) => [key, this.settled.get(key)]));
       const first = open.filter((delivery, index) => open.findIndex((candidate) => candidate.bot === delivery.bot) === index);
-      return first.filter((delivery) => !busy.includes(delivery.bot));
+      return first.filter((delivery) => !busy.includes(delivery.bot) && !this.notices.isResting(delivery.bot));
     } finally {
       this.running = false;
     }
@@ -186,7 +189,7 @@ export class RoomCourier {
 
   async step(delivery) {
     const bot = readBot(delivery.bot);
-    const { deliver, collect, stop } = steps[delivery.kind];
+    const { deliver, collect, stop } = steps[delivery.kind] ?? { deliver: () => this.notices.deliver(bot) };
     this.busy.add(delivery.bot);
     try {
       if (delivery.state === "stopping") await stop(delivery, bot, Date.now() - this.stops.get(keyOf(delivery)) < patience);
