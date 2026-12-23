@@ -1,0 +1,13 @@
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+ Tool use
+ shop — Order Tool: (MCP)
+
+ About the shop — Order Tool:
+ │ Order things
+
+ Do you want to proceed?
+ ❯ 1. Yes
+   2. Yes, and don't ask again for shop — Order commands in /work/w
+   3. No
+
+ tab to amend · esc to cancel
