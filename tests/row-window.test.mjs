@@ -38,7 +38,7 @@ function reveal(place) {
   return Math.max(scroll.y, place.end - viewport);
 }
 
-function layOut(heights = () => real) {
+function layOut(heights = () => real, rounded = (value) => value) {
   window.choose(rows);
   window.finish();
   let end = 12;
@@ -47,8 +47,8 @@ function layOut(heights = () => real) {
     const inner = element.node.kids[0];
     if (inner) callOf(inner, "on_size_change")[0]({ width: 700, height: heights(row) }, cx);
     const height = callOf(element, "h")?.[0] ?? heights(row);
-    const start = end + (callOf(element, "mt")?.[0] ?? 0);
-    end = start + height + gap;
+    const start = rounded(end + (callOf(element, "mt")?.[0] ?? 0));
+    end = rounded(rounded(start + height) + gap);
     return { id: row.id, start, end: start + height, full: Boolean(inner) };
   });
   scroll.height = Math.max(viewport, end - gap);
@@ -325,6 +325,65 @@ test("a found row taller than the screen stays in its place when it is drawn aga
   assert.ok(onScreen(layOut(heights)).some((place) => place.id === 50));
 });
 
+test("a found row is still asked for while Herdr did not scroll to it", () => {
+  window.goToEnd();
+  settle();
+  window.goTo(49);
+  window.choose(rows);
+  window.finish();
+  scroll.asked = [];
+  window.advance();
+  window.choose(rows);
+  window.finish();
+  assert.deepEqual(scroll.asked, [49]);
+  assert.ok(onScreen(layOut()).some((place) => place.id === 50));
+  assert.ok(onScreen(settle()).some((place) => place.id === 50));
+});
+
+test("the end is still asked for while Herdr did not scroll to it", () => {
+  window.goToEnd();
+  settle();
+  window.goTo(49);
+  settle();
+  window.goToEnd();
+  window.choose(rows);
+  window.finish();
+  scroll.asked = [];
+  window.advance();
+  window.choose(rows);
+  window.finish();
+  assert.deepEqual(scroll.asked, [200]);
+  assert.equal(onScreen(settle()).at(-1).id, 200);
+});
+
+test("the screen rests at the end when Herdr adds the heights with less precision", () => {
+  const heights = () => 160.46;
+  rows = list(1, 400);
+  window.goToEnd();
+  layOut(heights, Math.fround);
+  for (let turn = 0; turn < 100 && window.advance(); turn += 1) layOut(heights, Math.fround);
+  assert.equal(window.heights.size, 400);
+  rows = list(1, 401);
+  window.goToEnd();
+  layOut(heights, Math.fround);
+  let turns = 0;
+  while (turns < 20 && window.advance()) {
+    layOut(heights, Math.fround);
+    turns += 1;
+  }
+  assert.ok(turns < 5, `${turns} turns`);
+});
+
+test("rows much taller than their guess do not take the reader away from the end", () => {
+  rows = list(1, 400);
+  const tall = () => 700;
+  window.goToEnd();
+  layOut(tall);
+  for (let turn = 0; turn < 100 && window.advance(); turn += 1) layOut(tall);
+  assert.equal(window.heights.size, 400);
+  assert.equal(window.isFollowing(), true);
+});
+
 test("a list on its way to the end counts as being at the end", () => {
   window.goToEnd();
   assert.equal(window.isFollowing(), true);
@@ -430,7 +489,7 @@ test("a drawing that stops halfway is tried again by itself, and the draft stays
   assert.ok(conversation.room.rows.restsUntil > Date.now());
 });
 
-test("a first drawing that stops halfway still opens the room with its saved draft", async () => {
+test("a first drawing that stops before it asks for the messages still opens the room with its saved draft", async () => {
   world.shared["bots.drafts"] = {};
   const conversation = await openRoom(5);
   conversation.room.message.type("saved", host);
@@ -439,14 +498,11 @@ test("a first drawing that stops halfway still opens the room with its saved dra
   timers.length = 0;
   again.init(host);
   const { spawn } = host;
-  host.spawn = () => {};
-  const { timeline } = again.room;
-  again.room.timeline = () => {
+  host.spawn = () => {
     throw new Error("interrupted");
   };
   assert.throws(() => again.render(host));
   host.spawn = spawn;
-  again.room.timeline = timeline;
   tick();
   again.render(host);
   await finish();

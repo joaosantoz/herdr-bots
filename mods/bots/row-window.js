@@ -6,7 +6,7 @@ const usualViewport = 800;
 const margin = 400;
 const closeToEnd = 24;
 const restAfterCut = 10000;
-const spareSpace = 100000;
+const spareSpace = 1000000;
 const rowsToMeasure = 8;
 const widthOfLine = 90;
 const heightOfLine = 22;
@@ -173,7 +173,17 @@ export class RowWindow {
 
   isReached() {
     if (this.aim === 0) return this.scroll.offset().y < this.top + 1;
-    return !this.isInSpareSpace();
+    return !this.isInSpareSpace() && this.isTargetVisible();
+  }
+
+  isTargetVisible() {
+    const { rows, lead } = this.shown;
+    const places = this.place(rows, (row) => this.shownHeightOf(row));
+    const top = this.scroll.offset().y - lead;
+    const bottom = top + this.viewport();
+    const place = places[this.target(rows)];
+    if (place) return place.start < bottom && place.end > top;
+    return (places.at(-1)?.end ?? 0) <= bottom + closeToEnd;
   }
 
   isFollowing() {
