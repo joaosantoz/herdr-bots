@@ -1,7 +1,7 @@
 import "./support/register.mjs";
 import test, { after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
-import { appendFileSync, mkdirSync, renameSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
+import { appendFileSync, chmodSync, mkdirSync, renameSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 const { world } = await import("herdr");
 const { LatestMessages } = await import("../mods/bots/latest-messages.js");
 const { readBot } = await import("../mods/bots/team.js");
@@ -155,6 +155,62 @@ test("another process in the terminal is read, because it may have another conve
   const reads = await read();
   world.pids = {};
   assert.deepEqual(reads, ["editor"]);
+});
+
+test("a reading that is thrown away reads again, so what it saw isn't lost", async () => {
+  const real = LatestMessages.prototype.readLast;
+  const gates = [];
+  latest.readLast = async (bot) => {
+    const before = gates.length;
+    if (before < 2) await new Promise((resolve) => gates.push(resolve));
+    return real.call(latest, bot);
+  };
+  const opened = async (count) => {
+    while (gates.length < count) await new Promise((resolve) => setTimeout(resolve, 5));
+  };
+  write("editor", "second");
+  const older = latest.read(names.map(readBot));
+  await opened(1);
+  const newer = latest.read(names.map(readBot));
+  await opened(2);
+  gates[1]();
+  assert.equal((await newer).editor.text, "second");
+  write("editor", "third");
+  gates[0]();
+  assert.equal((await older).editor.text, "third");
+});
+
+test("a file that can't be read for a moment is read when it can", async () => {
+  const path = `${project("editor")}/s.jsonl`;
+  write("editor", "new editor");
+  const real = LatestMessages.prototype.readLast;
+  latest.readLast = async (bot) => {
+    if (bot.name === "editor") chmodSync(path, 0o000);
+    const found = await real.call(latest, bot);
+    chmodSync(path, 0o644);
+    return found;
+  };
+  await latest.read(names.map(readBot));
+  assert.deepEqual(await read(), ["editor"]);
+  assert.equal(texts()[0], "new editor");
+});
+
+test("a conversation that comes back empty is read again, and a bot without files isn't", async () => {
+  rmSync(project("scout"), { recursive: true });
+  await read();
+  write("editor", "new editor");
+  const { PATH } = process.env;
+  const real = LatestMessages.prototype.readLast;
+  latest.readLast = async (bot) => {
+    process.env.PATH = `${world.home}/nothing`;
+    const found = await real.call(latest, bot).catch(() => real.call(latest, { ...bot, folder: `${bot.folder}-gone` }));
+    process.env.PATH = PATH;
+    return found;
+  };
+  await latest.read(names.map(readBot));
+  assert.deepEqual(await read(), ["editor"]);
+  assert.equal(texts()[0], "new editor");
+  assert.deepEqual(await read(), []);
 });
 
 test("two readings at the same time never bring an old message back", async () => {

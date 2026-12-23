@@ -15,7 +15,7 @@ my ($database, @folders) = @ARGV;
 sub mark {
   my ($path) = @_;
   my @found = stat $path or return "";
-  return join(" ", $path, @found[0, 1, 7, 9]);
+  return join(" ", $path, $found[7], sprintf("%.7f", $found[10]));
 }
 
 my $shared = join(" ", map { mark($_) } $database, "$database-wal");
@@ -58,17 +58,19 @@ export class LatestMessages {
     this.readings += 1;
     const reading = this.readings;
     const marks = await readMarks(bots);
-    const found = await Promise.all(bots.map(async (bot) => [bot.name, this.isSame(bot, marks) ? this.shown[bot.name] : await this.readLast(bot)]));
-    if (reading < this.shownReading) return this.shown;
+    const found = await Promise.all(bots.map(async (bot) => [bot.name, this.isSame(bot, marks) ? { item: this.shown[bot.name] } : await this.readLast(bot)]));
+    if (reading < this.shownReading) return this.read(bots);
     this.shownReading = reading;
-    this.marks = marks;
-    this.shown = Object.fromEntries(found);
+    const empty = new Set(found.filter(([, { isEmpty }]) => isEmpty).map(([name]) => name));
+    this.marks = new Map([...marks].filter(([name, mark]) => !empty.has(name) || !mark.includes(".jsonl")));
+    this.shown = Object.fromEntries(found.map(([name, { item }]) => [name, item]));
     return this.shown;
   }
 
   async readLast(bot) {
     const before = this.shown[bot.name];
     const [items, birth] = await Promise.all([readTranscript(bot, linesRead), birthOf(bot.folder)]);
-    return [before, ...items.filter((item) => item.kind !== "event")].filter(Boolean).findLast(since(birth));
+    const item = [before, ...items.filter((found) => found.kind !== "event")].filter(Boolean).findLast(since(birth));
+    return { item, isEmpty: !items.length };
   }
 }
