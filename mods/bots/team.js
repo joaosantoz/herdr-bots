@@ -52,14 +52,20 @@ export function openTerminalOf(name) {
   run("layout.show", { id: "panel" });
 }
 
+const agentAt = (address) => agents().find((candidate) => candidate.address === address);
+
+const reportedBy = (terminal) => agentAt(terminal.address)?.status ?? terminal.status ?? "starting";
+
+export const neverReported = (address) => terminals().some((terminal) => terminal.state === "live" && terminal.address === address && reportedBy(terminal) === "starting");
+
 export function readBot(name) {
   const folder = `${botsRoot()}/${name}`;
   const terminal = terminals().find((candidate) => candidate.state === "live" && candidate.name === name && candidate.cwd === folder);
   const savedAgent = shared("bots.agents")?.[name] ?? "claude";
   if (isUnknown(name)) return { name, folder, agent: savedAgent, address: terminal?.address ?? null, status: "unknown", since: null, action: null };
   if (!terminal) return { name, folder, agent: savedAgent, address: null, status: "offline", since: null, action: null };
-  const agent = agents().find((candidate) => candidate.address === terminal.address);
-  const reported = agent?.status ?? terminal.status ?? "starting";
+  const agent = agentAt(terminal.address);
+  const reported = reportedBy(terminal);
   const action = terminal.report?.msg ?? null;
   const rests = savedAgent === "claude" && reported === "working" && onlyWaits.test(action ?? "");
   const isStuck = shared("bots.stuck")?.includes(terminal.address);
