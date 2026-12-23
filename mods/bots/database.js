@@ -60,8 +60,8 @@ function quoted(value) {
 }
 
 async function runStatement(options, path, parts, values) {
-  const statement = String.raw({ raw: parts }, ...values.map(quoted));
-  const result = await exec("sqlite3", ["-json", ...options, path, statement]);
+  const statements = String.raw({ raw: parts }, ...values.map(quoted)).split(/;\s*(?:\n|$)/).filter((statement) => statement.trim());
+  const result = await exec("sqlite3", ["-json", ...options, path, ...statements]);
   if (result.code !== 0) throw new Error(result.stderr.trim());
   return JSON.parse(result.stdout || "[]");
 }
