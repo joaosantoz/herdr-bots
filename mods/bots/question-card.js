@@ -34,10 +34,14 @@ function optionButton(option, index, enabled, answer) {
 const notices = {
   changed: "The request changed. Read it before you answer.",
   ignored: "The bot didn't take the answer.",
+  partial: "The app can't see the whole request. Read it and answer in the terminal.",
 };
 
-function noticeOf(bot, { notice, tried }, enabled, openTerminal, answer) {
+export const unknownNotice = (name) => `${name} asks something that the app can't read. Answer in the terminal`;
+
+function noticeOf(bot, { notice: told, tried, isPartial }, enabled, openTerminal, answer) {
   if (isAnswering(bot)) return [div().id("question-notice").text_size(12).text_color(theme().muted).child("Answering…")];
+  const notice = isPartial ? "partial" : told;
   if (!notices[notice]) return [];
   return [h_flex()
     .id("question-notice")
@@ -49,7 +53,8 @@ function noticeOf(bot, { notice, tried }, enabled, openTerminal, answer) {
 }
 
 export function questionCard(bot, question, link, openTerminal, answer) {
-  const { text, options, isReady } = question;
+  const { text, isReady, isPartial } = question;
+  const options = isPartial ? [] : question.options;
   const colors = theme();
   const enabled = isReady && !isAnswering(bot);
   return v_flex()
@@ -59,7 +64,7 @@ export function questionCard(bot, question, link, openTerminal, answer) {
     .gap(10)
     .rounded(16)
     .bg(colors.raised)
-    .opacity(enabled ? 1 : 0.6)
+    .opacity(enabled || isPartial ? 1 : 0.6)
     .child(h_flex()
       .justify_between()
       .items_center()

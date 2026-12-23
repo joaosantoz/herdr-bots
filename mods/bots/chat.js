@@ -21,7 +21,7 @@ import { askInChat } from "./returning-view.js";
 import { RowWindow, heightOfText } from "./row-window.js";
 import { heightOfQuote, quoteInField, quoteInMessage, replyAction } from "./quote-view.js";
 import { quoteOf, readQuote, saveQuote, sentText } from "./quotes.js";
-import { questionCard } from "./question-card.js";
+import { questionCard, unknownNotice } from "./question-card.js";
 import { messageRequest } from "./requests.js";
 import { placeOf, readNear } from "./saved.js";
 import { botsRoot, interruptBot, isFree, memoryPath, readBot, selectedBot, startBot, statusLabels, writesSilently } from "./team.js";
@@ -584,9 +584,13 @@ export class BotsChat {
       .child(div().min_h(1).flex_none().when(active, (element) => element.child(this.activity(bot))));
   }
 
+  questionNotice(bot) {
+    return this.questions.isUnknown(bot) ? unknownNotice(bot.name) : `${bot.name} needs you`;
+  }
+
   blockedNotice(bot, question) {
     if (question) return questionCard(bot, question, { label: "Open terminal", press: () => showTerminal(bot.address) }, null, (index, cx) => this.answer(bot, question, index, null, cx));
-    return notice(isSilent(bot) ? silentNotice(bot.name) : `${bot.name} needs you`, solidButton("open-terminal", "Open terminal").on_click(() => showTerminal(bot.address)));
+    return notice(isSilent(bot) ? silentNotice(bot.name) : this.questionNotice(bot), solidButton("open-terminal", "Open terminal").on_click(() => showTerminal(bot.address)));
   }
 
   saysWhyItWaits(name) {
