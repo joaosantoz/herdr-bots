@@ -30,9 +30,9 @@ export async function moveAside(name, more = {}) {
     insert into former_bots (bot, data)
       with kept as (select ${JSON.stringify(kept)} as data)
       select ${name}, json_patch(data, json_object(
-        'profile', (select json_object('role', role, 'description', description, 'reports_to', reports_to, 'color', color, 'body', body, 'extra', extra) from bot_profiles where bot = ${name}),
+        'profile', json((select json_object('role', role, 'description', description, 'reports_to', reports_to, 'color', color, 'body', body, 'extra', extra) from bot_profiles where bot = ${name})),
         'category', (select category from bot_categories where bot = ${name}),
-        'models', (select json(nullif(json_group_array(json_object('agent', agent, 'model', model, 'effort', effort, 'label', label)), '[]')) from bot_models where bot = ${name})))
+        'models', json((select nullif(json_group_array(json_object('agent', agent, 'model', model, 'effort', effort, 'label', label)), '[]') from bot_models where bot = ${name}))))
       from kept where data <> '{}' or ${name} in (select bot from bot_profiles union select bot from bot_categories union select bot from bot_models);
     delete from bot_profiles where bot = ${name};
     delete from bot_categories where bot = ${name};
