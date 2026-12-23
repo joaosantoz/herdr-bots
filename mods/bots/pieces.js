@@ -141,6 +141,11 @@ export function messageField(state, enabled, button, field = Textarea) {
     .child(button);
 }
 
+export function restoreText(field, text) {
+  field.set_value(text);
+  field.set_selected_range({ start: text.length, end: text.length });
+}
+
 export function submittedText(state) {
   const value = state.value();
   const position = state.selected_range().start;

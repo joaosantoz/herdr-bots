@@ -7,7 +7,7 @@ import { giveBack, keepDraft, readDraft, roomDraft, saveDraft } from "./drafts.j
 import { FoundMessage, chooseFound } from "./found.js";
 import { MentionMenu } from "./mention-menu.js";
 import { isPaused } from "./pause.js";
-import { bubble, centered, heightOfDay, heightOfTime, markdown, messageField, notice, quietButton, roundButton, solidButton, submittedText, timed, timeOf } from "./pieces.js";
+import { bubble, centered, heightOfDay, heightOfTime, markdown, messageField, notice, quietButton, restoreText, roundButton, solidButton, submittedText, timed, timeOf } from "./pieces.js";
 import { heightOfQuote, quoteInField, quoteInMessage, replyAction } from "./quote-view.js";
 import { giveQuoteBack, quoteOf, readQuote, saveQuote } from "./quotes.js";
 import { RowWindow, heightOfText } from "./row-window.js";
@@ -68,9 +68,10 @@ export class RoomChat {
     const draft = readDraft(roomDraft(name)) ?? "";
     const { opening } = this;
     cx.spawn(async (cx) => {
+      await null;
       if (opened && this.opening === opening) {
         this.mentions.forget();
-        this.message.set_value(draft);
+        restoreText(this.message, draft);
         this.isFilled = true;
         this.message.focus();
       }
@@ -159,7 +160,7 @@ export class RoomChat {
       } catch (error) {
         giveBack(roomDraft(name), text);
         giveQuoteBack(roomDraft(name), quote);
-        if (this.name === name) this.message.set_value(readDraft(roomDraft(name)));
+        if (this.name === name) restoreText(this.message, readDraft(roomDraft(name)));
         notify({ title: "Couldn't send the message", body: error.message, level: "error" });
       }
       cx.notify();

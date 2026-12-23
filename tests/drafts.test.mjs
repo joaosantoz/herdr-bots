@@ -479,3 +479,36 @@ test("a new card that couldn't be saved keeps the draft of the next new card", a
   await rest();
   assert.equal(readDraft("card new").changes.title, "Second");
 });
+
+const atEnd = (field) => assert.deepEqual(field.selected_range(), { start: field.value().length, end: field.value().length });
+
+test("text that comes back to a chat or a room has the cursor at its end", async () => {
+  await rooms.createRoom("crew", ["ana", "bia"]);
+  saveDraft("chat ana", "half a thought 😀");
+  saveDraft("room crew", "for the room");
+  selectBot("ana");
+  const chat = openChat();
+  await draw(chat);
+  atEnd(chat.message);
+  selectRoom("crew");
+  const room = new RoomChat();
+  room.init(cx);
+  await draw(room);
+  assert.equal(room.message.value(), "for the room");
+  atEnd(room.message);
+});
+
+test("text that comes back to the windows of a card and of a plan has the cursor at its end", async () => {
+  await tasks.createTask({ title: "Write", details: "old", bot: "ana" });
+  await tasks.moveTask(1, "todo", "done");
+  const card = await openCard(1);
+  card.comment.type("change the end", cx);
+  card.edit(cx);
+  card.details.type("mine", cx);
+  const next = await openCard(1);
+  [next.details, next.comment].forEach(atEnd);
+  const dialog = openPlanOf(7);
+  dialog.subtasks[0].details.type("mine", cx);
+  const again = openPlanOf(7);
+  again.subtasks.forEach(({ title, details, condition }) => [title, details, condition].forEach(atEnd));
+});

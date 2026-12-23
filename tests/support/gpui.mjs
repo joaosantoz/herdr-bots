@@ -26,14 +26,17 @@ export const Textarea = Input;
 export const TextView = { markdown: (id, text) => element("markdown", text) };
 function state(options = {}) {
   let value = options.value ?? "";
+  let range = { start: 0, end: 0 };
   const handlers = {};
   return {
     value: () => value,
     set_value(next) {
       value = next;
+      range = { start: 0, end: 0 };
     },
     type(next, cx) {
       value = next;
+      range = { start: next.length, end: next.length };
       handlers.change?.({}, cx);
     },
     on(name, handler) {
@@ -41,7 +44,10 @@ function state(options = {}) {
     },
     focus() {},
     set_auto_grow() {},
-    selected_range: () => ({ start: 0 }),
+    selected_range: () => range,
+    set_selected_range(next) {
+      range = next;
+    },
   };
 }
 export const InputState = { new: state };
