@@ -1,0 +1,198 @@
+import { div } from "gpui-kit";
+import { v_flex } from "gpui-base";
+import { settings } from "herdr";
+
+const usualViewport = 800;
+const margin = 400;
+const closeToEnd = 24;
+const restAfterCut = 10000;
+const spareSpace = 100000;
+const rowsToMeasure = 8;
+const widthOfLine = 90;
+const heightOfLine = 22;
+const heightAround = 40;
+const longestRead = 20000;
+
+export const heightOfText = (text) => heightAround + heightOfLine * text.slice(0, longestRead).split("\n").reduce((lines, line) => lines + Math.max(1, Math.ceil(line.length / widthOfLine)), 0);
+
+const atTheEnd = Infinity;
+const nothing = { rows: [], drawn: new Set(), fixed: new Map(), lead: 0 };
+
+export class RowWindow {
+  constructor(scroll, estimate, { gap = 0, top = 0 } = {}) {
+    this.scroll = scroll;
+    this.estimate = estimate;
+    this.gap = gap;
+    this.top = top;
+    this.clear();
+  }
+
+  clear() {
+    this.heights = new Map();
+    this.guesses = new Map();
+    this.shown = nothing;
+    this.next = nothing;
+    this.aim = null;
+    this.isMeasuring = false;
+    this.isOnScreen = false;
+    this.tried = new Set();
+    this.restsUntil = 0;
+    this.isAimDrawn = false;
+  }
+
+  stopMeasuring() {
+    this.restsUntil = Date.now() + restAfterCut;
+    this.isMeasuring = false;
+  }
+
+  goTo(index) {
+    this.aim = index;
+    this.isAimDrawn = false;
+    this.isMeasuring = false;
+  }
+
+  goToEnd() {
+    this.goTo(atTheEnd);
+  }
+
+  leaveAim() {
+    this.aim = null;
+  }
+
+  measure(id, size) {
+    this.heights.set(id, size.height / (settings().zoom || 1));
+  }
+
+  heightOf(row) {
+    if (this.heights.has(row.id)) return this.heights.get(row.id);
+    if (!this.guesses.has(row.id)) this.guesses.set(row.id, this.estimate(row));
+    return this.guesses.get(row.id);
+  }
+
+  viewport() {
+    return this.scroll.viewport_size().height || usualViewport;
+  }
+
+  place(rows, heightOf = (row) => this.heightOf(row)) {
+    let end = this.top;
+    return rows.map((row) => {
+      const start = end;
+      const height = heightOf(row);
+      end += height + this.gap;
+      return { id: row.id, start, end: start + height, height };
+    });
+  }
+
+  shownHeightOf(row) {
+    return this.shown.fixed.get(row.id) ?? this.heightOf(row);
+  }
+
+  startOf(places, index) {
+    return places[index]?.start ?? places.at(-1)?.end ?? 0;
+  }
+
+  keepPosition(places) {
+    const offset = this.scroll.offset().y;
+    if (this.aim !== null) return this.startOf(places, this.target(places)) > 2 * this.viewport() ? spareSpace : 0;
+    const { rows, lead } = this.shown;
+    if (offset <= lead) return 0;
+    const now = new Map(places.map((place) => [place.id, place]));
+    const anchor = this.place(rows, (row) => this.shownHeightOf(row)).find((place) => place.end + lead > offset && now.has(place.id));
+    if (!anchor) return lead;
+    return Math.max(0, lead + anchor.start - now.get(anchor.id).start);
+  }
+
+  range(places, lead) {
+    const viewport = this.viewport();
+    const height = places.at(-1)?.end ?? 0;
+    if (this.aim === null) {
+      const offset = Math.min(this.scroll.offset().y - lead, Math.max(0, height - viewport));
+      return [offset - margin, offset + viewport + margin];
+    }
+    const start = this.startOf(places, this.target(places));
+    return [start - viewport - margin, start + viewport + margin];
+  }
+
+  near(places, lead = this.shown.lead) {
+    const [top, bottom] = this.range(places, lead);
+    return places.filter((place) => place.end > top && place.start < bottom);
+  }
+
+  toMeasure(places) {
+    const [first] = this.near(places);
+    const canHold = this.shown.lead > 0;
+    const left = places.filter((place) => !this.heights.has(place.id) && !this.tried.has(place.id));
+    const above = canHold ? left.filter((place) => place.start < first?.start) : [];
+    const below = left.filter((place) => place.start >= first?.start);
+    return above.length ? above.slice(-rowsToMeasure) : below.slice(0, rowsToMeasure);
+  }
+
+  target(rows) {
+    return Math.min(this.aim, rows.length);
+  }
+
+  choose(rows) {
+    if (this.isAimDrawn && this.aim !== atTheEnd && this.isReached()) this.leaveAim();
+    if (this.aim === null && this.isInSpareSpace()) this.goTo(0);
+    const places = this.place(rows);
+    const lead = this.keepPosition(places);
+    if (this.aim !== null) this.scroll.scroll_to_item(this.target(rows));
+    const near = this.near(places, lead);
+    const more = this.isMeasuring ? this.toMeasure(places) : [];
+    const drawn = new Set([...more, ...near].map((place) => place.id));
+    const offset = this.scroll.offset().y - lead;
+    const isAbove = (place) => this.aim === null && place.end <= offset;
+    const fixed = new Map(places.filter((place) => !drawn.has(place.id) || isAbove(place)).map((place) => [place.id, place.height]));
+    this.next = { rows, drawn, fixed, lead };
+  }
+
+  finish() {
+    this.isOnScreen = this.next !== this.shown;
+    this.shown = this.next;
+    this.isAimDrawn = this.isOnScreen && this.aim !== null;
+    if (this.isMeasuring) this.tried = new Set([...this.tried, ...this.shown.drawn]);
+  }
+
+  draw(row, content) {
+    const { rows, drawn, fixed, lead } = this.next;
+    const height = fixed.get(row.id);
+    const outer = v_flex().id(`place-${row.id}`).w_full().flex_none().when(row === rows[0] && lead > 0, (element) => element.mt(lead)).when(height !== undefined, (element) => element.h(height).overflow_hidden());
+    if (!drawn.has(row.id)) return outer;
+    return outer.child(v_flex().w_full().flex_none().on_size_change((size) => this.measure(row.id, size)).child(content()));
+  }
+
+  isInSpareSpace() {
+    return this.scroll.offset().y < this.shown.lead;
+  }
+
+  isBehind() {
+    if (this.isInSpareSpace()) return true;
+    if (this.shown.rows.some((row) => this.shownHeightOf(row) !== this.heightOf(row))) return true;
+    return this.near(this.place(this.shown.rows)).some((place) => !this.shown.drawn.has(place.id));
+  }
+
+  isReached() {
+    if (this.aim === 0) return this.scroll.offset().y < this.top + 1;
+    return !this.isInSpareSpace();
+  }
+
+  isFollowing() {
+    if (this.aim !== null) return this.aim === atTheEnd;
+    return this.scroll.offset().y + this.scroll.viewport_size().height >= this.scroll.content_size().height - closeToEnd;
+  }
+
+  followScroll(cx) {
+    if (this.aim !== null && this.isInSpareSpace()) return;
+    this.leaveAim();
+    if (this.isBehind()) cx.notify();
+  }
+
+  advance() {
+    if (!this.isOnScreen) return false;
+    if (this.aim !== null && !this.isReached()) return true;
+    this.leaveAim();
+    if (this.isBehind()) return true;
+    this.isMeasuring = Date.now() > this.restsUntil && this.toMeasure(this.place(this.shown.rows)).length > 0;
+    return this.isMeasuring;
+  }
+}

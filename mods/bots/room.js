@@ -7,10 +7,14 @@ import { FoundMessage } from "./found.js";
 import { MentionMenu } from "./mention-menu.js";
 import { isPaused } from "./pause.js";
 import { bubble, centered, markdown, messageField, notice, roundButton, solidButton, submittedText, timed } from "./pieces.js";
+import { RowWindow, heightOfText } from "./row-window.js";
 import { changeDelivery, postMessage, readDeliveries, readMessages, readMessagesNear, recipientsOf, roomChange, roomMembers, roomsVersion, stopRoom } from "./rooms.js";
 import { settingsButton } from "./settings.js";
 import { isFree, openTerminalOf, readBot, selectBot, selectedRoom, startBot } from "./team.js";
 import { roomWaitOf, waitsForText } from "./waits.js";
+
+const rowGap = 18;
+const spaceAbove = 12;
 
 const endings = { failed: "didn't answer", interrupted: "was stopped before it answered" };
 
@@ -23,7 +27,8 @@ export class RoomChat {
     this.sending = false;
     this.noticeCount = 0;
     this.scroll = ScrollHandle.new();
-    this.found = new FoundMessage(this.scroll, (target) => readMessagesNear(this.name, target.id));
+    this.rows = new RowWindow(this.scroll, (message) => heightOfText(message.text), { gap: rowGap, top: spaceAbove });
+    this.found = new FoundMessage(this.rows, (target) => readMessagesNear(this.name, target.id));
     this.message = TextareaState.new({ placeholder: "Message, or @name to choose who answers", rows: 1 });
     this.message.set_auto_grow(1, 8);
     this.message.on("submit", (event, cx) => {
@@ -43,6 +48,7 @@ export class RoomChat {
     const opened = this.name !== name;
     if (opened) {
       this.messages = [];
+      this.rows.clear();
       this.deliveries = [];
       this.loaded = false;
       this.found.leave();
@@ -93,7 +99,7 @@ export class RoomChat {
   }
 
   atEnd() {
-    return this.scroll.offset().y + this.scroll.viewport_size().height >= this.scroll.content_size().height - 24;
+    return this.rows.isFollowing();
   }
 
   async load(name, cx) {
@@ -106,7 +112,7 @@ export class RoomChat {
       this.deliveries = deliveries;
       this.loaded = true;
       this.error = null;
-      if (follow) this.scroll.scroll_to_item(messages.length);
+      if (follow) this.rows.goToEnd();
       await this.found.show(messages, cx);
     } catch (error) {
       this.error = `Couldn't read the room: ${error.message}`;
@@ -116,7 +122,7 @@ export class RoomChat {
 
   showLatest(cx) {
     this.found.leave();
-    this.scroll.scroll_to_item(this.messages.length);
+    this.rows.goToEnd();
     cx.notify();
   }
 
@@ -125,7 +131,7 @@ export class RoomChat {
   }
 
   keepEndVisible(notices) {
-    if (notices.length > this.noticeCount && !this.found.holdsPosition() && this.atEnd()) this.scroll.scroll_to_item(this.messages.length);
+    if (notices.length > this.noticeCount && !this.found.holdsPosition() && this.atEnd()) this.rows.goToEnd();
     this.noticeCount = notices.length;
   }
 
@@ -198,17 +204,24 @@ export class RoomChat {
       .child(div().text_size(13).text_color(colors.muted).child("@name calls one bot, @everyone calls them all"));
   }
 
+  recover() {
+    if (!this.isFilled) this.name = null;
+    this.version = null;
+  }
+
   timeline(active) {
     const messages = this.found.past ?? this.messages;
+    this.rows.choose(messages);
     return v_flex()
       .id(`room-${this.name}`)
       .flex_1()
       .min_h(0)
-      .gap(18)
-      .pt(12)
+      .gap(rowGap)
+      .pt(spaceAbove)
       .overflow_y_scroll()
       .track_scroll(this.scroll)
-      .children(messages.map((message, index) => this.found.mark(message, this.row(message, messages[index - 1]))))
+      .on_scroll_wheel((_event, cx) => this.rows.followScroll(cx))
+      .children(messages.map((message, index) => this.rows.draw(message, () => this.found.mark(message, this.row(message, messages[index - 1])))))
       .child(v_flex().min_h(1).flex_none().gap(8).children((this.found.past ? [] : active).map((bot) => this.activity(bot))));
   }
 
