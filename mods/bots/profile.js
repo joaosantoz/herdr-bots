@@ -89,6 +89,10 @@ export class ProfileView {
     cx.spawn((cx) => this.models.refresh(cx));
   }
 
+  forget(name) {
+    delete this.drafts[name];
+  }
+
   fill(draft, cx) {
     this.error = null;
     this.drafts[this.name] = draft;

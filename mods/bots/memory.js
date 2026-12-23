@@ -28,12 +28,20 @@ export class MemoryView {
   init(ask) {
     this.ask = ask;
     this.drafts = {};
+    this.filled = null;
     this.requests = {};
     this.note = InputState.new({ placeholder: "Add something to remember…" });
     this.note.on("submit", (_event, cx) => this.submit(cx));
     this.note.on("change", (_event, cx) => cx.notify());
     this.teamNotes = new TeamNotes();
     this.teamNotes.init();
+  }
+
+  forget(name) {
+    delete this.drafts[name];
+    delete this.requests[name];
+    if (this.name === name) this.name = null;
+    if (this.filled === name) this.filled = null;
   }
 
   submit(cx) {
@@ -56,10 +64,12 @@ export class MemoryView {
 
   open(bot, cx) {
     this.name = bot.name;
+    this.filled = null;
     this.documents = [];
     this.error = null;
     cx.spawn(async (cx) => {
       this.note.set_value(this.drafts[bot.name] ?? "");
+      this.filled = bot.name;
       while (this.name === bot.name && selectedBot() === bot.name) {
         const changed = watchFolder(botsRoot());
         await this.load(bot, cx);
@@ -102,7 +112,7 @@ export class MemoryView {
   }
 
   render(bot, enabled, outgoing, cx) {
-    if (this.name === bot.name) this.drafts[bot.name] = this.note.value();
+    if (this.filled === bot.name) this.drafts[bot.name] = this.note.value();
     if (this.name !== bot.name) this.open(bot, cx);
     return v_flex()
       .flex_1()

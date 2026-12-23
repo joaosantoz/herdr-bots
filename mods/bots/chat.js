@@ -8,7 +8,7 @@ import { release } from "./bot-lock.js";
 import { BotMessages } from "./bot-messages.js";
 import { descriptionRequest } from "./description.js";
 import { canWrite, groupEvents, groupTitle, isCommand, isHeldByFailed, reserveBot, sendUnlessTextWaits } from "./direct-messages.js";
-import { chatDraft, giveBack, keepDraft, readDraft, saveDraft } from "./drafts.js";
+import { chatDraft, giveBack, keepDraft, readDraft, saveDraft, timesForgotten } from "./drafts.js";
 import { FoundMessage, chooseFound } from "./found.js";
 import { MemoryView } from "./memory.js";
 import { messageCard } from "./message-card.js";
@@ -49,6 +49,7 @@ export class BotsChat {
   init(cx, questions) {
     this.questions = questions;
     this.name = null;
+    this.forgotten = {};
     this.items = [];
     this.loaded = false;
     this.checked = new Set();
@@ -651,8 +652,20 @@ export class BotsChat {
     return this.timeline(bot);
   }
 
+  leaveFormerBot(name) {
+    const forgotten = timesForgotten(chatDraft(name));
+    if ((this.forgotten[name] ?? 0) === forgotten) return;
+    this.forgotten[name] = forgotten;
+    this.profile.forget(name);
+    this.memory.forget(name);
+    if (this.name !== name) return;
+    this.name = null;
+    this.filled = null;
+  }
+
   render(cx) {
     const name = selectedBot();
+    if (name) this.leaveFormerBot(name);
     const root = v_flex().size_full().bg(theme().background);
     if (name && this.filled === name) keepDraft(chatDraft(name), this.message.value() || null);
     if (name && this.name !== name) this.open(name, cx);
