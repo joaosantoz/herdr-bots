@@ -4,6 +4,7 @@ import { checking, closeOverlay, props, shared, theme } from "herdr";
 import { actionButton, actionsFor, isGone, shortened } from "./board.js";
 import { revealTaskOf } from "./board-filter.js";
 import { directReports } from "./delegations.js";
+import { keepDraft, readDraft, saveDraft } from "./drafts.js";
 import { epicOverview } from "./epic-overview.js";
 import { choiceButton, markdown, messageField, roundButton, solidButton, submittedText } from "./pieces.js";
 import { skillChoices } from "./skill-choices.js";
@@ -21,7 +22,9 @@ const longestTeam = 160;
 
 const botNames = () => Object.keys(shared("bots.agents") ?? {}).sort((first, second) => first.localeCompare(second));
 
+const textFields = ["title", "details", "done_when"];
 const checkFields = ["check_command", "check_folder"];
+const emptyCard = { title: "", details: "", done_when: "", skill: "", check_command: "", check_folder: "" };
 
 export class TaskDialog {
   init(cx) {
@@ -41,6 +44,10 @@ export class TaskDialog {
     this.editing = this.id === null;
     this.error = null;
     this.confirming = false;
+    this.discarding = false;
+    this.isRestored = false;
+    this.before = {};
+    this.notice = "";
     this.saving = false;
     this.title = InputState.new({ placeholder: "Title" });
     this.details = TextareaState.new({ placeholder: "Details (optional)", rows: 4 });
@@ -59,6 +66,7 @@ export class TaskDialog {
       if (this.subagents.items.length) cx.notify();
     });
     if (this.editing) {
+      this.restore();
       this.title.focus();
       this.loadSkills(cx);
       return;
@@ -110,16 +118,11 @@ export class TaskDialog {
     try {
       await this.read();
       const { task } = this;
-      this.bot = task.bot;
-      this.skill = task.skill;
       this.names = [...new Set([...this.names, task.bot])];
-      this.editing = props()?.edit === true || (!this.isEpic && (!this.hasAnswer() || props()?.showRequest === true));
-      this.title.set_value(task.title);
-      this.details.set_value(task.details);
-      this.condition.set_value(task.done_when);
-      this.command.set_value(task.check_command);
-      this.folder.set_value(task.check_folder);
+      this.editing = this.opensForm();
+      this.fill(task);
       this.loaded = this.values();
+      this.restore();
       if (!this.editing && this.hasAnswer()) this.comment.focus();
       this.loadSkills(cx);
       this.followSubagents(cx);
@@ -127,6 +130,69 @@ export class TaskDialog {
       this.error = error.message;
     }
     cx.notify();
+  }
+
+  opensForm() {
+    return this.id === null || props()?.edit === true || (!this.isEpic && (!this.hasAnswer() || props()?.showRequest === true));
+  }
+
+  fill(values) {
+    const fields = { title: this.title, details: this.details, done_when: this.condition, check_command: this.command, check_folder: this.folder };
+    Object.entries(fields).filter(([field]) => field in values).forEach(([field, state]) => state.set_value(values[field]));
+    this.bot = values.bot ?? this.bot;
+    this.skill = values.skill ?? this.skill;
+  }
+
+  draftKey() {
+    return `card ${this.id ?? "new"}`;
+  }
+
+  restore() {
+    const draft = readDraft(this.draftKey());
+    if (draft) this.bringBack(draft);
+    this.isRestored = true;
+    if (draft) keepDraft(this.draftKey(), this.unsaved());
+  }
+
+  bringBack({ changes, before, comment, isEpic }) {
+    this.fill(changes);
+    this.comment.set_value(comment);
+    this.before = before;
+    if (!Object.keys(this.unsaved()?.changes ?? {}).length) return;
+    if (this.id === null) this.isEpic = isEpic;
+    if (!this.task || !isWithBot(this.task)) this.editing = true;
+    const hasChanged = Object.entries(before).some(([field, value]) => value !== this.loaded[field]);
+    this.notice = `The text you didn't save is back.${hasChanged ? " The card changed meanwhile." : ""}`;
+  }
+
+  unsaved() {
+    const changes = this.changed(this.values());
+    const isWritten = this.id !== null || [...textFields, "check_command"].some((field) => changes[field]);
+    return this.draftOf(isWritten ? changes : {}, this.comment.value());
+  }
+
+  draftOf(changes, comment) {
+    const fields = Object.keys(changes);
+    if (!fields.length && !comment) return null;
+    const known = { ...this.loaded, ...this.before };
+    const before = Object.fromEntries(fields.filter((field) => field in known).map((field) => [field, known[field]]));
+    return { changes, before, comment, isEpic: this.isEpic };
+  }
+
+  discard(cx) {
+    if (!this.discarding) {
+      this.discarding = true;
+      cx.notify();
+      return;
+    }
+    this.fill(this.id === null ? { ...emptyCard, bot: this.bot } : this.loaded);
+    this.comment.set_value("");
+    this.notice = "";
+    this.before = {};
+    this.editing = this.opensForm();
+    saveDraft(this.draftKey(), null);
+    this.loadSkills(cx);
+    this.edited(cx);
   }
 
   hasAnswer() {
@@ -152,19 +218,24 @@ export class TaskDialog {
   edited(cx) {
     this.error = null;
     this.confirming = false;
+    this.discarding = false;
+    if (this.isRestored) keepDraft(this.draftKey(), this.unsaved());
     cx.notify();
   }
 
-  finish(change, cx) {
+  finish(change, remaining, cx) {
     if (this.saving) return;
     const overlay = props().overlay;
     this.saving = true;
     cx.notify();
     cx.spawn(async (cx) => {
       try {
+        saveDraft(this.draftKey(), remaining);
         await change();
+        saveDraft(this.draftKey(), remaining);
         closeOverlay(overlay);
       } catch (error) {
+        saveDraft(this.draftKey(), this.unsaved());
         this.error = error.message;
       }
       this.saving = false;
@@ -185,7 +256,7 @@ export class TaskDialog {
       const task = this.changed({ ...values, ...(await this.check(values)) });
       if (this.id === null) await this.create(task);
       if (this.id !== null && Object.keys(task).length) await changeTask(this.id, task);
-    }, cx);
+    }, this.draftOf({}, this.comment.value()), cx);
   }
 
   values() {
@@ -227,12 +298,12 @@ export class TaskDialog {
     if (!comment) return;
     this.finish(async () => {
       if (!(await startTask(this.id, this.task.state, comment))) throw new Error("This task changed meanwhile");
-    }, cx);
+    }, this.draftOf(this.changed(this.values()), ""), cx);
   }
 
   remove(cx) {
     if (this.confirming) {
-      this.finish(() => deleteTask(this.id), cx);
+      this.finish(() => deleteTask(this.id), null, cx);
       return;
     }
     this.confirming = true;
@@ -267,6 +338,7 @@ export class TaskDialog {
       .gap(14)
       .items_center()
       .child(div().flex_1().min_w(0).truncate().text_size(15).font_semibold().text_color(theme().foreground).child(label))
+      .when(this.isRestored && Boolean(this.unsaved()), (element) => element.child(this.textButton("discard-draft", this.discarding ? "Press again to discard" : "Discard changes", this.discarding, (cx) => this.discard(cx))))
       .when(!this.editing && Boolean(this.task), (element) => element.child(this.textButton("edit-task", "Edit", false, (cx) => this.edit(cx))))
       .when(Boolean(removable), (element) => element.child(this.textButton("delete-task", this.confirming ? "Press again to delete" : "Delete", this.confirming, (cx) => this.remove(cx))));
   }
@@ -277,7 +349,7 @@ export class TaskDialog {
     if (!this.names.length) return "Create a bot first";
     if (isGone(this.bot)) return `${this.bot} no longer exists. Choose another bot.`;
     if (this.skillProblem()) return `${this.skillProblem()}. Choose another or None.`;
-    return this.isEpic ? this.team() : "";
+    return this.notice || (this.isEpic ? this.team() : "");
   }
 
   team() {

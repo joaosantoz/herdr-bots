@@ -9,6 +9,7 @@ const rooms = await import(source + "rooms.js");
 const { query } = await import(source + "database.js");
 const { RoomCourier } = await import(source + "courier.js");
 const { RoomChat } = await import(source + "room.js");
+const { readDraft, saveDraft } = await import(source + "drafts.js");
 const { RoomSettings } = await import(source + "settings.js");
 const { selectRoom } = await import(source + "team.js");
 
@@ -529,13 +530,42 @@ test("reading rooms while one is renamed never returns the old list", async () =
   assert.deepEqual(world.shared["bots.rooms"], { two: ["editor", "reviewer"] });
 });
 
+async function pressInSettings(room, change) {
+  world.props = { botsRoot: "~/botz", room, overlay: "o1" };
+  const dialog = new RoomSettings();
+  dialog.init(cx);
+  await settle();
+  change(dialog);
+  await settle();
+  assert.equal(dialog.error, null);
+}
+
+const rename = (room, name) => pressInSettings(room, (dialog) => {
+  dialog.name.type(name, cx);
+  press(dialog.render(), "create", cx);
+});
+
+const remove = (room) => pressInSettings(room, (dialog) => {
+  press(dialog.render(), "delete-room", cx);
+  press(dialog.render(), "delete-room", cx);
+});
+
+test("a room that isn't open keeps its draft through a rename and loses it on delete", async () => {
+  saveDraft("room one", "unfinished");
+  await rename("one", "two");
+  assert.deepEqual([readDraft("room one"), readDraft("room two")], [null, "unfinished"]);
+  await remove("two");
+  assert.equal(readDraft("room two"), null);
+});
+
 test("the open room keeps its draft through a rename and loses it on delete", async () => {
   const chat = new RoomChat();
   chat.init(cx);
   chat.render(cx);
   await settle();
   chat.message.type("unfinished", cx);
-  await rooms.changeRoom("one", "two", ["editor", "reviewer"]);
+  chat.render(cx);
+  await rename("one", "two");
   chat.render(cx);
   await settle();
   assert.deepEqual([chat.name, chat.message.value()], ["two", "unfinished"]);
@@ -548,7 +578,7 @@ test("the open room keeps its draft through a rename and loses it on delete", as
   chat.render(cx);
   await settle();
   assert.equal(chat.message.value(), "unfinished");
-  await rooms.deleteRoom("two", "editor");
+  await remove("two");
   await rooms.createRoom("two", ["editor", "reviewer"]);
   selectRoom("two");
   chat.render(cx);
