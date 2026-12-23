@@ -165,7 +165,7 @@ export const readOpenDeliveries = () => query`
 
 export const readUnseen = (id) => query`
   select * from (
-    select room_messages.id, sender, text, current.room,
+    select room_messages.id, sender, text, current.room, count(*) over () as unseen,
       (select json_group_array(bot) from room_members where room_members.room = current.room) as members
     from room_deliveries as current join room_messages on room_messages.room = current.room
     where current.id = ${String(id)} and current.state = 'sending' and sender <> current.bot and room_messages.id <= current.message_id
