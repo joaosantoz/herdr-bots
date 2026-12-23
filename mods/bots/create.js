@@ -5,6 +5,7 @@ import { closeOverlay, exec, knownAgents, openOverlay, props, theme, writeTextFi
 import { saveChoice } from "./choices.js";
 import { query } from "./database.js";
 import { recruiter, recruiterName } from "./hiring.js";
+import { forgetChanges } from "./model-changes.js";
 import { forgetPermissions } from "./permissions.js";
 import { choiceButton } from "./pieces.js";
 import { saveProfile } from "./profiles.js";
@@ -89,6 +90,7 @@ async function saveBot(name, { agent, instructions = instructionsFor(name), prof
   if (created.code !== 0) return `There is already a bot named ${name}`;
   try {
     await forgetPermissions(name);
+    await forgetChanges(name);
     await writeTextFile(`${folder}/AGENTS.md`, instructions, null);
     await writeTextFile(`${folder}/CLAUDE.md`, "@AGENTS.md\n@MEMORY.md\n", null);
     await writeTextFile(`${folder}/MEMORY.md`, "", null);

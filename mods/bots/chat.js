@@ -6,7 +6,7 @@ import { withActions } from "./actions.js";
 import { avatar } from "./avatar.js";
 import { BotMessages } from "./bot-messages.js";
 import { descriptionRequest } from "./description.js";
-import { canReceive, canWrite, groupEvents, groupTitle, isCommand, sendMessage, withoutRecorded } from "./direct-messages.js";
+import { canWrite, groupEvents, groupTitle, isCommand, reserveBot, sendMessage, withoutRecorded } from "./direct-messages.js";
 import { FoundMessage } from "./found.js";
 import { MemoryView } from "./memory.js";
 import { messageCard } from "./message-card.js";
@@ -222,9 +222,9 @@ export class BotsChat {
 
   deliverWaiting(cx) {
     Object.keys(this.outgoing).forEach((name) => {
-      const bot = readBot(name);
       const message = this.outgoing[name].find((candidate) => candidate.state !== "sent");
-      if (message?.state !== "waiting" || !canReceive(bot)) return;
+      const bot = message?.state === "waiting" ? reserveBot(name) : null;
+      if (!bot) return;
       message.state = "sending";
       message.sentAt = Date.now();
       cx.spawn((cx) => this.deliver(bot, message, cx));

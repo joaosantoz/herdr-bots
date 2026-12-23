@@ -27,11 +27,12 @@ export const setShared = (key, value) => {
 };
 export const props = () => world.props;
 export const checking = () => false;
+const addressOf = (name) => world.addresses?.[name] ?? `t-${name}`;
 export const terminals = () =>
   Object.entries(world.bots)
     .filter(([, status]) => status !== "offline")
-    .map(([name]) => ({ state: "live", name, cwd: `${home()}/botz/${name}`, address: `t-${name}`, report: { msg: world.reports?.[name] ?? null } }));
-export const agents = () => Object.entries(world.bots).map(([name, status]) => ({ address: `t-${name}`, status, since: world.since?.[name] ?? null }));
+    .map(([name]) => ({ state: "live", name, cwd: `${home()}/botz/${name}`, address: addressOf(name), report: { msg: world.reports?.[name] ?? null } }));
+export const agents = () => Object.entries(world.bots).map(([name, status]) => ({ address: addressOf(name), status, since: world.since?.[name] ?? null }));
 export const window = () => world.window ?? { visible: true };
 export const notify = (message) => world.notified.push(message);
 export const theme = () => new Proxy({}, { get: (_target, key) => String(key) });
@@ -57,6 +58,7 @@ export async function hc(args) {
 }
 export async function exec(command, args, options = {}) {
   if (command === "osascript") return world.osascript(args);
+  if (args.includes("attach")) return { code: 0, stdout: "", stderr: "", ...(await world.paint?.(args.at(-1))) };
   const sql = args.slice(args.findIndex((arg) => arg.endsWith(".db")) + 1).join(";\n");
   if (command === "sqlite3") await world.beforeExec?.(sql);
   const result = await new Promise((resolve, reject) =>

@@ -10,3 +10,4 @@ export const hasOpenSubagents = () => false;
 export const isOpenAt = () => false;
 export const holdRun = () => {};
 export const runningCommandsOf = () => 0;
+export const runsInBackground = async () => false;

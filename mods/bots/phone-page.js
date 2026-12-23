@@ -1,5 +1,6 @@
 import { checking, notify } from "herdr";
-import { canReceive, isCommand, sendMessage, withoutRecorded } from "./direct-messages.js";
+import { isHeld } from "./bot-lock.js";
+import { canReceive, isCommand, reserveBot, sendMessage, withoutRecorded } from "./direct-messages.js";
 import { abandonMessages, changeMessage, conversationFile, finishMessage, forgetCopies, hasFile, readFile, readMessages, readSettings, saveFile, startServer } from "./phone-files.js";
 import { boardFor, cardFor, conversationFor, roomFor, roomItems, stateFor } from "./phone-views.js";
 import { postMessage, readDeliveries, readMessages as readRoomMessages, readRooms, recipientsOf, roomsVersion } from "./rooms.js";
@@ -131,7 +132,7 @@ export class PhonePage {
     targets.forEach((target) => {
       const message = messages.find((candidate) => keyOf(candidate) === target && ["waiting", "sending"].includes(candidate.state));
       if (message?.state !== "waiting" || this.sending.has(message.id)) return;
-      if (message.bot && !canReceive(readBot(message.bot))) return;
+      if (message.bot && (isHeld(message.bot) || !canReceive(readBot(message.bot)))) return;
       this.sending.add(message.id);
       cx.spawn(() => this.deliver(message));
     });
@@ -151,8 +152,8 @@ export class PhonePage {
 
   async deliverToBot(message) {
     const settings = await readSettings();
-    const bot = readBot(message.bot);
-    if (!belongsTo(settings, message) || !canReceive(bot)) {
+    const bot = belongsTo(settings, message) ? reserveBot(message.bot) : null;
+    if (!bot) {
       await changeMessage(message, { state: "waiting", sentAt: undefined });
       return;
     }

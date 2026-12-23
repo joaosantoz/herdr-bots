@@ -18,6 +18,7 @@ const { PhoneSettings } = await import("../mods/bots/phone-settings.js");
 const { projectFolder } = await import("../mods/bots/transcript.js");
 const { press, texts } = await import("./support/gpui.mjs");
 const { readBot } = await import("../mods/bots/team.js");
+const { hold, isHeld, isResting, release: free } = await import("../mods/bots/bot-lock.js");
 
 const folder = join(appHome(), "bots-phone");
 const spawned = [];
@@ -136,6 +137,87 @@ test("two lists open at the same time send a message only once", async () => {
   assert.deepEqual(states, ["sending"]);
   assert.equal(sends().length, 1);
   assert.deepEqual(world.notified, []);
+});
+
+test("a message sent during a restart waits, and goes once to the new terminal", async () => {
+  await turnedOn();
+  const page = pageNow();
+  const id = receive();
+  const turn = hold("ana");
+  const untouched = statSync(messagePath(id)).mtimeMs;
+  await advance(page);
+  await advance(page);
+  assert.deepEqual([sends().length, stateOf(id), statSync(messagePath(id)).mtimeMs], [0, "waiting", untouched]);
+  free(turn);
+  page.read = () => {
+    const before = shown();
+    world.addresses = { ana: "t-new" };
+    return before;
+  };
+  const seen = [];
+  world.onHc = () => seen.push(isHeld("ana"));
+  await advance(page);
+  await advance(page);
+  world.addresses = null;
+  assert.deepEqual(sends().map((args) => args[3]), ["t-new"]);
+  assert.deepEqual([stateOf(id), seen, isHeld("ana"), isResting("ana")], ["sent", [true], false, true]);
+});
+
+test("a restart that starts while the page prepares the message holds it", async () => {
+  await turnedOn();
+  const page = pageNow();
+  const id = receive();
+  let turn;
+  page.deliverWaiting(await files.readMessages(), ["bot:ana"], { spawn: (work) => {
+    turn = hold("ana");
+    spawned.push(work());
+  } });
+  await settled();
+  assert.deepEqual([sends().length, stateOf(id), page.sending.size, isHeld("ana")], [0, "waiting", 0, true]);
+  free(turn);
+});
+
+for (const [what, change] of [["turned off", { enabled: false }], ["turned on again", { since: Date.now() + 3600000 }]]) {
+  test(`a page ${what} after it took the message leaves the bot free and the message waiting`, async () => {
+    await turnedOn();
+    const page = pageNow();
+    const id = receive();
+    const write = world.writeTextFile;
+    let taken = 0;
+    world.writeTextFile = (path, text, expected) => {
+      write(path, text, expected);
+      if (!text.includes('"sending"')) return;
+      taken += 1;
+      writeFileSync(join(folder, "config.json"), JSON.stringify({ ...load("config.json"), ...change }));
+    };
+    page.deliverWaiting(await files.readMessages(), ["bot:ana"], cx);
+    await settled();
+    assert.deepEqual([taken, sends().length, stateOf(id), page.sending.size, isHeld("ana")], [1, 0, "waiting", 0, false]);
+  });
+}
+
+test("a room message is recorded while a bot of the room restarts", async () => {
+  await turnedOn();
+  await roomWith("ana", "bia");
+  const page = pageNow();
+  const id = receiveInRoom("hello");
+  const turn = hold("ana");
+  await advance(page);
+  assert.deepEqual([stateOf(id), (await rooms.readMessages("team")).length, isHeld("ana")], ["sent", 1, true]);
+  free(turn);
+});
+
+test("a message that couldn't be saved leaves the bot free", async () => {
+  await turnedOn();
+  const page = pageNow();
+  receive();
+  const messages = await files.readMessages();
+  world.writeTextFile = () => {
+    throw new Error("The file changed outside Herdr");
+  };
+  page.deliverWaiting(messages, ["bot:ana"], cx);
+  await settled();
+  assert.deepEqual([sends().length, isHeld("ana")], [0, false]);
 });
 
 test("messages wait while the bot can't receive them, and go in order", async () => {

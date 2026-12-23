@@ -8,6 +8,12 @@ export const permissionChoices = [
     allowed: (name) => `${name} can create cards for any bot, and change, assign and move any card.`,
     refused: (name) => `${name} can create cards for itself, and change and move only its own.`,
   },
+  {
+    id: "models",
+    label: "Change models",
+    allowed: (name) => `${name} can change the model and the thinking level of any bot that runs on Claude Code or Devin.`,
+    refused: (name) => `${name} can't change the model of a bot, not even its own.`,
+  },
 ];
 
 export const hasPermission = (name, permission) => Boolean(shared("bots.permissions")?.[name]?.includes(permission));
@@ -24,7 +30,11 @@ export async function allow(name, permission) {
 }
 
 export async function refuse(name, permission) {
-  await query`delete from bot_permissions where bot = ${name} and permission = ${permission}`;
+  await query`
+    begin immediate;
+    delete from bot_permissions where bot = ${name} and permission = ${permission};
+    update model_changes set state = 'dropped', ended_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') where ${permission} = 'models' and author_kind = 'bot' and author = ${name} and state = 'waiting';
+    commit;`;
   await loadPermissions();
 }
 

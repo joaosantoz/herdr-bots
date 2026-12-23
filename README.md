@@ -86,7 +86,9 @@ Press the name of a bot at the top of its conversation.
 
 **Manage the board** makes the bot an owner of the board: with the [bots command](#the-bots-command), it can create cards for any bot, and change, assign and move any card. More than one bot can have it. Without it, a bot creates cards only for itself and changes only its own.
 
-- It works as soon as you press **Allow** or **Remove**. Only you can do that: no command gives or takes a permission.
+**Change models** lets the bot change the model and the thinking level of any bot that runs on Claude Code or Devin, including its own, [with a reason](#changing-the-model-of-a-bot). Without it, a bot can't change any.
+
+- A permission works as soon as you press **Allow** or **Remove**. Only you can do that: no command gives or takes a permission.
 - A new bot starts without permissions, also when it is a copy of another. When you delete the folder of a bot, the app takes its permissions away, but only while it shows the `bots` layout. If another bot with the same name is made before that, for example in another layout, with Herdr closed or right after deleting, check the permissions of the new one.
 
 ## Messages between bots
@@ -117,6 +119,33 @@ Click the agent name at the top of a conversation. The lists come from the agent
 - Droid keeps the model of an old conversation, so a new model opens a new one and receives the last messages.
 - An offline bot uses the choice the next time it starts.
 - Each bot keeps one choice for each agent. **Default** leaves the decision to the agent.
+- The first message after a change may use more tokens, because the new model may have to read the whole conversation again. This was not measured.
+
+### Changing the model of a bot
+
+A bot with the permission **Change models** can ask for another model or thinking level, for itself or for another bot:
+
+```sh
+bots model list iris
+bots model change iris opus high --reason "This task needs more thinking"
+bots model change iris default --reason "The simple work is back"
+```
+
+- `list` prints the model that the bot uses, the change that waits for it, and the models of its agent with their levels. The app reads them from the agent when it opens and once an hour.
+- Without a level, the command uses `default`. In Devin the level is part of the model, so it has to be said.
+- The command only asks. The app makes the change, while Herdr shows the `bots` layout.
+- **It never stops work.** The change waits while the bot works, waits for your answer, has a subagent running or has a task or a room message in progress. Then the bot restarts and continues the same conversation. A command left in the background holds the change until it ends, for at most 30 minutes after the last answer of the bot.
+- **It looks for text that you did not send.** If there is any in the terminal of the bot, the change waits until you send or erase it. The app looks just before the restart, so what you start to type in that last second is lost. Only in Claude Code: in Devin the app can't see that text, and the restart loses it. When you change the model yourself, the bot restarts at once, and that text is lost too.
+- While the change waits, the bot receives no new task or room message. They go out after it. Your own messages still go to the bot. One that you send during the restart, from the app or from the phone, waits and arrives after it.
+- A bot that is off is not turned on. It uses the new model when it starts.
+- While everything is paused, the change waits too.
+- Each bot has one change waiting, and a new one takes its place. **Your choice wins:** if you change the model or the agent, the change that waits is dropped. If you remove the permission of a bot, the changes that it asked for and still wait are dropped too.
+- Not for Droid, because there a new model opens another conversation. Only you change the agent of a bot.
+- `bots.db` keeps every change of model: who asked, when, from what to what and why. The ones you make are there too. No screen shows them yet.
+- After the restart, Claude Code can ask if you trust the folder. Then the bot needs you, the change counts as made, and its tasks wait for your answer. The app never answers that question.
+- If Herdr closes in the middle, the change ends or waits again when you open it, and the bot restarts only once.
+- If the app can't stop the bot, can't see its terminal or doesn't find its agent, it leaves the bot as it is, drops the change and tells you. If the bot doesn't start again, the app tries once more and then tells you.
+- To let a bot use the command without asking you, in Claude Code, add `Bash(bots model *)` as shown in [The bots command](#the-bots-command).
 
 ## Templates
 
@@ -443,7 +472,7 @@ If `jq` is not installed, add this to `~/.config/herdr-app/programs.json`:
 
 ## Data
 
-Each bot is a folder in `~/botz`. The agent, the model and the permissions chosen for each one, the rooms, the tasks, the pause, the team notes and the version of `AGENTS.md` that each running bot knows are stored in `~/botz/bots.db`. The model for Droid is also written to `~/botz/.droid`, because Droid reads it from a file. The mod reads the conversations that agents save on this computer and never changes them.
+Each bot is a folder in `~/botz`. The agent, the model and the permissions chosen for each one, the changes of model, the rooms, the tasks, the pause, the team notes and the version of `AGENTS.md` that each running bot knows are stored in `~/botz/bots.db`. The model for Droid is also written to `~/botz/.droid`, because Droid reads it from a file. The mod reads the conversations that agents save on this computer and never changes them.
 
 ## Tests
 
