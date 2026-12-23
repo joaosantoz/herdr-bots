@@ -3,6 +3,7 @@ import { h_flex, v_flex } from "gpui-base";
 import { checking, notify, openOverlay, props, settings, shared, theme } from "herdr";
 import { avatar } from "./avatar.js";
 import { chooseBot, chooseEpic, emptyMessage, filtered, showEverything } from "./board-filter.js";
+import { CardDrag, dropLine } from "./board-drag.js";
 import { delegateTask } from "./delegations.js";
 import { epicsRow } from "./epics-row.js";
 import { plainPreview } from "./list.js";
@@ -32,7 +33,7 @@ const epicOrder = ["attention", "doing", "todo", "done"];
 
 export const stateLabel = (task, bot) => labelOfColumn(columnOf(task, bot));
 
-const hasOrder = (column) => ["backlog", "todo"].includes(column);
+export const hasOrder = (column) => ["backlog", "todo"].includes(column);
 
 const inPlace = (column, found) => (hasOrder(column) ? found.toSorted((first, second) => first.task.position - second.task.position) : found);
 
@@ -147,6 +148,7 @@ export function actionButton(action) {
     .role("button")
     .cursor_pointer()
     .hover((style) => style.bg(colors.hover).text_color(colors.foreground))
+    .on_mouse_down("left", (_event, cx) => cx.stop_propagation())
     .on_click((event, cx) => {
       cx.stop_propagation();
       if (event.click_count < 2) cx.spawn((cx) => perform(action, cx));
@@ -163,6 +165,10 @@ export class Board {
     this.width = 0;
     this.column = "todo";
     this.shown = {};
+    this.drag = new CardDrag();
+    this.drag.init(columns.map((column) => column.id), (column) => {
+      this.column = column;
+    });
     cx.timer.every(60000, (cx) => {
       if (openView() === "board") cx.notify();
     });
@@ -203,21 +209,23 @@ export class Board {
         .hover((style) => style.text_color(colors.foreground))
         .on_click((_event, cx) => {
           cx.stop_propagation();
-          selectBot(bot.name);
+          if (!this.drag.moved) selectBot(bot.name);
         })
         .child(avatar(bot, 22))
         .child(div().min_w(0).truncate().text_size(12).child(bot.name)))
       .child(div().flex_none().text_size(11).text_color(colors.dim).child(ageOf(task.time)));
   }
 
-  card(task, bot, column) {
+  card(task, bot, column, index, last) {
     const colors = theme();
     const text = plainPreview(task.unfinished_answer || (column === "done" && task.reply) || task.details);
     const note = noteFor(task, bot);
     const actions = actionsFor(task, bot);
     const running = runningNote(task, bot);
     const change = lastChange(task.last_changes);
+    const line = this.drag.lineOn(column, task.id);
     return v_flex()
+      .relative()
       .id(`task-${task.id}`)
       .w_full()
       .flex_none()
@@ -229,7 +237,13 @@ export class Board {
       .bg(colors.surface)
       .cursor_pointer()
       .hover((style) => style.bg(colors.raised))
-      .on_click(() => openTask(task.id))
+      .when(this.drag.isDragging(task.id), (element) => element.opacity(0.4))
+      .on_mouse_down("left", () => this.drag.press(task, bot))
+      .on_mouse_move((event) => this.drag.overCard(column, task.id, index, last, event))
+      .on_click(() => {
+        if (!this.drag.moved) openTask(task.id);
+      })
+      .when(Boolean(line), (element) => element.child(dropLine(line)))
       .when(Boolean(task.parent), (element) => element.child(div().min_w(0).truncate().text_size(11).text_color(colors.dim).child(task.parent ?? "")))
       .child(div().min_w(0).text_size(13).font_semibold().text_color(colors.foreground).child(shortened(task.title, 120)))
       .when(Boolean(text), (element) => element.child(div().min_w(0).text_size(12).text_color(colors.muted).child(shortened(text, 110))))
@@ -253,7 +267,8 @@ export class Board {
       .gap(8)
       .pb(18)
       .overflow_y_scroll()
-      .children(found.slice(0, limit).map(({ task, bot }) => this.card(task, bot, column.id)))
+      .track_scroll(this.drag.scrolls[column.id])
+      .children(found.slice(0, limit).map(({ task, bot }, index, shown) => this.card(task, bot, column.id, index, shown.length - 1)))
       .when(found.length > limit, (element) => element.child(div()
         .id("show-more")
         .flex_none()
@@ -283,7 +298,7 @@ export class Board {
       .child(div().text_color(alert ? colors.blocked : colors.dim).child(String(count)));
   }
 
-  tab(column, count) {
+  tab({ column, found }) {
     const colors = theme();
     const selected = column.id === this.column;
     return div()
@@ -297,7 +312,22 @@ export class Board {
       .when(selected, (element) => element.bg(colors.selected))
       .hover((style) => style.bg(colors.hover))
       .on_click((_event, cx) => this.showColumn(column.id, cx))
-      .child(this.heading(column, count, selected));
+      .on_mouse_move((event, cx) => this.dragOverTab(column.id, found, event, cx))
+      .child(this.heading(column, found.length, selected));
+  }
+
+  lastShown(column, found) {
+    return found.slice(0, this.shown[column] ?? cardsShown).at(-1)?.task.id ?? null;
+  }
+
+  dragOverTab(column, found, event, cx) {
+    if (!this.drag.isActive()) return;
+    this.drag.overColumn(column, this.lastShown(column, found), event);
+    if (this.column !== column) this.showColumn(column, cx);
+  }
+
+  drop(cx) {
+    this.drag.drop((column) => this.groups().find((group) => group.column.id === column).found.map(({ task }) => task.id), cx);
   }
 
   showColumn(id, cx) {
@@ -317,6 +347,8 @@ export class Board {
         .min_w(0)
         .h_full()
         .gap(10)
+        .id(`column-${column.id}`)
+        .on_mouse_move((event) => this.drag.overColumn(column.id, this.lastShown(column.id, found), event))
         .child(this.heading(column, found.length, true))
         .child(this.cards(column, found))));
   }
@@ -328,8 +360,8 @@ export class Board {
       .min_h(0)
       .px(18)
       .gap(12)
-      .child(h_flex().flex_none().flex_wrap().gap(4).children(groups.map((group) => this.tab(group.column, group.found.length))))
-      .child(this.cards(column, found));
+      .child(h_flex().flex_none().flex_wrap().gap(4).children(groups.map((group) => this.tab(group))))
+      .child(this.cards(column, found).on_mouse_move((event) => this.drag.overColumn(column.id, this.lastShown(column.id, found), event)));
   }
 
   empty() {
@@ -381,10 +413,14 @@ export class Board {
       .when(Boolean(epic), (element) => element.child(quietButton("show-everything", "Show all tasks", showEverything).pl(6)));
   }
 
+  groups() {
+    const placed = filtered(this.tasks).tasks.map((task) => ({ task, bot: readBot(task.bot) }));
+    return columns.map((column) => ({ column, found: inPlace(column.id, placed.filter(({ task, bot }) => columnOf(task, bot) === column.id)) }));
+  }
+
   tasksOf(found) {
     if (!found.tasks.length) return div().flex_1().px(18).pt(20).text_center().text_size(13).text_color(theme().muted).child(emptyMessage(found));
-    const placed = found.tasks.map((task) => ({ task, bot: readBot(task.bot) }));
-    const groups = columns.map((column) => ({ column, found: inPlace(column.id, placed.filter(({ task, bot }) => columnOf(task, bot) === column.id)) }));
+    const groups = this.groups();
     return this.width >= widthForColumns ? this.allColumns(groups) : this.oneColumn(groups);
   }
 
@@ -405,8 +441,11 @@ export class Board {
     this.follow(cx);
     return v_flex()
       .id("board")
+      .relative()
       .size_full()
       .bg(colors.background)
+      .on_window_mouse_move((event, cx) => this.drag.follow(event, cx))
+      .on_window_mouse_up("left", (_event, cx) => this.drop(cx))
       .on_size_change((size, cx) => {
         this.width = size.width / (settings().zoom || 1);
         cx.notify();
@@ -416,10 +455,12 @@ export class Board {
         .px(18)
         .flex_none()
         .items_center()
-        .justify_between()
-        .child(div().text_size(15).font_semibold().text_color(colors.foreground).child("Board"))
+        .gap(14)
+        .child(div().flex_none().text_size(15).font_semibold().text_color(colors.foreground).child("Board"))
+        .child(div().id("drag-refusal").flex_1().min_w(0).text_size(12).text_color(colors.blocked).child(this.drag.refusal ?? ""))
         .child(div()
           .id("new-task")
+          .flex_none()
           .p(7)
           .rounded(8)
           .role("button")
@@ -430,6 +471,7 @@ export class Board {
           .on_click(() => openTask(null))
           .child(svg("mods/workspace-chrome/plus.svg").size(17).text_color(colors.muted))))
       .when(Boolean(this.error), (element) => element.child(div().px(18).pb(8).flex_none().text_size(12).text_color(colors.blocked).child(this.error ?? "")))
-      .child(this.body());
+      .child(this.body())
+      .when(Boolean(this.drag.isActive() && this.drag.card.point), (element) => element.child(this.drag.ghost()));
   }
 }

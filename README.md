@@ -140,7 +140,9 @@ The list starts with **Bot Resources**, a bot that interviews you and hires othe
 Click the board icon at the foot of the list, then **+** to write a **Task** or an **Epic**. A task has one bot, and nothing is sent until you press **Start** or a bot starts it. An epic has a lead, the bot that plans it as tasks, and begins with **Plan**.
 
 - **Backlog** is for what you don't want to do yet. A new card enters **To do**. **Move to Backlog** and **Move to To do** change its place, and a card in either column has **Start**. Epics stay in their own row, without a backlog.
+- **Drag a card** between Backlog, To do and Done, and up and down in Backlog and To do. A line shows where it enters. Move it near the end of what a long column shows, and the column scrolls. In a narrow window, which shows one column at a time, hold the card over the name of another column to open it, and then choose the place.
 - Your order stays in Backlog and To do, also after Herdr closes. The other columns go by date. Until you put a card in a place, these two go by date as well, the newest first. After that, a card that arrives enters at the end, and one that was there before comes back to its place.
+- Dragging follows the rules of the buttons. A card that was started, or that waits for other tasks, has to be stopped first. A card dropped in Doing or **Needs you** stays where it was, and the board says why. So does one that changed while you dragged it. The order changes nothing in what was already started.
 - A bot does one thing at a time: tasks and room messages wait for each other.
 - The card moves to **Done** only when the bot says that the work is done. It moves to **Needs you** when the bot asks something, is offline or didn't finish.
 - **Done when** is an optional text that says how to check that the task is finished. The bot receives it, and the card shows it.
