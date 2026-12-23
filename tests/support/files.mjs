@@ -1,3 +1,6 @@
 import { existsSync } from "node:fs";
-export { readdir } from "node:fs/promises";
+import { readdir as readFolder } from "node:fs/promises";
+import { whileRunning } from "./herdr.mjs";
+
+export const readdir = (path) => whileRunning(() => readFolder(path));
 export const exists = async (path) => existsSync(path);

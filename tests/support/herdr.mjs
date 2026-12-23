@@ -63,14 +63,16 @@ const edge = "─".repeat(60);
 
 const withDisks = ([flag, script, ...others]) => [flag, `BEGIN { *CORE::GLOBAL::stat = sub (;$) { my @found = CORE::stat($_[0]); $found[0] = ${world.diskOf} if @found; @found } } ${script}`, ...others];
 
-export async function exec(...given) {
+export async function whileRunning(work) {
   world.running += 1;
   try {
-    return await execute(...given);
+    return await work();
   } finally {
     world.running -= 1;
   }
 }
+
+export const exec = (...given) => whileRunning(() => execute(...given));
 
 async function execute(command, args, options = {}) {
   if (command === "osascript") return world.osascript(args);

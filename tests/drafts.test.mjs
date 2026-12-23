@@ -18,9 +18,7 @@ const { query } = await import("../mods/bots/database.js");
 const rooms = await import("../mods/bots/rooms.js");
 const tasks = await import("../mods/bots/tasks.js");
 
-const running = [];
-const cx = { notify() {}, spawn: (work) => running.push(work(cx)), timer: { every() {}, after() {} } };
-const settle = () => new Promise((resolve) => setTimeout(resolve, 250));
+const cx = { notify() {}, spawn: (work) => work(cx), timer: { every() {}, after() {} } };
 
 const reopenHerdr = () => {
   writeDrafts();
@@ -35,7 +33,7 @@ function openChat() {
 
 async function draw(view) {
   view.render(cx);
-  await settle();
+  await rest();
   return view.render(cx);
 }
 
@@ -43,7 +41,7 @@ async function openCard(id, more = {}) {
   world.props = { botsRoot: "~/botz", overlay: "o", part: "task", task: id, ...more };
   const card = new TaskDialog();
   card.init(cx);
-  await settle();
+  await rest();
   return card;
 }
 
@@ -95,8 +93,8 @@ test("opening another conversation never copies the text of the one before, even
   selectBot("ana");
   chat.render(slow);
   chat.render(slow);
-  late.forEach((work) => running.push(work(cx)));
-  await settle();
+  late.forEach((work) => work(cx));
+  await rest();
   chat.render(cx);
   assert.deepEqual([chat.message.value(), readDraft("chat ana"), readDraft("chat bia")], ["for ana", "for ana", "for bia"]);
 });
@@ -129,7 +127,7 @@ test("a room keeps its text and sending erases it", async () => {
   assert.equal(next.message.value(), "for the room");
   next.send("for the room", cx);
   assert.deepEqual(world.shared["bots.drafts"], {});
-  await settle();
+  await rest();
 });
 
 test("a bot and a room with the same name, or another folder of bots, don't share a draft", () => {
@@ -161,7 +159,7 @@ test("a new card closed with Esc brings everything back, and creating it erases 
   assert.deepEqual([next.title.value(), next.details.value(), next.isEpic, next.bot], ["Fix the page", "line one\nline two", true, "bia"]);
   assert.ok(texts(next.render(cx)).includes("The text you didn't save is back."));
   next.save(cx);
-  await settle();
+  await rest();
   assert.equal(next.error, null);
   assert.deepEqual(world.shared["bots.drafts"], {});
   assert.equal((await openCard(null)).title.value(), "");
@@ -214,18 +212,18 @@ test("a failed save keeps the draft, a good one erases it, and so does deleting 
   card.command.type("true", cx);
   card.folder.type("/does/not/exist", cx);
   card.save(cx);
-  await settle();
+  await rest();
   assert.ok(card.error);
   assert.equal(readDraft("card 1").changes.details, "mine");
   card.command.type("", cx);
   card.save(cx);
-  await settle();
+  await rest();
   assert.deepEqual([card.error, readDraft("card 1")], [null, null]);
   const next = await openCard(1);
   next.details.type("again", cx);
   press(next.render(cx), "delete-task", cx);
   press(next.render(cx), "delete-task", cx);
-  await settle();
+  await rest();
   assert.equal(readDraft("card 1"), null);
 });
 
@@ -242,7 +240,7 @@ test("the answer to a finished card comes back, and sending it erases only it", 
   const both = await openCard(1);
   assert.deepEqual([both.comment.value(), both.details.value(), both.editing], ["change the end", "mine", true]);
   both.sendBack("change the end", cx);
-  await settle();
+  await rest();
   assert.deepEqual([both.error, readDraft("card 1").comment, readDraft("card 1").changes], [null, "", { details: "mine" }]);
 });
 
@@ -280,7 +278,7 @@ test("closing a window in the middle of a save leaves no draft of what was saved
   card.title.type("Once", cx);
   card.save({ ...cx, spawn: (work) => void work(cx) });
   assert.equal(readDraft("card new"), null);
-  await settle();
+  await rest();
   const dialog = openPlanOf(7);
   world.shared["bots.profiles"] = { bia: { reports_to: "ana" } };
   dialog.subtasks[0].details.type("mine", cx);
@@ -295,10 +293,10 @@ test("saving a plan erases its draft, and a failure keeps it", async () => {
   dialog.finish(async () => {
     throw new Error("no");
   }, cx);
-  await settle();
+  await rest();
   assert.deepEqual([dialog.error, Boolean(readDraft("plan 7"))], ["no", true]);
   dialog.finish(async () => {}, cx);
-  await settle();
+  await rest();
   assert.equal(readDraft("plan 7"), null);
 });
 
@@ -311,7 +309,7 @@ test("a card that loads doesn't write a draft, even if filling a field counts as
   [card.title, card.details, card.condition].forEach((field) => {
     field.set_value = (text) => field.type(text, cx);
   });
-  await settle();
+  await rest();
   assert.deepEqual([card.details.value(), readDraft("card 1").changes], ["mine", { details: "mine" }]);
 });
 
@@ -393,8 +391,8 @@ test("opening another room never copies the text of the one before, even if it d
   const slow = { ...cx, spawn: (work) => late.push(work) };
   room.render(slow);
   room.render(slow);
-  late.forEach((work) => running.push(work(cx)));
-  await settle();
+  late.forEach((work) => work(cx));
+  await rest();
   room.render(cx);
   assert.deepEqual([room.message.value(), readDraft("room one"), readDraft("room two")], ["for two", "for one", "for two"]);
 });
@@ -424,10 +422,10 @@ for (const [kind, select, open] of [["conversation", selectBot, openChat], ["roo
       view.render(slow);
     }
     for (const work of late) {
-      running.push(work(cx));
+      work(cx);
       view.render(slow);
     }
-    await settle();
+    await rest();
     view.render(cx);
     assert.deepEqual([view.message.value(), readDraft(keyOf(one)), readDraft(keyOf(two))], ["for one", "for one", "for two"]);
     select(two);
@@ -443,7 +441,7 @@ test("a plan that ends its save after another one opened erases only its own dra
   dialog.finish(() => new Promise((resolve) => (end = resolve)), cx);
   openPlanOf(8).subtasks[0].details.type("other plan", cx);
   end();
-  await settle();
+  await rest();
   assert.ok(readDraft("plan 8"));
 });
 
@@ -455,7 +453,7 @@ test("a new card that ends its save keeps the draft of the next new card", async
   const second = await openCard(null);
   second.title.type("Second", cx);
   end();
-  await settle();
+  await rest();
   assert.equal(readDraft("card new").changes.title, "Second");
 });
 
@@ -466,7 +464,7 @@ test("what was typed in the same card during the save leaves no draft", async ()
   card.finish(() => new Promise((resolve) => (end = resolve)), null, cx);
   card.title.type("First again", cx);
   end();
-  await settle();
+  await rest();
   assert.equal(readDraft("card new"), null);
 });
 
@@ -478,6 +476,6 @@ test("a new card that couldn't be saved keeps the draft of the next new card", a
   const second = await openCard(null);
   second.title.type("Second", cx);
   fail(new Error("no"));
-  await settle();
+  await rest();
   assert.equal(readDraft("card new").changes.title, "Second");
 });
