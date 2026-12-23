@@ -275,7 +275,8 @@ export class RowWindow {
 
   isFollowing() {
     if (this.aim !== null) return this.aim === atTheEnd;
-    return this.kept === atTheEnd || this.isAtEnd();
+    const isReadingAbove = this.kept !== null && this.kept === this.reading;
+    return this.kept === atTheEnd || (!isReadingAbove && this.isAtEnd());
   }
 
   fitsAll() {

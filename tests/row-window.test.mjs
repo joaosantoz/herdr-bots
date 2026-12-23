@@ -706,6 +706,40 @@ for (const [who, press] of Object.entries({ "": () => {}, ", also after a row is
   });
 }
 
+for (const [what, sizes, height] of [["the window shrinks a lot and grows back", [300, viewport], real], ["seven lines are typed and sent", [458, 436, 414, 392, 370, 348, 326, 480], 700]]) {
+  test(`who scrolled up a little doesn't follow the end again after ${what}, until the wheel takes them there`, () => {
+    const full = sizes.at(-1);
+    for (let above = 26; above < 26 + height; above += 17) {
+      rows = list(1, 16);
+      scroll = fakeScroll();
+      window = new RowWindow(scroll, () => guess, { gap, top: 12, followsEnd: true });
+      window.goToEnd();
+      resize([full], () => height);
+      scroll.y -= above;
+      window.followScroll(cx);
+      resize([full, ...sizes], () => height);
+      assert.equal(window.isFollowing(), false, `${above} px above the end`);
+      scroll.y = scroll.height - full;
+      window.followScroll(cx);
+      resize([full], () => height);
+      assert.equal(window.isFollowing(), true);
+    }
+  });
+}
+
+test("a list that fits and was never moved counts as being at its end", () => {
+  rows = list(1, 2);
+  settle();
+  assert.equal(window.isFollowing(), true);
+});
+
+test("a search that lands on the last row still counts as being at the end", () => {
+  window = new RowWindow(scroll, () => guess, { gap, top: 12, followsEnd: true });
+  window.goTo(199);
+  settle();
+  assert.deepEqual([window.kept, window.isFollowing()], [200, true]);
+});
+
 test("a searched row that is partly on the screen isn't moved", () => {
   window.goTo(100);
   settle();
