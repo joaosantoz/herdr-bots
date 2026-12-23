@@ -458,49 +458,53 @@ test("two couriers open a correction plan once, and stop wins over it", async ()
   await reply("planner", text);
   assert.deepEqual([(await task(1)).state, (await runs(1)).at(-1).state, (await task(1)).plan], ["todo", "stopped", null]);
 });
-test("the plan dialog shows the order, changes it, and keeps it right when a task goes", async () => {
-  const card = await planned(["planner", "One"], ["builder", "Two"], ["designer", "Three", "1, 2"], ["reviewer", "Four", "3"]);
-  world.props = { ...world.props, task: card };
-  const dialog = new PlanDialog();
-  dialog.init(cx);
-  await settle();
-  const box = (id) => find(dialog.render(), `subtask-${id}`);
-  const waits = () => dialog.values().map((item) => item.waits_for);
-  assert.ok(texts(box(2)).includes("1. One"));
-  assert.ok(texts(box(2)).includes("Waits for"));
-  assert.equal(texts(box(0)).includes("Waits for"), false);
-  assert.equal(find(box(1), "waits-for-2"), null);
-  assert.ok(find(box(1), "report-planner"));
-  press(box(1), "waits-for-0", cx);
-  press(box(3), "waits-for-1", cx);
-  assert.deepEqual(waits(), [[], [0], [0, 1], [1, 2]]);
-  press(box(0), "remove-subtask", cx);
-  assert.deepEqual(waits(), [[], [0], [0, 1]]);
-  assert.ok(texts(box(3)).includes("2. Three"));
-  press(box(3), "waits-for-1", cx);
-  dialog.finish(d.savePlan, cx);
-  await settle();
-  assert.equal(dialog.error, null);
-  assert.deepEqual(
-    (await task(1)).plan.map((item) => item.waits_for),
-    [[], [0], [1]],
-  );
-  dialog.finish(d.approvePlan, cx);
-  await settle();
-  assert.deepEqual(
-    (await query`select task, needs from task_needs order by task, needs`).map((row) => [row.task, row.needs]),
-    [
-      [3, 2],
-      [4, 3],
-    ],
-  );
-  assert.equal(
-    texts(dialog.render()).some((text) => /subtask|Corrections/i.test(text)),
-    false,
-  );
-  world.props.task = { ...card, round: 2 };
-  assert.ok(texts(dialog.render()).includes("Corrections, round 2 of 3"));
-});
+for (const [version, usesProgram] of Object.entries({ "the SQLite of Node": false, "the sqlite3 program": true })) {
+  test(`the plan dialog shows the order, changes it, and keeps it right when a task goes, with ${version}`, async (context) => {
+    world.usesProgram = usesProgram;
+    context.after(() => (world.usesProgram = false));
+    const card = await planned(["planner", "One"], ["builder", "Two"], ["designer", "Three", "1, 2"], ["reviewer", "Four", "3"]);
+    world.props = { ...world.props, task: card };
+    const dialog = new PlanDialog();
+    dialog.init(cx);
+    await settle();
+    const box = (id) => find(dialog.render(), `subtask-${id}`);
+    const waits = () => dialog.values().map((item) => item.waits_for);
+    assert.ok(texts(box(2)).includes("1. One"));
+    assert.ok(texts(box(2)).includes("Waits for"));
+    assert.equal(texts(box(0)).includes("Waits for"), false);
+    assert.equal(find(box(1), "waits-for-2"), null);
+    assert.ok(find(box(1), "report-planner"));
+    press(box(1), "waits-for-0", cx);
+    press(box(3), "waits-for-1", cx);
+    assert.deepEqual(waits(), [[], [0], [0, 1], [1, 2]]);
+    press(box(0), "remove-subtask", cx);
+    assert.deepEqual(waits(), [[], [0], [0, 1]]);
+    assert.ok(texts(box(3)).includes("2. Three"));
+    press(box(3), "waits-for-1", cx);
+    dialog.finish(d.savePlan, cx);
+    await settle();
+    assert.equal(dialog.error, null);
+    assert.deepEqual(
+      (await task(1)).plan.map((item) => item.waits_for),
+      [[], [0], [1]],
+    );
+    dialog.finish(d.approvePlan, cx);
+    await settle();
+    assert.deepEqual(
+      (await query`select task, needs from task_needs order by task, needs`).map((row) => [row.task, row.needs]),
+      [
+        [3, 2],
+        [4, 3],
+      ],
+    );
+    assert.equal(
+      texts(dialog.render()).some((text) => /subtask|Corrections/i.test(text)),
+      false,
+    );
+    world.props.task = { ...card, round: 2 };
+    assert.ok(texts(dialog.render()).includes("Corrections, round 2 of 3"));
+  });
+}
 test("deleting an epic leaves no orphan rows", async () => {
   await approved(["builder", "Build"], ["designer", "Draw", "1"]);
   await done("builder", "b");
@@ -536,14 +540,18 @@ test("a delegation in progress in an old database goes on, with corrections", as
   await done("planner", "end");
   assert.equal(await place(1), "done");
 });
-test("a plan waiting for approval in an old database can still be approved", async () => {
-  old(
-    `insert into delegations (task, state) values (1, 'plan'); insert into delegation_items values (1, 0, 'builder', 'A', ''), (1, 1, 'designer', 'B', ''); insert into task_runs (task, bot, state, comment, reply, sent_at) values (1, 'planner', 'planned', '', 'PLAN', '2026-01-01T00:00:00Z'); insert into delegation_runs values (1, 1, 'plan');`,
-  );
-  assert.deepEqual(
-    (await task(1)).plan.map((item) => item.waits_for),
-    [[], []],
-  );
-  await approve();
-  assert.deepEqual(titles().sort(), ["A", "B"]);
-});
+for (const [version, usesProgram] of Object.entries({ "the SQLite of Node": false, "the sqlite3 program": true })) {
+  test(`a plan waiting for approval in an old database can still be approved, with ${version}`, async (context) => {
+    world.usesProgram = usesProgram;
+    context.after(() => (world.usesProgram = false));
+    old(
+      `insert into delegations (task, state) values (1, 'plan'); insert into delegation_items values (1, 0, 'builder', 'A', ''), (1, 1, 'designer', 'B', ''); insert into task_runs (task, bot, state, comment, reply, sent_at) values (1, 'planner', 'planned', '', 'PLAN', '2026-01-01T00:00:00Z'); insert into delegation_runs values (1, 1, 'plan');`,
+    );
+    assert.deepEqual(
+      (await task(1)).plan.map((item) => item.waits_for),
+      [[], []],
+    );
+    await approve();
+    assert.deepEqual(titles().sort(), ["A", "B"]);
+  });
+}

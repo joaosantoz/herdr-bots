@@ -3,7 +3,7 @@ import { setImmediate as nextTurn, setTimeout as pause } from "node:timers/promi
 
 const timeToRetry = 5;
 const busy = 5;
-const onlyInProgram = [/\bregexp\b/i, /\b(readfile|generate_series)\s*\(/i, /'\w+',\s*\(\s*select\s+json/i];
+const onlyInProgram = [/\bregexp\b/i, /\b(readfile|generate_series)\s*\(/i];
 
 function readArguments(given) {
   const [flag, value, ...others] = given;
