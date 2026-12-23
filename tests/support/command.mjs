@@ -38,9 +38,9 @@ export function openTerminals(caller, more = {}) {
   terminals.forEach((opened) => writeFileSync(`${folder()}/${opened.address}.json`, JSON.stringify(opened)));
 }
 
-export function run(args, more = {}) {
+export function run(args, more = {}, start = [command]) {
   return new Promise((resolve) => {
-    execFile(world.shell ?? "/bin/sh", [command, ...args], { env: { ...environment(), ...more } }, (error, stdout, stderr) =>
+    execFile(world.shell ?? "/bin/sh", [...start, ...args], { env: { ...environment(), ...more } }, (error, stdout, stderr) =>
       resolve({ code: error?.code ?? 0, stdout, stderr }));
   });
 }
