@@ -17,11 +17,23 @@ export class MentionMenu {
     this.dismissed = null;
     this.chosen = null;
     this.shown = null;
+    this.restoredText = null;
+  }
+
+  restored() {
+    this.restoredText = this.message.value();
+  }
+
+  isAsRestored(text, cursor) {
+    return text === this.restoredText && cursor === text.length;
   }
 
   current(insertedBreak = 0) {
     const { start, end } = this.message.selected_range();
-    const mention = start === end ? activeMention(this.message.value(), end - insertedBreak) : null;
+    const value = this.message.value();
+    const cursor = end - insertedBreak;
+    if (this.isAsRestored(value.slice(0, cursor) + value.slice(end), cursor)) return null;
+    const mention = start === end ? activeMention(value, cursor) : null;
     if (!mention || mention.start === this.dismissed?.start) return null;
     const options = mentionOptions(mention.query, this.members());
     if (!options.length) return null;
@@ -31,6 +43,9 @@ export class MentionMenu {
   }
 
   refresh(cx) {
+    const value = this.message.value();
+    const { end } = this.message.selected_range();
+    if (!this.isAsRestored(value, end) && !this.isAsRestored(value.replace(/\n$/, ""), end - 1)) this.restoredText = null;
     this.dismissed = followDismissed(this.dismissed, this.message.value());
     const shown = this.shown;
     const current = this.current();

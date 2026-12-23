@@ -6,7 +6,7 @@ import { revealTaskOf } from "./board-filter.js";
 import { directReports } from "./delegations.js";
 import { keepDraft, readDraft, replaceDraft, saveDraft } from "./drafts.js";
 import { epicOverview } from "./epic-overview.js";
-import { choiceButton, markdown, messageField, roundButton, solidButton, submittedText } from "./pieces.js";
+import { choiceButton, markdown, messageField, restoreText, roundButton, solidButton, submittedText } from "./pieces.js";
 import { skillChoices } from "./skill-choices.js";
 import { readSkills, skillProblem } from "./skills.js";
 import { checkedFolder } from "./task-check.js";
@@ -137,9 +137,9 @@ export class TaskDialog {
     return this.id === null || props()?.edit === true || (!this.isEpic && (!this.hasAnswer() || props()?.showRequest === true));
   }
 
-  fill(values) {
+  fill(values, write = (state, text) => state.set_value(text)) {
     const fields = { title: this.title, details: this.details, done_when: this.condition, check_command: this.command, check_folder: this.folder };
-    Object.entries(fields).filter(([field]) => field in values).forEach(([field, state]) => state.set_value(values[field]));
+    Object.entries(fields).filter(([field]) => field in values).forEach(([field, state]) => write(state, values[field]));
     this.bot = values.bot ?? this.bot;
     this.skill = values.skill ?? this.skill;
   }
@@ -156,8 +156,8 @@ export class TaskDialog {
   }
 
   bringBack({ changes, before, comment, isEpic }) {
-    this.fill(changes);
-    this.comment.set_value(comment);
+    this.fill(changes, restoreText);
+    restoreText(this.comment, comment);
     this.before = before;
     if (!Object.keys(this.unsaved()?.changes ?? {}).length) return;
     if (this.id === null) this.isEpic = isEpic;
