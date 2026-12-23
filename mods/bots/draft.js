@@ -17,5 +17,5 @@ export async function hasDraft(bot) {
   if (bot.agent !== "claude") return false;
   const screen = await exec("perl", ["-e", watch, "hc", "attach", "--observe", "--", bot.address]);
   if (screen.stdout) return draftIn(screen.stdout) !== "";
-  return screen.code !== notFound && !screen.stderr;
+  return screen.code === notFound || screen.stderr ? false : null;
 }

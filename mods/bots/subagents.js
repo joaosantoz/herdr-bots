@@ -27,8 +27,9 @@ sub newest_time {
 
 for my $path (@paths) {
   open(my $file, "<", $path) or next;
-  my (%calls, %agents, %outputs);
+  my (%calls, %agents, %outputs, $last);
   while (my $line = <$file>) {
+    $last = $line if index($line, '"timestamp":"') >= 0 && $line =~ /"type":"(?:user|assistant)"/;
     my $starts = index($line, '"name":"Agent"') >= 0 && $line =~ /"type":"assistant"/;
     my $ends = index($line, '<task-notification>') >= 0 && $line =~ /"type":"(?:user|queued_command)"/;
     my ($answered) = %calls ? $line =~ /"tool_use_id":"([^"]+)"/ : ();
@@ -49,6 +50,8 @@ for my $path (@paths) {
     chomp $line;
     print "$line\n";
   }
+  my $stopped = newest_time($last // "");
+  print qq({"type":"last","timestamp":"$stopped"}\n) if $stopped;
   for my $task (sort keys %outputs) {
     my $changed = (stat $outputs{$task})[9] or next;
     my $time = strftime("%Y-%m-%dT%H:%M:%SZ", gmtime($changed));
@@ -132,11 +135,15 @@ function subagentsIn(lines) {
   return [...subagents, ...commands];
 }
 
-async function readSubagentsIn(paths, since) {
-  if (!paths.length) return [];
+async function readWork(paths, since) {
+  if (!paths.length) return { works: [], stopped: 0 };
   const output = await exec("perl", ["-e", linesOfSubagents, since, ...paths]);
-  return subagentsIn(output.stdout.split("\n")).filter((subagent) => subagent.started_at >= since);
+  const lines = output.stdout.split("\n");
+  const last = parsed(lines.find((line) => line.startsWith('{"type":"last"')) ?? "");
+  return { works: subagentsIn(lines).filter((work) => work.started_at >= since), stopped: Date.parse(last?.timestamp) || 0 };
 }
+
+const readSubagentsIn = async (paths, since) => (await readWork(paths, since)).works;
 
 const isCommand = (subagent) => subagent.kind === "command";
 const isSubagent = (subagent) => !isCommand(subagent);
@@ -171,11 +178,12 @@ export const holdRun = (run, until) => held.set(run.id, until);
 
 export const hasOpenSubagents = (run) => Date.now() < (held.get(run.id) ?? 0) || (found.get(run.id) ?? []).some((subagent) => isSubagent(subagent) && isOpenAt(subagent, Date.now()));
 
-export async function runsInBackground(bot) {
+export async function runsInBackground(bot, opened = 0) {
   if (bot.agent !== "claude") return false;
   const now = Date.now();
-  const started = await readSubagentsIn([await claudeTranscript(bot)].filter(Boolean), new Date(now - longestWork).toISOString());
-  return started.some((work) => isOpenAt(work, now) && (isSubagent(work) || now < (bot.since ?? 0) + longestSilence));
+  const { works, stopped } = await readWork([await claudeTranscript(bot)].filter(Boolean), new Date(Math.max(now - longestWork, opened)).toISOString());
+  const protectsCommands = now < stopped + longestSilence;
+  return works.some((work) => (isSubagent(work) ? isOpenAt(work, now) : protectsCommands && (!work.ended_at || isOpenAt(work, now))));
 }
 
 export async function followSubagents() {

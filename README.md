@@ -133,8 +133,8 @@ bots model change iris default --reason "The simple work is back"
 - `list` prints the model that the bot uses, the change that waits for it, and the models of its agent with their levels. The app reads them from the agent when it opens and once an hour.
 - Without a level, the command uses `default`. In Devin the level is part of the model, so it has to be said.
 - The command only asks. The app makes the change, while Herdr shows the `bots` layout.
-- **It never stops work.** The change waits while the bot works, waits for your answer, has a subagent running or has a task or a room message in progress. Then the bot restarts and continues the same conversation. A command left in the background holds the change for at most 30 minutes after the bot stops.
-- **It keeps what you are typing.** Text that you typed in the terminal of the bot and did not send holds the change until you send or erase it. Only in Claude Code: in Devin the app can't see that text, and the restart loses it. When you change the model yourself, the bot restarts at once, and that text is lost too.
+- **It never stops work.** The change waits while the bot works, waits for your answer, has a subagent running or has a task or a room message in progress. Then the bot restarts and continues the same conversation. A command left in the background holds the change until it ends, for at most 30 minutes after the last answer of the bot.
+- **It looks for text that you did not send.** If there is any in the terminal of the bot, the change waits until you send or erase it. The app looks just before the restart, so what you start to type in that last second is lost. Only in Claude Code: in Devin the app can't see that text, and the restart loses it. When you change the model yourself, the bot restarts at once, and that text is lost too.
 - While the change waits, the bot receives no new task or room message. They go out after it. Your own messages still go to the bot. One that you send during the restart waits and arrives after it.
 - A bot that is off is not turned on. It uses the new model when it starts.
 - While everything is paused, the change waits too.
@@ -143,6 +143,7 @@ bots model change iris default --reason "The simple work is back"
 - `bots.db` keeps every change of model: who asked, when, from what to what and why. The ones you make are there too. No screen shows them yet.
 - After the restart, Claude Code can ask if you trust the folder. Then the bot needs you, the change counts as made, and its tasks wait for your answer. The app never answers that question.
 - If Herdr closes in the middle, the change ends or waits again when you open it, and the bot restarts only once.
+- If the app can't stop the bot, can't see its terminal or doesn't find its agent, it leaves the bot as it is, drops the change and tells you. If the bot doesn't start again, the app tries once more and then tells you.
 - To let a bot use the command without asking you, in Claude Code, add `Bash(bots model *)` as shown in [The bots command](#the-bots-command).
 
 ## Templates

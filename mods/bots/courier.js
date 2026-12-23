@@ -178,6 +178,7 @@ export class RoomCourier {
       if (this.version !== version) await settleDelegations();
       this.version = version;
       const [deliveries, runs, changes] = await Promise.all([readOpenDeliveries(), readOpenRuns(), readOpenChanges()]);
+      this.models.follow(changes);
       this.opener.follow(runs);
       const notices = await this.notices.read(runs);
       const open = inOrder([...changes, ...deliveries, ...runs, ...notices.filter((notice) => isFree(readBot(notice.bot)))]);

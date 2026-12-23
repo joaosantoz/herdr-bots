@@ -13,9 +13,14 @@ export async function claimChange({ id }, terminal) {
 }
 
 export const returnToLine = ({ id }) => query`
-  update model_changes set terminal = null, state = iif(exists (select 1 from model_changes as newer where newer.bot = model_changes.bot and newer.state = 'waiting'), 'replaced', 'waiting'),
-    ended_at = iif(exists (select 1 from model_changes as newer where newer.bot = model_changes.bot and newer.state = 'waiting'), strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), null)
-  where id = ${String(id)} and state = 'restarting'`;
+  begin immediate;
+  update model_changes set terminal = null, state = case
+      when exists (select 1 from model_changes as newer where newer.bot = model_changes.bot and newer.state = 'waiting') then 'replaced'
+      when author_kind = 'bot' and not exists (select 1 from bot_permissions where bot_permissions.bot = author and permission = 'models') then 'dropped'
+      else 'waiting' end
+    where id = ${String(id)} and state = 'restarting';
+  update model_changes set ended_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') where id = ${String(id)} and state in ('replaced', 'dropped') and ended_at is null;
+  commit;`;
 
 async function save({ id }, from, to) {
   const [saved] = await query`
@@ -40,7 +45,7 @@ export const saveBeforeStart = (change) => save(change, "restarting", "starting"
 
 export const endChange = ({ id }, state, problem = null) => query`
   update model_changes set state = ${state}, problem = nullif(${problem ?? ""}, ''), ended_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
-  where id = ${String(id)} and state in ('restarting', 'starting')`;
+  where id = ${String(id)} and state in ('waiting', 'restarting', 'starting')`;
 
 export async function saveChoiceOfUser(bot, agent, { model, effort, label }) {
   await query`

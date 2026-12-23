@@ -90,7 +90,7 @@ export async function loadAgents(names) {
   if (JSON.stringify(agents) !== JSON.stringify(shared("bots.agents"))) setShared("bots.agents", agents);
 }
 
-async function commandFor(bot) {
+export async function commandFor(bot) {
   const installed = (await knownAgents()).filter((agent) => agent.installed);
   const wanted = await agentOf(bot.name);
   const agent = installed.find((candidate) => candidate.key === wanted);

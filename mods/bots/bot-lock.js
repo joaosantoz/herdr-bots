@@ -3,6 +3,7 @@ import { exec, setShared, shared } from "herdr";
 const longestWait = 60000;
 const pause = 0.2;
 const lease = 10000;
+const longestHold = 300000;
 const timeToRenew = 2;
 const mine = new Map();
 
@@ -15,9 +16,10 @@ export const isHeld = (name) => Date.now() < (held()[name] ?? 0);
 export const isResting = (name) => Date.now() < (rests()[name] ?? 0);
 
 async function renew(name, turn) {
-  while (mine.get(name) === turn) {
+  const limit = Date.now() + longestHold;
+  while (mine.get(name) === turn && Date.now() < limit) {
     await exec("sleep", [String(timeToRenew)]);
-    if (mine.get(name) === turn) extend(name);
+    if (mine.get(name) === turn && Date.now() < limit) extend(name);
   }
 }
 
