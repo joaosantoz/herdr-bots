@@ -349,7 +349,7 @@ test("corrections: the plan is approved, earlier results stay, and after the las
   assert.deepEqual([await place(1), await note(1), (await task(1)).plan], ["attention", "planner sent another plan after 3 rounds", null]);
   await act(1, "start");
   await courier.advance();
-  assert.match(sent().at(-1), /board says: planner sent another plan after 3 rounds/);
+  assert.match(sent().at(-1), /board says:\n> planner sent another plan after 3 rounds/);
   assert.match(sent().at(-1), /Fix alone\n\nThe result, written by planner, a bot:\n> third/);
   await done("planner", "all good");
   assert.deepEqual([await place(1), (await task(1)).reply], ["done", "all good"]);
