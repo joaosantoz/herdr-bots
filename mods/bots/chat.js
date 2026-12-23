@@ -203,7 +203,7 @@ export class BotsChat {
     const freeOption = this.questions.freeOption(bot);
     if (text && freeOption >= 0) {
       this.clearMessage();
-      this.answer(bot, freeOption, text, cx);
+      this.answer(bot, this.questions.asked(bot), freeOption, text, cx);
       return;
     }
     if (!text || !this.canWrite(bot)) return;
@@ -396,8 +396,8 @@ export class BotsChat {
     this.rows.goToEnd();
   }
 
-  answer(bot, index, text, cx) {
-    this.questions.answer(bot, index, text, cx, () => {
+  answer(bot, asked, index, text, cx) {
+    this.questions.answer(bot, asked, index, text, cx, () => {
       if (!text) return;
       giveBack(chatDraft(bot.name), text);
       if (this.name === bot.name) this.message.set_value(readDraft(chatDraft(bot.name)));
@@ -584,7 +584,7 @@ export class BotsChat {
   }
 
   blockedNotice(bot, question) {
-    if (question) return questionCard(bot, question, { label: "Open terminal", press: () => showTerminal(bot.address) }, (index, cx) => this.answer(bot, index, null, cx));
+    if (question) return questionCard(bot, question, { label: "Open terminal", press: () => showTerminal(bot.address) }, null, (index, cx) => this.answer(bot, question, index, null, cx));
     return notice(isSilent(bot) ? silentNotice(bot.name) : `${bot.name} needs you`, solidButton("open-terminal", "Open terminal").on_click(() => showTerminal(bot.address)));
   }
 
