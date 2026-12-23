@@ -1,6 +1,6 @@
 import { checking, hc, shared } from "herdr";
 import { forgetDelivered, keepDelivered, keepFirstReading, readChange } from "./agents-file.js";
-import { releaseEveryone, whenFree } from "./bot-lock.js";
+import { isHeld, releaseEveryone, whenFree } from "./bot-lock.js";
 import { BotOpener } from "./bot-opener.js";
 import { ConversationOpener } from "./conversation-opener.js";
 import { settleDelegations } from "./delegations.js";
@@ -192,7 +192,7 @@ export class RoomCourier {
   }
 
   followHandoffs(cx) {
-    Object.keys(shared("bots.handoffs") ?? {}).filter((name) => !this.handing.has(name)).map(readBot).filter(isFree).forEach((bot) => {
+    Object.keys(shared("bots.handoffs") ?? {}).filter((name) => !this.handing.has(name) && !isHeld(name)).map(readBot).filter(isFree).forEach((bot) => {
       this.handing.add(bot.name);
       cx.spawn(async () => {
         await deliverHandoff(bot);
