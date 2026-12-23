@@ -21,7 +21,16 @@ export const heightOfText = (text) => heightAround + heightOfLine * text.slice(0
 const zoom = () => settings().zoom || 1;
 
 const atTheEnd = Infinity;
-const nothing = { rows: [], drawn: new Set(), fixed: new Map(), lead: 0 };
+function partsOf(places, drawn) {
+  return places.reduce((parts, { id, start, end }, index) => {
+    const isDrawn = drawn.has(id);
+    const last = parts.at(-1);
+    if (isDrawn || !last || last.isDrawn) return [...parts, { first: index, last: index, start, end, isDrawn }];
+    return [...parts.slice(0, -1), { ...last, last: index, end }];
+  }, []);
+}
+
+const nothing = { rows: [], drawn: new Set(), fixed: new Map(), lead: 0, parts: [] };
 
 export class RowWindow {
   constructor(scroll, estimate, { gap = 0, top = 0, followsEnd = false } = {}) {
@@ -215,14 +224,20 @@ export class RowWindow {
     if (this.aim === null && this.isInSpareSpace()) this.goTo(this.fitsAll() ? Math.max(0, this.keptIn(rows)) : 0);
     const places = this.place(rows);
     const lead = this.keepPosition(places);
-    if (this.aim !== null) this.scroll.scroll_to_item(this.target(rows));
     const near = this.near(places, lead);
     const more = this.isMeasuring ? this.toMeasure(places) : [];
     const drawn = new Set([...more, ...near].map((place) => place.id));
     const offset = this.scroll.offset().y - lead;
     const isAbove = (place) => this.aim === null && place.end <= offset;
     const fixed = new Map(places.filter((place) => !drawn.has(place.id) || isAbove(place)).map((place) => [place.id, place.height]));
-    this.next = { rows, drawn, fixed, lead };
+    this.next = { rows, drawn, fixed, lead, parts: partsOf(places, drawn) };
+    if (this.aim !== null) this.scroll.scroll_to_item(this.partOf(this.target(rows)));
+  }
+
+  partOf(index) {
+    const { parts } = this.next;
+    const position = parts.findIndex((part) => index <= part.last);
+    return position < 0 ? parts.length : position;
   }
 
   finish() {
@@ -232,12 +247,19 @@ export class RowWindow {
     if (this.isMeasuring) this.tried = new Set([...this.tried, ...this.shown.drawn]);
   }
 
-  draw(row, content) {
-    const { rows, drawn, fixed, lead } = this.next;
-    const height = fixed.get(row.id);
-    const outer = v_flex().id(`place-${row.id}`).w_full().flex_none().when(row === rows[0], (element) => element.mt(this.top + lead)).when(height !== undefined, (element) => element.h(height).overflow_hidden());
-    if (!drawn.has(row.id)) return outer;
-    return outer.child(v_flex().w_full().flex_none().on_size_change((size) => this.measure(row.id, size)).child(content()));
+  draw(content) {
+    const { rows, parts, lead } = this.next;
+    return parts.map((part) => {
+      const row = rows[part.first];
+      const outer = this.box(part, row.id).when(part.first === 0, (element) => element.mt(this.top + lead));
+      if (!part.isDrawn) return outer;
+      return outer.child(v_flex().w_full().flex_none().on_size_change((size) => this.measure(row.id, size)).child(content(row, part.first)));
+    });
+  }
+
+  box({ start, end, isDrawn }, id) {
+    const height = isDrawn ? this.next.fixed.get(id) : end - start;
+    return v_flex().id(`${isDrawn ? "place" : "space"}-${id}`).w_full().flex_none().when(height !== undefined, (element) => element.h(height).overflow_hidden());
   }
 
   isInSpareSpace() {

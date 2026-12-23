@@ -40,23 +40,40 @@ function reveal(place) {
   return Math.max(scroll.y, place.end - scroll.view);
 }
 
+function idsOf(part) {
+  const { first, last } = window.next.parts[part];
+  return rows.slice(first, last + 1).map((row) => row.id);
+}
+
+function rowsIn({ ids, start, end, full }) {
+  let top = start;
+  return ids.map((id) => {
+    const bottom = full ? end : top + window.next.fixed.get(id);
+    const place = { id, start: top, end: bottom, full };
+    top = bottom + gap;
+    return place;
+  });
+}
+
 function layOut(heights = () => real, rounded = (value) => value, tell = (told) => told()) {
   window.choose(rows);
   window.finish();
   let end = 0;
-  const places = rows.map((row) => {
-    const element = window.draw(row, () => "content");
+  const elements = window.draw(() => "content");
+  const boxes = elements.map((element, index) => {
+    const ids = idsOf(index);
     const inner = element.node.kids[0];
-    const height = heights(row);
-    if (inner && window.heights.get(row.id) !== height) tell(() => callOf(inner, "on_size_change")[0]({ width: 700, height }, cx));
+    const height = heights({ id: ids[0] });
+    if (inner && window.heights.get(ids[0]) !== height) tell(() => callOf(inner, "on_size_change")[0]({ width: 700, height }, cx));
     const shown = callOf(element, "h")?.[0] ?? height;
     const start = rounded(end + (callOf(element, "mt")?.[0] ?? 0));
     end = rounded(rounded(start + shown) + gap);
-    return { id: row.id, start, end: start + shown, full: Boolean(inner) };
+    return { ids, start, end: start + shown, full: Boolean(inner) };
   });
+  const places = boxes.flatMap(rowsIn);
   scroll.height = Math.max(scroll.view, end - gap);
   const asked = scroll.asked.splice(0).at(-1);
-  if (asked !== undefined) scroll.y = reveal([...places, { start: end, end: end + 1 }][asked]);
+  if (asked !== undefined) scroll.y = reveal([...boxes, { start: end, end: end + 1 }][asked]);
   scroll.y = Math.min(scroll.y, scroll.height - scroll.view);
   return places;
 }
@@ -83,6 +100,40 @@ test("only the rows near the screen are drawn, and the screen has no empty space
   assert.ok(places.filter((place) => place.full).length < 25);
   assert.ok(onScreen(places).every((place) => place.full));
   assert.equal(onScreen(places).at(-1).id, 200);
+});
+
+test("what is out of the screen is one empty space above and one below, however long the list is", () => {
+  rows = list(1, 10000);
+  settle();
+  window.goTo(5000);
+  settle();
+  window.stopMeasuring();
+  layOut();
+  const parts = window.next.parts.map((part) => part.isDrawn);
+  assert.deepEqual([parts[0], parts.at(-1), parts.filter((isDrawn) => !isDrawn).length], [false, false, 2]);
+  assert.ok(parts.length < 25, `${parts.length} elements`);
+  const [above] = window.draw(() => "content");
+  assert.ok(!isFull(above));
+});
+
+test("an empty space uses the measured heights, and a guess only for a row that never appeared", () => {
+  rows = list(1, 100);
+  [40, 70, 90].forEach((height, index) => window.measure(index + 1, { height }));
+  window.goToEnd();
+  window.choose(rows);
+  const [above] = window.draw(() => "content");
+  const { last } = window.next.parts[0];
+  assert.ok(last > 50);
+  assert.equal(callOf(above, "h")[0], 40 + 70 + 90 + (last + 1 - 3) * guess + last * gap);
+});
+
+test("a row found far away gets the same place with one space as with a box for each row", () => {
+  settle();
+  window.goTo(149);
+  const places = layOut();
+  const { top, start } = { top: places[0].start, start: places[149].start };
+  assert.equal(start - top, places.slice(0, 149).reduce((sum, place) => sum + place.end - place.start + gap, 0));
+  assert.ok(onScreen(places).some((place) => place.id === 150 && place.full));
 });
 
 test("at the end, the rows above are measured little by little and the end stays on the screen", () => {
@@ -338,7 +389,7 @@ test("a found row is still asked for while Herdr did not scroll to it", () => {
   window.advance();
   window.choose(rows);
   window.finish();
-  assert.deepEqual(scroll.asked, [49]);
+  assert.deepEqual(scroll.asked.map((part) => idsOf(part)), [[50]]);
   assert.ok(onScreen(layOut()).some((place) => place.id === 50));
   assert.ok(onScreen(settle()).some((place) => place.id === 50));
 });
@@ -355,7 +406,7 @@ test("the end is still asked for while Herdr did not scroll to it", () => {
   window.advance();
   window.choose(rows);
   window.finish();
-  assert.deepEqual(scroll.asked, [200]);
+  assert.deepEqual(scroll.asked, [window.next.parts.length]);
   assert.equal(onScreen(settle()).at(-1).id, 200);
 });
 
@@ -1025,8 +1076,7 @@ test("a long room draws only the messages near the end", async () => {
   const conversation = await openRoom(200);
   const drawn = conversation.render(host);
   const rows = fullRows(drawn);
-  assert.equal(rows.length, 200);
-  assert.ok(rows.filter(Boolean).length < 40, `${rows.filter(Boolean).length} drawn`);
+  assert.ok(rows.length > 5 && rows.length < 40, `${rows.length} drawn`);
   assert.ok(texts(drawn).includes("Message 200"));
   assert.ok(!texts(drawn).includes("Message 1"));
 });
@@ -1095,6 +1145,7 @@ test("the Inbox has an element after its last item, so that it can be asked to g
   inbox.init(host, {});
   inbox.waiting.items = () => list(1, 60).map(({ id }) => ({ kind: "answer", id: `answer-${id}`, bot: { name: "writer", status: "offline" }, since: 0, answer: { id, room: "team", text: "hi" } }));
   const { kids } = find(inbox.render(host), "inbox-items").node;
-  assert.equal(kids.length, 61);
-  assert.ok(kids.filter(isFull).length < 20);
+  assert.ok(kids.length < 20);
+  assert.ok(!isFull(kids.at(-1)));
+  assert.equal(inbox.rows.next.parts.at(-1).last, 59);
 });

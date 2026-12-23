@@ -302,7 +302,7 @@ export class RoomChat {
       .overflow_y_scroll()
       .track_scroll(this.scroll)
       .on_scroll_wheel((_event, cx) => this.rows.followScroll(cx))
-      .children(messages.map((message, index) => this.rows.draw(message, () => this.found.mark(message, this.row(message, messages[index - 1])))))
+      .children(this.rows.draw((message, index) => this.found.mark(message, this.row(message, messages[index - 1]))))
       .child(v_flex().min_h(1).flex_none().gap(8).children((this.found.past ? [] : active).map((bot) => this.activity(bot))));
   }
 

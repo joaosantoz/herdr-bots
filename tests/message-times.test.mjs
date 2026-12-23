@@ -49,7 +49,7 @@ const long = (kind) => Array.from({ length: 300 }, (_, index) => {
   time.setMinutes(time.getMinutes() + index * 4);
   return { ...item(kind, `m${index}`, time), sender: "" };
 });
-const drawnRows = (timeline, items) => items.map((message) => [message, find(timeline, `place-${message.id}`)]).filter(([, row]) => row.node.kids.length > 0);
+const drawnRows = (timeline, items) => items.map((message) => [message, find(timeline, `place-${message.id}`)]).filter(([, row]) => row);
 const lists = {
   conversation: (items) => {
     chat.items = items;

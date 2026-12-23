@@ -260,7 +260,7 @@ export class Inbox {
       .overflow_y_scroll()
       .track_scroll(this.scroll)
       .on_scroll_wheel((_event, cx) => this.rows.followScroll(cx))
-      .children(items.map((item) => this.rows.draw(item, () => centered(this.item(item, cx)))))
+      .children(this.rows.draw((item) => centered(this.item(item, cx))))
       .child(div().flex_none());
   }
 

@@ -580,7 +580,7 @@ export class BotsChat {
       .overflow_y_scroll()
       .track_scroll(this.scroll)
       .on_scroll_wheel((_event, cx) => this.rows.followScroll(cx))
-      .children(items.map((item, index) => this.rows.draw(item, () => this.row(bot, item, items[index - 1]))))
+      .children(this.rows.draw((item, index) => this.row(bot, item, items[index - 1])))
       .child(div().min_h(1).flex_none().when(active, (element) => element.child(this.activity(bot))));
   }
 
