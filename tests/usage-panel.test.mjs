@@ -54,6 +54,9 @@ test("the total is the sum of the bots, from the highest, with the removed ones"
   assert.deepEqual(after(shown, "▸ gone · removed"), ["33", "2", "1", "30"]);
   assert.deepEqual(after(shown, "▸ reviewer", 1), ["None"]);
   assert.deepEqual(shown.filter((text) => text.startsWith("▸")), ["▸ planner", "▸ writer", "▸ gone · removed", "▸ reviewer"]);
+  await saveResponses("claude", "reviewer", "r", [answer("h", 900, 0, 0)]);
+  await reader.read();
+  assert.deepEqual(drawn().filter((text) => text.startsWith("▸")), ["▸ reviewer", "▸ planner", "▸ writer", "▸ gone · removed"]);
 });
 
 test("the period changes the team and each bot, and each bot equals its profile", async () => {
