@@ -15,15 +15,17 @@
 </head>
 <body>
 <header>
-<button id="back" type="button" aria-label="Back to the bots" hidden>‹</button>
+<button id="back" type="button" aria-label="Back" hidden>‹</button>
 <div id="heading"><h1 id="title">Bots</h1><p id="subtitle" hidden></p></div>
 </header>
 <p id="warning" role="status" hidden></p>
 <main id="content"></main>
 <form id="composer" hidden>
 <p id="unavailable" hidden></p>
+<div id="mentions" hidden></div>
 <div id="field"><textarea id="message" rows="1" maxlength="10000" placeholder="Message" aria-label="Message"></textarea><button id="send" type="submit" aria-label="Send">↑</button></div>
 </form>
+<nav id="tabs" hidden></nav>
 <form id="pairing" hidden>
 <h2>Pair this phone</h2>
 <p>Type the code that the settings show after you press <b>Pair a phone</b>. If this page will have an icon on the home screen, make the icon first and type the code there.</p>
@@ -31,6 +33,6 @@
 <p id="problem" role="alert" hidden></p>
 <button type="submit">Pair</button>
 </form>
-<script src="/page.js"></script>
+<script type="module" src="/page.js"></script>
 </body>
 </html>

@@ -77,7 +77,7 @@ export class BotsList {
     this.outside = new OutsideChanges();
     this.outside.init(cx);
     this.phone = new PhonePage();
-    this.phone.init(cx, () => this.listed && ({ bots: this.names.map((name) => this.bot(name)), waiting: this.waiting.items() }));
+    this.phone.init(cx, () => this.listed && ({ bots: this.names.map((name) => this.bot(name)), roomRow: (room) => this.room(room), waiting: this.waiting.items() }));
     this.usage = new UsageReader();
     this.usage.init(cx);
     this.error = null;

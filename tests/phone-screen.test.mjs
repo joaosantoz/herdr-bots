@@ -1,0 +1,107 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { beforeEach, test } from "node:test";
+import { element, kept, mac, open, pause, poll, press, send, startPage, type } from "./support/browser.mjs";
+
+const content = element("content");
+const room = (name) => ({ name, members: ["ana", "bia"], needs: null, can_write: true, last: null });
+const card = (id) => ({ id, title: `card ${id}`, bot: "ana", age: "1m", note: null });
+const column = (id, ...cards) => ({ id, label: id, empty: "Nothing", cards });
+const board = (...asking) => ({ columns: [column("backlog"), column("todo", card(1), card(2)), column("doing"), column("attention", ...asking), column("done")] });
+const titles = () => content.all("card-title").map((title) => title.textContent);
+
+await startPage(readFileSync);
+
+beforeEach(async () => {
+  localStorage.setItem("messages", "[]");
+  Object.assign(mac, { state: { paused: false, bots: [{ name: "ana", status: "idle", needs: null, can_write: true, last: null }], rooms: [room("team")] }, posts: [], answer: () => [200, { received: true }] });
+  mac.views = { "room:team": { older: false, items: [], outgoing: [], activity: [] }, "board:": board(), "card:1": { title: "card 1", bot: "ana", column: "To do" } };
+  await open("bots");
+  await poll();
+});
+
+test("the board stays in the column that the user reads when a bot asks for something", async () => {
+  await open("board");
+  assert.deepEqual(titles(), ["card 1", "card 2"]);
+  mac.views["board:"] = board(card(9));
+  await poll();
+  assert.deepEqual(titles(), ["card 1", "card 2"]);
+});
+
+test("going back from a card returns to the same place of the board", async () => {
+  await open("board");
+  content.scrollTop = 900;
+  await press(content.all("card")[0]);
+  assert.equal(content.all("card-name")[0].textContent, "card 1");
+  await press(element("back"));
+  assert.equal(content.scrollTop, 900);
+});
+
+test("a new answer from the Mac doesn't replace what the finger is on", async () => {
+  await open("board");
+  const [row] = content.all("card");
+  window.dispatchEvent(new Event("pointerdown"));
+  mac.views["board:"] = board(card(9));
+  await poll();
+  assert.equal(content.all("card")[0], row);
+  window.dispatchEvent(new Event("pointerup"));
+  await pause(120);
+  assert.notEqual(content.all("card")[0], row);
+});
+
+test("the menu of names completes the message, which goes to the room", async () => {
+  await open("room/team");
+  type("look @b");
+  assert.deepEqual(element("mentions").all("mention").map((option) => option.textContent), ["@bia"]);
+  await press(element("mentions").all("mention")[0]);
+  assert.equal(element("message").value, "look @bia ");
+  assert.equal(element("mentions").hidden, true);
+  await send(`${element("message").value}please`);
+  const [[path, message]] = mac.posts;
+  assert.deepEqual([path, message.room, message.bot, message.text], ["/api/messages", "team", undefined, "look @bia please"]);
+});
+
+test("a direct conversation has no menu of names", async () => {
+  mac.views["bot:ana"] = { older: false, items: [], outgoing: [] };
+  await open("bot/ana");
+  type("look @b");
+  assert.equal(element("mentions").hidden, true);
+  type("");
+});
+
+test("each conversation keeps its own draft", async () => {
+  await open("room/team");
+  type("for the room");
+  await open("bot/ana");
+  assert.equal(element("message").value, "");
+  await open("room/team");
+  assert.equal(element("message").value, "for the room");
+  type("");
+});
+
+for (const [name, answer, label] of [
+  ["refused", [409, { problem: "no_room" }], /Not sent\. This room no longer exists/],
+  ["received", [200, { received: true }], /May not have arrived/],
+]) {
+  test(`a ${name} message to a room that is gone stays on the phone until the user removes it`, async () => {
+    mac.answer = () => answer;
+    await open("room/team");
+    await send("important");
+    mac.state.rooms = [room("crew")];
+    await open("rooms");
+    await poll();
+    const [lost] = content.all("bot");
+    assert.match(lost.textContent, /team.*It has a message of yours/);
+    await press(lost);
+    assert.match(content.textContent, /important/);
+    assert.match(content.textContent, label);
+    await press(content.all("again").find((button) => button.textContent === "Remove"));
+    assert.deepEqual(kept(), []);
+    assert.doesNotMatch(content.textContent, /important/);
+  });
+}
+
+test("an address that can't be read opens the bots", async () => {
+  await open("room/%E0%A4%A");
+  assert.equal(element("title").textContent, "Bots");
+});
