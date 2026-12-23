@@ -5,7 +5,7 @@ import { query } from "./database.js";
 import { devinDatabase, devinFolder, readDevin } from "./devin.js";
 import { droidEntries, droidFolder, droidProject, readDroidLines } from "./droid.js";
 import { followSubagents } from "./subagents.js";
-import { markedTitle, readRuns, taskMarker } from "./tasks.js";
+import { markedTitle, noticeMarker, readRuns, taskMarker } from "./tasks.js";
 import { agentNames, botsRoot } from "./team.js";
 
 const projectsFolder = () => `${home()}/.claude/projects`;
@@ -76,7 +76,7 @@ print map { "$_\n" } reverse @kept;`;
 const pastedMarks = /^<\/?pasted_content(?: id="[^"]*")?>\n?/gm;
 const roomMarker = /^\[room (\S+) #\d+\]/;
 const handoffMarker = /^\[handoff (.+) to (.+)\]/;
-export const hiddenPrompts = [roomMarker, taskMarker, handoffMarker].map((marker) => marker.source).join("|");
+export const hiddenPrompts = [roomMarker, taskMarker, handoffMarker, noticeMarker].map((marker) => marker.source).join("|");
 const fileName = (path) => String(path ?? "").split("/").pop();
 const quietTools = ["ToolSearch", "ListAgents", "TodoWrite", "TaskCreate", "TaskUpdate"];
 
@@ -256,8 +256,14 @@ function handoffEvent(turn) {
   return { kind: "event", id: message.id, time: message.time, title: switchTitle(previous, next), changes: null, failed: false, detail: message.text, switched: true };
 }
 
+function newsEvent([message, ...items]) {
+  const reply = items.findLast((item) => item.kind === "reply");
+  return { kind: "event", id: message.id, time: message.time, title: "Received news of the cards it started", changes: null, failed: false, detail: reply?.text ?? message.text };
+}
+
 function foldedTurn(turn, runs) {
   if (turn[0].kind !== "mine") return cutTurn(turn, runs);
+  if (noticeMarker.test(turn[0].text)) return [newsEvent(turn)];
   if (markedTitle(turn[0].text)) return [taskEvent(turn[0], turn, markedTitle(turn[0].text))];
   if (turn[0].kind === "mine" && roomMarker.test(turn[0].text)) return [roomEvent(turn)];
   if (turn[0].kind === "mine" && handoffMarker.test(turn[0].text)) return [handoffEvent(turn)];
