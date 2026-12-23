@@ -53,7 +53,7 @@ test("control characters, broken text and text that is too long are refused", as
   await refused(await as("planner", ["create", "--title", "x".repeat(201)]), "The title has more than 200 characters. Nothing was changed.", before);
   assert.equal((await as("planner", ["comment", "1", "é".repeat(2000)])).code, 0);
   openTerminals("planner");
-  const broken = await run(["-c", `exec "$0" board create --title "$(printf 'a\\303\\050')"`, command], {}, []);
+  const broken = await run(["-c", `exec "$0" board create --title "$(printf 'a\\303\\050')"`, command], { LC_ALL: "en_US.UTF-8" }, []);
   assert.deepEqual([broken.code, broken.stderr], [1, "The title is not valid UTF-8 text. Nothing was changed.\n"]);
   assert.throws(() => execFileSync("/bin/sh", ["-c", `exec "$0" board comment 1 "$(printf 'a\\303\\050')"`, command], { env: environment(), stdio: "pipe" }), /not valid UTF-8/);
 });

@@ -157,6 +157,13 @@ test("a card that a bot moved and the user put back stays where the user put it"
   await refused(await as("planner", ["move", "1", "backlog", ...(await read(1))]), "The user put card 1 in To do. Only the user can take it from there. Comment on the card to ask.", await total());
 });
 
+test("a card that a bot gave to another and the user changed again stays with the bot of the user", async () => {
+  await card();
+  assert.equal((await as("planner", ["assign", "1", "reviewer", ...(await read(1))])).code, 0);
+  await t.changeTask(1, { bot: "writer" });
+  await refused(await as("planner", ["assign", "1", "reviewer", ...(await read(1))]), "The user chose writer for card 1. Only the user can change it. Comment on the card to ask.", await total());
+});
+
 test("a bot moves what a bot or the app moved", async () => {
   await card();
   for (const [column, label] of [["backlog", "Backlog"], ["todo", "To do"], ["done", "Done"], ["backlog", "Backlog"]]) {
