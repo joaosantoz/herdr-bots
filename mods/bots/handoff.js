@@ -6,7 +6,7 @@ import { saveChoiceOfUser } from "./model-changes.js";
 import { failDeliveriesOf } from "./rooms.js";
 import { failRunsOf } from "./tasks.js";
 import { agentNames, isBusy, readBot, restartBot, saveAgent } from "./team.js";
-import { readTranscript } from "./transcript.js";
+import { readAgent, readTranscript } from "./transcript.js";
 
 const longestHistory = 12000;
 const longestMessage = 2000;
@@ -66,7 +66,7 @@ async function missedItems(bot, fresh) {
   const [last] = await query`
     select (select max(created_at) from bot_switches where bot = ${bot.name} and previous = ${bot.agent}) as left_at,
       (select max(created_at) from bot_conversations where bot = ${bot.name} and state <> 'failed') as opened`;
-  const items = await readTranscript(bot, 400);
+  const items = await readTranscript(bot, 400, readAgent);
   return items.filter((item) => (fresh || item.time > (last.left_at ?? "")) && item.time >= (last.opened ?? "") && !item.switched);
 }
 

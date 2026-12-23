@@ -478,3 +478,55 @@ test("claude: a message copied to the next conversation shows once", async () =>
   oldConversations.claude(2, "same");
   assert.deepEqual(words(await readTranscript(bot(), 400)), ["Question 2", "Answer 1", "Answer 2"]);
 });
+
+test("devin: a long old conversation is cut to the space that is left", async () => {
+  await query`insert into bots (name, agent) values ('editor', 'devin') on conflict (name) do update set agent = excluded.agent`;
+  oldConversations.devin(1);
+  const seconds = Date.parse(at(1)) / 1000;
+  const more = [3, 4, 5, 6].map((node) => `('old-1', ${node}, ${node - 1}, ${text(JSON.stringify({ role: "assistant", content: `Step ${node}`, tool_calls: [], metadata: {} }))}, ${seconds}, '{}')`);
+  sql(`insert into message_nodes values ${more.join(", ")};`);
+  devin.prompt("Now");
+  devin.reply("Newest");
+  sql("update sessions set main_chain_id = 6 where id = 'old-1'");
+  assert.deepEqual(words(await readTranscript(bot(), 3)), ["Step 5", "Step 6", "Now", "Newest"]);
+});
+
+const said = (name, session, minute, type, content) => {
+  if (name === "claude") {
+    append(`${claudeFile()}/${session}.jsonl`, { type, uuid: identity(), timestamp: at(minute), message: { content: type === "user" ? content : [{ type: "text", text: content }] } });
+    utimesSync(`${claudeFile()}/${session}.jsonl`, new Date(at(minute)), new Date(at(minute)));
+    return;
+  }
+  const node = (devin.count += 1);
+  const message = JSON.stringify({ role: type, content, tool_calls: [], metadata: { is_user_input: type === "user" } });
+  sql(`insert into sessions select '${session}', ${text(folder())}, 1, null, 0 where not exists (select 1 from sessions where id = '${session}');
+    insert into message_nodes select '${session}', ${node}, main_chain_id, ${text(message)}, ${Date.parse(at(minute)) / 1000}, '{}' from sessions where id = '${session}';
+    update sessions set main_chain_id = ${node}, last_activity_at = ${minute + 10} where id = '${session}';`);
+};
+
+for (const name of ["claude", "devin"]) {
+  test(`${name}: a conversation opened again keeps the messages in the order of time`, async () => {
+    await query`insert into bots (name, agent) values ('editor', ${name}) on conflict (name) do update set agent = excluded.agent`;
+    said(name, "first", 1, "user", "One");
+    said(name, "second", 10, "user", "Two");
+    said(name, "first", 20, "user", "Three");
+    assert.deepEqual(words(await readTranscript(bot(), 400)), ["One", "Two", "Three"]);
+  });
+}
+
+test("claude: a message that opens a conversation is not part of the last task of the one before", async () => {
+  said("claude", "first", 1, "user", "[task #1] Count");
+  said("claude", "second", 10, "user", '<hc from="t9 planner">Hello</hc>');
+  said("claude", "second", 11, "assistant", "Hello to you");
+  assert.deepEqual(words(await readTranscript(bot(), 400)), ["Received the task Count", "Message from t9 planner", "Hello to you"]);
+});
+
+test("devin: a tool with the same id in two conversations shows twice", async () => {
+  await query`insert into bots (name, agent) values ('editor', 'devin') on conflict (name) do update set agent = excluded.agent`;
+  for (const [index, session] of ["first", "second"].entries()) {
+    said("devin", session, index + 1, "user", `Run ${session}`);
+    said("devin", session, index + 1, "assistant", "call_0");
+    sql(`insert into tool_call_state values ('${session}', 'call_0', '{"title":"Ran ${session}"}', null)`);
+  }
+  assert.deepEqual(words(await readTranscript(bot(), 400)).filter((word) => word.startsWith("Ran")), ["Ran first", "Ran second"]);
+});

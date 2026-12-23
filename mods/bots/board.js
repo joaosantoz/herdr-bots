@@ -15,7 +15,7 @@ import { runningNote } from "./subagents-view.js";
 import { isChecking } from "./task-check.js";
 import { labelOfColumn } from "./task-history.js";
 import { columnOf, mostCheckReturns, isHeld, moveTask, opensBot, readTasks, startTask, stopTask, tasksVersion } from "./tasks.js";
-import { readBot, selectBot, startBot } from "./team.js";
+import { isFree, readBot, selectBot, startBot } from "./team.js";
 import { openView } from "./views.js";
 import { waitOf } from "./waits.js";
 
@@ -97,7 +97,7 @@ export function noteFor(task, bot) {
   if (task.run_state === "waiting" && isPaused()) return "Paused. It is sent when you continue";
   if (bot.status === "offline") return `Starting ${bot.name}`;
   const fixing = task.check_return ? `The check failed, trying again (${task.check_return} of ${mostCheckReturns}). ` : "";
-  if (task.run_state === "waiting") return `${fixing}${waitOf(bot.name) ?? `Waiting for ${bot.name}`}`;
+  if (task.run_state === "waiting") return `${fixing}${(isFree(bot) && waitOf(bot.name)) || `Waiting for ${bot.name}`}`;
   return isChecking(task.id) ? "Running the check" : `${fixing}${bot.action ?? "Working"}`;
 }
 

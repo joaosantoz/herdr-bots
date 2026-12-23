@@ -53,11 +53,13 @@ export class SafeRestart {
     this.free = new Map();
     this.looks = new Map();
     this.blind = new Map();
+    this.held = new Map();
   }
 
   follow(changes) {
     const names = changes.map((change) => change.bot);
-    const gone = [...this.free.keys(), ...this.blind.keys()].filter((name) => !names.includes(name));
+    const ids = changes.map((change) => change.id);
+    const gone = [...this.free.keys(), ...this.blind.keys()].filter((name) => !names.includes(name) || (this.held.has(name) && !ids.includes(this.held.get(name))));
     gone.forEach((name) => {
       this.forget(name);
       this.blind.delete(name);
@@ -70,6 +72,7 @@ export class SafeRestart {
 
   forget(name) {
     this.free.delete(name);
+    this.held.delete(name);
     showWait(name, null);
   }
 
@@ -99,6 +102,7 @@ export class SafeRestart {
     if (Date.now() - this.free.get(bot.name).since < timeToSettle || Date.now() < (this.looks.get(bot.name) ?? 0)) return false;
     this.looks.set(bot.name, Date.now() + timeToLookAgain);
     const { isRead, wait } = await this.look(bot);
+    this.held.set(bot.name, change.id);
     showWait(bot.name, wait);
     if (isRead) {
       this.blind.delete(bot.name);

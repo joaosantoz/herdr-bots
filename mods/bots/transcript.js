@@ -59,9 +59,10 @@ sub reads_on {
   return 1;
 }
 
-my $going = 1;
+my ($going, $between) = (1, "\f");
 for my $path (@paths) {
   last unless $going && $limit > 0;
+  push @kept, $between if @kept;
   open(my $file, "<", $path) or next;
   my ($position, $rest) = (-s $file, "");
   while ($going && $limit > 0 && $position > 0) {
@@ -235,7 +236,7 @@ async function claudeTranscripts(bot) {
 async function readClaude(paths, lines) {
   if (!paths.length) return [];
   const output = await exec("perl", ["-e", newestMessages, String(lines), ...paths]);
-  return parsers.claude(output.stdout.split("\n"));
+  return output.stdout.split("\f\n").map((conversation) => parsers.claude(conversation.split("\n")));
 }
 
 export const parsers = {
@@ -244,21 +245,32 @@ export const parsers = {
 };
 
 const readers = {
-  claude: async (bot, lines) => readClaude([await claudeTranscript(bot)].filter(Boolean), lines),
+  claude: async (bot, lines) => (await readClaude([await claudeTranscript(bot)].filter(Boolean), lines)).flat(),
   devin: (bot, lines) => readDevin(bot.folder, lines),
   droid: async (bot, lines) => parsers.droid(await readDroidLines(bot.folder, lines)),
 };
 
 const joinedReaders = {
-  ...readers,
+  droid: async (bot, lines) => [await readers.droid(bot, lines)],
   claude: async (bot, lines) => readClaude(await claudeTranscripts(bot), lines),
   devin: (bot, lines) => readDevinSessions(bot.folder, lines, mostConversations),
 };
 
 export const readAgent = async (agent, bot, lines) => (await readers[agent]?.(bot, lines)) ?? [];
 
+function inOrder(conversations) {
+  const placed = conversations.flatMap((items, conversation) => {
+    let latest = "";
+    return items.map((item) => {
+      latest = item.time > latest ? item.time : latest;
+      return { item: { ...item, conversation }, place: latest };
+    });
+  });
+  return placed.toSorted((first, second) => (first.place < second.place ? -1 : Number(first.place > second.place))).map(({ item }) => item);
+}
+
 async function readConversations(agent, bot, lines) {
-  const items = (await joinedReaders[agent]?.(bot, lines)) ?? [];
+  const items = inOrder((await joinedReaders[agent]?.(bot, lines)) ?? []);
   return [...new Map(items.map((item) => [item.id, item])).values()];
 }
 
@@ -329,7 +341,7 @@ function cutTurn(turn, runs) {
 function foldedTurns(items, runs) {
   const turns = items.reduce((found, item) => {
     const isAsked = item.kind === "mine" || (item.received && found.at(-1)?.at(-1).kind === "reply");
-    if (isAsked || !found.length) return [...found, [item]];
+    if (isAsked || item.conversation !== found.at(-1)?.at(-1).conversation || !found.length) return [...found, [item]];
     found.at(-1).push(item);
     return found;
   }, []);
@@ -341,10 +353,10 @@ export async function foldedItems(name, items) {
   return foldedTurns(items, isCut ? await readRuns(name) : []);
 }
 
-export async function readTranscript(bot, lines) {
+export async function readTranscript(bot, lines, read = readConversations) {
   const periods = await readPeriods(bot.name);
   const agents = [...new Set(periods.map((period) => period.agent))];
-  const items = Object.fromEntries(await Promise.all(agents.map(async (agent) => [agent, await readConversations(agent, bot, lines)])));
+  const items = Object.fromEntries(await Promise.all(agents.map(async (agent) => [agent, await read(agent, bot, lines)])));
   const isCut = Object.values(items).some((found) => found.length && found[0].kind !== "mine");
   const runs = isCut ? await readRuns(bot.name) : [];
   return periods.flatMap((period) => periodItems(period, items[period.agent], runs));

@@ -13,4 +13,6 @@ export function showWait(name, wait) {
   setShared("bots.waits", wait ? { ...others, [name]: wait } : others);
 }
 
+export const forgetWaits = () => setShared("bots.waits", {});
+
 export const waitOf = (name) => reasons[waits()[name]]?.(name) ?? null;

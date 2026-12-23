@@ -12,12 +12,12 @@ function toolText(content) {
   return (content ?? []).map((part) => part.content?.text ?? part.newText ?? "").filter(Boolean).join("\n");
 }
 
-function toolEvent(tool, time) {
+function toolEvent(tool, session, time) {
   const call = { ...tool.call, ...Object.fromEntries(Object.entries(tool.update ?? {}).filter(([, value]) => value !== null)) };
   const input = call.rawInput ? JSON.stringify(call.rawInput, null, 2) : "";
   return {
     kind: "event",
-    id: tool.id,
+    id: `devin-${session}-${tool.id}`,
     time,
     title: call.title ?? "Used a tool",
     changes: null,
@@ -34,7 +34,7 @@ function messageItems(row) {
   if (row.role === "user") return row.typed && text ? [{ kind: "mine", id, time, text, queued: row.queued === true }] : [];
   if (row.role !== "assistant") return [];
   const mark = row.calls > 0 ? { unfinished: true } : {};
-  const events = JSON.parse(row.tools).map((tool) => ({ ...toolEvent(tool, time), ...mark }));
+  const events = JSON.parse(row.tools).map((tool) => ({ ...toolEvent(tool, row.session, time), ...mark }));
   return text ? [{ kind: "reply", id, time, text, ...mark }, ...events] : events;
 }
 
@@ -77,12 +77,15 @@ export async function readDevinSessions(folder, limit, most) {
   if (!(await exists(devinDatabase()))) return [];
   const sessions = await readFrom(devinDatabase())`
     select id from sessions where working_directory = ${folder} and hidden = 0 order by last_activity_at desc limit cast(${String(most)} as integer)`;
-  let rows = [];
+  const conversations = [];
+  let left = limit;
   for (const { id } of sessions) {
-    if (rows.length >= limit) break;
-    rows = [...(await readRows(folder, limit - rows.length, id)), ...rows];
+    if (left <= 0) break;
+    const rows = await readRows(folder, left, id);
+    left -= rows.length;
+    conversations.unshift(rows.flatMap(messageItems));
   }
-  return rows.flatMap(messageItems);
+  return conversations;
 }
 
 function withQueued(rows) {

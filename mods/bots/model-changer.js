@@ -4,12 +4,14 @@ import { refreshModels } from "./model-lists.js";
 import { SafeRestart } from "./safe-restart.js";
 import { openForNextRun } from "./task-conversations.js";
 import { explainEarlyExit } from "./team.js";
+import { forgetWaits } from "./waits.js";
 
 const timeToRefresh = 3600000;
 
 export class ModelChanger extends SafeRestart {
   init(cx) {
     if (checking()) return;
+    forgetWaits();
     cx.spawn(refreshModels);
     cx.timer.every(timeToRefresh, (cx) => cx.spawn(refreshModels));
   }

@@ -475,6 +475,37 @@ test("a card stopped while text holds it leaves no reason for the next one", asy
   assert.deepEqual(world.shared["bots.waits"], {});
 });
 
+test("the reason of a stopped card doesn't stay on the next one", async () => {
+  world.paint = () => painted("half a text");
+  await start({ title: "First" });
+  await start({ title: "Second" });
+  await rest();
+  assert.match(await noteOfCard(2), /text not sent/);
+  await t.stopTask(1);
+  world.paint = () => painted("");
+  await advance();
+  assert.equal(await noteOfCard(2), "Waiting for writer");
+});
+
+test("a bot that works shows no reason of before, and Herdr opens without old reasons", async () => {
+  world.shared["bots.waits"] = { writer: "draft" };
+  await start();
+  world.bots.writer = "working";
+  assert.equal(await noteOfCard(), "Waiting for writer");
+  new RoomCourier().init(cx);
+  assert.deepEqual(world.shared["bots.waits"], {});
+});
+
+test("another agent receives only the conversation after a /clear", async () => {
+  record("writer", { type: "user", timestamp: at(10), message: { content: "Words of the old conversation" } });
+  utimesSync(`${transcript("writer")}/s.jsonl`, new Date(realNow() - 10 * minute), new Date(realNow() - 10 * minute));
+  appendFileSync(`${transcript("writer")}/other.jsonl`, `${JSON.stringify({ type: "user", uuid: "new", timestamp: at(2), message: { content: "Words of the new one" } })}\n`);
+  await changeBot(readBot("writer"), "devin", {});
+  await deliverHandoff(readBot("writer"));
+  assert.match(sent().at(-1)[1], /Words of the new one/);
+  assert.doesNotMatch(sent().at(-1)[1], /old conversation/);
+});
+
 test("another agent receives only the current conversation", async () => {
   record("writer", { type: "user", timestamp: at(10), message: { content: "Words of the old conversation" } });
   await query`insert into bot_conversations (bot, agent, run, state, created_at) values ('writer', 'claude', 1, 'open', ${at(5)})`;
