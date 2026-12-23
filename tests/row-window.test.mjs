@@ -7,6 +7,8 @@ const { find, texts } = await import("gpui-kit");
 const base = "../mods/bots/";
 const { RowWindow, heightOfText } = await import(base + "row-window.js");
 const { query } = await import(base + "database.js");
+const { BotsChat } = await import(base + "chat.js");
+const { RoomChat } = await import(base + "room.js");
 const { Conversation } = await import(base + "conversation.js");
 const { readDraft, roomDraft } = await import(base + "drafts.js");
 
@@ -38,18 +40,19 @@ function reveal(place) {
   return Math.max(scroll.y, place.end - viewport);
 }
 
-function layOut(heights = () => real, rounded = (value) => value) {
+function layOut(heights = () => real, rounded = (value) => value, tell = (told) => told()) {
   window.choose(rows);
   window.finish();
-  let end = 12;
+  let end = 0;
   const places = rows.map((row) => {
     const element = window.draw(row, () => "content");
     const inner = element.node.kids[0];
-    if (inner) callOf(inner, "on_size_change")[0]({ width: 700, height: heights(row) }, cx);
-    const height = callOf(element, "h")?.[0] ?? heights(row);
+    const height = heights(row);
+    if (inner && window.heights.get(row.id) !== height) tell(() => callOf(inner, "on_size_change")[0]({ width: 700, height }, cx));
+    const shown = callOf(element, "h")?.[0] ?? height;
     const start = rounded(end + (callOf(element, "mt")?.[0] ?? 0));
-    end = rounded(rounded(start + height) + gap);
-    return { id: row.id, start, end: start + height, full: Boolean(inner) };
+    end = rounded(rounded(start + shown) + gap);
+    return { id: row.id, start, end: start + shown, full: Boolean(inner) };
   });
   scroll.height = Math.max(viewport, end - gap);
   const asked = scroll.asked.splice(0).at(-1);
@@ -381,6 +384,215 @@ test("rows much taller than their guess do not take the reader away from the end
   layOut(tall);
   for (let turn = 0; turn < 100 && window.advance(); turn += 1) layOut(tall);
   assert.equal(window.heights.size, 400);
+  assert.equal(window.isFollowing(), true);
+});
+
+const settleLate = (heights) => {
+  let told = [];
+  const tellLater = (tell) => told.push(tell);
+  let places = layOut(heights, undefined, tellLater);
+  for (let turn = 0; turn < 100; turn += 1) {
+    const isMoving = window.advance();
+    const late = told;
+    told = [];
+    late.forEach((tell) => tell());
+    if (!isMoving && !late.length) return places;
+    places = layOut(heights, undefined, tellLater);
+  }
+  assert.fail("the list never rests");
+};
+
+for (const [name, height] of [["twice", guess * 2], ["a quarter of", guess / 4]]) {
+  test(`with rows ${name} their guess, told only after the drawing, the list opens, grows and returns at its end`, () => {
+    window.goToEnd();
+    settleLate(() => height);
+    assert.equal(scroll.y, scroll.height - viewport);
+    assert.equal(window.isFollowing(), true);
+    rows = list(1, 201);
+    window.goToEnd();
+    settleLate(() => height);
+    assert.equal(scroll.y, scroll.height - viewport);
+    scroll.y -= 3000;
+    window.followScroll(cx);
+    settleLate(() => height);
+    assert.equal(window.isFollowing(), false);
+    window.goToEnd();
+    settleLate(() => height);
+    assert.equal(scroll.y, scroll.height - viewport);
+  });
+
+  test(`with rows ${name} their guess, told only after the drawing, the row that was searched is on the screen`, () => {
+    window.goToEnd();
+    settleLate(() => height);
+    window.goTo(49);
+    assert.ok(onScreen(settleLate(() => height)).some((place) => place.id === 50));
+  });
+}
+
+test("rows that change their height after the list rests take it back to its end, until the reader scrolls", () => {
+  window.goToEnd();
+  settle();
+  layOut(() => real * 2);
+  assert.ok(scroll.y < scroll.height - viewport);
+  assert.equal(window.isFollowing(), true);
+  settleLate(() => real * 2);
+  assert.equal(scroll.y, scroll.height - viewport);
+  scroll.y -= 500;
+  window.followScroll(cx);
+  const place = scroll.y;
+  layOut(() => real * 3);
+  window.advance();
+  assert.equal(window.isFollowing(), false);
+  assert.ok(scroll.asked.length === 0 && scroll.y >= place - 500);
+});
+
+test("a searched row pushed off the screen by the rows around it comes back", () => {
+  const grown = (row) => (row.id >= 45 && row.id < 50 ? 900 : real);
+  settle();
+  window.goTo(49);
+  assert.ok(onScreen(settle()).some((place) => place.id === 50));
+  assert.ok(!onScreen(layOut(grown)).some((place) => place.id === 50));
+  assert.ok(onScreen(settleLate(grown)).some((place) => place.id === 50));
+});
+
+test("a searched row without height lets the screen rest", () => {
+  const heights = (row) => (row.id === 50 ? 0 : real);
+  settleLate(heights);
+  window.goTo(49);
+  settleLate(heights);
+  assert.equal(window.aim, null);
+});
+
+test("a list much longer than the usual one rests at its end with less precision and a zoom", () => {
+  rows = list(1, 900);
+  const heights = () => 160.46;
+  window.goToEnd();
+  layOut(heights, Math.fround);
+  let turns = 0;
+  while (turns < 200 && window.advance()) {
+    layOut(heights, Math.fround);
+    turns += 1;
+  }
+  assert.ok(turns < 200, "the list never rests");
+  assert.equal(window.isFollowing(), true);
+});
+
+test("the end is kept when the same heights come and go", () => {
+  const last = (height) => (row) => (row.id === 200 ? height : real);
+  window.goToEnd();
+  settle();
+  for (const height of [500, 160, 500, 160, 500]) {
+    settleLate(last(height));
+    assert.equal(scroll.y, scroll.height - viewport, `last row of ${height}`);
+  }
+});
+
+test("a small move that Herdr makes by itself, as it does with a zoom, does not free the end", () => {
+  window.goToEnd();
+  settle();
+  scroll.y -= 1.6;
+  layOut(() => real * 2);
+  settleLate(() => real * 2);
+  assert.equal(scroll.y, scroll.height - viewport);
+});
+
+test("a list that stopped a little before its end goes all the way, once", () => {
+  window.goToEnd();
+  settle();
+  scroll.y -= 12;
+  assert.equal(window.advance(), true);
+  settle();
+  assert.equal(scroll.y, scroll.height - viewport);
+  scroll.y -= 12;
+  window.advance();
+  window.choose(rows);
+  window.finish();
+  scroll.asked = [];
+  assert.equal(window.advance(), false);
+});
+
+test("a reader who scrolls back to the end follows it again", () => {
+  window = new RowWindow(scroll, () => guess, { gap, top: 12, followsEnd: true });
+  window.goToEnd();
+  settle();
+  scroll.y -= 500;
+  window.followScroll(cx);
+  settle();
+  assert.equal(window.isFollowing(), false);
+  scroll.y = scroll.height - viewport;
+  window.followScroll(cx);
+  settle();
+  settleLate(() => real * 2);
+  assert.equal(scroll.y, scroll.height - viewport);
+});
+
+test("a list that never asked for its end stays at its start when rows arrive", () => {
+  rows = [];
+  settle();
+  rows = list(1, 3);
+  settle();
+  window.followScroll(cx);
+  settle();
+  rows = list(1, 12);
+  settle();
+  assert.equal(scroll.y, 0);
+});
+
+test("a row that the reader opens at the end keeps its beginning on the screen", () => {
+  const opened = (row) => (row.id === 200 ? 1500 : real);
+  window = new RowWindow(scroll, () => guess, { gap, top: 12, followsEnd: true });
+  window.goToEnd();
+  const top = topOf(settle(), 200);
+  window.leaveAim();
+  assert.equal(window.advance(), false);
+  assert.equal(topOf(settleLate(opened), 200), top);
+});
+
+test("a row opened while the list goes to its end does not send it to the start", () => {
+  rows = list(1, 8);
+  settle();
+  window.goToEnd();
+  window.next = { ...window.next, lead: 1000000 };
+  window.finish();
+  window.holdStill();
+  assert.equal(window.aim, Infinity);
+});
+
+test("the chat and the room follow their end, the Inbox doesn't, and opening a row of the chat lets go of it", () => {
+  const screens = [new BotsChat(), new RoomChat(), new Inbox()];
+  screens.forEach((screen) => screen.init(host, {}));
+  assert.deepEqual(screens.map((screen) => screen.rows.followsEnd), [true, true, false]);
+  const [chat] = screens;
+  chat.rows.kept = Infinity;
+  chat.toggle("step", host);
+  assert.equal(chat.rows.kept, null);
+});
+
+test("the list returns to its end at once, without waiting for the rows above to be measured", () => {
+  window.goToEnd();
+  layOut();
+  window.advance();
+  const taller = (row) => (row.id === 200 ? 700 : real);
+  layOut(taller);
+  assert.ok(scroll.y < scroll.height - viewport);
+  window.advance();
+  layOut(taller);
+  assert.ok(window.heights.size < 100);
+  assert.equal(scroll.y, scroll.height - viewport);
+});
+
+test("the end of 900 rows is reached when each one is rounded in the same direction", () => {
+  const heights = () => 160.03;
+  rows = list(1, 900);
+  rows.forEach((row) => window.heights.set(row.id, 160.03));
+  window.goToEnd();
+  layOut(heights, Math.fround);
+  let turns = 0;
+  while (turns < 20 && window.advance()) {
+    layOut(heights, Math.fround);
+    turns += 1;
+  }
+  assert.ok(turns < 5, `${turns} turns`);
   assert.equal(window.isFollowing(), true);
 });
 

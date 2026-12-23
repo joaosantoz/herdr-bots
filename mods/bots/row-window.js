@@ -5,8 +5,10 @@ import { settings } from "herdr";
 const usualViewport = 800;
 const margin = 400;
 const closeToEnd = 24;
+const exactlyAtEnd = 1;
 const restAfterCut = 10000;
 const spareSpace = 1000000;
+const roundingOfRow = 0.0625;
 const rowsToMeasure = 8;
 const widthOfLine = 90;
 const heightOfLine = 22;
@@ -19,11 +21,12 @@ const atTheEnd = Infinity;
 const nothing = { rows: [], drawn: new Set(), fixed: new Map(), lead: 0 };
 
 export class RowWindow {
-  constructor(scroll, estimate, { gap = 0, top = 0 } = {}) {
+  constructor(scroll, estimate, { gap = 0, top = 0, followsEnd = false } = {}) {
     this.scroll = scroll;
     this.estimate = estimate;
     this.gap = gap;
     this.top = top;
+    this.followsEnd = followsEnd;
     this.clear();
   }
 
@@ -33,6 +36,9 @@ export class RowWindow {
     this.shown = nothing;
     this.next = nothing;
     this.aim = null;
+    this.kept = null;
+    this.sizeCorrected = null;
+    this.hasScrolled = false;
     this.isMeasuring = false;
     this.isOnScreen = false;
     this.tried = new Set();
@@ -47,6 +53,9 @@ export class RowWindow {
 
   goTo(index) {
     this.aim = index;
+    this.kept = null;
+    this.sizeCorrected = null;
+    this.hasScrolled = false;
     this.isAimDrawn = false;
     this.isMeasuring = false;
   }
@@ -57,6 +66,34 @@ export class RowWindow {
 
   leaveAim() {
     this.aim = null;
+    this.kept = null;
+    this.hasScrolled = false;
+  }
+
+  holdStill() {
+    if (this.aim === null || !this.isInSpareSpace()) this.leaveAim();
+  }
+
+  keepAim() {
+    if (this.aim === null) return;
+    this.kept = this.aim === atTheEnd ? atTheEnd : this.shown.rows[this.aim]?.id ?? null;
+    this.aim = null;
+  }
+
+  isAtEnd(tolerance = closeToEnd) {
+    return this.scroll.offset().y + this.scroll.viewport_size().height >= this.scroll.content_size().height - tolerance;
+  }
+
+  returnToKept(tolerance = closeToEnd) {
+    if (this.kept === null) return false;
+    const index = this.kept === atTheEnd ? atTheEnd : this.shown.rows.findIndex((row) => row.id === this.kept);
+    const isInPlace = index === atTheEnd ? this.isAtEnd(tolerance) : index < 0 || this.isVisible(index);
+    const size = `${this.scroll.content_size().height} ${this.viewport()}`;
+    if (isInPlace && tolerance === exactlyAtEnd) this.sizeCorrected = null;
+    if (isInPlace || this.sizeCorrected === size) return false;
+    this.goTo(index);
+    this.sizeCorrected = size;
+    return true;
   }
 
   measure(id, size) {
@@ -132,7 +169,7 @@ export class RowWindow {
   }
 
   choose(rows) {
-    if (this.isAimDrawn && this.aim !== atTheEnd && this.isReached()) this.leaveAim();
+    if (this.isAimDrawn && this.aim !== atTheEnd && this.isReached()) this.keepAim();
     if (this.aim === null && this.isInSpareSpace()) this.goTo(0);
     const places = this.place(rows);
     const lead = this.keepPosition(places);
@@ -156,7 +193,7 @@ export class RowWindow {
   draw(row, content) {
     const { rows, drawn, fixed, lead } = this.next;
     const height = fixed.get(row.id);
-    const outer = v_flex().id(`place-${row.id}`).w_full().flex_none().when(row === rows[0] && lead > 0, (element) => element.mt(lead)).when(height !== undefined, (element) => element.h(height).overflow_hidden());
+    const outer = v_flex().id(`place-${row.id}`).w_full().flex_none().when(row === rows[0], (element) => element.mt(this.top + lead)).when(height !== undefined, (element) => element.h(height).overflow_hidden());
     if (!drawn.has(row.id)) return outer;
     return outer.child(v_flex().w_full().flex_none().on_size_change((size) => this.measure(row.id, size)).child(content()));
   }
@@ -173,36 +210,38 @@ export class RowWindow {
 
   isReached() {
     if (this.aim === 0) return this.scroll.offset().y < this.top + 1;
-    return !this.isInSpareSpace() && this.isTargetVisible();
+    return !this.isInSpareSpace() && this.isVisible(this.aim);
   }
 
-  isTargetVisible() {
+  isVisible(index) {
     const { rows, lead } = this.shown;
     const places = this.place(rows, (row) => this.shownHeightOf(row));
     const top = this.scroll.offset().y - lead;
     const bottom = top + this.viewport();
-    const place = places[this.target(rows)];
-    if (place) return place.start < bottom && place.end > top;
-    return (places.at(-1)?.end ?? 0) <= bottom + closeToEnd;
+    const place = places[index];
+    if (place) return place.start <= bottom && place.end >= top;
+    return (places.at(-1)?.end ?? 0) <= bottom + closeToEnd + rows.length * roundingOfRow;
   }
 
   isFollowing() {
     if (this.aim !== null) return this.aim === atTheEnd;
-    return this.scroll.offset().y + this.scroll.viewport_size().height >= this.scroll.content_size().height - closeToEnd;
+    return this.kept === atTheEnd || this.isAtEnd();
   }
 
   followScroll(cx) {
     if (this.aim !== null && this.isInSpareSpace()) return;
     this.leaveAim();
+    this.hasScrolled = true;
     if (this.isBehind()) cx.notify();
   }
 
   advance() {
     if (!this.isOnScreen) return false;
     if (this.aim !== null && !this.isReached()) return true;
-    this.leaveAim();
-    if (this.isBehind()) return true;
+    this.keepAim();
+    if (this.followsEnd && this.hasScrolled && this.isAtEnd(exactlyAtEnd)) this.kept = atTheEnd;
+    if (this.returnToKept() || this.isBehind()) return true;
     this.isMeasuring = Date.now() > this.restsUntil && this.toMeasure(this.place(this.shown.rows)).length > 0;
-    return this.isMeasuring;
+    return this.isMeasuring || this.returnToKept(exactlyAtEnd);
   }
 }

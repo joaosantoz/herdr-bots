@@ -29,7 +29,7 @@ export class RoomChat {
     this.sending = false;
     this.noticeCount = 0;
     this.scroll = ScrollHandle.new();
-    this.rows = new RowWindow(this.scroll, heightOfRow, { gap: rowGap, top: spaceAbove });
+    this.rows = new RowWindow(this.scroll, heightOfRow, { gap: rowGap, top: spaceAbove, followsEnd: true });
     this.found = new FoundMessage(this.rows, (target) => readMessagesNear(this.name, target.id));
     this.message = TextareaState.new({ placeholder: "Message, or @name to choose who answers", rows: 1 });
     this.message.set_auto_grow(1, 8);
@@ -223,7 +223,6 @@ export class RoomChat {
       .flex_1()
       .min_h(0)
       .gap(rowGap)
-      .pt(spaceAbove)
       .overflow_y_scroll()
       .track_scroll(this.scroll)
       .on_scroll_wheel((_event, cx) => this.rows.followScroll(cx))
