@@ -319,6 +319,113 @@ test("the tasks of a plan are created by its lead, and the user who approves it 
   await t.deleteTask(2);
   assert.equal((await lines(3)).at(-1), "You deleted a task it waited for");
 });
+const planOf = "PLAN\nBOT: writer\nTASK: Text\nDETAILS: a\nBOT: reviewer\nTASK: Review\nWAITS FOR: 1\nDETAILS: b\nEND";
+async function plannedEpic() {
+  await card({ bot: "planner", is_epic: true });
+  await d.delegateTask(1);
+  await answer("planner", planOf);
+  return task(1);
+}
+const records = (id) => query`select author_kind, author, field, previous, value, note, run from task_changes where task = ${String(id)} order by id`;
+const lastRecord = async (id) => (await records(id)).at(-1);
+const byApp = { author_kind: "app", author: "", field: "column", previous: "doing" };
+test("an attempt that fails is recorded once by the app, with its reason and its number", async () => {
+  await card();
+  await t.startTask(1, "todo");
+  await courier.advance();
+  await t.failRun(1, "May not have arrived");
+  assert.deepEqual(await lastRecord(1), { ...byApp, value: "attention", note: "May not have arrived", run: 1 });
+  const before = await version(1);
+  await t.failRun(1, "Again");
+  await t.failUnsentRun(1, "Again");
+  assert.equal(await version(1), before);
+});
+test("an attempt that was never sent is recorded only while it is being sent", async () => {
+  await card();
+  await t.startTask(1, "todo");
+  const before = await version(1);
+  await t.failUnsentRun(1, "Not sent");
+  assert.equal(await version(1), before);
+  await t.claimRun({ id: 1, bot: "writer" });
+  await t.failUnsentRun(1, "Not sent");
+  assert.deepEqual(await lastRecord(1), { ...byApp, value: "attention", note: "Not sent", run: 1 });
+});
+test("a change of agent is recorded in the card the bot was working on, and in no other", async () => {
+  await card();
+  await card({ bot: "reviewer" });
+  await card();
+  await t.startTask(1, "todo");
+  await t.startTask(2, "todo");
+  await courier.advance();
+  const before = [await version(2), await version(3)];
+  await t.failRunsOf("writer");
+  assert.deepEqual(await lastRecord(1), { ...byApp, value: "attention", note: "The agent changed before the end", run: 1 });
+  assert.deepEqual([await version(2), await version(3)], before);
+});
+test("asking for a plan is recorded once as a start by the user", async () => {
+  await card({ bot: "planner", is_epic: true });
+  await d.delegateTask(1);
+  assert.deepEqual(await lastRecord(1), { author_kind: "user", author: "", field: "column", previous: "todo", value: "doing", note: null, run: 1 });
+  const before = await version(1);
+  await assert.rejects(d.delegateTask(1), /can't be planned/);
+  assert.equal(await version(1), before);
+});
+test("saving a plan is recorded only when something in it changed", async () => {
+  const epic = await plannedEpic();
+  const before = await version(1);
+  await d.savePlan(epic, epic.plan);
+  assert.equal(await version(1), before);
+  const [first, second] = epic.plan;
+  const edits = [
+    [{ ...first, title: "Other" }, second],
+    [{ ...first, details: "c" }, second],
+    [{ ...first, bot: "reviewer" }, second],
+    [{ ...first, skill: "rigor" }, second],
+    [{ ...first, done_when: "it opens" }, second],
+    [first, { ...second, waits_for: [] }],
+    [first],
+  ];
+  for (const edit of edits) {
+    const previous = await version(1);
+    await d.savePlan(epic, edit);
+    assert.deepEqual(await lastRecord(1), { author_kind: "user", author: "", field: "plan", previous: null, value: "changed", note: null, run: null });
+    assert.ok((await version(1)) > previous);
+  }
+});
+test("saving the open plan without touching it records nothing", async () => {
+  const epic = await plannedEpic();
+  const before = await version(1);
+  const { PlanDialog } = await import(base + "plan-dialog.js");
+  world.props = { botsRoot: "~/botz", overlay: "o", part: "plan", task: epic };
+  const dialog = new PlanDialog();
+  dialog.init(cx);
+  await settle();
+  dialog.finish(d.savePlan, cx);
+  await settle();
+  assert.deepEqual([dialog.error, await version(1)], [null, before]);
+});
+test("the app records what it does with an epic when its tasks end, reopen or are deleted", async () => {
+  const epic = await plannedEpic();
+  await d.approvePlan(epic, epic.plan);
+  for (const id of [2, 3]) {
+    await t.stopTask(id);
+    await t.moveTask(id, "todo", "done");
+  }
+  await d.settleDelegations();
+  const final = (await query`select max(id) as run from task_runs where task = 1`)[0].run;
+  assert.deepEqual(await lastRecord(1), { ...byApp, value: "doing", note: "All tasks are done", run: final });
+  const settled = await version(1);
+  await d.settleDelegations();
+  assert.equal(await version(1), settled);
+  await t.moveTask(2, "done", "todo");
+  await d.settleDelegations();
+  assert.deepEqual(await lastRecord(1), { author_kind: "app", author: "", field: "hold", previous: null, value: null, note: "A task has to be done again first", run: null });
+  await t.moveTask(3, "done", "todo");
+  await t.deleteTask(2);
+  await t.deleteTask(3);
+  await d.settleDelegations();
+  assert.deepEqual(await lastRecord(1), { ...byApp, value: "todo", note: "Its tasks were deleted", run: null });
+});
 test("each change gives the card a new version, and an old one is never used again", async () => {
   await card();
   const seen = [await version(1)];

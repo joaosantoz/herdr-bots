@@ -102,6 +102,11 @@ export async function savePlan(task, subtasks) {
     begin immediate;
     create temp table open_plan as select id from delegations where id = ${String(task.delegation)} and state = 'plan'
       and exists (select 1 from delegation_runs join task_runs on task_runs.id = run where delegation = delegations.id and task_runs.state = 'planned');
+    create temp view plan_items as select position, bot, title, details, coalesce(skill, '') as skill, coalesce(done_when, '') as done_when,
+      (select json_group_array(needs) from (select needs from delegation_item_needs as needed where needed.delegation = item.delegation and needed.position = item.position order by needs)) as needs
+      from delegation_items as item left join delegation_item_skills using (delegation, position) left join delegation_item_conditions using (delegation, position)
+      where delegation in (select id from open_plan);
+    create temp table earlier_items as select * from plan_items;
     delete from delegation_items where delegation in (select id from open_plan);
     insert into delegation_items (delegation, position, bot, title, details)
       select open_plan.id, key, value ->> 'bot', value ->> 'title', value ->> 'details' from open_plan, json_each(${JSON.stringify(subtasks)});
@@ -114,7 +119,8 @@ export async function savePlan(task, subtasks) {
     delete from delegation_item_needs where delegation in (select id from open_plan);
     insert into delegation_item_needs (delegation, position, needs)
       select open_plan.id, item.key, needed.value from open_plan, json_each(${JSON.stringify(subtasks)}) as item, json_each(item.value, '$.waits_for') as needed;
-    insert into task_changes (task, author_kind, field, value) select task, 'user', 'plan', 'changed' from delegations where id in (select id from open_plan);
+    insert into task_changes (task, author_kind, field, value) select task, 'user', 'plan', 'changed' from delegations where id in (select id from open_plan)
+      and (exists (select * from plan_items except select * from earlier_items) or exists (select * from earlier_items except select * from plan_items));
     select id from open_plan;
     commit;`;
   announce();
