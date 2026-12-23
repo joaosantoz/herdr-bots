@@ -79,6 +79,11 @@ export async function readTasks() {
   return withSkillProblems(tasks.map((task) => ({ ...task, plan: JSON.parse(task.plan), trouble: JSON.parse(task.trouble), waits_for: JSON.parse(task.waits_for), last_changes: JSON.parse(task.last_changes), is_epic: Boolean(task.is_epic) })));
 }
 
+export async function readLastChange() {
+  const [{ last }] = await query`select coalesce(max(id), 0) as last from task_changes`;
+  return last;
+}
+
 export async function readTask(id) {
   const [task] = await query`
     select tasks.id, title, details, tasks.bot, tasks.state, last.state as run_state, last.problem,

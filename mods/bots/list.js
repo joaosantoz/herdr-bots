@@ -8,6 +8,7 @@ import { loadChoices } from "./choices.js";
 import { compareConversations, conversationKey, isUnread, togglePinned, updatedRead } from "./conversations.js";
 import { RoomCourier } from "./courier.js";
 import { addRecruiter } from "./create.js";
+import { OutsideChanges } from "./outside-changes.js";
 import { loadProfiles } from "./profiles.js";
 import { readRooms, roomsVersion } from "./rooms.js";
 import { SearchResults } from "./search-results.js";
@@ -68,6 +69,8 @@ export class BotsList {
     this.width = widthForLayoutName;
     this.courier = new RoomCourier();
     this.courier.init(cx);
+    this.outside = new OutsideChanges();
+    this.outside.init(cx);
     this.usage = new UsageReader();
     this.usage.init(cx);
     this.error = null;
