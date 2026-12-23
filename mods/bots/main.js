@@ -8,12 +8,13 @@ import { ManagerDialog } from "./manager.js";
 import { BotNotice } from "./notice.js";
 import { PlanDialog } from "./plan-dialog.js";
 import { BotsPanel, OfflineComputer } from "./panel.js";
+import { ReasonDialog } from "./reason-dialog.js";
 import { RoomSettings } from "./settings.js";
 import { TaskDialog } from "./task-dialog.js";
 import { UsagePanel } from "./usage-panel.js";
 import { SaveTemplateDialog, StartFromDialog } from "./template-dialog.js";
 
-const parts = { list: BotsList, chat: Conversation, panel: BotsPanel, offline: OfflineComputer, create: CreateDialog, settings: RoomSettings, agent: AgentDialog, manager: ManagerDialog, task: TaskDialog, plan: PlanDialog, notice: BotNotice, usage: UsagePanel, "save-template": SaveTemplateDialog, "start-from": StartFromDialog };
+const parts = { list: BotsList, chat: Conversation, panel: BotsPanel, offline: OfflineComputer, create: CreateDialog, settings: RoomSettings, agent: AgentDialog, manager: ManagerDialog, task: TaskDialog, plan: PlanDialog, notice: BotNotice, reason: ReasonDialog, usage: UsagePanel, "save-template": SaveTemplateDialog, "start-from": StartFromDialog };
 
 export default class Bots extends View {
   init(_props, cx) {

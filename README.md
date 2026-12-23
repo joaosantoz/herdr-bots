@@ -18,6 +18,7 @@ A layout and mod for the Herdr app that show terminal agents as a list of bots, 
 - A terminal command that lets the bots read and organize the board, with permissions that only you give
 - Inbox: everything that waits for you, answered in one place
 - Alerts: a macOS notification when a bot needs you or finishes a task
+- Errors: the notification inside Herdr shows the start of the reason, and a click opens all of it
 - The Mac stays awake while there is work
 - Phone: a page on your home Wi-Fi to see the bots and talk to them from the phone
 - Templates: make a new bot from one that already works
@@ -275,7 +276,7 @@ Click the board icon at the foot of the list, then **+** to write a **Task** or 
 - Your order stays in Backlog and To do, also after Herdr closes. The other columns go by date. Until you put a card in a place, these two go by date as well, the newest first. After that, a card that arrives enters at the end, and one that was there before comes back to its place.
 - Dragging follows the rules of the buttons. A card that was started, or that waits for other tasks, has to be stopped first. A card dropped in Doing or **Needs you** stays where it was, and the board says why. So does one that changed while you dragged it. The order changes nothing in what was already started.
 - A bot does one thing at a time: tasks and room messages wait for each other.
-- The card moves to **Done** only when the bot says that the work is done. It moves to **Needs you** when the bot asks something, is offline or didn't finish.
+- The card moves to **Done** only when the bot says that the work is done. It moves to **Needs you** when the bot asks something, is offline or didn't finish. Open the card to read the whole reason, at the top.
 - **Done when** is an optional text that says how to check that the task is finished. The bot receives it.
 - The board, the chats, the rooms and the Inbox draw only what is near the part that you see. If the Mac is too busy to finish a drawing, the app tries again by itself.
 - On the board, a card shows its title, in at most two lines, its bot, and what it waits for or needs from you. Open it to see the details, **Done when** and the skill. A card with an answer opens on the answer, and **Edit** shows the others.
