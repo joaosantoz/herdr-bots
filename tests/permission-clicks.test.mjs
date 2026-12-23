@@ -82,15 +82,24 @@ const readShown = async () => {
   await settle();
 };
 
+let redrawn;
 async function openCard() {
-  const questions = new Questions(() => {});
+  redrawn = 0;
+  const questions = new Questions(() => (redrawn += 1));
   questions.init(cx);
   const views = new RequestViews();
-  const draw = () => {
+  const drawOnce = () => {
     const bot = readBot("editor");
     const question = questions.follow(bot, cx);
     const view = views.look(bot.name, question, cx);
     return question && questionCard(bot, question, view, { label: "Open terminal", press() {} }, () => terminals.push(bot.name), (index, cx) => questions.answer(bot, question, index, null, cx));
+  };
+  const draw = () => {
+    measures.isDrawing = true;
+    drawOnce();
+    measures.isDrawing = false;
+    pass(1);
+    return drawOnce();
   };
   draw();
   await settle();
@@ -678,10 +687,16 @@ test("the end of a long request frees the options at once, also in the other vie
   const { questions, draw } = await longCard();
   draw();
   measures.offset = 240;
+  const before = redrawn;
   assert.ok(canClick(draw()));
   measures.offset = 0;
   assert.ok(canClick(draw()));
-  const other = new RequestViews().look("editor", questions.follow(readBot("editor"), cx), cx);
+  pass(1);
+  assert.equal(redrawn, before + 1);
+  const others = new RequestViews();
+  others.look("editor", questions.follow(readBot("editor"), cx), cx);
+  pass(1);
+  const other = others.look("editor", questions.follow(readBot("editor"), cx), cx);
   assert.deepEqual([other.below, questions.follow(readBot("editor"), cx).hasSeen], [12, true]);
 });
 

@@ -81,14 +81,15 @@ export class Questions {
       entry.readFrom = Date.now();
       cx.timer.after(timeToRedraw, (cx) => this.redraw(cx));
     }
-    return { ...entry.question, asked: entry.question, approves: entry.approves, hasSeen: entry.hasSeen, see: () => this.see(bot, entry), notice: entry.notice, notes: entry.notes, tried: entry.tried, isPartial: entry.proof === "partial", isReady: this.isReady(entry) };
+    return { ...entry.question, asked: entry.question, approves: entry.approves, hasSeen: entry.hasSeen, see: (cx) => this.see(bot, entry, cx), notice: entry.notice, notes: entry.notes, tried: entry.tried, isPartial: entry.proof === "partial", isReady: this.isReady(entry) };
   }
 
-  see(bot, entry) {
+  see(bot, entry, cx) {
     if (entry.hasSeen || entry.proof !== "whole") return;
     entry.hasSeen = true;
     const key = seenKey(entry.question, entry);
     if (key) seen.set(bot.address, key);
+    cx.timer.after(1, (cx) => this.redraw(cx));
   }
 
   isHeld(entry, index) {

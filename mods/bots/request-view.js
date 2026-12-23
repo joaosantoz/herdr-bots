@@ -21,10 +21,11 @@ function openHeight() {
 }
 
 function linesBelow(scroll) {
+  if (!scroll) return null;
   const { height } = scroll.viewport_size();
   if (!height) return null;
   const below = scroll.content_size().height - scroll.offset().y - height;
-  return below > 1 ? Math.ceil(below / (lineHeight * zoom())) : 0;
+  return below > 1 ? Math.ceil(below / lineHeight) : 0;
 }
 
 function heightsOf(rows, total) {
@@ -32,6 +33,11 @@ function heightsOf(rows, total) {
   const widths = Array.from({ length: widest }, (_width, index) => widest - index);
   const width = widths.find((candidate) => heights(candidate).reduce((sum, height) => sum + height, 0) >= total) ?? 1;
   return heights(width);
+}
+
+function timeToLook({ scroll, looks }) {
+  if (!scroll) return 1;
+  return looks > quickLooks ? timeToLookSlowly : timeToMeasure;
 }
 
 export class RequestViews {
@@ -42,7 +48,7 @@ export class RequestViews {
   of(name, asked) {
     const known = this.views.get(name);
     if (known && known.asked === asked) return known;
-    const view = { asked, scroll: ScrollHandle.new(), isOpen: false, looks: 0 };
+    const view = { asked, scroll: null, isOpen: false, looks: 0 };
     this.views.set(name, view);
     return view;
   }
@@ -54,7 +60,7 @@ export class RequestViews {
     }
     const view = this.of(name, question.asked);
     const below = linesBelow(view.scroll);
-    if (below === 0) question.see();
+    if (below === 0) question.see(cx);
     if (below === null) this.lookAgain(view, cx);
     return {
       scroll: view.scroll,
@@ -70,8 +76,9 @@ export class RequestViews {
   lookAgain(view, cx) {
     if (view.isWaiting || view.looks >= mostLooks) return;
     Object.assign(view, { isWaiting: true, looks: view.looks + 1 });
-    cx.timer.after(view.looks > quickLooks ? timeToLookSlowly : timeToMeasure, (cx) => {
+    cx.timer.after(timeToLook(view), (cx) => {
       view.isWaiting = false;
+      view.scroll ??= ScrollHandle.new();
       cx.notify();
     });
   }
@@ -84,11 +91,10 @@ export class RequestViews {
   }
 
   page({ scroll, asked }) {
-    const unit = lineHeight * zoom();
     const rows = asked.text.split("\n");
-    const heights = heightsOf(rows, Math.round(scroll.content_size().height / unit));
-    const shown = (scroll.offset().y + scroll.viewport_size().height) / unit;
-    const limit = shown + Math.max(1, scroll.viewport_size().height / unit - overlap);
+    const heights = heightsOf(rows, Math.round(scroll.content_size().height / lineHeight));
+    const shown = (scroll.offset().y + scroll.viewport_size().height) / lineHeight;
+    const limit = shown + Math.max(1, scroll.viewport_size().height / lineHeight - overlap);
     const ends = heights.map((_height, index) => heights.slice(0, index + 1).reduce((sum, height) => sum + height, 0));
     const next = ends.findIndex((end) => end > shown + 0.5);
     scroll.scroll_to_item(Math.max(next, ends.findLastIndex((end) => end <= limit)));
