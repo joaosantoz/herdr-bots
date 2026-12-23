@@ -55,3 +55,6 @@ export function giveBack(key, text) {
 
 export const chatDraft = (name) => `chat ${name}`;
 export const roomDraft = (name) => `room ${name}`;
+export const noteDraft = (name) => `note ${name}`;
+export const profileDraft = (name) => `profile ${name}`;
+export const answerDraft = (name) => `answer ${name}`;

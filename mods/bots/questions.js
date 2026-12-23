@@ -1,4 +1,5 @@
 import { notify, shared, window } from "herdr";
+import { answerDraft, readDraft, saveDraft } from "./drafts.js";
 import { answerQuestion, isOwnMark, isSame, readQuestion, waitForQuestion } from "./question.js";
 import { readBot, selectedBot, selectedRoom } from "./team.js";
 import { isInboxOpen, isShown } from "./views.js";
@@ -9,6 +10,8 @@ const timeToRedraw = timeToRead + 50;
 
 const answering = new Set();
 const left = new Map();
+
+export const markOf = (question) => (question ? JSON.stringify([question.text, question.options.filter((option) => !option.free).map((option) => option.label)]) : null);
 
 const keyOf = (bot) => `${bot.address} ${bot.since} ${bot.action}`;
 
@@ -64,6 +67,7 @@ export class Questions {
     const current = this.entries.get(bot.name);
     if (outcome === "changed" && current) current.notice = outcome;
     if (outcome === "answered" && isOwnMark(entry.question, question, index)) return Object.assign(entry, { question, tried: null });
+    if (outcome === "answered" && readDraft(answerDraft(bot.name))?.question === markOf(entry.question)) saveDraft(answerDraft(bot.name), null);
     if (outcome === "ignored" && isSame(entry.question, question)) return Object.assign(entry, { notice: outcome, tried: text ? null : index });
     return this.replace(bot, entry, question, outcome === "answered" ? null : outcome, cx);
   }

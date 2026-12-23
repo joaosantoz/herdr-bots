@@ -717,7 +717,6 @@ export class BotsChat {
     const forgotten = timesForgotten(chatDraft(name));
     if ((this.forgotten[name] ?? 0) === forgotten) return;
     this.forgotten[name] = forgotten;
-    this.profile.forget(name);
     this.memory.forget(name);
     if (this.name !== name) return;
     this.name = null;
