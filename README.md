@@ -85,7 +85,7 @@ Click **+**, then **New room**.
 - **Stop** interrupts only the bots that are answering in that room.
 - If you stop a bot in its own conversation or terminal while it answers a room, the unfinished answer is not posted and calls no other bot. The room says that the bot was stopped, with **Try again**. With Devin, the app doesn't see the stop, so a text cut while it is being written may still be posted.
 - The message that calls a bot arrives whole, and so does your last message in the room, unless the bot already answered or passed after receiving it. The others are the newest that the bot has not seen, each one up to 6,000 characters. Up to 30 messages go in all, or 31 when yours is older than those. If something was left out, the bot is told how much.
-- The first message after the app opens [a new conversation](#tasks) also carries up to 10 of the latest messages that the bot already saw or wrote, marked as a record.
+- The first message after the app opens [a new conversation](#tasks) also carries up to 10 of the latest messages that the bot already saw or wrote, marked as a record. Your last message in the room goes too, whole, even if it is older than those.
 - Rooms share the conversation. Memory stays with each bot.
 - Each message to a bot includes the role of the other members and how other bots see them, so it can call the right one. Write both in the [profile](#profile) of each bot, or how other bots see it in its `AGENTS.md`.
 

@@ -25,7 +25,6 @@ import { waitsForText } from "./waits.js";
 const deepestAnswer = 3;
 const patience = 20000;
 const longestOlderMessage = 6000;
-const newestMessages = 30;
 const workVersion = () => `${roomsVersion()} ${tasksVersion()}`;
 const keyOf = (delivery) => `${delivery.kind}-${delivery.id}`;
 const placeInLine = (delivery) => ["restarting", "starting", "stopping", "sending", "sent", "waiting"].indexOf(delivery.state);
@@ -55,7 +54,7 @@ function shownMessage({ sender, text }, isWhole) {
 function leftOut(messages) {
   const count = messages[0].total - messages.length;
   if (!count) return null;
-  const hasGap = messages.some((message) => message.is_users_last && !message.known && message.place > newestMessages + 1);
+  const hasGap = messages.some((message, index) => message.is_users_last && message.place > messages.length - index);
   const place = hasGap ? " At least one of them came after the user's message below." : "";
   return `${count === 1 ? "(1 older message of this room was left out." : `(${count} older messages of this room were left out.`}${place})`;
 }
@@ -66,7 +65,7 @@ function shownMessages(messages) {
   if (!known.length) return shown;
   return [
     "(You are in a new conversation. These are the latest messages of this room that you already saw or wrote. They are a record: do not do or answer them again.)",
-    ...known.map((message) => shownMessage(message, false)),
+    ...known.map((message) => shownMessage(message, message.is_users_last)),
     "(From here on, the messages are new to you.)",
     ...shown,
   ];
