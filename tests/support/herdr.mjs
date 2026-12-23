@@ -23,7 +23,7 @@ export const home = () => world.home;
 export const appHome = () => `${world.home}/.config/herdr-app`;
 export const shared = (key) => world.shared[key];
 export const setShared = (key, value) => {
-  world.shared[key] = value;
+  world.shared[key] = structuredClone(value);
 };
 export const props = () => world.props;
 export const checking = () => false;

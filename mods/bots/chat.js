@@ -4,13 +4,15 @@ import { notify, run, settings, shared, theme } from "herdr";
 import { agentButton } from "./agent.js";
 import { withActions } from "./actions.js";
 import { avatar } from "./avatar.js";
+import { release } from "./bot-lock.js";
 import { BotMessages } from "./bot-messages.js";
 import { descriptionRequest } from "./description.js";
-import { canWrite, groupEvents, groupTitle, isCommand, isHeldByFailed, reserveBot, sendUnlessTextWaits, withoutRecorded } from "./direct-messages.js";
+import { canWrite, groupEvents, groupTitle, isCommand, isHeldByFailed, reserveBot, sendUnlessTextWaits } from "./direct-messages.js";
 import { chatDraft, giveBack, keepDraft, readDraft, saveDraft } from "./drafts.js";
 import { FoundMessage } from "./found.js";
 import { MemoryView } from "./memory.js";
 import { messageCard } from "./message-card.js";
+import { endDoubts, forgetArrived, forgetOldBot, forgetOldSent, freeAbandoned, identify, identityOf, namesInDoubt, namesWithSent, outgoingQueues, overdueDoubts, saveOutgoing } from "./outgoing.js";
 import { bubble, centered, markdown, messageField, notice, quietButton, roundButton, solidButton, submittedText, timed } from "./pieces.js";
 import { ProfileView, describeButton } from "./profile.js";
 import { readDescribed, readProfile } from "./profiles.js";
@@ -23,6 +25,8 @@ import { isHeldByText } from "./unsent-text.js";
 import { waitsForText } from "./waits.js";
 
 const transcriptLines = 400;
+
+const timeToCheckSent = 30000;
 
 const foldersToFollow = (name) => [...new Set([name, ...Object.keys(shared("bots.agents") ?? {})])].map((bot) => `${botsRoot()}/${bot}`);
 
@@ -39,7 +43,8 @@ export class BotsChat {
     this.name = null;
     this.items = [];
     this.loaded = false;
-    this.outgoing = {};
+    this.checked = new Set();
+    this.lastCheckOfSent = Date.now();
     this.status = null;
     this.error = null;
     this.expanded = new Set();
@@ -62,10 +67,15 @@ export class BotsChat {
     this.message.on("submit", (event, cx) => this.submit(event, cx));
     this.message.on("change", (_event, cx) => cx.notify());
     cx.timer.every(1500, (cx) => {
+      this.checkArrivals(cx);
       this.deliverWaiting(cx);
       if (this.loaded && writesSilently(readBot(this.name))) cx.spawn((cx) => this.reload(this.name, cx));
       if (this.showProfile) cx.spawn((cx) => this.profile.models.refresh(cx));
     });
+  }
+
+  get outgoing() {
+    return outgoingQueues();
   }
 
   atEnd() {
@@ -80,12 +90,13 @@ export class BotsChat {
   async load(name, cx) {
     const follow = !this.loaded || this.isFollowing();
     const items = await this.withMessages(name, await readTranscript(readBot(name), transcriptLines));
+    await forgetOldBot(readBot(name));
+    forgetArrived(name, items);
     if (this.name !== name) return;
     this.items = items;
-    this.outgoing[name] = withoutRecorded(this.outgoing[name] ?? [], items);
     this.loaded = true;
     this.error = null;
-    if (follow && !this.found.holdsPosition()) this.scroll.scroll_to_item(items.length + this.outgoing[name].length);
+    if (follow && !this.found.holdsPosition()) this.scroll.scroll_to_item(items.length + this.outgoingOf(name).length);
     cx.notify();
     await this.found.show(items, cx);
   }
@@ -171,8 +182,10 @@ export class BotsChat {
   }
 
   enqueue(name, text, source) {
-    const message = { kind: "pending", id: `message-${Date.now()}`, time: new Date().toISOString(), text, source, state: "waiting", sentAt: 0 };
+    const message = { kind: "pending", id: `message-${Date.now()}`, time: new Date().toISOString(), text, source, state: "waiting", sentAt: 0, folder: null };
     this.outgoing[name] = [...this.outgoingOf(name), message];
+    saveOutgoing();
+    identify(message, readBot(name).folder);
     return message;
   }
 
@@ -232,6 +245,31 @@ export class BotsChat {
     return this.outgoing[name] ?? [];
   }
 
+  checkArrivals(cx) {
+    freeAbandoned();
+    forgetOldSent();
+    this.namesToCheck().filter((name) => !this.checked.has(name)).forEach((name) => {
+      this.checked.add(name);
+      cx.spawn((cx) => this.checkArrival(readBot(name), cx));
+    });
+  }
+
+  namesToCheck() {
+    if (Date.now() - this.lastCheckOfSent < timeToCheckSent) return namesInDoubt();
+    this.lastCheckOfSent = Date.now();
+    return [...new Set([...namesInDoubt(), ...namesWithSent()])];
+  }
+
+  async checkArrival(bot, cx) {
+    const overdue = overdueDoubts(bot.name);
+    const items = await readTranscript(bot, transcriptLines).catch(() => []);
+    await forgetOldBot(bot);
+    forgetArrived(bot.name, items);
+    endDoubts(bot.name, overdue).forEach(() => notify({ title: `Your message to ${bot.name} may not have arrived`, body: "Herdr closed while it was going out", level: "error" }));
+    this.checked.delete(bot.name);
+    cx.notify();
+  }
+
   deliverWaiting(cx) {
     Object.keys(this.outgoing).forEach((name) => {
       const message = this.outgoing[name].find((candidate) => candidate.state !== "sent");
@@ -239,12 +277,34 @@ export class BotsChat {
       if (!bot) return;
       message.state = "sending";
       message.sentAt = 0;
+      message.attempt = bot.turn.id;
       cx.spawn((cx) => this.deliver(bot, message, cx));
     });
   }
 
+  async belongsTo(bot, message) {
+    const folder = await identityOf(bot.folder);
+    if (folder) message.folder ??= folder;
+    return Boolean(folder) && message.folder === folder;
+  }
+
   async deliver(bot, message, cx) {
-    const result = await sendUnlessTextWaits(bot, message.text, () => (message.sentAt = Date.now())).catch((error) => ({ code: 1, stderr: error.message }));
+    const isCurrent = () => message.attempt === bot.turn.id && message.state !== "removed";
+    if (!(await this.belongsTo(bot, message))) {
+      release(bot.turn);
+      if (isCurrent()) message.state = "waiting";
+      await forgetOldBot(bot);
+      cx.notify();
+      return;
+    }
+    const begin = () => {
+      if (!isCurrent()) throw new Error("Another part of the app took this message");
+      message.sentAt = Date.now();
+      saveOutgoing();
+    };
+    const result = await sendUnlessTextWaits(bot, message.text, begin).catch((error) => ({ code: 1, stderr: error.message }));
+    release(bot.turn);
+    if (!isCurrent()) return;
     if (!result) {
       message.state = "waiting";
       cx.notify();
@@ -253,6 +313,7 @@ export class BotsChat {
     message.state = result.code === 0 ? "sent" : "failed";
     if (message.state === "failed") notify({ title: `Your message to ${bot.name} may not have arrived`, body: result.stderr.trim(), level: "error" });
     if (message.state === "sent" && isCommand(message.text)) this.outgoing[bot.name] = this.outgoing[bot.name].filter((candidate) => candidate !== message);
+    saveOutgoing();
     cx.notify();
   }
 
@@ -344,12 +405,14 @@ export class BotsChat {
 
   tryAgain(message, cx) {
     message.state = "waiting";
+    saveOutgoing();
     cx.notify();
   }
 
   removeOutgoing(name, message, cx) {
     message.state = "removed";
     this.outgoing[name] = this.outgoingOf(name).filter((candidate) => candidate !== message);
+    saveOutgoing();
     cx.notify();
   }
 
@@ -358,7 +421,7 @@ export class BotsChat {
     const waiting = isHeldByFailed(this.outgoingOf(bot.name), item) ? "Waits for the message above, which may not have arrived" : "Will be delivered when the bot is ready";
     const isNext = this.outgoingOf(bot.name).find((candidate) => candidate.state !== "sent") === item;
     const waitsForTerminal = isNext && item.state !== "failed" && waitsForText(bot.name);
-    const labels = { waiting, failed: "May not have arrived", ...(waitsForTerminal && { waiting: textReason, sending: textReason }) };
+    const labels = { waiting, checking: "Checking if it arrived before Herdr closed", failed: "May not have arrived", ...(waitsForTerminal && { waiting: textReason, sending: textReason }) };
     return v_flex()
       .gap(4)
       .child(bubble(item.text))

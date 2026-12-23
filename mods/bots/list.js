@@ -11,6 +11,7 @@ import { RoomCourier } from "./courier.js";
 import { addRecruiter } from "./create.js";
 import { writeDrafts } from "./drafts.js";
 import { KeepAwake } from "./keep-awake.js";
+import { forgetMissingQueues } from "./outgoing.js";
 import { OutsideChanges } from "./outside-changes.js";
 import { pauseButton, pausedNotice } from "./pause-view.js";
 import { loadPause } from "./pause.js";
@@ -155,6 +156,7 @@ export class BotsList {
   }
 
   async forgetMissing() {
+    if (!checking()) forgetMissingQueues(this.names);
     try {
       await forgetMissingBots(this.names);
     } catch (error) {
