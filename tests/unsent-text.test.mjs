@@ -69,7 +69,7 @@ beforeEach(async () => {
 
 afterEach(() => {
   Date.now = realNow;
-  Object.assign(world, { paint: null, onHc: null });
+  Object.assign(world, { paint: null, onHc: null, addresses: null });
   cleanUp();
 });
 
@@ -131,6 +131,9 @@ test("the reminder of a missing result waits for the text too", async () => {
   await advance(30);
   await advance(30);
   assert.deepEqual([sent().length, (await tasks.readTasks())[0].run_state, await noteOfCard()], [1, "sent", waiting]);
+  looks = 0;
+  for (let second = 0; second < 4; second += 1) await advance(1);
+  assert.equal(looks, 0);
   type("");
   await advance(6);
   assert.equal(sent().length, 2);
@@ -168,6 +171,19 @@ for (const [failures, result] of [[2, []], [3, ["[room team #1]"]]]) {
     assert.deepEqual([looks, firstLines()], [3, result]);
   });
 }
+
+test("after the app saw text, failed readings never send the message, and a new terminal starts over", async () => {
+  type("half a text");
+  await createRoom("team", ["writer", "planner"]);
+  await postMessage("team", "", "Hi", 0, ["writer"]);
+  await advance();
+  world.paint = () => ({ code: 1 });
+  for (let look = 0; look < 15; look += 1) await advance(6);
+  assert.deepEqual([sent(), roomFor([], await readDeliveries("team"), []).activity[0].text], [[], "writer · Waiting: text not sent in its terminal"]);
+  world.addresses = { writer: "t9" };
+  await advance(6);
+  assert.deepEqual(firstLines(), ["[room team #1]"]);
+});
 
 test("a message in the queue of Claude Code is not text that was not sent", () => {
   const gray = "\x1b[0m\x1b[38;2;168;168;168m";

@@ -61,6 +61,15 @@ A bot reads its `AGENTS.md` when it starts. If the file changes while the bot is
 - One-to-one conversations send only what you type, and messages between bots don't pass through the app. After those, the changes still wait for the next task or room message. To apply them sooner, ask the bot to read the file again.
 - It works for the bot's own `AGENTS.md`, up to 100 KB. Changes to `CLAUDE.md`, `MEMORY.md` and shared files are not sent.
 
+## Text that you did not send
+
+If the terminal of a bot has text that you typed and did not send, a message would be pasted into it, and both would go out together. So the app sends nothing to that bot until you send or erase the text: room messages, tasks, news of cards and messages from the phone. Then the queue goes on by itself, in order.
+
+- The room and the phone page say why a message waits. The card says it too, with **Open terminal**.
+- The app reads the terminal just before it sends, and every 5 seconds while there is text. What you start to type in the last moment can still go out together with the message.
+- If the terminal can't be read 3 times in a row, the message is sent, unless the app had already seen text there.
+- Only in Claude Code: in Devin and Droid the app can't see that text.
+
 ## Rooms
 
 Click **+**, then **New room**.

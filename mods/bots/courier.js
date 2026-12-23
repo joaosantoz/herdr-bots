@@ -19,7 +19,7 @@ import { acceptNotes, currentNotes, savingInstruction } from "./team-notes.js";
 import { agentOf, interruptBot, isBusy, isFree, readBot } from "./team.js";
 import { readTone } from "./tone.js";
 import { readTurn } from "./turns.js";
-import { canSendTo } from "./unsent-text.js";
+import { canSendTo, isHeldByText } from "./unsent-text.js";
 import { waitsForText } from "./waits.js";
 
 const deepestAnswer = 3;
@@ -94,7 +94,7 @@ async function deliver(delivery, bot) {
   await loadProfiles();
   const notes = await currentNotes();
   const change = await readChange(bot);
-  if (!(await claimDelivery(delivery))) return;
+  if (!(await canSendTo(bot)) || !(await claimDelivery(delivery))) return;
   const messages = await readUnseen(delivery.id);
   if (!messages.length) {
     await changeDelivery(delivery.id, "stopped");
@@ -253,7 +253,7 @@ export class RoomCourier {
       await this.conversations.advance(delivery);
       return;
     }
-    if (await canSendTo(bot)) await deliver(delivery, bot);
+    if (!isHeldByText(bot.name)) await deliver(delivery, bot);
   }
 
   async step(delivery) {

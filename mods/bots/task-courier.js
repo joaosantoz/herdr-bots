@@ -104,6 +104,7 @@ async function deliver(run, bot) {
   const instructions = run.purpose ? await instructionsFor(run) : undefined;
   const notes = await currentNotes();
   const change = await readChange(bot);
+  if (!(await canSendTo(bot))) return;
   const claimed = await claimRun(run);
   if (!claimed) return;
   const request = { ...claimed, skill: run.purpose === "plan" ? "" : claimed.skill, check: await readCheck(run.task) };

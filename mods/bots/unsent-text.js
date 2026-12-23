@@ -8,21 +8,23 @@ const pause = 0.3;
 
 const texts = () => shared("bots.texts") ?? {};
 
-const nextLook = (name) => texts()[name] ?? 0;
+const nextLook = (name) => texts()[name]?.nextLook ?? 0;
 
 export const isHeldByText = (name) => Date.now() < nextLook(name);
 
 export const hasUnsentText = (name) => Date.now() < nextLook(name) + timeToRefresh;
 
-function show(name, hasText) {
+function show({ name, address }, hasText) {
   const { [name]: shown, ...others } = texts();
   if (!hasText && !shown) return;
-  setShared("bots.texts", hasText ? { ...others, [name]: Date.now() + timeToLookAgain } : others);
+  setShared("bots.texts", hasText ? { ...others, [name]: { address, nextLook: Date.now() + timeToLookAgain } } : others);
 }
 
 async function lookAt(bot, looks = 1) {
   const hasText = await hasDraft(bot);
-  if (hasText !== null || looks >= mostLooks) return Boolean(hasText);
+  if (hasText !== null) return hasText;
+  if (texts()[bot.name]?.address === bot.address) return true;
+  if (looks >= mostLooks) return false;
   await exec("sleep", [String(pause)]);
   return lookAt(bot, looks + 1);
 }
@@ -30,6 +32,6 @@ async function lookAt(bot, looks = 1) {
 export async function canSendTo(bot) {
   if (isHeldByText(bot.name)) return false;
   const hasText = await lookAt(bot);
-  show(bot.name, hasText);
+  show(bot, hasText);
   return !hasText;
 }
