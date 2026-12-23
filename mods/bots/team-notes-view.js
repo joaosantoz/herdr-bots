@@ -31,8 +31,7 @@ export class TeamNotes {
       this.typed(cx);
     });
     this.edited.on("change", (_event, cx) => {
-      const note = this.editing;
-      if (note) this.keepEdit();
+      if (this.editing) this.keepEdit();
       this.typed(cx);
     });
     restoreText(this.added, readDraft("team-note") ?? "");
@@ -131,10 +130,18 @@ export class TeamNotes {
     const note = this.editing;
     if (!note) return;
     this.finish(async () => {
-      await changeNote({ id: note.id, text: this.base }, this.edited.value());
+      const text = this.edited.value();
+      const saved = await changeNote({ id: note.id, text: this.base }, text);
+      if (this.editing !== note) return;
+      if (this.edited.value() !== text) return this.continueEdit(saved);
       saveDraft(`team-note ${note.id}`, null);
       this.editing = null;
     }, cx);
+  }
+
+  continueEdit(saved) {
+    this.base = saved;
+    this.keepEdit();
   }
 
   remove(note, cx) {

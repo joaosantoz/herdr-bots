@@ -23,12 +23,14 @@ const partTitles = { color: "Color", body: "Body", extra: "Accessory" };
 
 export const describeButton = (bot, press) => choiceButton("describe", `Ask ${bot.name} to describe its job`, false, press);
 
+const typedFields = ["role", "description", "category"];
+
+const only = (profile, fields) => Object.fromEntries(fields.map((field) => [field, profile[field]]));
+
 function unsavedFields(name, draft) {
   const profile = readProfile(name);
   return Object.fromEntries(Object.entries(draft).filter(([field, value]) => (value ?? "").trim() !== (profile[field] ?? "").trim()));
 }
-
-const only = (profile, fields) => Object.fromEntries(fields.map((field) => [field, profile[field] ?? ""]));
 
 function inputBox(element) {
   const colors = theme();
@@ -103,8 +105,9 @@ export class ProfileView {
 
   kept(name, changes) {
     const before = readDraft(profileDraft(name))?.from ?? {};
-    const saved = readProfile(name);
-    const from = Object.fromEntries(Object.keys(changes).map((field) => [field, field in before ? before[field] : (name === this.name && ["role", "description", "category"].includes(field) ? this.shown : saved)[field] ?? ""]));
+    const shown = name === this.name ? only(this.shown, typedFields) : {};
+    const known = { ...readProfile(name), ...shown, ...before };
+    const from = Object.fromEntries(Object.keys(changes).map((field) => [field, known[field] ?? ""]));
     return Object.keys(changes).length ? { changes, from } : null;
   }
 
@@ -171,8 +174,9 @@ export class ProfileView {
     cx.notify();
     cx.spawn(async (cx) => {
       try {
-        await saveProfile(name, Object.fromEntries(Object.entries(draft).map(([field, value]) => [field, value?.trim() ?? null])));
-        this.settleSaved(name, Object.keys(draft));
+        const saved = Object.fromEntries(Object.entries(draft).map(([field, value]) => [field, value?.trim() ?? null]));
+        await saveProfile(name, saved);
+        this.settleSaved(name, saved);
       } catch (error) {
         if (this.name === name) this.error = `Couldn't save the profile: ${error.message}`;
       }
@@ -181,8 +185,7 @@ export class ProfileView {
     });
   }
 
-  settleSaved(name, fields) {
-    const saved = only(readProfile(name), fields);
+  settleSaved(name, saved) {
     if (this.name === name) this.shown = { ...this.shown, ...saved };
     const { changes = {}, from = {} } = readDraft(profileDraft(name)) ?? {};
     keepDraft(profileDraft(name), { changes, from: { ...from, ...saved } });

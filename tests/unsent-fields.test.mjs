@@ -16,6 +16,7 @@ const { markOf, Questions } = await import("../mods/bots/questions.js");
 const { readProfile, saveProfile } = await import("../mods/bots/profiles.js");
 const { addNote, changeNote, readNotes } = await import("../mods/bots/team-notes.js");
 const { readBot } = await import("../mods/bots/team.js");
+const { moveAside } = await import("../mods/bots/former-bots.js");
 const { query } = await import("../mods/bots/database.js");
 
 const cx = { notify() {}, spawn: (work) => work(cx), timer: { every() {}, after() {} } };
@@ -239,8 +240,7 @@ test("an answer that fails late keeps what was typed in the meantime", () => {
   press(draw(), "write-ana", cx);
   inbox.fields.ana.type("second", cx);
   fail();
-  assert.equal(inbox.fields.ana.value(), "first\nsecond");
-  assert.equal(readDraft(answerDraft("ana")).text, "first\nsecond");
+  assert.deepEqual(texts(draw()), ["You wrote this for another question:", "first\nsecond", "Use it here", "Discard"]);
 });
 
 test("answering a question by an option forgets its kept answer", () => {
@@ -319,4 +319,101 @@ test("a field typed during a save keeps the text it started from, also when anot
   assert.equal(readDraft("profile ana").from.description, "old");
   profile.open("ana", cx);
   assert.deepEqual(profile.changedSince(), ["description"]);
+});
+
+test("a field that another writer changed during its own save is warned about", async () => {
+  await saveProfile("ana", { role: "Reader" });
+  const profile = await openProfile();
+  world.afterExec = async (sql) => {
+    if (!sql.includes("insert or replace into bot_profiles")) return;
+    world.afterExec = null;
+    await query`update bot_profiles set role = 'written by the bot' where bot = 'ana'`;
+  };
+  profile.role.type("Writer", cx);
+  profile.save(cx);
+  await rest();
+  assert.deepEqual(profile.changedSince(), ["role"]);
+  profile.save(cx);
+  await rest();
+  assert.equal(readProfile("ana").role, "written by the bot");
+});
+
+test("a field saved and typed again isn't warned about", async () => {
+  const profile = await openProfile();
+  profile.role.type("Writer", cx);
+  profile.save(cx);
+  await rest();
+  profile.role.type("Writer again", cx);
+  assert.deepEqual(profile.changedSince(), []);
+});
+
+test("an answer goes with its bot, and a new one of the same name doesn't get it", async () => {
+  let fail;
+  const { inbox, draw } = openInbox();
+  inbox.questions.answer = (_bot, _asked, _option, _text, _cx, onFailure) => (fail = onFailure);
+  inbox.openField("ana", cx);
+  inbox.fields.ana.type("old plan", cx);
+  await moveAside("ana");
+  assert.equal(readDraft(answerDraft("ana")), null);
+  assert.deepEqual(texts(draw()), ["Write an answer"]);
+  inbox.openField("ana", cx);
+  inbox.write("ana", "old plan", cx);
+  await moveAside("ana");
+  fail();
+  assert.equal(readDraft(answerDraft("ana")), null);
+});
+
+test("an answer isn't sent to a question that replaced its own", () => {
+  let asked = { text: "Delete A?", options: [{ label: "Yes" }] };
+  const sent = [];
+  const { inbox, draw } = openInbox();
+  Object.assign(inbox.questions, { asked: () => asked, answer: (...values) => sent.push(values) });
+  inbox.openField("ana", cx);
+  inbox.fields.ana.type("yes", cx);
+  asked = { text: "Delete B?", options: [{ label: "Yes" }] };
+  inbox.write("ana", "yes", cx);
+  assert.deepEqual(sent, []);
+  assert.ok(texts(draw()).includes("yes"));
+});
+
+test("the card of a question that takes no text still shows an answer for another one", () => {
+  saveDraft(answerDraft("ana"), { question: "an old one", text: "half an answer" });
+  const { inbox } = openInbox();
+  inbox.questions.follow = () => ({ text: "Sure?", options: [{ label: "Yes" }], isPartial: false, isReady: true });
+  const shown = texts(inbox.questionItem({ bot: { ...readBot("ana") }, tasks: [] }, cx));
+  assert.ok(shown.includes("half an answer"));
+});
+
+test("a question keeps its answer when only the text typed in its free option changes", () => {
+  const typed = (label) => ({ text: "Which one?", options: [{ label: "A" }, { label, free: true }] });
+  assert.equal(markOf(typed("Type something")), markOf(typed("Type something else")));
+});
+
+test("text typed while a note is being saved stays in the edit", async () => {
+  await addNote("one");
+  const [note] = await readNotes();
+  const notes = openNotes();
+  notes.edit(note, cx);
+  notes.edited.type("one  two", cx);
+  notes.saveEdit(cx);
+  notes.edited.type("one two three", cx);
+  await rest();
+  const [saved] = await readNotes();
+  assert.equal(saved.text, "one two");
+  assert.equal(notes.editing.id, note.id);
+  assert.deepEqual(notes.changedNotice(saved), []);
+  assert.equal(readDraft(`team-note ${note.id}`).text, "one two three");
+  notes.saveEdit(cx);
+  await rest();
+  assert.equal((await readNotes())[0].text, "one two three");
+});
+
+test("a name typed while a room is being created is kept for the next one", async () => {
+  const { room } = openDialog();
+  room.name.type("crew", cx);
+  room.members = ["ana", "bia"];
+  room.create(cx);
+  room.name.type("another crew", cx);
+  await rest();
+  assert.equal(openDialog().room.name.value(), "another crew");
 });

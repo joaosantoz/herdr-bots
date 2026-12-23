@@ -2,7 +2,7 @@ import { div } from "gpui-kit";
 import { Input, InputState, Textarea, TextareaState, h_flex, v_flex } from "gpui-base";
 import { exists } from "fs/promises";
 import { closeOverlay, exec, knownAgents, openOverlay, props, theme, writeTextFile } from "herdr";
-import { keepDraft, readDraft, saveDraft } from "./drafts.js";
+import { keepDraft, readDraft, replaceDraft } from "./drafts.js";
 import { saveBirth } from "./birth.js";
 import { saveChoice } from "./choices.js";
 import { query } from "./database.js";
@@ -197,15 +197,16 @@ class CreateBot {
     if (!name || !this.agent || this.creating) return;
     this.creating = true;
     const overlay = props().overlay;
-    const job = this.job.value().trim();
+    const typed = { name: this.name.value(), job: this.job.value() };
+    const job = typed.job.trim();
     const profile = job ? { description: job } : undefined;
     cx.spawn(async (cx) => {
       this.error = await createBot(name, { agent: this.agent, instructions: instructionsFor(name, job), profile });
       this.creating = false;
       cx.notify();
       if (this.error) return;
-      saveDraft("new-bot name", null);
-      saveDraft("new-bot job", null);
+      replaceDraft("new-bot name", typed.name, null);
+      replaceDraft("new-bot job", typed.job || null, null);
       closeOverlay(overlay);
     });
   }
@@ -244,14 +245,15 @@ class CreateRoom {
 
   create(cx) {
     if (!this.ready()) return;
-    const name = folderName(this.name.value());
+    const typed = this.name.value();
+    const name = folderName(typed);
     const overlay = props().overlay;
     this.creating = true;
     cx.spawn(async (cx) => {
       try {
         await createRoom(name, this.members);
         selectRoom(name);
-        if (!props().room) saveDraft("new-room name", null);
+        if (!props().room) replaceDraft("new-room name", typed, null);
         closeOverlay(overlay);
       } catch (error) {
         this.error = error.message;

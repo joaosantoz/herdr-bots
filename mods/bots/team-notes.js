@@ -81,7 +81,7 @@ export async function addNote(text) {
 
 export async function changeNote({ id, text: previous }, text) {
   const note = checkedNote(text);
-  if (note === previous) return;
+  if (note === previous) return note;
   const fingerprint = fingerprintOf(note);
   const [changed] = await query`
     update team_notes set text = ${note}, fingerprint = ${fingerprint}, edited = 1, changed_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
@@ -89,6 +89,7 @@ export async function changeNote({ id, text: previous }, text) {
         and not exists (select 1 from team_notes as other where other.id <> team_notes.id and other.fingerprint = ${fingerprint} and other.removed_at is null) returning id`;
   if (!changed) throw new Error("Not saved: this note changed meanwhile, or the team already has one like it");
   announce();
+  return note;
 }
 
 export async function removeNote(id) {

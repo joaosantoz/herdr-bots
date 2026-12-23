@@ -1,7 +1,7 @@
 import { div, svg } from "gpui-kit";
 import { ScrollHandle, TextareaState, h_flex, v_flex } from "gpui-base";
 import { notify, theme } from "herdr";
-import { answerDraft, keepDraft, readDraft, saveDraft } from "./drafts.js";
+import { answerDraft, keepDraft, readDraft, saveDraft, timesForgotten } from "./drafts.js";
 import { avatar } from "./avatar.js";
 import { actionButton, actionsFor, ageOf, noteFor, openTask, shortened, stopAction } from "./board.js";
 import { plainPreview } from "./list.js";
@@ -129,7 +129,7 @@ export class Inbox {
       cx.notify();
     });
     this.fields[name] = field;
-    this.marks[name] = markOf(this.questions.asked({ name }));
+    this.marks[name] = this.askedMark(name);
     restoreText(field, this.keptAnswer(name));
     field.focus();
     cx.notify();
@@ -138,19 +138,22 @@ export class Inbox {
   write(name, text, cx) {
     const item = this.waiting.items().find((candidate) => candidate.kind === "question" && candidate.bot.name === name);
     const option = item ? this.questions.freeOption(item.bot) : -1;
-    if (!text || option < 0) return;
     const question = this.marks[name];
+    if (!text || option < 0 || question !== this.askedMark(name)) return;
+    const times = timesForgotten(answerDraft(name));
     this.fields[name].set_value("");
     saveDraft(answerDraft(name), null);
-    this.questions.answer(item.bot, this.questions.asked(item.bot), option, text, cx, () => this.bringBack(name, question, text));
+    this.questions.answer(item.bot, this.questions.asked(item.bot), option, text, cx, () => {
+      if (timesForgotten(answerDraft(name)) === times) this.bringBack(name, question, text);
+    });
     cx.notify();
   }
 
   bringBack(name, question, text) {
     const newer = readDraft(answerDraft(name));
-    const draft = newer ? { ...newer, text: `${text}\n${newer.text}` } : { question, text };
+    const draft = { question, text: newer ? `${text}\n${newer.text}` : text };
     saveDraft(answerDraft(name), draft);
-    if (this.fields[name] && this.marks[name] === draft.question) restoreText(this.fields[name], draft.text);
+    if (this.fields[name] && this.marks[name] === question) restoreText(this.fields[name], draft.text);
   }
 
   questionItem({ bot, tasks }, cx) {
@@ -166,18 +169,22 @@ export class Inbox {
       .children(tasks.map(heldTask));
   }
 
+  askedMark(name) {
+    return markOf(this.questions.asked({ name }));
+  }
+
   keptAnswer(name) {
     const draft = readDraft(answerDraft(name));
-    return draft && draft.question === markOf(this.questions.asked({ name })) ? draft.text : "";
+    return draft?.question === this.askedMark(name) ? draft.text : "";
   }
 
   otherAnswer(name) {
     const draft = readDraft(answerDraft(name));
-    return draft && draft.question !== markOf(this.questions.asked({ name })) ? draft.text : "";
+    return draft && draft.question !== this.askedMark(name) ? draft.text : "";
   }
 
   useHere(name, text, cx) {
-    saveDraft(answerDraft(name), { question: markOf(this.questions.asked({ name })), text });
+    saveDraft(answerDraft(name), { question: this.askedMark(name), text });
     this.openField(name, cx);
   }
 
@@ -206,8 +213,13 @@ export class Inbox {
     return free ? this.answerField(bot) : div();
   }
 
+  isLeftOver(name) {
+    if (this.marks[name] !== this.askedMark(name)) return true;
+    return Boolean(this.fields[name]?.value()) && !readDraft(answerDraft(name));
+  }
+
   answerField(bot) {
-    if (this.fields[bot.name] && this.marks[bot.name] !== markOf(this.questions.asked(bot))) delete this.fields[bot.name];
+    if (this.isLeftOver(bot.name)) delete this.fields[bot.name];
     const field = this.fields[bot.name];
     if (!field) return h_flex().px(14).child(choiceButton(`write-${bot.name}`, this.keptAnswer(bot.name) ? "Continue your answer" : "Write an answer", false, (cx) => this.openField(bot.name, cx)));
     const text = field.value().trim();
