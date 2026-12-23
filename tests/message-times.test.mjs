@@ -7,7 +7,7 @@ const base = "../mods/bots/";
 const { BotsChat } = await import(base + "chat.js");
 const { RoomChat } = await import(base + "room.js");
 const { heightOfText } = await import(base + "row-window.js");
-const { readBot } = await import(base + "team.js");
+const { dayOf, readBot } = await import(base + "team.js");
 
 const at = (daysAgo, hours, minutes) => {
   const date = new Date();
@@ -88,6 +88,20 @@ for (const [place, build] of Object.entries(lists)) {
     const { rows } = build(items);
     const [first, second, third] = rows.place(items).map(({ height }) => height);
     assert.deepEqual([first - second, third - second, second - heightOfText("Hi")], [31, 31, 21]);
+  });
+}
+
+for (const [now, time, day] of [
+  ["2026-11-02T12:00:00", "2026-11-01T00:30:00", "Yesterday"],
+  ["2026-03-09T12:00:00", "2026-03-08T23:30:00", "Yesterday"],
+  ["2026-03-09T12:00:00", "2026-03-07T23:30:00", "Saturday"],
+]) {
+  test(`on a day after the clocks change, ${time} is ${day}`, (context) => {
+    const zone = process.env.TZ;
+    process.env.TZ = "America/New_York";
+    context.after(() => (zone === undefined ? delete process.env.TZ : (process.env.TZ = zone)));
+    context.mock.timers.enable({ apis: ["Date"], now: new Date(now) });
+    assert.equal(dayOf(new Date(time).toISOString()), day);
   });
 }
 

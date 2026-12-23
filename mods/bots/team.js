@@ -199,9 +199,7 @@ export const dayOf = (timestamp) => (isSameDay(timestamp, Date.now()) ? "Today" 
 
 export function shortTime(timestamp) {
   const date = new Date(timestamp);
-  const midnight = new Date();
-  midnight.setHours(0, 0, 0, 0);
-  const daysAgo = Math.ceil((midnight - date) / 86400000);
+  const daysAgo = Math.round((new Date().setHours(0, 0, 0, 0) - new Date(timestamp).setHours(0, 0, 0, 0)) / 86400000);
   if (daysAgo <= 0) return clockTime(timestamp);
   if (daysAgo === 1) return "Yesterday";
   if (daysAgo < 7) return weekdays[date.getDay()];
