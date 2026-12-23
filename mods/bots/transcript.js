@@ -1,5 +1,6 @@
 import { readTextFile, exec, home, terminals, watchFolder } from "herdr";
 import { exists } from "fs/promises";
+import { birthOf, since } from "./birth.js";
 import { compactionEvent } from "./conversations.js";
 import { query } from "./database.js";
 import { devinDatabase, devinFolder, readDevin, readDevinSessions } from "./devin.js";
@@ -277,15 +278,17 @@ async function readConversations(agent, bot, lines) {
 
 export async function hasConversation(agent, bot) {
   const [{ opened }] = await query`select max(created_at) as opened from bot_conversations where bot = ${bot.name} and agent = ${agent} and state <> 'failed'`;
-  return (await readAgent(agent, bot, 60)).some((item) => !opened || item.time >= opened);
+  const birth = await birthOf(bot.folder);
+  const start = [opened ?? "", birth].toSorted().at(-1);
+  return (await readAgent(agent, bot, 60)).some((item) => !start || item.time >= start);
 }
 
-async function readPeriods(name) {
+async function readPeriods(name, birth) {
   const [{ agent, switches }] = await query`
     select coalesce((select agent from bots where name = ${name}), 'claude') as agent,
       (select json_group_array(json_object('id', id, 'previous', previous, 'agent', agent, 'time', created_at))
         from (select * from bot_switches where bot = ${name} order by id)) as switches`;
-  const changes = JSON.parse(switches);
+  const changes = JSON.parse(switches).filter(since(birth));
   return [...changes, { previous: agent, time: "9999" }].map((change, index, all) => ({ agent: change.previous, start: all[index - 1]?.time ?? "", end: change.time, change: all[index - 1] }));
 }
 
@@ -355,9 +358,10 @@ export async function foldedItems(name, items) {
 }
 
 export async function readTranscript(bot, lines, read = readConversations) {
-  const periods = await readPeriods(bot.name);
+  const birth = await birthOf(bot.folder);
+  const periods = await readPeriods(bot.name, birth);
   const agents = [...new Set(periods.map((period) => period.agent))];
-  const items = Object.fromEntries(await Promise.all(agents.map(async (agent) => [agent, await read(agent, bot, lines)])));
+  const items = Object.fromEntries(await Promise.all(agents.map(async (agent) => [agent, (await read(agent, bot, lines)).filter(since(birth))])));
   const isCut = Object.values(items).some((found) => found.length && found[0].kind !== "mine");
   const runs = isCut ? await readRuns(bot.name) : [];
   return periods.flatMap((period) => periodItems(period, items[period.agent], runs));

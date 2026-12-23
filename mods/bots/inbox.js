@@ -176,7 +176,6 @@ export class Inbox {
       .flex_1()
       .min_h(0)
       .gap(itemGap)
-      .pt(spaceAbove)
       .pb(4)
       .overflow_y_scroll()
       .track_scroll(this.scroll)

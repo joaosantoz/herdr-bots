@@ -31,9 +31,9 @@ export function saveDraft(key, draft) {
 
 export const timesForgotten = (key) => forgotten.get(placeOf(key)) ?? 0;
 
-export function forgetDraft(key) {
+export function forgetDraft(key, kept) {
   forgotten.set(placeOf(key), timesForgotten(key) + 1);
-  saveDraft(key, null);
+  replaceDraft(key, kept, null);
 }
 
 export function replaceDraft(key, old, draft) {

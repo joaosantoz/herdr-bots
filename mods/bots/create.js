@@ -2,6 +2,7 @@ import { div } from "gpui-kit";
 import { Input, InputState, Textarea, TextareaState, h_flex, v_flex } from "gpui-base";
 import { exists } from "fs/promises";
 import { closeOverlay, exec, knownAgents, openOverlay, props, theme, writeTextFile } from "herdr";
+import { saveBirth } from "./birth.js";
 import { saveChoice } from "./choices.js";
 import { query } from "./database.js";
 import { recruiter, recruiterName } from "./hiring.js";
@@ -14,7 +15,7 @@ import { saveProfile } from "./profiles.js";
 import { createRoom } from "./rooms.js";
 import { openTemplate } from "./template-dialog.js";
 import { templateNames } from "./templates.js";
-import { agentNames, botsRoot, readBot, saveAgent, selectBot, selectRoom, startBot } from "./team.js";
+import { agentNames, botsRoot, hasTerminal, readBot, saveAgent, selectBot, selectRoom, startBot } from "./team.js";
 
 export const folderName = (text) => text.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim().replace(/[^a-z0-9_-]+/g, "-").replace(/^[-_]+/, "").slice(0, 32).replace(/-+$/, "");
 
@@ -88,9 +89,11 @@ const installedAgents = async () => (await knownAgents()).filter((agent) => agen
 
 async function saveBot(name, { agent, instructions = instructionsFor(name), profile, choice }) {
   const folder = `${botsRoot()}/${name}`;
+  if (!(await exists(folder)) && hasTerminal(name)) return `A terminal named ${name} is still open. Close it, then create the bot.`;
   const created = await exec("mkdir", [folder]);
   if (created.code !== 0) return `There is already a bot named ${name}`;
   try {
+    await saveBirth(folder);
     await setAside(name);
     await forgetPermissions(name);
     await forgetChanges(name);

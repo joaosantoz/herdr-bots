@@ -13,20 +13,20 @@ function readShared(name) {
   return Object.fromEntries(Object.entries(found).filter(([, value]) => value !== null));
 }
 
-function clearShared(name) {
+function clearShared(name, kept) {
   const { [name]: _read, ...others } = readTimes();
-  forgetDraft(chatDraft(name));
-  forgetDraft(quoteKey(chatDraft(name)));
-  if (pins().includes(name)) setShared("bots.pinned", pins().filter((key) => key !== name));
-  if (name in readTimes()) setShared("bots.read", others);
+  forgetDraft(chatDraft(name), kept.draft);
+  forgetDraft(quoteKey(chatDraft(name)), kept.quote);
+  if (kept.pinned) setShared("bots.pinned", pins().filter((key) => key !== name));
+  if (readTimes()[name] === kept.read) setShared("bots.read", others);
 }
 
 export async function setAside(name) {
-  const kept = JSON.stringify(readShared(name));
+  const kept = readShared(name);
   await query`
     begin immediate;
     insert into former_bots (bot, data)
-      with kept as (select ${kept} as data)
+      with kept as (select ${JSON.stringify(kept)} as data)
       select ${name}, json_patch(data, json_object(
         'profile', (select json_object('role', role, 'description', description, 'reports_to', reports_to, 'color', color, 'body', body, 'extra', extra) from bot_profiles where bot = ${name}),
         'category', (select category from bot_categories where bot = ${name}),
@@ -36,6 +36,6 @@ export async function setAside(name) {
     delete from bot_categories where bot = ${name};
     delete from bot_models where bot = ${name};
     commit;`;
-  clearShared(name);
+  clearShared(name, kept);
   await Promise.all([loadProfiles(), loadChoices()]);
 }
