@@ -44,6 +44,12 @@ for (const [letter, width] of Object.entries(realWidths)) {
   });
 }
 
+test("a reason with emoji fills the two lines before it is cut", () => {
+  const [, reason] = texts(noticeOf({ body: "😀".repeat(100) }));
+  assert.match(reason, /^(😀)+…$/u);
+  assert.equal([...reason].length - 1, Math.floor(282 / 12.6) + Math.floor((282 - 7) / 12.6));
+});
+
 test("a long word that goes to the second line leaves less room there", () => {
   const id = "550e8400-e29b-41d4-a716-446655440000";
   const [, reason] = texts(noticeOf({ body: `Couldn't resume conversation ${id}: the file of the conversation is gone` }));
@@ -71,6 +77,18 @@ test("a click on an error notice opens its whole reason, and Close leaves", () =
   assert.deepEqual(callsOf(find(dialog, "reason-text"), "overflow_y_scroll").length, 1);
   press(dialog, "close-reason", cx);
   assert.deepEqual(world.closed, ["n", "d"]);
+});
+
+const writtenAs = (reason) => texts(openPart({ part: "reason", title: "Failed", reason, overlay: "d" }))[1];
+
+test("the window shows the signs of Markdown as they are", () => {
+  assert.equal(writtenAs("# a *b* _c_ `d` [e](f) <g> 1. ~h~ | \\"), "\\# a \\*b\\* \\_c\\_ \\`d\\` \\[e\\]\\(f\\) \\<g\\> 1\\. \\~h\\~ \\| \\\\");
+});
+
+test("the window keeps the tabs at the start of a line, and a Windows line is one line", () => {
+  const space = "\u00a0";
+  assert.equal(writtenAs("a\n\tb\n\t  c"), `a\\\n${space.repeat(4)}b\\\n${space.repeat(6)}c`);
+  assert.equal(writtenAs("a\r\nb\r\n\r\nc"), `a\\\nb\\\n${space}\\\nc`);
 });
 
 test("a click on an error notice with an action still does the action", () => {
@@ -118,6 +136,19 @@ test("an answer that isn't finished keeps its problem after the card moves, and 
     await query`update tasks set state = ${state} where id = 1`;
     assert.deepEqual(reasonIn(await openCard(1)), ["PROBLEM"], state);
   }
+});
+
+test("an open card of a deleted bot says it once, at the top, and still asks for another bot", async () => {
+  await failRun(await begin(), "It stopped");
+  delete world.shared["bots.agents"].writer;
+  const about = (drawn) => texts(drawn).filter((text) => /no longer exists|Choose another/.test(text));
+  assert.deepEqual(about(await openCard(1)), ["writer no longer exists", "Choose another bot."]);
+  await query`update tasks set state = 'done' where id = 1`;
+  const dialog = new TaskDialog();
+  world.props = { botsRoot: "~/botz", overlay: "o", task: 1, edit: true };
+  dialog.init(cx);
+  await settle();
+  assert.deepEqual(about(dialog.render(cx)), ["writer no longer exists. Choose another bot."]);
 });
 
 test("a card without a problem, and a new one, show no reason", async () => {
