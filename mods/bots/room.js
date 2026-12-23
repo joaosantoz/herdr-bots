@@ -24,6 +24,8 @@ const heightOfRow = (message, previous) => heightOfText(message.text) + heightOf
 
 const endings = { failed: "didn't answer", interrupted: "was stopped before it answered" };
 
+const wordOf = (name) => new RegExp(`(?<![\\w@./-])${name}(?![\\w@-]|[./'’]\\w)`, "i");
+
 const idleLabel = (bot) => (isPaused() ? "Paused" : (isFree(bot) && roomWaitOf(bot.name)) || "Waiting");
 
 export class RoomChat {
@@ -105,6 +107,28 @@ export class RoomChat {
       .gap(6)
       .when(stoppable, (element) => element.child(roundButton("stop", "Stop", true, (cx) => this.stop(cx))))
       .when(!stoppable || Boolean(text), (element) => element.child(roundButton("send", "Send", Boolean(text), (cx) => this.send(text, cx))));
+  }
+
+  mention(name, cx) {
+    restoreText(this.message, this.message.value().replace(wordOf(name), `@${name}`));
+    this.mentions.restored();
+    this.message.focus();
+    cx.notify();
+  }
+
+  recipients(members) {
+    const text = this.message.value().trim();
+    if (!text || !this.loaded || !members.length) return [];
+    const received = recipientsOf(text, members, this.messages, readQuote(roomDraft(this.name)));
+    const named = members.filter((name) => !received.includes(name) && /^[\w-]+$/.test(name) && wordOf(name).test(text));
+    return [h_flex()
+      .id("recipients")
+      .px(12)
+      .gap(8)
+      .flex_wrap()
+      .items_center()
+      .child(div().min_w(0).text_size(12).text_color(theme().muted).child(`To ${received.join(", ")}`))
+      .children(named.map((name) => quietButton(`mention-${name}`, `Mention ${name}`, (cx) => this.mention(name, cx))))];
   }
 
   atEnd() {
@@ -316,6 +340,7 @@ export class RoomChat {
         .children(this.found.notices((cx) => this.showLatest(cx)))
         .children(notices)
         .children(quote ? [quoteInField(quote, (cx) => this.cancelQuote(cx))] : [])
+        .children(this.recipients(members))
         .child(this.mentions.render(messageField(this.message, true, this.buttons(open.length > 0))))).pt(12).pb(18));
   }
 }

@@ -206,14 +206,19 @@ test("two readings at the same time that find nothing count as one", async () =>
     await new Promise((resolve) => gates.push(resolve));
     return real.call(latest, bot);
   };
+  const opened = async (count) => {
+    while (gates.length < count) await new Promise((resolve) => setTimeout(resolve, 5));
+  };
   write("editor", "new editor");
-  const readings = [latest.read(names.map(readBot)), latest.read(names.map(readBot))];
-  while (gates.length < 2) await new Promise((resolve) => setTimeout(resolve, 5));
+  const first = latest.read(names.map(readBot));
+  await opened(1);
+  const second = latest.read(names.map(readBot));
+  await opened(2);
   chmodSync(project("editor"), 0o000);
   gates[0]();
-  await readings[0];
+  await first;
   gates[1]();
-  await readings[1];
+  await second;
   chmodSync(project("editor"), 0o755);
   assert.deepEqual(await read(), ["editor"]);
   assert.equal(texts()[0], "new editor");
