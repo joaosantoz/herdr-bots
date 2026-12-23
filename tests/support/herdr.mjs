@@ -53,7 +53,7 @@ export async function hc(args) {
 }
 export async function exec(command, args, options = {}) {
   if (command === "osascript") return world.osascript(args);
-  const sql = args.at(-1);
+  const sql = args.slice(args.findIndex((arg) => arg.endsWith(".db")) + 1).join(";\n");
   if (command === "sqlite3") await world.beforeExec?.(sql);
   const result = await new Promise((resolve, reject) =>
     execFile(command, args, { ...options, maxBuffer: 8 * 1024 * 1024 }, (error, stdout, stderr) => {
