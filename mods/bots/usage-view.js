@@ -61,9 +61,11 @@ export function teamFailures(names, usage) {
   return [...groups].map(([text, bots]) => text.replace("*", () => `all the usage of ${bots.join(", ")}`));
 }
 
+const pendingText = () => (isUnlisted() ? "Not read" : "Reading");
+
 export function missingText(names, period, usage = readUsage()) {
   if (hasFailed(usage) || names.some((name) => valueOf(usage.failed, name) !== null)) return "Not read";
-  if (isOld(period, usage) || names.some((name) => !valueOf(usage.reads, name))) return "Reading";
+  if (isOld(period, usage) || names.some((name) => !valueOf(usage.reads, name))) return pendingText();
   return "None";
 }
 
@@ -152,7 +154,7 @@ export function usageSection(name) {
       .items_center()
       .child(div().flex_1().text_size(14).font_semibold().text_color(colors.foreground).child("Usage"))
       .children(Object.values(kinds).map((label) => cell(label, colors.muted))))
-    .when(!readUsage(), (element) => element.child(div().text_size(13).text_color(colors.muted).child("Reading")))
+    .when(!readUsage(), (element) => element.child(div().text_size(13).text_color(colors.muted).child(pendingText())))
     .when(Boolean(readUsage()), (element) => element.children(Object.keys(periods).map((period) => periodRows(name, period))))
     .children([...unlistedOf(readUsage() ?? {}), ...failureOf(name), ...notes(rowsOf(name, "total"), rowsOf(name, "total"), "the total")].map((note) => div().text_size(12).text_color(colors.muted).child(note)));
 }
