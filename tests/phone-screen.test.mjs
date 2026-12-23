@@ -101,6 +101,43 @@ for (const [name, answer, label] of [
   });
 }
 
+test("a held message says why, and only the failed one can be sent again or removed", async () => {
+  const message = (id, text, more) => ({ id, bot: "ana", text, time: Date.now(), ...more });
+  mac.views["bot:ana"] = { older: false, items: [], outgoing: [message("one", "first", { state: "failed", held: false }), message("two", "second", { state: "waiting", held: true })] };
+  await open("bot/ana");
+  await poll();
+  assert.match(content.textContent, /second\|Waits for the message above, which may not have arrived/);
+  assert.deepEqual(content.all("again").map((button) => button.textContent), ["Send again", "Remove"]);
+});
+
+test("a failed message sent again keeps its place, also after the Mac refuses it, and Remove takes both out", async () => {
+  const message = (id, text, more) => ({ id, bot: "ana", text, time: Date.now(), ...more });
+  mac.views["bot:ana"] = { older: false, items: [], outgoing: [message("one", "first", { state: "failed", held: false }), message("two", "second", { state: "waiting", held: true })] };
+  await open("bot/ana");
+  await poll();
+  const again = (label) => content.all("again").find((button) => button.textContent === label);
+  const shownTexts = () => content.all("bubble").map((bubble) => bubble.textContent);
+  mac.answer = () => [409, { problem: "cannot_write" }];
+  await press(again("Send again"));
+  assert.deepEqual(shownTexts(), ["first", "second"]);
+  mac.answer = () => [200, { received: true }];
+  await press(again("Send again"));
+  assert.deepEqual(mac.posts.map(([, post]) => [post.text, post.replaces]), [["first", "one"], ["first", "one"]]);
+  assert.deepEqual(shownTexts(), ["first", "second"]);
+  mac.views["bot:ana"].outgoing.push(message(kept()[0].id, "first", { state: "waiting", held: true }));
+  await poll();
+  assert.deepEqual(shownTexts(), ["first", "second"]);
+  localStorage.setItem("messages", "[]");
+  mac.views["bot:ana"].outgoing.pop();
+  mac.answer = (path) => (path.endsWith("remove") ? [200, {}] : [409, { problem: "cannot_write" }]);
+  await poll();
+  await press(again("Send again"));
+  mac.posts.length = 0;
+  await press(again("Remove"));
+  assert.deepEqual(mac.posts, [["/api/messages/remove", { id: "one" }]]);
+  assert.deepEqual(shownTexts(), ["second"]);
+});
+
 test("an address that can't be read opens the bots", async () => {
   await open("room/%E0%A4%A");
   assert.equal(element("title").textContent, "Bots");

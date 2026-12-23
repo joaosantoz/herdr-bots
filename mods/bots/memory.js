@@ -2,6 +2,7 @@ import { div } from "gpui-kit";
 import { Input, InputState, v_flex } from "gpui-base";
 import { exists, readdir } from "fs/promises";
 import { readTextFile, theme, watchFolder } from "herdr";
+import { shownState } from "./direct-messages.js";
 import { centered, markdown, messageField, roundButton } from "./pieces.js";
 import { noteRequest, requestStatus } from "./requests.js";
 import { TeamNotes } from "./team-notes-view.js";
@@ -45,6 +46,7 @@ export class MemoryView {
   }
 
   followRequests() {
+    Object.entries(this.requests).filter(([, request]) => request.message.state === "removed").forEach(([name]) => delete this.requests[name]);
     Object.entries(this.requests).filter(([, request]) => request.message.state === "sent").forEach(([name, request]) => {
       const { status } = readBot(name);
       if (status === "working") request.started = true;
@@ -88,17 +90,18 @@ export class MemoryView {
       .child(text ? markdown(path, text) : div().text_size(13).text_color(colors.dim).child("Nothing saved yet")));
   }
 
-  noteField(bot, enabled) {
+  noteField(bot, enabled, outgoing) {
     const request = this.requests[bot.name];
+    const state = request && shownState(outgoing, request.message);
     const ready = enabled && Boolean(this.note.value().trim());
     return centered(v_flex()
       .id("memory-note")
       .gap(6)
       .child(messageField(this.note, enabled, roundButton("send", "Ask to remember", ready, (cx) => this.submit(cx)), Input))
-      .when(Boolean(request), (element) => element.child(div().px(16).text_size(12).text_color(theme().muted).child(requestStatus(bot.name, request?.message.state, bot.status)))));
+      .when(Boolean(request), (element) => element.child(div().px(16).text_size(12).text_color(theme().muted).child(requestStatus(bot.name, state, bot.status)))));
   }
 
-  render(bot, enabled, cx) {
+  render(bot, enabled, outgoing, cx) {
     if (this.name === bot.name) this.drafts[bot.name] = this.note.value();
     if (this.name !== bot.name) this.open(bot, cx);
     return v_flex()
@@ -106,7 +109,7 @@ export class MemoryView {
       .min_h(0)
       .pt(12)
       .gap(16)
-      .child(this.noteField(bot, enabled))
+      .child(this.noteField(bot, enabled, outgoing))
       .child(this.documentList(bot, cx));
   }
 

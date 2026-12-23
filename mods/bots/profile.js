@@ -9,6 +9,7 @@ import { ModelHistory } from "./model-history.js";
 import { allow, hasPermission, permissionChoices, refuse } from "./permissions.js";
 import { centered, choiceButton, notice, quietButton, solidButton } from "./pieces.js";
 import { readProfile, saveProfile } from "./profiles.js";
+import { shownState } from "./direct-messages.js";
 import { requestStatus } from "./requests.js";
 import { roomsOf } from "./rooms.js";
 import { agentNames, selectRoom } from "./team.js";
@@ -164,7 +165,8 @@ export class ProfileView {
     const waiting = outgoing.findLast((message) => message.text === descriptionRequest);
     const { current, answer } = descriptionTurn(items);
     const answering = current && ["working", "blocked"].includes(bot.status);
-    if (waiting || answering) return div().text_size(12).text_color(theme().muted).child(requestStatus(bot.name, waiting?.state ?? "sent", bot.status));
+    const state = waiting ? shownState(outgoing, waiting) : "sent";
+    if (waiting || answering) return div().text_size(12).text_color(theme().muted).child(requestStatus(bot.name, state, bot.status));
     if (answer) return h_flex().child(choiceButton("use-answer", `Use ${bot.name}'s answer`, false, (cx) => this.fill({ ...this.unsaved(), description: answer }, cx)));
     if (!enabled) return null;
     return h_flex().child(describeButton(bot, (cx) => this.ask(bot.name, cx)));

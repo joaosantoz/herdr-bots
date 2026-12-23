@@ -25,6 +25,7 @@ export function messageRequest(path, text) {
 }
 
 export function requestStatus(name, messageState, botStatus) {
+  if (messageState === "held") return "Waits for another message, which may not have arrived. Check the conversation";
   if (messageState === "waiting") return `Will be sent when ${name} is ready`;
   if (messageState === "sending") return `Sending to ${name}`;
   if (messageState === "failed") return "May not have arrived. Check the conversation";

@@ -200,6 +200,7 @@ function sendingLabel(message) {
   if (message.state === "failed") return "May not have arrived. Check the conversation";
   if (message.state === "sent") return "Sent";
   if (message.state === "sending") return "Sending";
+  if (message.held) return "Waits for the message above, which may not have arrived";
   if (message.state === "waiting") return message.room ? "Waiting for the app" : "Waiting for the bot";
   if (message.received) return "Received by the Mac";
   return page.connected ? "Sending to the Mac" : "Waiting for the connection";
@@ -207,7 +208,8 @@ function sendingLabel(message) {
 
 function sendAgain(message) {
   const kept = readKept().filter((candidate) => candidate.id !== message.id);
-  const replaces = ["failed", "unsent"].includes(message.state) ? { replaces: message.id } : {};
+  const replaced = ["failed", "unsent"].includes(message.state) ? message.id : message.replaces;
+  const replaces = replaced ? { replaces: replaced } : {};
   keep([...kept, { id: newId(), ...target(), text: message.text, time: new Date().toISOString(), ...replaces }]);
   draw();
   deliver();
@@ -216,8 +218,9 @@ function sendAgain(message) {
 async function removeMessage(message) {
   try {
     if (message.state) await post("/api/messages/remove", { id: message.id });
+    if (message.problem && message.replaces) await post("/api/messages/remove", { id: message.replaces });
     keep(readKept().filter((candidate) => candidate.id !== message.id));
-    page.removed.add(message.id);
+    [message.id, message.problem && message.replaces].filter(Boolean).forEach((id) => page.removed.add(id));
   } catch {
     page.connected = false;
   }
@@ -252,10 +255,16 @@ function stepsLine(item) {
 
 function itemsOf(conversation) {
   const outgoing = (conversation?.outgoing ?? []).filter((message) => !page.removed.has(message.id));
-  const replaced = readKept().map((message) => message.replaces);
   const known = new Set(outgoing.map((message) => message.id));
   const own = readKept().filter((message) => isMine(message) && !known.has(message.id));
-  return [...(conversation?.items ?? []), ...[...outgoing, ...own].filter((message) => !replaced.includes(message.id)).map((message) => ({ ...message, kind: "pending" }))];
+  const links = new Map(readKept().map((message) => [message.id, message.replaces]));
+  const all = [...outgoing, ...own];
+  const ids = new Set(all.map((message) => message.id));
+  const newestOf = (message) => {
+    const next = all.find((candidate) => links.get(candidate.id) === message.id);
+    return next ? newestOf(next) : message;
+  };
+  return [...(conversation?.items ?? []), ...all.filter((message) => !ids.has(links.get(message.id))).map(newestOf).map((message) => ({ ...message, kind: "pending" }))];
 }
 
 function namedReply(item) {

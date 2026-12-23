@@ -30,6 +30,8 @@ async function claim(message) {
   }
 }
 
+const tellFailure = ({ room, bot }, reason) => notify({ title: `The message from your phone to ${room ?? bot} may not have arrived`, body: reason, level: "error" });
+
 async function recipientsFor(message) {
   try {
     const [rooms, messages] = await Promise.all([readRooms(), readRoomMessages(message.room)]);
@@ -121,16 +123,24 @@ export class PhonePage {
     const isLost = (message) => message.time < settings.since || !targets.includes(keyOf(message));
     const isStuck = (message) => message.state === "sending" && !this.sending.has(message.id) && Date.now() - message.sentAt > longestSending;
     const isOld = (message) => message.state === "sent" && Date.now() - message.sentAt > longestSent;
-    const replaced = messages.map((message) => message.replaces).filter(Boolean);
-    const isReplaced = (message) => replaced.includes(message.id) && ["failed", "unsent"].includes(message.state);
+    const replacementOf = (message) => ["failed", "unsent"].includes(message.state) && messages.find((candidate) => candidate.replaces === message.id);
     await abandonMessages(messages.filter(isLost));
-    await Promise.all(messages.filter(isStuck).map((message) => changeMessage(message, { state: "failed" })));
-    await Promise.all(messages.filter((message) => isOld(message) || isReplaced(message)).map(finishMessage));
+    await Promise.all(messages.filter(isStuck).map(async (message) => {
+      await changeMessage(message, { state: "failed" });
+      tellFailure(message, "Herdr closed while it was going out");
+    }));
+    await Promise.all(messages.filter(isOld).map(finishMessage));
+    await Promise.all(messages.filter(replacementOf).map((message) => this.replace(message, replacementOf(message))));
+  }
+
+  async replace(message, replacement) {
+    if (message.state === "failed") await changeMessage(replacement, { place: message.place ?? message.time });
+    await finishMessage(message);
   }
 
   deliverWaiting(messages, targets, cx) {
     targets.forEach((target) => {
-      const message = messages.find((candidate) => keyOf(candidate) === target && ["waiting", "sending"].includes(candidate.state));
+      const message = messages.find((candidate) => keyOf(candidate) === target && ["waiting", "sending", "failed"].includes(candidate.state));
       if (message?.state !== "waiting" || this.sending.has(message.id)) return;
       if (message.bot && (isHeld(message.bot) || !canReceive(readBot(message.bot)))) return;
       this.sending.add(message.id);
@@ -144,7 +154,7 @@ export class PhonePage {
       if (!claimed) return;
       await (message.room ? this.deliverToRoom(claimed) : this.deliverToBot(claimed));
     } catch (error) {
-      notify({ title: `The message from your phone to ${message.room ?? message.bot} may not have arrived`, body: error.message, level: "error" });
+      tellFailure(message, error.message);
     } finally {
       this.sending.delete(message.id);
     }
@@ -159,6 +169,7 @@ export class PhonePage {
     }
     const result = await sendMessage(bot, message.text);
     const sent = await changeMessage(message, { state: result.code === 0 ? "sent" : "failed" });
+    if (sent.state === "failed") tellFailure(sent, result.stderr.trim());
     if (sent.state === "sent" && isCommand(sent.text)) await finishMessage(sent);
   }
 

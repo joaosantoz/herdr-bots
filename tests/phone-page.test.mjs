@@ -239,7 +239,7 @@ test("messages wait while the bot can't receive them, and go in order", async ()
   assert.deepEqual(sends().map((args) => args.at(-1)), ["hello", "second"]);
 });
 
-test("a failed message is never sent again by itself and doesn't hold the next one", async () => {
+test("a failed message is never sent again by itself, and its replacement goes", async () => {
   await turnedOn();
   const page = pageNow();
   world.failedHc = "send";
@@ -252,6 +252,84 @@ test("a failed message is never sent again by itself and doesn't hold the next o
   await advance(page);
   assert.equal(existsSync(messagePath(failed)), false);
   assert.equal(stateOf(again), "sent");
+});
+
+async function failedAndHeld() {
+  await turnedOn();
+  const page = pageNow();
+  const time = Date.now();
+  world.failedHc = "send";
+  const failed = receive({ text: "first", time });
+  await advance(page);
+  world.failedHc = null;
+  const [second, third] = [receive({ text: "second", time: time + 1 }), receive({ text: "third", time: time + 2 })];
+  await advance(page);
+  await advance(page);
+  return { page, time, failed, second, third };
+}
+const sentTexts = () => sends().map((args) => args.at(-1));
+
+test("a failed message from the phone holds the next ones, which say why", async () => {
+  const { page, second, third } = await failedAndHeld();
+  assert.deepEqual([sentTexts(), stateOf(second), stateOf(third)], [["first"], "waiting", "waiting"]);
+  writeFileSync(join(folder, "open.json"), JSON.stringify({ "bot:ana": Date.now() }));
+  page.done = {};
+  await advance(page);
+  assert.deepEqual(load(files.conversationFile("bot:ana")).outgoing.map(({ text, state, held }) => [text, state, held]), [["first", "failed", false], ["second", "waiting", true], ["third", "waiting", true]]);
+  receive({ bot: "bia", text: "other" });
+  await advance(page);
+  assert.deepEqual(sentTexts(), ["first", "other"]);
+});
+
+test("the user is told of a failed message from the phone, also when Herdr closed", async () => {
+  await failedAndHeld();
+  assert.deepEqual(world.notified.map(({ title }) => title), ["The message from your phone to ana may not have arrived"]);
+  world.notified = [];
+  receive({ bot: "bia", state: "sending", sentAt: Date.now() - 61_000 });
+  await advance(pageNow());
+  await advance(pageNow());
+  assert.deepEqual(world.notified.map(({ title }) => title), ["The message from your phone to bia may not have arrived"]);
+});
+
+test("a failed message to a room holds the next ones to that room", async () => {
+  await turnedOn();
+  await roomWith("ana", "bia");
+  receiveInRoom("first", { state: "failed", time: Date.now() });
+  const second = receiveInRoom("second", { time: Date.now() + 1 });
+  await advance(pageNow());
+  assert.deepEqual([stateOf(second), await rooms.readMessages("team")], ["waiting", []]);
+});
+
+test("a message that was not sent goes after a failed one when it is sent again", async () => {
+  await turnedOn();
+  const time = Date.now();
+  const old = receive({ text: "old", state: "unsent", time });
+  receive({ text: "first", state: "failed", time: time + 1 });
+  const again = receive({ text: "old", time: time + 2, replaces: old });
+  const page = pageNow();
+  await advance(page);
+  await advance(page);
+  assert.deepEqual([sends().length, stateOf(again), existsSync(messagePath(old))], [0, "waiting", false]);
+});
+
+test("removing the failed message on the phone sends the next ones once, in order", async () => {
+  const { page, failed } = await failedAndHeld();
+  await files.finishMessage({ id: failed });
+  for (const _time of Array(4).keys()) await advance(page);
+  assert.deepEqual(sentTexts(), ["first", "second", "third"]);
+});
+
+test("sending the failed message again keeps its place, also when it fails twice", async () => {
+  const { page, time, failed } = await failedAndHeld();
+  world.failedHc = "send";
+  const again = receive({ text: "first", time: time + 10, replaces: failed });
+  await advance(page);
+  await advance(page);
+  assert.deepEqual([sentTexts(), stateOf(again), existsSync(messagePath(failed))], [["first", "first"], "failed", false]);
+  world.failedHc = null;
+  receive({ text: "first", time: time + 20, replaces: again });
+  for (const _time of Array(5).keys()) await advance(page);
+  assert.deepEqual(sentTexts(), ["first", "first", "first", "second", "third"]);
 });
 
 test("a message that was going out when Herdr closed is not sent twice", async () => {
