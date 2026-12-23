@@ -1,0 +1,10 @@
+use strict;
+use warnings;
+use Encode qw(decode_utf8 encode_utf8);
+use JSON::PP;
+our ($folder, $network);
+my ($program, $given) = @ARGV;
+require $program;
+my $asked = decode_json($given);
+($folder, $network) = @$asked{qw(folder network)};
+print encode_json([map { decode_utf8(advance({ input => encode_utf8($_) })) } @{ $asked->{requests} }]);
