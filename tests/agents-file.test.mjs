@@ -116,7 +116,7 @@ const deliveries = {
       await answer("Fixed.\nRESULT: done");
       assert.equal((await query`select state from task_runs order by id desc limit 1`)[0].state, "answered");
     },
-    plain: (message) => message.replace(/#\d+/, "#"),
+    plain: (message) => message.replace(/#\d+/, "#").replace(/card is number \d+/, "card is number"),
   },
   room: {
     send: async () => {

@@ -1,0 +1,5 @@
+#!/bin/sh
+[ "$1" != ls ] || exec cat "$TERMINALS/ls.json"
+for last; do :; done
+[ "$last" != --json ] || last=$HC_TERMINAL_ID
+exec cat "$TERMINALS/$last.json"

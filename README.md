@@ -15,6 +15,7 @@ A layout and mod for the Herdr app that show terminal agents as a list of bots, 
 - Agent, model and thinking level of each bot, changed from the top of the conversation
 - Team: who reports to whom, with the live status of each bot
 - Board: epics and tasks for the bots, moved by what the bots are really doing
+- A terminal command that lets the bots read and organize the board, with permissions that only you give
 - Inbox: everything that waits for you, answered in one place
 - Alerts: a macOS notification when a bot needs you or finishes a task
 - Templates: make a new bot from one that already works
@@ -35,6 +36,8 @@ herdr-app do layout.switch --name bots
 ```
 
 The script copies only the `bots` layout and mod, and adds missing agents to `programs.json`. The previous version of that file is kept as `programs.json.before`. Other layouts and mods are not changed.
+
+It also links the [command of the bots](#the-bots-command) as `~/.local/bin/bots`. If that folder has another `bots`, can't be written or isn't in your `PATH`, the script says so and goes on. With `HERDR_APP_HOME` set to another folder, the link is not made or changed, so a test copy never replaces the command you use. To remove the command, delete the link: `rm ~/.local/bin/bots`.
 
 ## New bot
 
@@ -80,7 +83,7 @@ Press the name of a bot at the top of its conversation.
 
 ### Permissions
 
-**Manage the board** makes the bot an owner of the board: it can create cards for any bot, and change, assign and move any card. More than one bot can have it. Without it, a bot creates cards only for itself and changes only its own.
+**Manage the board** makes the bot an owner of the board: with the [bots command](#the-bots-command), it can create cards for any bot, and change, assign and move any card. More than one bot can have it. Without it, a bot creates cards only for itself and changes only its own.
 
 - It works as soon as you press **Allow** or **Remove**. Only you can do that: no command gives or takes a permission.
 - A new bot starts without permissions, also when it is a copy of another. When you delete the folder of a bot, the app takes its permissions away, but only while it shows the `bots` layout. If another bot with the same name is made before that, for example in another layout, with Herdr closed or right after deleting, check the permissions of the new one.
@@ -159,9 +162,46 @@ The card shows its last change, who made it and when. Open it to see all of them
 
 - Each change says if it was you, a bot or the app. The app is the author when it sends a task, moves the card at the end or starts another attempt by itself.
 - The tasks of an epic are created by its lead, and you start them when you approve the plan.
-- The message of a task tells the bot who created the card and who started that attempt.
+- The message of a task tells the bot who created the card, which bots changed its text or its bot, and who started that attempt.
 - A card from before the history says nothing about its past. Its history begins with the next change.
 - Deleting a card deletes its history.
+
+### The bots command
+
+A bot reads and changes the board from its terminal. The app shows the change in about 2 seconds, with the name of the bot in the history. It needs `sqlite3` and `hc`, which comes with Herdr, and doesn't need Node.
+
+```sh
+bots board list --column backlog --bot iris
+bots board show 12
+bots board create --title "Fix the login" --details "The button does nothing" --done-when "It opens" --bot iris --column todo
+bots board edit 12 --version 40 --title "Fix the login page"
+bots board assign 12 nilo --version 41
+bots board move 12 done --version 42
+bots board comment 12 "The error is in the form"
+```
+
+- A new card enters the backlog and belongs to the bot that creates it, unless the command says otherwise.
+- `show` prints the version of the card, and a change must repeat it. If anyone changed the card after that, the change is refused, and the bot has to read the card again.
+- **Your choices stay.** After you move, start or stop a card, a bot can't take it out of that column. After you change its bot, a bot can't give it to another. It can comment and ask. A card that you only created is still open: an owner can move it or give it to another bot, until you do one of those.
+- A comment starts nothing. The bot of the card receives it with the next attempt, as information and with the name of who wrote it.
+- A card that is with its bot accepts only comments. One that you started and is still waiting also accepts new text.
+- Bots move cards between Backlog, To do and Done. They can't mark as done a card with a **Check**, start, stop or delete a card, choose a skill, set a **Check** or change an epic. The tasks of an epic are normal cards.
+- `list` doesn't know if a bot is offline or waits for you, so it can say `Doing` for a card that the board shows in **Needs you**.
+- A refused change writes nothing and ends with an exit code other than zero.
+
+**Who is calling.** The command asks Herdr which terminals belong to bots, and looks for one of them among the processes above it. Changing `HC_TERMINAL_ID` gives nothing. Outside the terminal of a bot, you can only use `list` and `show`. This was checked only with Claude Code. If the command doesn't recognize a bot in Droid or Devin, that bot can only read.
+
+**Which board.** For a bot, it is the `bots.db` beside its folder, also when the layout uses another `botsRoot`. Outside the terminal of a bot, it is always `~/botz/bots.db`.
+
+**This prevents mistakes, not attacks.** All bots run as your macOS user, so one of them could still open `bots.db` or imitate another terminal. Don't use the permissions to contain a bot you don't trust.
+
+**Permission of the agent.** The app doesn't change what an agent may run, so the bot can stop to ask you before it uses the command. To allow it in Claude Code, add this to `.claude/settings.json` in the folder of the bot:
+
+```json
+{"permissions": {"allow": ["Bash(bots board *)"]}}
+```
+
+For the other agents, see how each one allows a command.
 
 ### Epics and filters
 

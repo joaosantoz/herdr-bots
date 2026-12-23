@@ -8,7 +8,7 @@ import { hasOpenSubagents, holdRun, readRunSubagents } from "./subagents.js";
 import { hasEnding, problemWithResult, resultInstruction, splitResult, withoutResult } from "./task-result.js";
 import { checkInstruction, checkResult, readCheck } from "./task-check.js";
 import { claimReminder, claimRun, endStoppedRun, failRun, failUnsentRun, finishRun, leaveUnfinished, markSent, markedRun, returnToBot } from "./tasks.js";
-import { authorship } from "./task-history.js";
+import { authorship, commentsIn } from "./task-history.js";
 import { acceptNotes, currentNotes, savingInstruction } from "./team-notes.js";
 import { agentOf, interruptBot, isBusy, isFree, readBot } from "./team.js";
 import { readTone } from "./tone.js";
@@ -28,7 +28,7 @@ function shortened(reply) {
 }
 
 const ownInstructions = (run, request) => [
-  `(You are ${run.bot}. This task comes from the board. Your final answer to this message is kept on the card, so end with the result.)`,
+  `(You are ${run.bot}. This task comes from the board, where its card is number ${request.card}. Your final answer to this message is kept on the card, so end with the result.)`,
   "(Do a small task by yourself. If this one is big, you may split it and use the subagents of your agent, when it has them. End your answer only when all of them have finished.)",
   request.belongs_to_epic && "(If you changed a repository, say in your answer the repository, the branch and the worktree where the work is, and leave that worktree in place.)",
   readTone().instruction,
@@ -45,6 +45,7 @@ export function promptFor(run, request, instructions = ownInstructions(run, requ
     request.previous_reply && `Earlier result, from ${request.previous_bot}:\n${shortened(request.previous_reply)}`,
     request.last_problem && `The last attempt did not end as done. The board says: ${request.last_problem}\nLook at what was already done and continue from there instead of starting again.`,
     request.comment && `${request.commented_by === "user" ? "The user sent this task back with a comment" : "This task was sent back with a comment"}:\n${request.comment}`,
+    commentsIn(request.comments ?? []),
     changedInstructions,
     notes,
     ...instructions,

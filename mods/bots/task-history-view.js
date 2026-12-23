@@ -17,6 +17,8 @@ export function lastChange(changes) {
   return last ? { text: changeText(last.map((change) => ({ ...change, note: null }))), time: last[0].time } : null;
 }
 
+const shownText = (changes) => (changes[0].field === "comment" ? changeText(changes) : shortened(changeText(changes), longestChange));
+
 function changeLine(changes, index) {
   const colors = theme();
   return h_flex()
@@ -24,7 +26,7 @@ function changeLine(changes, index) {
     .gap(12)
     .items_start()
     .text_size(12)
-    .child(div().flex_1().min_w(0).text_color(colors.foreground).child(shortened(changeText(changes), longestChange)))
+    .child(div().flex_1().min_w(0).text_color(colors.foreground).child(shownText(changes)))
     .child(div().flex_none().text_color(colors.muted).child(shortTime(changes[0].time)));
 }
 
