@@ -18,6 +18,7 @@ A layout and mod for the Herdr app that show terminal agents as a list of bots, 
 - A terminal command that lets the bots read and organize the board, with permissions that only you give
 - Inbox: everything that waits for you, answered in one place
 - Alerts: a macOS notification when a bot needs you or finishes a task
+- The Mac stays awake while there is work
 - Phone: a page on your home Wi-Fi to see the bots and talk to them from the phone
 - Templates: make a new bot from one that already works
 - Usage: what each bot used today, in the last 7 days and in total, by agent and model
@@ -394,7 +395,17 @@ The gear at the bottom of the list opens the settings. They belong to this compu
 
 - **How bots talk:** **To the point** saves tokens and leaves out greetings and thanks. **Friendly** lets bots greet, thank and joke in rooms and tasks. One-to-one conversations send only your text, so there the tone comes from the `AGENTS.md` of the bot.
 - **Alerts:** macOS notifications on or off.
+- **Keep the Mac awake:** on or off. See [below](#keep-the-mac-awake).
 - **Phone page:** talk to your bots from a phone on the same Wi-Fi. It comes off. See [Phone](#phone).
+
+### Keep the Mac awake
+
+If the Mac sleeps, tasks, rooms and the phone page stop. So the app asks macOS not to sleep while a bot works, a task or room message waits to be sent, or the phone page is on. The settings say when it is doing it.
+
+- The screen can still turn off, and closing the lid still sleeps.
+- It changes no setting of macOS. The app asks for 1 minute at a time with `caffeinate`, so the Mac can sleep again up to a minute after the work ends, you turn this off or Herdr shows another layout. If Herdr closes, it ends at once.
+- On battery, it stops below 20%.
+- A message that needs you first doesn't count: when everything is paused, or when its bot is offline or waits for your answer. Commands that a bot left in the background don't count either.
 
 ## Phone
 
