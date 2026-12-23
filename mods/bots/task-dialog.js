@@ -1,7 +1,7 @@
 import { div } from "gpui-kit";
 import { Input, InputState, Textarea, TextareaState, h_flex, v_flex } from "gpui-base";
 import { checking, closeOverlay, props, shared, theme } from "herdr";
-import { actionButton, actionsFor, isGone, shortened } from "./board.js";
+import { actionButton, actionsFor, isGone, noteFor, shortened } from "./board.js";
 import { revealTaskOf } from "./board-filter.js";
 import { directReports } from "./delegations.js";
 import { keepDraft, readDraft, replaceDraft, saveDraft } from "./drafts.js";
@@ -14,11 +14,12 @@ import { subagentsSection } from "./subagents-view.js";
 import { readSubagents, subagentsOf } from "./subagents.js";
 import { readHistory } from "./task-history.js";
 import { historySection } from "./task-history-view.js";
-import { changeTask, createTask, deleteTask, isWithBot, readTask, readTasks, startTask, tasksVersion } from "./tasks.js";
+import { changeTask, columnOf, createTask, deleteTask, isWithBot, readTask, readTasks, startTask, tasksVersion } from "./tasks.js";
 import { agentNames, readBot, selectedBot } from "./team.js";
 
 const kinds = [{ id: "task", label: "Task" }, { id: "epic", label: "Epic" }];
 const longestTeam = 160;
+const tallestReason = 120;
 
 const botNames = () => Object.keys(shared("bots.agents") ?? {}).sort((first, second) => first.localeCompare(second));
 
@@ -439,12 +440,11 @@ export class TaskDialog {
 
   result() {
     const colors = theme();
-    const { unfinished_answer, reply, details, problem } = this.task;
+    const { unfinished_answer, reply, details } = this.task;
     return v_flex()
       .flex_1()
       .min_h(0)
       .gap(14)
-      .when(Boolean(unfinished_answer), (element) => element.child(div().flex_none().text_size(12).text_color(colors.blocked).child(problem ?? "")))
       .child(div().id("task-result").flex_1().min_h(0).overflow_y_scroll().child(v_flex().gap(16).child(markdown(`task-result-${this.id}`, unfinished_answer || reply || details)).children(this.historySections())))
       .when(this.hasSubagents(), (element) => element.child(subagentsSection(this.subagents)))
       .when(Boolean(this.error), (element) => element.child(div().flex_none().text_size(12).text_color(colors.blocked).child(this.error ?? "")))
@@ -489,6 +489,20 @@ export class TaskDialog {
     return this.task?.title ?? "";
   }
 
+  reason() {
+    const card = this.card();
+    if (!card || this.isEpic) return "";
+    const bot = readBot(card.bot);
+    const { unfinished_answer, problem } = this.task;
+    const note = (columnOf(card, bot) === "attention" && noteFor(card, bot)) || "";
+    return [note, unfinished_answer && !note.includes(problem) && problem].filter(Boolean).join("\n");
+  }
+
+  reasonSection() {
+    const reason = this.reason();
+    return reason ? [div().id("task-reason").flex_none().max_h(tallestReason).overflow_y_scroll().text_size(12).text_color(theme().blocked).child(reason)] : [];
+  }
+
   body() {
     if (this.editing) return this.form();
     if (this.isEpic) return this.epic();
@@ -505,6 +519,7 @@ export class TaskDialog {
       .gap(14)
       .bg(theme().popover)
       .child(this.header(this.label()))
+      .children(this.reasonSection())
       .child(this.body());
   }
 }
