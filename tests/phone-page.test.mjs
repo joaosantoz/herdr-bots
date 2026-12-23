@@ -220,7 +220,6 @@ test("a message already in the conversation while it goes out still ends well", 
   await turnedOn();
   const page = pageNow();
   const id = receive();
-  writeFileSync(join(folder, "open.json"), JSON.stringify({ "bot:ana": Date.now() }));
   world.onHc = async () => {
     record("hello");
     await page.showConversation("ana");
