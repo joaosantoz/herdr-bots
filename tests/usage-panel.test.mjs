@@ -299,15 +299,15 @@ test("the card of a bot says that its numbers of today may be old after a failed
   assert.deepEqual([todayText("writer"), todayText("planner")], ["115 tokens today", "208 tokens today"]);
   const usage = world.shared["bots.usage"];
   world.shared["bots.usage"] = { ...usage, failed: { writer: "database is locked" } };
-  assert.deepEqual([todayText("writer"), todayText("planner")], ["115 tokens today · may be old", "208 tokens today"]);
+  assert.deepEqual([todayText("writer"), todayText("planner")], ["115 today · may be old", "208 tokens today"]);
   world.shared["bots.usage"] = usage;
   failWhen("with periods");
   await reader.read();
   world.beforeExec = null;
-  assert.deepEqual([todayText("writer"), todayText("planner")], ["115 tokens today · may be old", "208 tokens today · may be old"]);
+  assert.deepEqual([todayText("writer"), todayText("planner")], ["115 today · may be old", "208 today · may be old"]);
   world.shared["bots.usage"] = usage;
   world.shared["bots.unlisted"] = true;
-  assert.equal(todayText("writer"), "115 tokens today · may be old");
+  assert.equal(todayText("writer"), "115 today · may be old");
   world.shared["bots.unlisted"] = false;
   assert.equal(todayText("writer"), "115 tokens today");
 });

@@ -66,8 +66,8 @@ export function todayText(name) {
   const rows = rowsOf(name, "today");
   if (rows.length && rows.every((row) => !row.saved)) return "Usage today not available";
   if (!rows.length && missingText([name], "today") !== "None") return "Usage today not read";
-  const count = `${shortNumber(rows.reduce((total, row) => total + row.input + row.output + row.cached, 0))} tokens today`;
-  return mayBeOld(name, usage) ? `${count} · may be old` : count;
+  const count = shortNumber(rows.reduce((total, row) => total + row.input + row.output + row.cached, 0));
+  return mayBeOld(name, usage) ? `${count} today · may be old` : `${count} tokens today`;
 }
 
 const openLimits = () => (readUsage()?.quota?.limits ?? []).filter((limit) => Date.parse(limit.resets) > Date.now());
