@@ -9,7 +9,7 @@ longest_text=10000
 longest_comment=2000
 
 visible() {
-  LC_ALL=C sed "s/$(printf '\302')[$(printf '\200')-$(printf '\237')]//g" | LC_ALL=C tr -d '\000-\010\013-\037\177'
+  LC_ALL=C sed "s/$(printf '\302')[$(printf '\200')-$(printf '\237')]//g; s/$(printf '\342\200')[$(printf '\250\251')]//g" | LC_ALL=C tr -d '\000-\010\013-\037\177'
 }
 
 say() {

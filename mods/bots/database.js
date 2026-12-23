@@ -54,6 +54,10 @@ const schema = `
     author_kind text not null check (author_kind in ('user', 'bot', 'app')), author text not null default '' check ((author_kind = 'bot') = (author <> '')),
     field text not null, previous text, value text, note text, run integer, created_at text not null default (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')));
   create index if not exists task_changes_of_task on task_changes (task, id);
+  create view if not exists card_writers as
+    select tasks.id as task, texts.field, (select case author_kind when 'bot' then author end from task_changes
+      where task_changes.task = tasks.id and task_changes.field in (texts.field, 'created') order by id desc limit 1) as bot
+    from tasks, (select 'title' as field union all select 'details' union all select 'done_when') as texts;
   create table if not exists read_instructions (bot text primary key, reader text not null, text text not null, previous text, delivery text);
   create table if not exists team_notes (id integer primary key autoincrement, text text not null, fingerprint text not null, first_fingerprint text not null,
     author text not null, source text not null, place text not null, edited integer not null default 0,

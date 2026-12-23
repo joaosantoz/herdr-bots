@@ -8,7 +8,7 @@ import { hasOpenSubagents, holdRun, readRunSubagents } from "./subagents.js";
 import { hasEnding, problemWithResult, resultInstruction, splitResult, withoutResult } from "./task-result.js";
 import { checkInstruction, checkResult, readCheck } from "./task-check.js";
 import { claimReminder, claimRun, endStoppedRun, failRun, failUnsentRun, finishRun, leaveUnfinished, markSent, markedRun, returnToBot } from "./tasks.js";
-import { authorship, commentsIn } from "./task-history.js";
+import { authorship, commentsIn, noticeOfBots, shownTitle, writtenText } from "./task-history.js";
 import { acceptNotes, currentNotes, savingInstruction } from "./team-notes.js";
 import { agentOf, interruptBot, isBusy, isFree, readBot } from "./team.js";
 import { readTone } from "./tone.js";
@@ -34,13 +34,24 @@ const ownInstructions = (run, request) => [
   readTone().instruction,
 ];
 
+function detailsIn({ details, written_by = {} }) {
+  if (!details || !written_by.details) return details;
+  return writtenText("Details", details, written_by.details);
+}
+
+function conditionIn({ done_when, written_by = {} }) {
+  if (!done_when) return null;
+  return written_by.done_when ? writtenText("Done when", done_when, written_by.done_when) : `Done when:\n${done_when}`;
+}
+
 export function promptFor(run, request, instructions = ownInstructions(run, request), notes = null, changedInstructions = null) {
   return [
-    `[task #${run.id}] ${request.title}`,
+    `[task #${run.id}] ${shownTitle(request)}`,
     authorship(request),
+    noticeOfBots(request),
     request.skill && skillRequest(request.skill),
-    request.details,
-    request.done_when && `Done when:\n${request.done_when}`,
+    detailsIn(request),
+    conditionIn(request),
     ...neededResults(request.needed_results ?? []),
     request.previous_reply && `Earlier result, from ${request.previous_bot}:\n${shortened(request.previous_reply)}`,
     request.last_problem && `The last attempt did not end as done. The board says: ${request.last_problem}\nLook at what was already done and continue from there instead of starting again.`,
@@ -63,8 +74,9 @@ const answerOf = (turn) => {
 
 const answersReminder = (run, turn) => Boolean(run.reminded_at) && turn.prompt.text.includes(reminderNotice);
 
-const reminderFor = (run, title, check) => [
-  `[task #${run.id}] ${title}`,
+const reminderFor = (run, claimed, check) => [
+  `[task #${run.id}] ${shownTitle(claimed)}`,
+  noticeOfBots(claimed),
   reminderNotice,
   "If something is still missing and you can do it, finish it first. Don't repeat your last answer: say only what changed since then, if anything, and end with the result.",
   check && checkInstruction(check),
@@ -161,7 +173,7 @@ async function remind(run, bot, turn, answer) {
   if (!["missing", "unreadable"].includes(splitResult(answer).result)) return false;
   const claimed = await claimReminder(run.id, withoutResult(answer));
   if (!claimed) return false;
-  const { code } = await hc(["send", "--json", "--", bot.address, reminderFor(run, claimed.title, await readCheck(run.task))]);
+  const { code } = await hc(["send", "--json", "--", bot.address, reminderFor(run, claimed, await readCheck(run.task))]);
   return code === 0;
 }
 

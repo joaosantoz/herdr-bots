@@ -1,5 +1,6 @@
 import { describedBot } from "./description.js";
-import { cleaned } from "./requests.js";
+import { cleaned, quoted } from "./requests.js";
+import { shownTitle } from "./task-history.js";
 
 export const mostSubtasks = 6;
 export const longestTitle = 120;
@@ -65,18 +66,33 @@ export function resemblesPlan(answer) {
   return first === "PLAN" && Boolean(second?.startsWith("BOT:"));
 }
 
-export function readPlan(answer, manager, team) {
+function readSubtasks(answer) {
   const lines = linesOf(answer);
-  const unreadable = { subtasks: [], problem: `${manager} didn't answer with a valid plan` };
-  if (lines[0] !== "PLAN" || lines.at(-1) !== "END") return unreadable;
+  if (lines[0] !== "PLAN" || lines.at(-1) !== "END") return null;
   const content = lines.slice(1, -1).join("\n").replace(repeatedMarks, "\n").split("\n");
   const starts = content.flatMap((line, index) => (line.startsWith("BOT:") ? [index] : []));
   const before = content.slice(0, starts[0] ?? content.length);
-  if (!starts.length || before.some(Boolean)) return unreadable;
+  if (!starts.length || before.some(Boolean)) return null;
   const subtasks = starts.map((start, index) => readSubtask(content.slice(start, starts[index + 1])));
-  if (subtasks.includes(null)) return unreadable;
+  return subtasks.includes(null) ? null : subtasks;
+}
+
+export function readPlan(answer, manager, team) {
+  const subtasks = readSubtasks(answer);
+  if (!subtasks) return { subtasks: [], problem: `${manager} didn't answer with a valid plan` };
   const problem = problemWithPlan(subtasks, manager, team);
   return { subtasks: problem ? [] : subtasks, problem };
+}
+
+const withPlainSpaces = (text) => text.replace(/\s+/g, " ").trim();
+
+export function changedTexts(subtask, answer) {
+  const planned = readSubtasks(answer);
+  if (!planned) return [];
+  return ["title", "details", "done_when"].filter((field) => {
+    const text = withPlainSpaces(subtask[field] ?? "");
+    return text && !planned.some((candidate) => withPlainSpaces(candidate[field]) === text);
+  });
 }
 
 const planFormat = [
@@ -100,12 +116,19 @@ export function planInstructions(manager, reports) {
   ];
 }
 
-function shownResult({ bot, title, reply, is_marked, moved_by }, limit, round = "") {
+function introductionOf({ bot, title, title_writer }, about) {
+  if (!title_writer) return `Result from ${bot}, for the task ${title}${about}:\n`;
+  const shown = shownTitle({ title, written_by: { title: title_writer } });
+  return `Result from ${bot}${about}, for the task with this title, written by ${title_writer}, a bot:\n${quoted(shown)}\n\n`;
+}
+
+function shownResult(result, limit, round = "") {
+  const { reply, is_marked, moved_by } = result;
   const text = cleaned(reply ?? "");
   const shown = text.length > limit ? `${text.slice(0, limit).toWellFormed()}…` : text;
   const marked = moved_by === "user" ? "the user marked it as done" : "it was marked as done";
   const origin = is_marked && shown ? ` (the bot did not say it is done, ${marked})` : "";
-  return `Result from ${bot}, for the task ${title}${round}${origin}:\n${shown || `No answer: ${marked}.`}`;
+  return `${introductionOf(result, `${round}${origin}`)}${shown || `No answer: ${marked}.`}`;
 }
 
 export function neededResults(results) {
