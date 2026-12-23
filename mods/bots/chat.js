@@ -59,6 +59,7 @@ export class BotsChat {
     this.message.on("change", (_event, cx) => cx.notify());
     cx.timer.every(1500, (cx) => {
       if (this.loaded && writesSilently(readBot(this.name))) cx.spawn((cx) => this.reload(this.name, cx));
+      if (this.showProfile) cx.spawn((cx) => this.profile.models.refresh(cx));
     });
   }
 

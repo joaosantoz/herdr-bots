@@ -12,8 +12,12 @@ const { BotsChat } = await import(base + "chat.js");
 const { loadChoices, readChoice } = await import(base + "choices.js");
 const { RoomCourier } = await import(base + "courier.js");
 const { changeBot } = await import(base + "handoff.js");
+const { undoChange } = await import(base + "model-changes.js");
 const { continueAll, pauseAll } = await import(base + "pause.js");
 const { allow, refuse } = await import(base + "permissions.js");
+const { ProfileView } = await import(base + "profile.js");
+const { saveModels } = await import(base + "model-lists.js");
+const { find, press, texts } = await import("gpui-kit");
 const { Questions } = await import(base + "questions.js");
 const { postMessage, createRoom } = await import(base + "rooms.js");
 const { followStarts, readBot, startBot } = await import(base + "team.js");
@@ -622,6 +626,184 @@ test("a terminal that never says when it opened ends the change without stopping
   await request();
   for (let look = 0; look < 14; look += 1) await advance(6);
   assert.deepEqual([calls("kill").length, await states(), world.notified.length], [0, ["failed"], 1]);
+});
+
+for (const [what, stdout] of [["text that is not JSON", "oops"], ["nothing", ""], ["null", "null"], ["a time that is not a number", '{"created_ms":"soon"}']]) {
+  test(`a terminal that answers ${what} counts as not seen`, async () => {
+    world.answerHc = (args) => (args[0] === "get" ? { stdout } : programs[args[0]]?.(args));
+    await request();
+    for (let look = 0; look < 14; look += 1) await advance(6);
+    assert.deepEqual([calls("kill").length, await states(), world.notified.length], [0, ["failed"], 1]);
+  });
+}
+
+async function profileOf(name) {
+  const view = new ProfileView();
+  view.init(() => {});
+  view.open(name, cx);
+  await settle();
+  const draw = () => find(view.render(readBot(name), true, [], []), "model-history");
+  return {
+    view,
+    has: (id) => Boolean(find(draw(), id)),
+    async shown() {
+      await view.models.refresh(cx);
+      return texts(draw()).map((text) => text.replace(/\d\d:\d\d/, "TIME"));
+    },
+    async click(id) {
+      press(draw(), id, cx);
+      await settle();
+    },
+  };
+}
+const choices = [["", "", ""], ["opus", "high", "Opus High"], ["sonnet", "", "Sonnet"]].map(([id, level, name]) => ({ id, levels: [{ id: level, name }] }));
+const applied = ["Changes of model", "Default to Opus High", "planner · TIME · It spends too much", "Undo"];
+
+test("the profile shows the change with its author and reason, while it waits and after it", async () => {
+  const profile = await profileOf("writer");
+  assert.deepEqual(await profile.shown(), ["Changes of model", "None"]);
+  world.bots.writer = "working";
+  await request();
+  assert.deepEqual(await profile.shown(), [...applied.slice(0, 3), "It waits until writer is free.", "Cancel"]);
+  await pauseAll();
+  assert.equal((await profile.shown())[3], "Everything is paused, so it waits until you continue.");
+  await continueAll();
+  world.bots.writer = "idle";
+  await rest();
+  assert.deepEqual(await profile.shown(), applied);
+});
+
+test("Cancel ends the change that waits, and says when it is too late", async () => {
+  const profile = await profileOf("writer");
+  await request();
+  await profile.shown();
+  await profile.click("cancel-model-change");
+  await rest();
+  assert.deepEqual([calls("kill").length, await states(), await profile.shown()], [0, ["dropped"], ["Changes of model", "None"]]);
+  await request();
+  await profile.shown();
+  await query`update model_changes set state = 'restarting' where state = 'waiting'`;
+  await profile.click("cancel-model-change");
+  assert.deepEqual([await states(), profile.has("cancel-model-change"), (await profile.shown()).slice(3)], [["dropped", "restarting"], false, ["writer is restarting with it.", "It was too late to cancel this change."]]);
+});
+
+test("Undo goes back with one click, after a busy bot ends its task, and can be undone too", async () => {
+  await saveModels("claude", choices);
+  await request();
+  await rest();
+  world.bots.writer = "working";
+  const profile = await profileOf("writer");
+  await profile.click("undo-model-change");
+  await rest();
+  assert.deepEqual([calls("kill").length, await states(), await saved()], [1, ["applied", "waiting"], { model: "opus", effort: "high" }]);
+  assert.deepEqual((await profile.shown()).slice(1, 5), ["Opus High to Default", "You · TIME · Undo", "It waits until writer is free.", "Cancel"]);
+  assert.equal(profile.has("undo-model-change"), false);
+  world.bots.writer = "idle";
+  await rest();
+  assert.deepEqual([calls("kill").length, await states(), await saved()], [2, ["applied", "applied"], { model: "", effort: "" }]);
+  assert.deepEqual(calls("run").at(-1).slice(-2), ["claude", "--continue"]);
+  await profile.shown();
+  await profile.click("undo-model-change");
+  await rest();
+  assert.deepEqual([calls("kill").length, await saved()], [3, { model: "opus", effort: "high" }]);
+});
+
+test("a double click on Undo doesn't cancel it", async () => {
+  await request();
+  await rest();
+  const profile = await profileOf("writer");
+  await profile.click("undo-model-change");
+  await profile.click("cancel-model-change");
+  assert.deepEqual(await states(), ["applied", "waiting"]);
+  ahead += 1000;
+  await profile.click("cancel-model-change");
+  assert.deepEqual(await states(), ["applied", "dropped"]);
+});
+
+test("the profile says from what to what also while the bot starts with the new model", async () => {
+  await request();
+  const profile = await profileOf("writer");
+  await query`update model_changes set state = 'starting', previous_label = ''`;
+  await query`insert into bot_models (bot, agent, model, effort, label) values ('writer', 'claude', 'opus', 'high', 'Opus High')`;
+  await loadChoices();
+  assert.deepEqual((await profile.shown()).slice(1), ["Default to Opus High", "planner · TIME · It spends too much", "writer is restarting with it."]);
+});
+
+test("a change that ends after a newer choice of the user doesn't hide its Undo", async () => {
+  await request({ state: "starting" });
+  await changeBot(readBot("writer"), "claude", { model: "sonnet", effort: "", label: "Sonnet" });
+  await query`update model_changes set state = 'applied', ended_at = '2999-01-01T00:00:00.000Z' where state = 'starting'`;
+  const profile = await profileOf("writer");
+  assert.deepEqual((await profile.shown()).slice(1, 4), ["Default to Sonnet", "You · TIME", "Undo"]);
+});
+
+test("Undo of a bot that is off starts nothing", async () => {
+  await request();
+  await rest();
+  machine.terminals.forEach((terminal) => Object.assign(terminal, { state: "finished" }));
+  Object.assign(world.bots, { writer: "offline" });
+  world.addresses.writer = null;
+  const runs = calls("run").length;
+  const profile = await profileOf("writer");
+  await profile.click("undo-model-change");
+  await rest();
+  assert.deepEqual([calls("run").length, await states(), await saved()], [runs, ["applied", "applied"], { model: "", effort: "" }]);
+});
+
+test("Undo drops a request of a bot that arrived before the click", async () => {
+  await request();
+  await rest();
+  const profile = await profileOf("writer");
+  await request({ model: "sonnet", effort: "", label: "Sonnet" });
+  await profile.click("undo-model-change");
+  assert.deepEqual(await states(), ["applied", "dropped", "waiting"]);
+  await rest();
+  assert.deepEqual(await saved(), { model: "", effort: "" });
+});
+
+test("Undo changes nothing when the model changed again or is no longer offered", async () => {
+  await request();
+  await rest();
+  const profile = await profileOf("writer");
+  await saveModels("claude", choices.slice(1));
+  await request({ model: "sonnet", effort: "", label: "Sonnet" });
+  await profile.click("undo-model-change");
+  assert.deepEqual([await states(), (await profile.shown()).at(-1)], [["applied", "waiting"], "Claude Code no longer offers Default. Choose another model."]);
+  const [first] = await query`select * from model_changes order by id limit 1`;
+  await rest();
+  assert.equal(await undoChange(first), "The model changed again, so there is nothing to undo here.");
+  assert.deepEqual(await states(), ["applied", "applied"]);
+});
+
+test("the choice of the user drops the change that waits, and the profile shows who chose", async () => {
+  await request();
+  const profile = await profileOf("writer");
+  await changeBot(readBot("writer"), "claude", { model: "sonnet", effort: "", label: "Sonnet" });
+  assert.deepEqual([await states(), await profile.shown()], [["dropped", "applied"], ["Changes of model", "Default to Sonnet", "You · TIME", "Undo"]]);
+});
+
+test("the profile starts with five changes, names another agent and offers no Undo in Droid", async () => {
+  for (let index = 0; index < 7; index += 1) await query`insert into model_changes (bot, agent, author_kind, reason, previous_model, previous_effort, previous_label, model, effort, label, state, ended_at) values ('writer', 'droid', 'user', '', '', '', '', 'x', '', ${`X${index}`}, 'applied', ${`2026-01-0${index + 1}`})`;
+  await query`insert into bot_models (bot, agent, model, effort, label) values ('writer', 'droid', 'x', '', 'X6')`;
+  await loadChoices();
+  const profile = await profileOf("writer");
+  const titles = async () => (await profile.shown()).filter((text) => text.includes(" to "));
+  assert.deepEqual([(await titles()).length, (await titles())[0]], [5, "Droid · Default to X6"]);
+  await profile.click("more-model-changes");
+  assert.equal((await titles()).length, 7);
+  world.shared["bots.agents"] = { ...world.shared["bots.agents"], writer: "droid" };
+  assert.deepEqual([(await titles())[0], profile.has("undo-model-change")], ["Default to X6", false]);
+});
+
+test("changes that can't be read or saved are said in the profile", async () => {
+  await request();
+  const profile = await profileOf("writer");
+  await query`create trigger refused before update on model_changes begin select raise(abort, 'no space'); end`;
+  await profile.click("cancel-model-change");
+  assert.match((await profile.shown()).at(-1), /no space/);
+  await query`alter table model_changes rename column problem to trouble`;
+  const unread = await profileOf("writer");
+  assert.match((await unread.shown()).at(-1), /^Couldn't read the changes of model: .*problem/);
 });
 
 test("two turns that end at the same moment are still two", async () => {

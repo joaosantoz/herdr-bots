@@ -55,6 +55,17 @@ test("a change is refused with a clear reason, and nothing is written", async ()
   await refused(await ask("writer", "opus"), "The app has not read the models of Claude Code yet. Open Herdr in the bots layout and try again. Nothing was changed.");
 });
 
+test("a bot can't replace a change that the user asked for", async () => {
+  await query`insert into model_changes (bot, agent, author_kind, reason, model, effort, label, state) values ('writer', 'claude', 'user', 'Undo', 'sonnet', '', 'Sonnet', 'waiting')`;
+  const before = await changes();
+  for (const model of ["opus", "default"]) {
+    const { code, stderr } = await ask("writer", model);
+    assert.deepEqual([code, stderr], [1, "The user chose another model for writer, and that change is not finished yet. Nothing was changed.\n"]);
+  }
+  assert.deepEqual(await changes(), before);
+  assert.match((await as("planner", ["list", "writer"])).stdout, /\nWaiting: Sonnet\. The user asked for it: Undo\n/);
+});
+
 test("without the permission, not even its own model, and the one of the board is not enough", async () => {
   const message = (name) => `${name} can't change models. Only the user can allow it, in the profile of ${name}. Nothing was changed.`;
   await refused(await as("writer", ["change", "writer", "opus", "--reason", "x"]), message("writer"));

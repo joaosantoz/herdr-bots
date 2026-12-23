@@ -5,6 +5,7 @@ import { openAgent } from "./agent.js";
 import { avatar, drawing } from "./avatar.js";
 import { descriptionRequest, descriptionTurn, longestDescription } from "./description.js";
 import { lookChoices, lookOf, surprisingLook, unchosenLook } from "./look.js";
+import { ModelHistory } from "./model-history.js";
 import { allow, hasPermission, permissionChoices, refuse } from "./permissions.js";
 import { centered, choiceButton, notice, quietButton, solidButton } from "./pieces.js";
 import { readProfile, saveProfile } from "./profiles.js";
@@ -65,6 +66,8 @@ export class ProfileView {
     this.saving = false;
     this.error = null;
     this.permissionError = null;
+    this.models = new ModelHistory();
+    this.models.init();
     this.role = InputState.new({ placeholder: "Role" });
     this.description = TextareaState.new({ placeholder: "What this bot does and when to call it", rows: 2 });
     this.description.set_auto_grow(2, 8);
@@ -76,7 +79,9 @@ export class ProfileView {
   open(name, cx) {
     this.name = name;
     this.permissionError = null;
+    this.models.open(name);
     this.fill(this.unsaved(), cx);
+    cx.spawn((cx) => this.models.refresh(cx));
   }
 
   fill(draft, cx) {
@@ -264,6 +269,7 @@ export class ProfileView {
           .child(div().text_size(12).text_color(colors.muted).child(`Other bots read the first ${longestDescription} characters. ${bot.name}'s own instructions live in AGENTS.md.`))
           .when(Boolean(describing), (element) => element.child(describing))))
         .child(centered(this.details(bot)))
+        .child(centered(this.models.render(bot)))
         .child(centered(this.permissions(bot.name)))
         .child(centered(usageSection(bot.name)))
         .child(centered(this.look(look, profile)).pb(8)))
