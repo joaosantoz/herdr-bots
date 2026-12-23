@@ -31,6 +31,7 @@ import { UsageReader } from "./usage.js";
 import { viewButtons } from "./views.js";
 import { Waiting } from "./waiting.js";
 
+const loadedAt = new Date().toISOString();
 const widthForLayoutName = 250;
 
 const stopWindowDrag = (_event, cx) => cx.stop_propagation();
@@ -81,6 +82,7 @@ export class BotsList {
   }
 
   init(cx) {
+    if (!checking()) setShared("bots.loadedAt", loadedAt);
     this.names = [];
     this.listed = false;
     this.last = {};

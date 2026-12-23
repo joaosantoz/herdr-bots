@@ -570,6 +570,28 @@ git pull
 ./install.sh
 ```
 
+If Herdr shows `bots did not load`, or `herdr-app status` shows an error with `interrupted`, the computer was too busy while the app loaded. Herdr tries again only when a file of the app is saved, so run this, which changes nothing in the file:
+
+```sh
+touch ~/.config/herdr-app/mods/bots/main.js
+```
+
+To know if the installed files are running, look at two signs together: the time when the app last loaded its files, and the errors in `herdr-app status`. These commands show that time and the time of the newest installed file, both in UTC:
+
+```sh
+jq -r '."bots.loadedAt"' ~/.config/herdr-app/shared.json
+find ~/.config/herdr-app/mods/bots -type f -exec stat -f %m {} + | sort -n | tail -1 | xargs -I{} date -u -r {} +%Y-%m-%dT%H:%M:%SZ
+```
+
+| What you see | What it means |
+|---|---|
+| The app loaded after the newest file, and `herdr-app status` has no error of `bots` | The installed files are running. |
+| The app loaded after the newest file, but there is an error | A part of the app may not have loaded, such as the Board beside a list that works, or the error is old: Herdr can keep it after a loading that worked. Run the `touch` above. |
+| Both times are in the same second, or the app loaded while the files were being copied | The times don't prove it. Run the `touch` above. |
+| The app loaded before the newest file, or the time is `null` | The installed files are not running yet. Run the `touch` above. |
+
+After the `touch`, wait a few seconds and look again. If the time of the app changed and there is no error, the installed files are running. If it didn't change, the loading was interrupted again: repeat it when the computer is less busy.
+
 ## Agents in programs.json
 
 If `jq` is not installed, add this to `~/.config/herdr-app/programs.json`:
