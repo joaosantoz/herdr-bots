@@ -33,6 +33,10 @@ export function withoutRecorded(messages, items) {
   });
 }
 
+export const isHeldByFailed = (messages, message) => message.state === "waiting" && messages.slice(0, messages.indexOf(message)).some((earlier) => earlier.state === "failed");
+
+export const shownState = (messages, message) => (isHeldByFailed(messages, message) ? "held" : message.state);
+
 export const canWrite = (bot) => ["starting", "idle", "working", "done"].includes(bot.status);
 
 export const canReceive = (bot) => canWrite(bot) && bot.status !== "starting" && !awaitsHandoff(bot.name);

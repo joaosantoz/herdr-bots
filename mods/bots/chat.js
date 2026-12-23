@@ -6,11 +6,11 @@ import { withActions } from "./actions.js";
 import { avatar } from "./avatar.js";
 import { BotMessages } from "./bot-messages.js";
 import { descriptionRequest } from "./description.js";
-import { canWrite, groupEvents, groupTitle, isCommand, reserveBot, sendMessage, withoutRecorded } from "./direct-messages.js";
+import { canWrite, groupEvents, groupTitle, isCommand, isHeldByFailed, reserveBot, sendMessage, withoutRecorded } from "./direct-messages.js";
 import { FoundMessage } from "./found.js";
 import { MemoryView } from "./memory.js";
 import { messageCard } from "./message-card.js";
-import { bubble, centered, markdown, messageField, notice, roundButton, solidButton, submittedText, timed } from "./pieces.js";
+import { bubble, centered, markdown, messageField, notice, quietButton, roundButton, solidButton, submittedText, timed } from "./pieces.js";
 import { ProfileView, describeButton } from "./profile.js";
 import { readDescribed, readProfile } from "./profiles.js";
 import { questionCard } from "./question-card.js";
@@ -323,21 +323,32 @@ export class BotsChat {
         .children(group.events.map((item) => this.event(item)))));
   }
 
-  pending(item) {
+  tryAgain(message, cx) {
+    message.state = "waiting";
+    cx.notify();
+  }
+
+  removeOutgoing(name, message, cx) {
+    message.state = "removed";
+    this.outgoing[name] = this.outgoingOf(name).filter((candidate) => candidate !== message);
+    cx.notify();
+  }
+
+  pending(bot, item) {
     const colors = theme();
-    const labels = { waiting: "Will be delivered when the bot is ready", failed: "May not have arrived. Try again" };
+    const waiting = isHeldByFailed(this.outgoingOf(bot.name), item) ? "Waits for the message above, which may not have arrived" : "Will be delivered when the bot is ready";
+    const labels = { waiting, failed: "May not have arrived" };
     return v_flex()
       .gap(4)
       .child(bubble(item.text))
-      .when(Boolean(labels[item.state]), (element) => element.child(h_flex().justify_end().child(div()
-        .id(`retry-${item.id}`)
-        .text_size(11)
-        .text_color(item.state === "failed" ? colors.blocked : colors.dim)
-        .when(item.state === "failed", (label) => label.cursor_pointer().on_click((_event, cx) => {
-          item.state = "waiting";
-          cx.notify();
-        }))
-        .child(labels[item.state] ?? ""))));
+      .when(Boolean(labels[item.state]), (element) => element.child(h_flex()
+        .justify_end()
+        .items_center()
+        .gap(12)
+        .child(div().text_size(11).text_color(item.state === "failed" ? colors.blocked : colors.dim).child(labels[item.state] ?? ""))
+        .when(item.state === "failed", (line) => line
+          .child(quietButton(`retry-${item.id}`, "Try again", (cx) => this.tryAgain(item, cx)))
+          .child(quietButton(`remove-${item.id}`, "Remove", (cx) => this.removeOutgoing(bot.name, item, cx))))));
   }
 
   copyAction(item) {
@@ -356,7 +367,7 @@ export class BotsChat {
 
   row(bot, item, previous) {
     if (item.kind === "events") return timed(item, previous, this.events(item)).pb(14);
-    const views = { mine: () => bubble(item.text), pending: () => this.pending(item), reply: () => markdown(item.id, item.text), message: () => messageCard(item, this.expanded.has(item.id), (cx) => this.toggle(item.id, cx)) };
+    const views = { mine: () => bubble(item.text), pending: () => this.pending(bot, item), reply: () => markdown(item.id, item.text), message: () => messageCard(item, this.expanded.has(item.id), (cx) => this.toggle(item.id, cx)) };
     const actions = item.kind === "pending" ? [this.copyAction(item)] : [this.copyAction(item), this.rememberAction(bot, item)];
     return this.found.mark(item, timed(item, previous, withActions(views[item.kind](), this.hovered === item.id, actions)))
       .id(`row-${item.id}`)
@@ -496,7 +507,7 @@ export class BotsChat {
   }
 
   body(bot, cx) {
-    if (this.showMemory) return this.memory.render(bot, this.canWrite(bot), cx);
+    if (this.showMemory) return this.memory.render(bot, this.canWrite(bot), this.outgoingOf(bot.name), cx);
     if (this.showProfile) return this.profile.render(bot, this.canWrite(bot), this.items, this.outgoingOf(bot.name));
     if (this.loaded && !this.found.past && !this.items.length && !this.outgoingOf(bot.name).length) return this.empty(bot);
     return this.timeline(bot);
