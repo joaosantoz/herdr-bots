@@ -118,7 +118,7 @@ export class UsagePanel {
     const colors = theme();
     const rows = team.flatMap((used) => used.rows);
     const names = team.map(({ name }) => name);
-    const failures = [isUnlisted() && `Couldn't open ${botsRoot()}, so the bots that have no usage in this period are missing.`, ...teamFailures(names, usage)].filter(Boolean);
+    const failures = teamFailures(names, usage);
     const texts = [
       "From the highest total to the lowest. The total adds input, output and cached.",
       this.period === "total" && sinceText(usage),
@@ -151,7 +151,8 @@ export class UsagePanel {
         .child(div().flex_1().text_size(15).font_semibold().text_color(colors.foreground).child("Usage"))
         .when(Boolean(usage?.read), (element) => element.child(small(`Read ${dayAndTime(usage?.read)}`))))
       .child(h_flex().flex_none().gap(8).children(Object.entries(periods).map(([period, label]) => choiceButton(`usage-${period}`, label, period === this.period, (cx) => this.choose(period, cx)))))
-      .when(!usage, (element) => element.child(small("Reading")))
+      .when(isUnlisted(), (element) => element.child(div().flex_none().text_size(12).text_color(colors.blocked).child(`Couldn't open ${botsRoot()}. The numbers are not being updated, and the bots that have no usage in this period are missing.`)))
+      .when(!usage && !isUnlisted(), (element) => element.child(small("Reading")))
       .when(Boolean(usage), (element) => element.child(this.table(usage)));
   }
 }

@@ -161,7 +161,7 @@ export class BotsList {
       this.names = [];
       this.error = String(error);
     }
-    if (Boolean(shared("bots.unlisted")) !== !this.listed) setShared("bots.unlisted", !this.listed);
+    if (!this.listed) setShared("bots.unlisted", true);
     if (!this.error) await this.forgetMissing();
     await this.loadMessages(cx);
   }
@@ -175,14 +175,20 @@ export class BotsList {
     }
   }
 
+  async loadTeam() {
+    const { names, listed } = this;
+    await loadAgents(names);
+    if (Boolean(shared("bots.unlisted")) === listed) setShared("bots.unlisted", !listed);
+  }
+
   async loadMessages(cx) {
-    await Promise.all([loadAgents(this.names), loadProfiles(), loadPermissions(), loadChoices()]);
+    await Promise.all([this.loadTeam(), loadProfiles(), loadPermissions(), loadChoices()]);
     const found = await Promise.all(this.names.map(async (name) => {
       const items = await readTranscript(this.bot(name), 60);
       return [name, items.filter((item) => item.kind !== "event").at(-1) ?? this.last[name]];
     }));
     this.last = Object.fromEntries(found);
-    this.usage.follow(this.names);
+    if (this.listed) this.usage.follow(this.names);
     await this.loadRooms(cx);
     this.settleGroups();
     const [first] = this.names.map((name) => this.bot(name)).sort(compareConversations);

@@ -275,12 +275,13 @@ test("a clock that goes back doesn't stop the new try of a reading that failed",
   assert.equal(reader.isDue(), true);
 });
 
-test("a bots folder that can't be opened marks no bot as removed, and the panel says so", async () => {
-  await useTeam();
+const removedBots = () => drawn().filter((text) => text === "removed").length;
+const unlistedText = () => `Couldn't open ${world.home}/botz. The numbers are not being updated, and the bots that have no usage in this period are missing.`;
+
+async function loseFolder() {
   const root = `${world.home}/botz`;
   const list = new BotsList();
   list.init({ ...cx, spawn() {}, timer: { every() {} } });
-  const failure = `Couldn't open ${root}, so the bots that have no usage in this period are missing.`;
   chmodSync(root, 0o300);
   try {
     await list.load(cx).catch(() => {});
@@ -290,8 +291,14 @@ test("a bots folder that can't be opened marks no bot as removed, and the panel 
     chmodSync(root, 0o700);
   }
   assert.deepEqual(world.shared["bots.agents"], {});
+  return list;
+}
+
+test("a bots folder that can't be opened marks no bot as removed, and the panel says so", async () => {
+  await useTeam();
+  const list = await loseFolder();
   const shown = drawn();
-  assert.ok(shown.includes(failure));
+  assert.ok(shown.includes(unlistedText()));
   assert.ok(!shown.includes("removed"));
   assert.deepEqual(after(shown, "▸ writer"), ["115", "10", "5", "100"]);
   clickOn("usage-writer");
@@ -299,10 +306,57 @@ test("a bots folder that can't be opened marks no bot as removed, and the panel 
   assert.equal(drawn().filter((text) => text.startsWith("Claude Code limits")).length, 1);
   world.shared["bots.usage"].totals = [];
   assert.deepEqual(after(drawn(), "Team", 1), ["Not read"]);
+  delete world.shared["bots.usage"];
+  assert.ok(drawn().includes(unlistedText()));
+  assert.ok(!drawn().includes("Reading"));
   await reader.read();
   await list.load(cx);
-  assert.ok(!drawn().includes(failure));
-  assert.equal(drawn().filter((text) => text === "removed").length, 1);
+  assert.ok(!drawn().includes(unlistedText()));
+  assert.equal(removedBots(), 1);
+});
+
+test("the panel says that the bots folder can't be opened also when the database is locked", async () => {
+  await useTeam();
+  const list = new BotsList();
+  list.init({ ...cx, spawn() {}, timer: { every() {} } });
+  failWhen("select name, agent from bots");
+  chmodSync(`${world.home}/botz`, 0o300);
+  try {
+    await assert.rejects(list.load(cx));
+  } finally {
+    chmodSync(`${world.home}/botz`, 0o700);
+  }
+  assert.ok(drawn().includes(unlistedText()));
+});
+
+test("when the bots folder opens again, the team is loaded before a bot is marked as removed", async () => {
+  await useTeam();
+  const list = await loseFolder();
+  failWhen("select name, agent from bots");
+  await assert.rejects(list.load(cx), /database is locked/);
+  assert.equal(removedBots(), 0);
+  assert.ok(drawn().includes(unlistedText()));
+  const seen = [];
+  world.beforeExec = () => seen.push(removedBots());
+  await list.load(cx);
+  world.beforeExec = null;
+  assert.ok(seen.includes(0));
+  assert.ok(seen.every((count) => count <= 1), String(seen));
+  assert.equal(removedBots(), 1);
+});
+
+test("while the bots folder can't be opened, the usage is not read again and keeps its time", async () => {
+  await useTeam();
+  const list = await loseFolder();
+  await list.loadMessages(cx);
+  assert.equal(list.usage.pending, false);
+  assert.ok(drawn().includes(unlistedText()));
+  reader.follow(["writer"]);
+  reader.day = "2020-1-1";
+  assert.equal(reader.isDue(), false);
+  await list.load(cx);
+  assert.equal(list.usage.pending, true);
+  assert.equal(reader.isDue(), true);
 });
 
 test("a dialog that is taller than the window takes a share of it, with the zoom counted", () => {

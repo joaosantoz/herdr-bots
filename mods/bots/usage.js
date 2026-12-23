@@ -187,6 +187,7 @@ export class UsageReader {
   }
 
   isDue() {
+    if (shared("bots.unlisted")) return false;
     const canRetry = this.failedAt !== null && Math.abs(Date.now() - this.failedAt) >= oneMinute;
     return this.pending || canRetry || this.day !== today();
   }
