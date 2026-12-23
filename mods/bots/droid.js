@@ -66,7 +66,7 @@ export function droidEntries(lines) {
     if (entry.type === "assistant") {
       written = last;
       working = callsTools(entry);
-      if (working) last.message.stop_reason = "tool_use";
+      last.message.stop_reason = working ? "tool_use" : "end_turn";
     }
     if (entry.type === "user" && !entry.notice && entry.message.content.length) working = true;
     return last;

@@ -1,6 +1,6 @@
 import { readTextFile, exec, home, terminals, watchFolder } from "herdr";
 import { exists } from "fs/promises";
-import { compactionEvent, emptyEnd, withEnds } from "./conversations.js";
+import { compactionEvent } from "./conversations.js";
 import { query } from "./database.js";
 import { devinDatabase, devinFolder, readDevin } from "./devin.js";
 import { droidEntries, droidFolder, droidProject, readDroidLines } from "./droid.js";
@@ -162,12 +162,11 @@ const isUnfinished = ({ stop_reason: reason }) => reason === null || reason === 
 function assistantItems(entry, results) {
   if (entry.isApiErrorMessage) return noticeEvent({ ...entry, problem: true }, plainText(entry.message.content).trim());
   const mark = isUnfinished(entry.message) ? { unfinished: true } : {};
-  const items = entry.message.content.flatMap((block, index) => {
+  return entry.message.content.flatMap((block, index) => {
     if (block.type === "text" && block.text.trim()) return [{ kind: "reply", id: `${entry.uuid}-${index}`, time: entry.timestamp, text: block.text, ...mark }];
     if (block.type === "tool_use" && !quietTools.includes(block.name)) return [{ ...toolEvent(block, entry, results), ...mark }];
     return [];
   });
-  return !items.length && entry.message.stop_reason === "end_turn" ? [emptyEnd] : items;
 }
 
 function receivedEvent(entry, sender, detail, received = true) {
@@ -198,10 +197,10 @@ const isFiller = (entry) => entry.message.model === "<synthetic>" && plainText(e
 export function parseEntries(found) {
   const entries = found.filter((entry) => entry?.message && !entry.isSidechain && !isFiller(entry));
   const results = toolResults(entries);
-  return withEnds(entries.flatMap((entry) => {
+  return entries.flatMap((entry) => {
     if (entry.type === "assistant") return assistantItems(entry, results);
     return userItems(entry);
-  }));
+  });
 }
 
 async function liveTranscript(bot) {

@@ -1,6 +1,6 @@
 import { home } from "herdr";
 import { exists } from "fs/promises";
-import { compactionEvent, emptyEnd, withEnds } from "./conversations.js";
+import { compactionEvent } from "./conversations.js";
 import { readFrom } from "./database.js";
 
 export const devinFolder = () => `${home()}/.local/share/devin/cli`;
@@ -33,7 +33,6 @@ function messageItems(row) {
   if (row.compacted) return [compactionEvent(id, time)];
   if (row.role === "user") return row.typed && text ? [{ kind: "mine", id, time, text, queued: row.queued === true }] : [];
   if (row.role !== "assistant") return [];
-  if (row.ended_empty) return [emptyEnd];
   const mark = row.calls > 0 ? { unfinished: true } : {};
   const events = JSON.parse(row.tools).map((tool) => ({ ...toolEvent(tool, time), ...mark }));
   return text ? [{ kind: "reply", id, time, text, ...mark }, ...events] : events;
@@ -108,11 +107,10 @@ export async function readDevinSince(folder, since) {
     select id, time, role, compacted, calls,
       case json_type(chat_message, '$.content') when 'text' then json_extract(chat_message, '$.content') end as text,
       json_extract(chat_message, '$.metadata.is_user_input') as typed,
-      calls = 0 and json_extract(chat_message, '$.metadata.finish_reason') = 'stop' and json_extract(chat_message, '$.content') = '' as ended_empty,
       iif(calls > 0, json_array(json_object('id', 'tools-' || id)), '[]') as tools
     from messages where role in ('user', 'assistant') or compacted
     order by depth desc`;
-  return withEnds(withQueued(rows).flatMap(messageItems));
+  return withQueued(rows).flatMap(messageItems);
 }
 
 export async function findInDevin(folder, [first, second, third], hiddenPrompts, limit) {

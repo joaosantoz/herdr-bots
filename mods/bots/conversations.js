@@ -2,19 +2,6 @@ const timeOf = (message) => Date.parse(message?.time) || 0;
 
 export const compactionEvent = (id, time) => ({ kind: "event", id, time, title: "Summarized the earlier conversation", changes: null, failed: false, detail: "", aside: true });
 
-export const emptyEnd = { kind: "end" };
-
-export function withEnds(items) {
-  let open = null;
-  const finished = new Set();
-  items.forEach((item) => {
-    if (item === emptyEnd) finished.add(open);
-    if (item.unfinished) open = item;
-    if (item.kind === "mine" && !item.queued) open = null;
-  });
-  return items.filter((item) => item !== emptyEnd).map((item) => (finished.has(item) ? { ...item, unfinished: false } : item));
-}
-
 export const conversationKey = ({ name, room }) => (room ? `#${name}` : name);
 
 export function compareConversations(first, second) {
