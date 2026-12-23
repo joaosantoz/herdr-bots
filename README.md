@@ -141,7 +141,9 @@ bots model change iris default --reason "The simple work is back"
 - While everything is paused, the change waits too.
 - Each bot has one change waiting, and a new one takes its place. **Your choice wins:** if you change the model or the agent, the change that waits is dropped. If you remove the permission of a bot, the changes that it asked for and still wait are dropped too.
 - Not for Droid, because there a new model opens another conversation. Only you change the agent of a bot.
-- `bots.db` keeps every change of model: who asked, when, from what to what and why. The ones you make are there too. No screen shows them yet.
+- `bots.db` keeps every change of model: who asked, when, from what to what and why. The ones you make are there too.
+- **The profile shows it.** Under **Changes of model** are the change that waits, with **Cancel**, and the last changes: from what to what, who, when and why.
+- **Undo** goes back to the model from before the last change, with one click. It is your choice, so a bot can't replace it, and it waits for the bot to be free like the other changes. It is not there for Droid, or while another change waits.
 - After the restart, Claude Code can ask if you trust the folder. Then the bot needs you, the change counts as made, and its tasks wait for your answer. The app never answers that question.
 - If Herdr closes in the middle, the change ends or waits again when you open it, and the bot restarts only once.
 - If the app can't stop the bot, can't see its terminal or doesn't find its agent, it leaves the bot as it is, drops the change and tells you. If the bot doesn't start again, the app tries once more and then tells you.

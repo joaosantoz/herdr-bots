@@ -23,11 +23,6 @@ async function listTerminals(options) {
 
 const terminalOf = async (bot) => (await listTerminals([])).find((terminal) => terminal.state === "live" && terminal.name === bot.name && terminal.cwd === bot.folder) ?? null;
 
-async function openedAt(address) {
-  const terminal = await hc(["get", "--json", "--", address]);
-  return terminal.code === 0 ? (JSON.parse(terminal.stdout).created_ms ?? null) : null;
-}
-
 const wasStarted = async (change) => (await listTerminals(["--all", "--label", labelOf(change)])).length > 0;
 
 async function attempt(work) {
@@ -36,6 +31,11 @@ async function attempt(work) {
   } catch (error) {
     return { value: null, problem: error.message };
   }
+}
+
+async function openedAt(address) {
+  const { value } = await attempt(async () => JSON.parse((await hc(["get", "--json", "--", address])).stdout).created_ms);
+  return Number.isFinite(value) ? value : null;
 }
 
 async function opened(bot, label, closed) {
