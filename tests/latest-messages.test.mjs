@@ -199,6 +199,26 @@ test("a folder that can't be read for a moment is read when it can, with no chan
   assert.equal(texts()[0], "new editor");
 });
 
+test("two readings at the same time that find nothing count as one", async () => {
+  const real = LatestMessages.prototype.readLast;
+  const gates = [];
+  latest.readLast = async (bot) => {
+    await new Promise((resolve) => gates.push(resolve));
+    return real.call(latest, bot);
+  };
+  write("editor", "new editor");
+  const readings = [latest.read(names.map(readBot)), latest.read(names.map(readBot))];
+  while (gates.length < 2) await new Promise((resolve) => setTimeout(resolve, 5));
+  chmodSync(project("editor"), 0o000);
+  gates[0]();
+  await readings[0];
+  gates[1]();
+  await readings[1];
+  chmodSync(project("editor"), 0o755);
+  assert.deepEqual(await read(), ["editor"]);
+  assert.equal(texts()[0], "new editor");
+});
+
 test("a bot that changed its model is read again after a reading that fails", async () => {
   await query`insert into bot_switches (bot, previous, agent, created_at) values ('editor', 'claude', 'claude', '2026-12-01T00:00:00.500Z')`;
   write("editor", "new editor");

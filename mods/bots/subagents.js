@@ -15,6 +15,7 @@ const found = new Map();
 const held = new Map();
 const readings = new Map();
 const mostReadings = 40;
+const mostKnown = 300000;
 
 const linesOfSubagents = String.raw`
 use strict;
@@ -148,15 +149,16 @@ function commandIn({ toolUseResult: result, timestamp }, ends, signs) {
 
 const startsCommand = ({ type, toolUseResult: result }) => type === "user" && Boolean(result?.backgroundTaskId || (result?.taskId && Number.isFinite(result.timeoutMs)));
 
-const callsIn = (entry) =>
-  blocksOf(entry, "tool_use")
-    .filter((block) => entry.type === "assistant" && block.name === "Agent")
-    .map((block) => ({ id: block.id, title: titleOf(block.input?.description), started_at: entry.timestamp }));
+function callsIn(entry) {
+  if (entry.type !== "assistant") return [];
+  return blocksOf(entry, "tool_use").filter((block) => block.name === "Agent").map((block) => ({ id: block.id, title: titleOf(block.input?.description), started_at: entry.timestamp }));
+}
 
-const answersIn = ({ toolUseResult: result, ...entry }) =>
-  blocksOf(entry, "tool_result")
-    .filter(() => entry.type === "user")
-    .map((block) => [block.tool_use_id, { failed: block.is_error === true, isAsync: result?.isAsync, agentId: result?.agentId, status: result?.status, time: entry.timestamp }]);
+function answersIn(entry) {
+  if (entry.type !== "user") return [];
+  const { isAsync, agentId, status } = entry.toolUseResult ?? {};
+  return blocksOf(entry, "tool_result").map((block) => [block.tool_use_id, { failed: block.is_error === true, isAsync, agentId, status, time: entry.timestamp }]);
+}
 
 function commandStartIn({ toolUseResult: result, timestamp, ...entry }) {
   if (!startsCommand({ ...entry, toolUseResult: result })) return [];
@@ -194,14 +196,22 @@ function remember(key, reading) {
   if (readings.size > mostReadings) readings.delete(readings.keys().next().value);
 }
 
-function readingOf(lines, since, before) {
-  const [start, path] = lines[0].split("\t");
-  const own = lines.slice(1);
-  const known = own.find((line) => line.startsWith("known\t"))?.slice("known\t".length);
-  const isSign = (line) => line.startsWith('{"type":"sign"') || line.startsWith('{"type":"last"');
-  const facts = [...(start === "more" ? before.get(path).facts : []), ...factsIn(own.filter((line) => !isSign(line)))].filter((fact) => Object.values(fact).some((found) => found.length));
+const isSign = (line) => line.startsWith('{"type":"sign"') || line.startsWith('{"type":"last"');
+const hasFacts = (fact) => Object.values(fact).some((found) => found.length);
+
+function readingOf([heading, ...lines], since, before) {
+  const [start, path] = heading.split("\t");
+  const known = lines.find((line) => line.startsWith("known\t"))?.slice("known\t".length);
+  const earlier = start === "more" ? before.get(path).facts : [];
+  const facts = [...earlier, ...factsIn(lines.filter((line) => !isSign(line))).filter(hasFacts)];
   if (known) remember(`${since}\n${path}`, { known, facts });
-  return { facts, signs: own.filter(isSign).map(parsed) };
+  return { facts, signs: lines.filter(isSign).map(parsed) };
+}
+
+function readingsBefore(paths, since) {
+  const before = new Map(paths.map((path) => [path, readings.get(`${since}\n${path}`)]));
+  const size = [...before.values()].reduce((total, reading) => total + (reading?.known.length ?? 0), 0);
+  return size > mostKnown ? new Map() : before;
 }
 
 function sectionsOf(lines) {
@@ -214,7 +224,7 @@ function sectionsOf(lines) {
 
 async function readWork(paths, since) {
   if (!paths.length) return { works: [], stopped: 0 };
-  const before = new Map(paths.map((path) => [path, readings.get(`${since}\n${path}`)]));
+  const before = readingsBefore(paths, since);
   const output = await exec("perl", ["-e", linesOfSubagents, since, ...paths.flatMap((path) => [path, before.get(path)?.known ?? ""])]);
   const found = sectionsOf(output.stdout.split("\n")).map((lines) => readingOf(lines, since, before));
   const signs = found.flatMap((reading) => reading.signs);

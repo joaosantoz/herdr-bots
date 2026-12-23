@@ -60,12 +60,13 @@ export class LatestMessages {
     this.bots = bots;
     this.readings += 1;
     const reading = this.readings;
+    const { emptyMarks } = this;
     const marks = await readMarks(bots);
     const found = await Promise.all(bots.map(async (bot) => [bot.name, this.isSame(bot, marks) ? { item: this.shown[bot.name] } : await this.readLast(bot)]));
     if (reading < this.shownReading) return this.read(this.bots);
     this.shownReading = reading;
     const empty = new Set(found.filter(([, { isEmpty }]) => isEmpty).map(([name]) => name));
-    const isUncertain = ([name, mark]) => empty.has(name) && this.emptyMarks.get(name) !== mark;
+    const isUncertain = ([name, mark]) => empty.has(name) && emptyMarks.get(name) !== mark;
     this.marks = new Map([...marks].filter((entry) => !isUncertain(entry)));
     this.emptyMarks = new Map([...marks].filter(isUncertain));
     this.shown = Object.fromEntries(found.map(([name, { item }]) => [name, item]));

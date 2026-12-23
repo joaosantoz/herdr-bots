@@ -6,7 +6,7 @@ const { world } = await import("herdr");
 const base = "../mods/bots/";
 const { query } = await import(base + "database.js");
 const { readBot } = await import(base + "team.js");
-const { readRunSubagents } = await import(base + "subagents.js");
+const { followSubagents, readRunSubagents, readSubagents, subagentsOf } = await import(base + "subagents.js");
 
 const bot = "builder";
 const project = () => `${world.home}/.claude/projects/${`${world.home}/botz/${bot}`.replace(/[^a-zA-Z0-9]/g, "-")}`;
@@ -40,6 +40,7 @@ async function readWhole() {
 const hideStart = () => writeFileSync(path(), readFileSync(path(), "utf8").replace("Look at one", "Look at 111"));
 
 beforeEach(async () => {
+  records = 0;
   rmSync(world.home, { recursive: true, force: true, maxRetries: 5 });
   mkdirSync(`${world.home}/botz/${bot}`, { recursive: true });
   mkdirSync(project(), { recursive: true });
@@ -141,6 +142,21 @@ test("a background subagent from the lines already read is still followed", asyn
   assert.deepEqual(await states(), { "Look at one": "running" });
 });
 
+test("more commands than fit in the arguments of a program are all found", async () => {
+  append(Array.from({ length: 9500 }, (_empty, index) => command(`shell-${index}-${"x".repeat(60)}`)).join(""));
+  assert.equal((await read()).length, 9500);
+  append(command("last"));
+  assert.equal((await read()).length, 9501);
+  append(filler(10));
+  assert.equal((await read()).length, 9501);
+});
+
+test("an entry of another type with odd content is ignored", async () => {
+  append(call("one"));
+  append(`${JSON.stringify({ type: "attachment", timestamp: new Date().toISOString(), message: { content: [null] }, attachment: { type: "queued_command", commandMode: "task-notification", prompt: "<task-notification>" } })}\n`);
+  assert.deepEqual(await states(), { "Look at one": "running" });
+});
+
 test("two readings at the same time lose nothing", async () => {
   append(call("one"));
   await read();
@@ -149,4 +165,51 @@ test("two readings at the same time lose nothing", async () => {
   append(call("three"));
   await Promise.all([first, read()]);
   assert.deepEqual(await states(), { "Look at one": "running", "Look at two": "running", "Look at three": "running" });
+});
+
+async function openCard(sentAt) {
+  await query`insert or ignore into tasks (id, title, details, bot, state) values (1, 'Card', '', ${bot}, 'doing')`;
+  await query`insert into task_runs (task, bot, state, comment, sent_at) values (1, ${bot}, 'sent', '', ${sentAt})`;
+}
+
+const closeCard = (endedAt) => query`update task_runs set state = 'answered', ended_at = ${endedAt} where ended_at is null`;
+const summary = (subagents) => subagents.map(({ title, state }) => [title, state]);
+const inCard = async () => summary(await readSubagents(1));
+const inChat = async () => {
+  await followSubagents();
+  return summary(subagentsOf(bot));
+};
+
+for (const [name, next] of [["the model", "claude"], ["the agent", "droid"]]) {
+  test(`${name} changes with the card open: its subagents stay, once each`, async () => {
+    await openCard(run.sent_at);
+    append(call("one") + filler(500));
+    assert.deepEqual(await inChat(), [["Look at one", "running"]]);
+    await query`insert into bot_switches (bot, previous, agent, created_at) values (${bot}, 'claude', ${next}, ${new Date().toISOString()})`;
+    world.shared["bots.agents"] = { [bot]: next };
+    append(answer("one", { status: "completed" }) + call("two"));
+    assert.deepEqual(await inChat(), [["Look at one", "done"], ["Look at two", "running"]]);
+    assert.deepEqual(await inCard(), [["Look at one", "done"], ["Look at two", "running"]]);
+  });
+}
+
+test("a card that closes and opens again loses nothing and repeats nothing", async () => {
+  await openCard(run.sent_at);
+  append(call("one"));
+  assert.deepEqual(await inChat(), [["Look at one", "running"]]);
+  append(answer("one", { status: "completed" }));
+  records += 1;
+  const closed = new Date(started + records * 10).toISOString();
+  await closeCard(closed);
+  assert.deepEqual(await inChat(), []);
+  assert.deepEqual(await inCard(), [["Look at one", "done"]]);
+  append(call("between"));
+  assert.deepEqual(await inCard(), [["Look at one", "done"]]);
+  records += 1;
+  await openCard(new Date(started + records * 10).toISOString());
+  append(call("two"));
+  assert.deepEqual(await inChat(), [["Look at two", "running"]]);
+  append(answer("two", { status: "completed" }) + call("three"));
+  assert.deepEqual(await inChat(), [["Look at two", "done"], ["Look at three", "running"]]);
+  assert.deepEqual(await inCard(), [["Look at two", "done"], ["Look at three", "running"]]);
 });
