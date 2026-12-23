@@ -110,7 +110,7 @@ Press the name of a bot at the top of its conversation.
 
 Every message shows its time, in conversations, rooms and on the phone. A line divides the days, such as "Yesterday" or "Dec 20". On the Mac, keep the pointer on the time to see the full date.
 
-An image that a bot writes in a message, such as `![chart](chart.png)`, shows its text and its path. An image from the internet shows a link, and nothing is loaded.
+On the Mac, an image that a bot writes in a message, such as `![chart](chart.png)`, shows its text and its path. An image from the internet shows a link, and nothing is loaded.
 
 A message that you write while the bot can't receive it waits, and goes out when the bot is ready. It also waits for [text left in the terminal](#text-left-in-a-terminal).
 
