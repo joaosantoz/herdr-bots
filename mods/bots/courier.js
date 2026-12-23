@@ -1,5 +1,6 @@
 import { checking, hc, shared } from "herdr";
 import { forgetDelivered, keepDelivered, keepFirstReading, readChange } from "./agents-file.js";
+import { BotOpener } from "./bot-opener.js";
 import { settleDelegations } from "./delegations.js";
 import { describedBot } from "./description.js";
 import { awaitsHandoff, deliverHandoff } from "./handoff.js";
@@ -118,6 +119,7 @@ export class RoomCourier {
     this.settled = new Map();
     this.handing = new Set();
     this.readers = new Map();
+    this.opener = new BotOpener();
     if (checking()) return;
     cx.timer.every(1000, (cx) => {
       this.followHandoffs(cx);
@@ -158,7 +160,9 @@ export class RoomCourier {
       const version = workVersion();
       if (this.version !== version) await settleDelegations();
       this.version = version;
-      const open = inOrder((await Promise.all([readOpenDeliveries(), readOpenRuns()])).flat());
+      const [deliveries, runs] = await Promise.all([readOpenDeliveries(), readOpenRuns()]);
+      this.opener.keepOnly(runs);
+      const open = inOrder([...deliveries, ...runs]);
       this.pending = open.length > 0;
       const stopping = open.filter((delivery) => delivery.state === "stopping" && !busy.includes(delivery.bot));
       this.stops = new Map(stopping.map((delivery) => [keyOf(delivery), this.stops.get(keyOf(delivery)) ?? Date.now()]));
@@ -188,6 +192,7 @@ export class RoomCourier {
       if (delivery.state === "stopping") await stop(delivery, bot, Date.now() - this.stops.get(keyOf(delivery)) < patience);
       if (delivery.state === "sending" || delivery.state === "sent") await collect(delivery, bot, this.isSettling(delivery, bot));
       if (delivery.state === "waiting" && isFree(bot) && !awaitsHandoff(bot.name)) await deliver(delivery, bot);
+      if (delivery.state === "waiting" && delivery.is_from_bot && bot.status === "offline") await this.opener.open(delivery, bot);
     } finally {
       this.busy.delete(delivery.bot);
     }

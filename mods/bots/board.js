@@ -14,7 +14,7 @@ import { runningNote } from "./subagents-view.js";
 import { isChecking } from "./task-check.js";
 import { labelOfColumn } from "./task-history.js";
 import { lastChange } from "./task-history-view.js";
-import { columnOf, mostCheckReturns, isHeld, moveTask, readTasks, startTask, stopTask, tasksVersion } from "./tasks.js";
+import { columnOf, mostCheckReturns, isHeld, moveTask, opensBot, readTasks, startTask, stopTask, tasksVersion } from "./tasks.js";
 import { readBot, selectBot, startBot } from "./team.js";
 import { openView } from "./views.js";
 
@@ -74,9 +74,10 @@ export function noteFor(task, bot) {
   if (task.run_state === "failed") return noteForFailure(task);
   if (task.run_state === "stopping") return "Stopping";
   if (isHeld(task)) return waitsNote(task);
-  if (bot.status === "offline") return `${bot.name} is offline`;
+  if (bot.status === "offline" && !opensBot(task)) return `${bot.name} is offline`;
   if (bot.status === "blocked") return `${bot.name} needs you`;
   if (task.run_state === "waiting" && isPaused()) return "Paused. It is sent when you continue";
+  if (bot.status === "offline") return `Starting ${bot.name}`;
   const fixing = task.check_return ? `The check failed, trying again (${task.check_return} of ${mostCheckReturns}). ` : "";
   if (task.run_state === "waiting") return `${fixing}Waiting for ${bot.name}`;
   return isChecking(task.id) ? "Running the check" : `${fixing}${bot.action ?? "Working"}`;
@@ -115,7 +116,7 @@ export function actionsFor(task, bot) {
   if (task.plan) return [{ id: "review-plan", label: "Review", main: true, press: () => openPlan(task) }, { ...stop, label: "Discard" }];
   if (task.run_state === "planned" || isHeld(task)) return [stop];
   if (bot.status === "blocked") return [{ id: "open", label: "Open", main: true, press: () => selectBot(bot.name) }, stop];
-  if (bot.status === "offline") return [{ id: "start-bot", label: `Start ${bot.name}`, main: true, press: () => startBot(bot) }, stop];
+  if (bot.status === "offline" && !opensBot(task)) return [{ id: "start-bot", label: `Start ${bot.name}`, main: true, press: () => startBot(bot) }, stop];
   return [stop];
 }
 

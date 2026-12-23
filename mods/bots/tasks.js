@@ -19,6 +19,8 @@ export const mostCheckReturns = 3;
 
 export const isHeld = (task) => task.run_state === "waiting" && task.waits_for.length > 0;
 
+export const opensBot = (task) => task.run_state === "waiting" && Boolean(task.is_from_bot);
+
 export const isWithBot = (task) => ["sending", "sent", "stopping", "planned"].includes(task.run_state);
 
 export function columnOf(task, bot) {
@@ -28,7 +30,7 @@ export function columnOf(task, bot) {
   if (isHeld(task)) return "todo";
   if (task.run_state === "planned") return task.plan || task.trouble ? "attention" : "doing";
   if (bot.status === "blocked") return "attention";
-  if (task.run_state === "waiting" && bot.status === "offline") return "attention";
+  if (task.run_state === "waiting" && bot.status === "offline" && !opensBot(task)) return "attention";
   return "doing";
 }
 
@@ -60,6 +62,7 @@ export async function readTasks() {
     (select count(*) from subtasks join tasks as part on part.id = subtasks.task join delegations as round on round.id = delegation where round.task = tasks.id) as parts,
     (select count(*) from subtasks join tasks as part on part.id = subtasks.task join delegations as round on round.id = delegation where round.task = tasks.id and part.state = 'done') as parts_done,
     exists (select 1 from epics where task = tasks.id union all select 1 from delegations as round where round.task = tasks.id) as is_epic,
+    exists (select 1 from bot_cards where task = tasks.id) as is_from_bot,
     (select origin.task from subtasks join delegations as origin on origin.id = delegation where subtasks.task = tasks.id) as epic,
     (select json_group_array(json_object('id', needed.id, 'title', needed.title, 'bot', needed.bot)) from task_needs join tasks as needed on needed.id = needs
       where task_needs.task = tasks.id and needed.state <> 'done') as waits_for,
@@ -227,7 +230,7 @@ export async function stopTask(id) {
 export const readOpenRuns = () => query`
   select id, task, 'task' as kind, bot, state, sent_at, task_runs.created_at,
     (select previous from bot_switches where bot_switches.bot = task_runs.bot and bot_switches.created_at >= task_runs.sent_at order by bot_switches.id limit 1) as switched_from,
-    delegation, purpose, run_reminders.created_at as reminded_at, answer as reminded_answer
+    task in (select task from bot_cards) as is_from_bot, delegation, purpose, run_reminders.created_at as reminded_at, answer as reminded_answer
   from task_runs left join delegation_runs on delegation_runs.run = task_runs.id left join run_reminders on run_reminders.run = task_runs.id where state in ('waiting', 'sending', 'sent', 'stopping')
     and (state <> 'waiting' or (task not in (select task from held_tasks) and not exists (select 1 from delivery_pauses))) order by id`;
 
@@ -236,6 +239,11 @@ export async function readRuns(bot) {
   return query`
     select task_runs.id, title, sent_at as start, coalesce(ended_at, '9999') as end from task_runs join tasks on tasks.id = task
     where task_runs.bot = ${bot} and sent_at is not null order by task_runs.id desc limit 50`;
+}
+
+export async function canBeSent(id) {
+  const [ready] = await query`select 1 from task_runs where id = ${String(id)} and state = 'waiting' and task not in (select task from held_tasks) and not exists (select 1 from delivery_pauses)`;
+  return Boolean(ready);
 }
 
 export async function claimRun(run) {
@@ -340,12 +348,12 @@ export async function failRun(id, problem) {
   announce();
 }
 
-export async function failUnsentRun(id, problem) {
+export async function failUnsentRun(id, problem, from = "sending") {
   await query`
     begin immediate;
-    insert into task_changes (task, author_kind, field, previous, value, note, run) select task, 'app', 'column', 'doing', 'attention', ${problem}, id from task_runs where id = ${String(id)} and state = 'sending';
+    insert into task_changes (task, author_kind, field, previous, value, note, run) select task, 'app', 'column', 'doing', 'attention', ${problem}, id from task_runs where id = ${String(id)} and state = ${from};
     update task_runs set state = 'failed', problem = ${problem}, sent_at = null, ended_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
-    where id = ${String(id)} and state = 'sending';
+    where id = ${String(id)} and state = ${from};
     commit;`;
   announce();
 }

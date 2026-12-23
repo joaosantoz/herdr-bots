@@ -96,23 +96,40 @@ async function commandFor(bot) {
   return [...agent.run, ...(continues ? flags : []), ...(await choiceOptions(bot.name, agent.key))];
 }
 
-async function explainEarlyExit(bot, address) {
+async function earlyExit(address) {
   await hc(["wait", "--json", "--timeout", "10", "--", address]);
   const state = await hc(["get", "--json", "--", address]);
-  if (state.code !== 0 || !JSON.parse(state.stdout).exit_code) return;
+  if (state.code !== 0 || !JSON.parse(state.stdout).exit_code) return null;
   const screen = await hc(["read", "--json", "--lines", "20", "--", address]);
-  if (screen.code !== 0) return;
-  const reason = JSON.parse(screen.stdout).text.split("\n").findLast((line) => line.trim());
-  notify({ title: `${bot.name} closed right after starting`, body: reason?.trim() ?? "", level: "error" });
+  if (screen.code !== 0) return null;
+  return { reason: JSON.parse(screen.stdout).text.split("\n").findLast((line) => line.trim())?.trim() ?? "" };
+}
+
+async function openTerminal(bot) {
+  const command = await commandFor(bot);
+  const result = await hc(["run", "--json", "--bg", "--no-parent", "--name", bot.name, "--cwd", bot.folder, "--label", "herdr.space=bots", "--", ...command]);
+  if (result.code !== 0) throw new Error(result.stderr.trim());
+  return JSON.parse(result.stdout).address;
+}
+
+async function explainEarlyExit(bot, address) {
+  const exit = await earlyExit(address);
+  if (exit) notify({ title: `${bot.name} closed right after starting`, body: exit.reason, level: "error" });
+}
+
+export async function problemWithStart(bot) {
+  try {
+    const exit = await earlyExit(await openTerminal(bot));
+    return exit && ["It closed right after starting", exit.reason].filter(Boolean).join(": ");
+  } catch (error) {
+    return error.message;
+  }
 }
 
 export async function startBot(bot) {
   if (bot.address) return;
   try {
-    const command = await commandFor(bot);
-    const result = await hc(["run", "--json", "--bg", "--no-parent", "--name", bot.name, "--cwd", bot.folder, "--label", "herdr.space=bots", "--", ...command]);
-    if (result.code !== 0) throw new Error(result.stderr.trim());
-    explainEarlyExit(bot, JSON.parse(result.stdout).address);
+    explainEarlyExit(bot, await openTerminal(bot));
   } catch (error) {
     notify({ title: `Couldn't start ${bot.name}`, body: error.message, level: "error" });
   }

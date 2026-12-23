@@ -47,6 +47,8 @@ export const watchFolder = () => new Promise(() => {});
 export async function hc(args) {
   world.hc.push(args);
   await world.onHc?.(args);
+  const answer = world.answerHc?.(args);
+  if (answer) return { code: 0, stdout: "{}", stderr: "", ...answer };
   if (world.failedHc === args[0]) return { code: 1, stdout: "", stderr: "failed" };
   if (args[0] === "read" && world.screen) return { code: 0, stdout: JSON.stringify({ text: world.screen() }), stderr: "" };
   const pid = args[0] === "get" && world.pids?.[args.at(-1)?.replace(/^t-/, "")];
