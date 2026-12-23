@@ -8,7 +8,7 @@ const { query } = await import(base + "database.js");
 const { BotsChat } = await import(base + "chat.js");
 const { choiceOptions, loadChoices, readChoice, saveChoice } = await import(base + "choices.js");
 const { createBot } = await import(base + "create.js");
-const { chatDraft, forgetDraft, noteDraft, profileDraft, readDraft, roomDraft, saveDraft } = await import(base + "drafts.js");
+const { chatDraft, noteDraft, profileDraft, readDraft, roomDraft, saveDraft } = await import(base + "drafts.js");
 const { BotsList } = await import(base + "list.js");
 const { allow } = await import(base + "permissions.js");
 const { loadProfiles, readProfile, saveProfile } = await import(base + "profiles.js");
@@ -183,8 +183,8 @@ function openChat() {
   world.shared["bots.selected"] = "eva";
   chat.render(cx);
   chat.message.set_value("old text");
-  saveDraft(profileDraft("eva"), { role: "Unsaved" });
-  saveDraft(profileDraft("ana"), { role: "Hers" });
+  saveDraft(profileDraft("eva"), { changes: { role: "Unsaved" } });
+  saveDraft(profileDraft("ana"), { changes: { role: "Hers" } });
   saveDraft(noteDraft("eva"), "old note");
   chat.render(cx);
   assert.deepEqual([chat.opened, readDraft(chatDraft("eva"))], [["eva"], "old text"]);
@@ -193,7 +193,7 @@ function openChat() {
 }
 
 const unsaved = () => [readDraft(chatDraft("eva")), readDraft(profileDraft("eva")), readDraft(noteDraft("eva")), readDraft(profileDraft("ana"))];
-const onlyOfAna = [null, null, null, { role: "Hers" }];
+const onlyOfAna = [null, null, null, { changes: { role: "Hers" } }];
 
 test("a chat that still has the text of the old bot opens the new one empty", async () => {
   const chat = openChat();
@@ -216,7 +216,7 @@ test("what wasn't saved of the old bot is gone also when the list moved to anoth
   assert.deepEqual(unsaved(), onlyOfAna);
 });
 
-test("the note for the memory of the old bot doesn't return while the new one opens", () => {
+test("the note for the memory of the old bot doesn't return while the new one opens", async () => {
   const bot = { name: "eva", folder: folder("eva"), status: "idle" };
   const waiting = [];
   const later = { notify() {}, spawn: (work) => waiting.push(work) };
@@ -232,7 +232,8 @@ test("the note for the memory of the old bot doesn't return while the new one op
   draw();
   memory.requests.eva = { message: { state: "waiting" }, started: false };
   assert.equal(readDraft(noteDraft("eva")), "old note");
-  forgetDraft(noteDraft("eva"), "old note");
+  rmSync(folder("eva"), { recursive: true });
+  await createBot("eva", { agent: "claude" });
   memory.forget("eva");
   draw();
   draw();

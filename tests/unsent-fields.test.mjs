@@ -11,7 +11,10 @@ const { Inbox } = await import("../mods/bots/inbox.js");
 const { MemoryView } = await import("../mods/bots/memory.js");
 const { ProfileView } = await import("../mods/bots/profile.js");
 const { TeamNotes } = await import("../mods/bots/team-notes-view.js");
-const { answerDraft, readDraft, writeDrafts } = await import("../mods/bots/drafts.js");
+const { answerDraft, readDraft, saveDraft, writeDrafts } = await import("../mods/bots/drafts.js");
+const { markOf, Questions } = await import("../mods/bots/questions.js");
+const { readProfile, saveProfile } = await import("../mods/bots/profiles.js");
+const { addNote, changeNote, readNotes } = await import("../mods/bots/team-notes.js");
 const { readBot } = await import("../mods/bots/team.js");
 
 const cx = { notify() {}, spawn: (work) => work(cx), timer: { every() {}, after() {} } };
@@ -116,12 +119,12 @@ test("the fields of a profile are kept until saved", async () => {
   assert.equal(readDraft("profile ana"), null);
 });
 
-function openInbox() {
+function openInbox(asked = { text: "Which one?", options: [{ label: "A" }, { label: "Type something", free: true }] }) {
   const inbox = new Inbox();
   inbox.init(cx);
   const bot = { name: "ana" };
   inbox.waiting = { items: () => [{ kind: "question", bot }] };
-  inbox.questions = { freeOption: () => 0, asked: () => null, answer: () => {} };
+  inbox.questions = { freeOption: () => 0, asked: () => asked, answer: () => {} };
   return { inbox, draw: () => inbox.answerField(bot) };
 }
 
@@ -135,5 +138,61 @@ test("a free answer of the Inbox is kept, offered again and emptied by sending",
   press(next.draw(), "write-ana", cx);
   assert.equal(next.inbox.fields.ana.value(), "half an answer");
   next.inbox.write("ana", "half an answer", cx);
+  assert.equal(readDraft(answerDraft("ana")), null);
+});
+
+test("a note that changed after its edit was typed isn't saved over without being seen", async () => {
+  await addNote("deploy on friday");
+  const [note] = await readNotes();
+  const notes = openNotes();
+  notes.edit(note, cx);
+  notes.edited.type("deploy on friday at 10", cx);
+  reopenHerdr();
+  await changeNote(note, "never deploy on friday");
+  const next = openNotes();
+  const [changed] = await readNotes();
+  next.edit(changed, cx);
+  assert.ok(texts(next.editor(changed)).some((text) => text.includes("It now says: never deploy on friday")));
+  next.saveEdit(cx);
+  await rest();
+  assert.equal((await readNotes())[0].text, "never deploy on friday");
+  press(next.editor(changed), "keep-my-edit", cx);
+  next.saveEdit(cx);
+  await rest();
+  assert.equal((await readNotes())[0].text, "deploy on friday at 10");
+});
+
+test("a profile that changed after it was typed isn't saved over without being seen", async () => {
+  const profile = await openProfile();
+  profile.description.type("mine", cx);
+  reopenHerdr();
+  await saveProfile("ana", { description: "written by the bot" });
+  const next = await openProfile();
+  assert.ok(texts(next.unsavedNotice()).some((text) => text.includes("It now says: written by the bot")));
+  next.save(cx);
+  await rest();
+  assert.equal(readProfile("ana").description, "written by the bot");
+  press(next.unsavedNotice(), "keep-my-profile", cx);
+  next.save(cx);
+  await rest();
+  assert.equal(readProfile("ana").description, "mine");
+});
+
+test("a kept answer is offered only for its question", () => {
+  const first = openInbox();
+  first.inbox.openField("ana", cx);
+  first.inbox.fields.ana.type("half an answer", cx);
+  reopenHerdr();
+  const other = openInbox({ text: "Another?", options: [{ label: "B" }] });
+  assert.deepEqual(texts(other.draw()), ["Write an answer"]);
+  press(other.draw(), "write-ana", cx);
+  assert.equal(other.inbox.fields.ana.value(), "");
+});
+
+test("answering a question by an option forgets its kept answer", () => {
+  const question = { text: "Which one?", options: [{ label: "A" }] };
+  saveDraft(answerDraft("ana"), { question: markOf(question), text: "half" });
+  const questions = new Questions();
+  questions.finish({ name: "ana" }, { question }, { outcome: "answered", question: null }, 0, null);
   assert.equal(readDraft(answerDraft("ana")), null);
 });

@@ -32,7 +32,7 @@ export class TeamNotes {
     });
     this.edited.on("change", (_event, cx) => {
       const note = this.editing;
-      if (note) keepDraft(`team-note ${note.id}`, this.edited.value() === note.text ? null : this.edited.value());
+      if (note) this.keepEdit();
       this.typed(cx);
     });
     restoreText(this.added, readDraft("team-note") ?? "");
@@ -94,9 +94,31 @@ export class TeamNotes {
 
   edit(note, cx) {
     this.editing = note;
-    restoreText(this.edited, readDraft(`team-note ${note.id}`) ?? note.text);
+    const draft = readDraft(`team-note ${note.id}`);
+    this.base = draft?.from ?? note.text;
+    restoreText(this.edited, draft?.text ?? note.text);
     this.edited.focus();
     this.typed(cx);
+  }
+
+  keepEdit() {
+    const text = this.edited.value();
+    keepDraft(`team-note ${this.editing.id}`, text === this.base ? null : { text, from: this.base });
+  }
+
+  keepMine(note, cx) {
+    this.base = note.text;
+    this.keepEdit();
+    this.typed(cx);
+  }
+
+  changedNotice(note) {
+    if (note.text === this.base) return [];
+    const text = `This note changed after you started editing. It now says: ${note.text}`;
+    return [
+      div().px(16).text_size(12).text_color(theme().blocked).child(text),
+      h_flex().px(16).child(quietButton("keep-my-edit", "Keep my text", (cx) => this.keepMine(note, cx))),
+    ];
   }
 
   leaveEdit(cx) {
@@ -109,7 +131,7 @@ export class TeamNotes {
     const note = this.editing;
     if (!note) return;
     this.finish(async () => {
-      await changeNote(note, this.edited.value());
+      await changeNote({ id: note.id, text: this.base }, this.edited.value());
       saveDraft(`team-note ${note.id}`, null);
       this.editing = null;
     }, cx);
@@ -137,11 +159,12 @@ export class TeamNotes {
   }
 
   editor(note) {
-    const ready = Boolean(this.edited.value().trim()) && !this.saving;
+    const ready = Boolean(this.edited.value().trim()) && !this.saving && note.text === this.base;
     return v_flex()
       .id(`editing-note-${note.id}`)
       .gap(6)
       .child(messageField(this.edited, true, roundButton("check", "Save", ready, (cx) => this.saveEdit(cx)), Input))
+      .children(this.changedNotice(note))
       .children(this.problem())
       .child(h_flex().px(16).child(quietButton("cancel-edit", "Cancel", (cx) => this.leaveEdit(cx))));
   }

@@ -185,7 +185,7 @@ Keep the pointer on a message and press **Reply**. The field shows who you quote
 
 ### Text you didn't send
 
-What you write to a bot or in a room stays there until you send it, also after Herdr closes and opens. The fields of a new bot, a new room, a profile, a memory note, a team note and a free answer in the Inbox do the same until you save or send. The windows of a card and of a plan keep it too, when you close them without saving, and say that the text is back.
+What you write to a bot or in a room stays there until you send it, also after Herdr closes and opens. The fields of a new bot, a new room, a profile, a memory note, a team note and a free answer in the Inbox do the same until you save or send. When a note or a profile changed since you typed, the app shows what it says now before you can save over it. The windows of a card and of a plan keep it too, when you close them without saving, and say that the text is back.
 
 - **Discard changes**, in the window, throws the text away. It asks you to press again.
 - Sending or saving erases the draft. Deleting the room or the card erases it too.

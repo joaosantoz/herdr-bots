@@ -8,6 +8,7 @@ import { plainPreview } from "./list.js";
 import { centered, choiceButton, messageField, notice, roundButton, solidButton, submittedText, restoreText } from "./pieces.js";
 import { openPlan } from "./plan-dialog.js";
 import { questionCard } from "./question-card.js";
+import { markOf } from "./questions.js";
 import { answersFor, whatHappens } from "./returning-view.js";
 import { changeDelivery } from "./rooms.js";
 import { RowWindow } from "./row-window.js";
@@ -109,6 +110,7 @@ export class Inbox {
     this.questions = questions;
     this.waiting = new Waiting();
     this.fields = {};
+    this.marks = {};
     this.scroll = ScrollHandle.new();
     this.rows = new RowWindow(this.scroll, () => usualItem, { gap: itemGap, top: spaceAbove });
     cx.timer.every(60000, (cx) => {
@@ -123,11 +125,12 @@ export class Inbox {
       if (!event.shift) this.write(name, submittedText(field), cx);
     });
     field.on("change", (_event, cx) => {
-      keepDraft(answerDraft(name), field.value() || null);
+      keepDraft(answerDraft(name), field.value() ? { question: this.marks[name], text: field.value() } : null);
       cx.notify();
     });
     this.fields[name] = field;
-    restoreText(field, readDraft(answerDraft(name)) ?? "");
+    this.marks[name] = markOf(this.questions.asked({ name }));
+    restoreText(field, this.keptAnswer(name));
     field.focus();
     cx.notify();
   }
@@ -140,7 +143,7 @@ export class Inbox {
     field.set_value("");
     saveDraft(answerDraft(name), null);
     this.questions.answer(item.bot, this.questions.asked(item.bot), option, text, cx, () => {
-      saveDraft(answerDraft(name), text);
+      saveDraft(answerDraft(name), { question: this.marks[name], text });
       restoreText(field, text);
     });
   }
@@ -157,9 +160,15 @@ export class Inbox {
       .children(tasks.map(heldTask));
   }
 
+  keptAnswer(name) {
+    const draft = readDraft(answerDraft(name));
+    return draft && draft.question === markOf(this.questions.asked({ name })) ? draft.text : "";
+  }
+
   answerField(bot) {
+    if (this.fields[bot.name] && this.marks[bot.name] !== markOf(this.questions.asked(bot))) delete this.fields[bot.name];
     const field = this.fields[bot.name];
-    if (!field) return h_flex().px(14).child(choiceButton(`write-${bot.name}`, readDraft(answerDraft(bot.name)) ? "Continue your answer" : "Write an answer", false, (cx) => this.openField(bot.name, cx)));
+    if (!field) return h_flex().px(14).child(choiceButton(`write-${bot.name}`, this.keptAnswer(bot.name) ? "Continue your answer" : "Write an answer", false, (cx) => this.openField(bot.name, cx)));
     const text = field.value().trim();
     const enabled = this.questions.freeOption(bot) >= 0;
     return div().id(`field-${bot.name}`).child(messageField(field, enabled, roundButton("send", "Send", enabled && Boolean(text), (cx) => this.write(bot.name, text, cx))));
