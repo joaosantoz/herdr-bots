@@ -1,8 +1,9 @@
+import { isHeld } from "./bot-lock.js";
 import { reasonIn } from "./bot-opener.js";
 import { SafeRestart } from "./safe-restart.js";
 import { changeConversation, claimConversation, failConversationOf, forgetConversation } from "./task-conversations.js";
 import { failUnsentRun } from "./tasks.js";
-import { earlyExit } from "./team.js";
+import { earlyExit, readBot } from "./team.js";
 
 export class ConversationOpener extends SafeRestart {
   labelOf(conversation) {
@@ -38,6 +39,8 @@ export class ConversationOpener extends SafeRestart {
 
   async watch(conversation, bot, address) {
     const exit = await earlyExit(address);
-    if (exit) await this.giveUp(conversation, bot, ["It closed right after starting", exit.reason].filter(Boolean).join(": "));
+    const current = readBot(bot.name).address;
+    if (!exit || isHeld(bot.name) || (current && current !== address)) return;
+    await this.giveUp(conversation, bot, ["It closed right after starting", exit.reason].filter(Boolean).join(": "));
   }
 }

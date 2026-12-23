@@ -22,7 +22,7 @@ const schema = `
     created_at text not null default (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')), ended_at text);
   create unique index if not exists waiting_model_changes on model_changes (bot) where state = 'waiting';
   create view if not exists changing_bots as select bot from model_changes where state in ('waiting', 'restarting', 'starting');
-  create table if not exists bot_conversations (id integer primary key autoincrement, bot text not null, run integer not null, state text not null, terminal text,
+  create table if not exists bot_conversations (id integer primary key autoincrement, bot text not null, agent text not null, run integer not null, state text not null, terminal text,
     created_at text not null default (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')));
   create view if not exists restarting_bots as select bot from changing_bots union all select bot from bot_conversations where state in ('restarting', 'starting');
   create table if not exists tasks (id integer primary key autoincrement, title text not null, details text not null, bot text not null, state text not null,

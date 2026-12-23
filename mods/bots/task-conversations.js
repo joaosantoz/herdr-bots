@@ -21,7 +21,7 @@ export async function needsConversation(run, bot) {
 }
 
 export async function openForRun(run, bot) {
-  if (await needsConversation(run, bot)) await query`insert into bot_conversations (bot, run, state) values (${bot.name}, ${String(run.id)}, 'open')`;
+  if (await needsConversation(run, bot)) await query`insert into bot_conversations (bot, agent, run, state) values (${bot.name}, ${await agentOf(bot.name)}, ${String(run.id)}, 'open')`;
 }
 
 export async function openForNextRun(bot) {
@@ -34,7 +34,7 @@ export async function openForNextRun(bot) {
 
 export async function claimConversation(run, terminal) {
   const [claimed] = await query`
-    insert into bot_conversations (bot, run, state, terminal) select bot, id, 'restarting', ${terminal} from task_runs
+    insert into bot_conversations (bot, agent, run, state, terminal) select bot, coalesce((select agent from bots where name = task_runs.bot), 'claude'), id, 'restarting', ${terminal} from task_runs
       where id = ${String(run.id)} and state = 'waiting' and bot = ${run.bot} and bot not in (select bot from busy_bots) and bot not in (select bot from restarting_bots)
         and task not in (select task from held_tasks) and not exists (select 1 from delivery_pauses) returning id, bot, run, state, terminal`;
   return claimed ?? null;

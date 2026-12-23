@@ -224,6 +224,7 @@ export class RoomCourier {
   }
 
   async send(delivery, bot, deliver) {
+    if (delivery.kind === "task" && this.conversations.waits(bot.name)) return;
     if (delivery.kind === "task" && (await needsConversation(delivery, bot))) {
       await this.conversations.advance(delivery);
       return;

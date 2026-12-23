@@ -63,8 +63,11 @@ test("a pause between reading the line and taking the task holds it", async () =
 
 test("a pause in the middle of a delivery neither loses nor repeats it", async () => {
   await begin();
+  let pause;
+  const paused = new Promise((resolve) => (pause = resolve));
   world.onHc = async ([name]) => {
-    if (name === "send") await pauseAll();
+    if (name === "send" && sent().length === 2) await pauseAll().then(pause);
+    if (name === "send") await paused;
   };
   await courier.advance();
   world.onHc = null;

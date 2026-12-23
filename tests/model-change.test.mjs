@@ -20,7 +20,7 @@ const { ProfileView } = await import(base + "profile.js");
 const { saveModels } = await import(base + "model-lists.js");
 const { find, press, texts } = await import("gpui-kit");
 const { Questions } = await import(base + "questions.js");
-const { postMessage, createRoom } = await import(base + "rooms.js");
+const { postMessage, createRoom, readOpenDeliveries } = await import(base + "rooms.js");
 const { followStarts, readBot, startBot } = await import(base + "team.js");
 
 const realNow = Date.now;
@@ -295,7 +295,7 @@ for (const state of ["restarting", "starting"]) {
     await start();
     live("writer").state = "finished";
     world.bots.writer = "offline";
-    await query`insert into bot_conversations (bot, run, state, terminal) values ('writer', 1, ${state}, 't2')`;
+    await query`insert into bot_conversations (bot, agent, run, state, terminal) values ('writer', 'claude', 1, ${state}, 't2')`;
     await advance();
     await rest();
     assert.deepEqual([calls("run").length, resumes(), sent().length], [1, [false], 1]);
@@ -304,7 +304,7 @@ for (const state of ["restarting", "starting"]) {
 
 test("Herdr closed before the bot stopped: the restart starts over, once", async () => {
   await start();
-  await query`insert into bot_conversations (bot, run, state, terminal) values ('writer', 1, 'restarting', 't2')`;
+  await query`insert into bot_conversations (bot, agent, run, state, terminal) values ('writer', 'claude', 1, 'restarting', 't2')`;
   await advance();
   assert.equal(calls("kill").length, 0);
   await rest();
@@ -312,9 +312,95 @@ test("Herdr closed before the bot stopped: the restart starts over, once", async
   assert.deepEqual([calls("kill").length, calls("run").length, sent().length], [1, 1, 1]);
 });
 
+test("a room message that arrives first in the new conversation doesn't open another one", async () => {
+  await start();
+  await query`insert into bot_conversations (bot, agent, run, state) values ('writer', 'claude', 1, 'open')`;
+  record("writer", { type: "user", timestamp: new Date(Date.now() + 1000).toISOString(), message: { content: "[room team #1]\n\nUser: hi" } });
+  await rest();
+  assert.deepEqual([calls("kill").length, sent().length], [0, 1]);
+});
+
+test("nothing else goes to a bot whose new conversation is opening", async () => {
+  await createRoom("team", ["writer", "planner"]);
+  await postMessage("team", "", "Hi @writer", 0, ["writer"]);
+  assert.equal((await readOpenDeliveries()).length, 1);
+  await query`insert into bot_conversations (bot, agent, run, state) values ('writer', 'claude', 1, 'starting')`;
+  assert.equal((await readOpenDeliveries()).length, 0);
+});
+
+test("a bot that worked meanwhile has to be free for 5 seconds again before the new conversation", async () => {
+  await start();
+  await advance();
+  world.bots.writer = "working";
+  await advance(6);
+  world.bots.writer = "idle";
+  await advance();
+  assert.equal(calls("kill").length, 0);
+  await advance(6);
+  assert.equal(calls("kill").length, 1);
+});
+
+const exits = (code) => (args) => {
+  if (args[0] === "get" && args.at(-1) === "t4") return { stdout: JSON.stringify({ created_ms: realNow(), exit_code: code }) };
+  if (args[0] === "read") return { stdout: JSON.stringify({ text: "Not signed in" }) };
+  return programs[args[0]]?.(args);
+};
+const settled = () => new Promise((resolve) => setTimeout(resolve, 400));
+
+test("a new conversation that closes at once sends the card to Needs you with the reason", async () => {
+  world.answerHc = exits(1);
+  machine.nextStatus = "starting";
+  await start();
+  await rest();
+  await settled();
+  assert.deepEqual((await attempts())[0], [1, "failed", "Couldn't open a new conversation for writer. It closed right after starting: Not signed in"]);
+});
+
+test("a restart right after the new conversation doesn't fail the card", async () => {
+  world.answerHc = exits(129);
+  machine.nextStatus = "starting";
+  let release;
+  const waited = new Promise((resolve) => (release = resolve));
+  world.onHc = (args) => (args[0] === "wait" ? waited : null);
+  await start();
+  await rest();
+  live("writer").state = "finished";
+  open("writer");
+  release();
+  await settled();
+  assert.equal((await attempts())[0][1], "waiting");
+});
+
+test("each card gets its own minute when the terminal can't be read", async () => {
+  world.paint = () => ({ code: 1 });
+  await start({ title: "First" });
+  await start({ title: "Second" });
+  for (let look = 0; look < 18; look += 1) await advance(6);
+  assert.deepEqual((await attempts()).map(([, state]) => state), ["failed", "waiting"]);
+});
+
+test("a card that a bot started turns an offline bot on in a new conversation", async () => {
+  live("writer").state = "finished";
+  world.bots.writer = "offline";
+  await start();
+  await query`update task_changes set author_kind = 'bot', author = 'planner' where field = 'column' and value = 'doing'`;
+  await advance();
+  await advance(6);
+  await rest();
+  assert.deepEqual([resumes(), sent().length], [[false], 1]);
+});
+
+test("a new conversation of another agent doesn't cut the one of Claude Code", async () => {
+  await query`insert into bot_conversations (bot, agent, run, state) values ('writer', 'devin', 1, 'open')`;
+  live("writer").state = "finished";
+  world.bots.writer = "offline";
+  await startBot(readBot("writer"));
+  assert.deepEqual(resumes(), [true]);
+});
+
 test("a bot that restarts before it writes in the new conversation doesn't go back to the old one", async () => {
   await start();
-  await query`insert into bot_conversations (bot, run, state) values ('writer', 1, 'open')`;
+  await query`insert into bot_conversations (bot, agent, run, state) values ('writer', 'claude', 1, 'open')`;
   live("writer").state = "finished";
   world.bots.writer = "offline";
   await startBot(readBot("writer"));

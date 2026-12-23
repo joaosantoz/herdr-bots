@@ -59,6 +59,10 @@ export class SafeRestart {
     [this.free, this.blind].forEach((seen) => [...seen.keys()].filter((name) => !names.includes(name)).forEach((name) => seen.delete(name)));
   }
 
+  waits(name) {
+    return Date.now() < (this.looks.get(name) ?? 0);
+  }
+
   forget(name) {
     this.free.delete(name);
   }
@@ -95,7 +99,10 @@ export class SafeRestart {
     }
     const looks = (this.blind.get(bot.name) ?? 0) + 1;
     this.blind.set(bot.name, looks);
-    if (looks >= mostBlindLooks) await this.giveUp(change, bot, "The app couldn't read its terminal");
+    if (looks >= mostBlindLooks) {
+      this.blind.delete(bot.name);
+      await this.giveUp(change, bot, "The app couldn't read its terminal");
+    }
     return false;
   }
 
@@ -156,6 +163,7 @@ export class SafeRestart {
     const { value: address, problem } = await opened(bot, this.labelOf(change), change.terminal);
     await this.end(change, bot, problem);
     if (problem) return;
+    this.looks.delete(bot.name);
     this.watch(change, bot, address);
     await appearance(bot.name, address);
   }
