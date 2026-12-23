@@ -2,7 +2,7 @@ import { exec, hc } from "herdr";
 
 const cursorMark = /^(\s*)[❯›❱❭](?=\s+\S)/;
 const divider = /^\s*[─╌]{5,}\s*$/;
-const keyHint = /^\s*(Esc|Enter|Tab|↑\/↓) to [a-z]+( · .*)?$/;
+const keyHint = /^\s*(esc|enter|tab|↑\/↓|(ctrl|shift)[+-][a-z]+) to [a-z]+( · .*)?$/i;
 const withoutCursor = (line) => line.replace(cursorMark, "$1 ");
 const indentation = (line) => withoutCursor(line).search(/\S/);
 const optionNumber = (line) => Number(withoutCursor(line).match(/^\s*(\d+)\. /)?.[1] ?? 0);

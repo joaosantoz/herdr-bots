@@ -493,3 +493,17 @@ test("the keys at the end and a line that changes below them are outside the req
   await settle();
   assert.equal(enters, 1);
 });
+
+test("keys at the end that change with the option under the cursor don't stop the answer", async () => {
+  let cursor = 0;
+  screen = () => request(["ls"], "", cursor).replace("Esc to cancel", cursor === 0 ? "tab to amend · esc to cancel" : "esc to cancel");
+  const { onHc } = world;
+  world.onHc = (given) => {
+    cursor += given.filter((key) => key === "down").length;
+    onHc(given);
+  };
+  const { draw } = await openCard();
+  click(draw(), "option-1");
+  await settle();
+  assert.deepEqual([enters, noticeOf(draw() ?? {})], [1, []]);
+});
