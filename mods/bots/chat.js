@@ -7,6 +7,7 @@ import { avatar } from "./avatar.js";
 import { BotMessages } from "./bot-messages.js";
 import { descriptionRequest } from "./description.js";
 import { canWrite, groupEvents, groupTitle, isCommand, isHeldByFailed, reserveBot, sendMessage, withoutRecorded } from "./direct-messages.js";
+import { chatDraft, giveBack, keepDraft, readDraft, saveDraft } from "./drafts.js";
 import { FoundMessage } from "./found.js";
 import { MemoryView } from "./memory.js";
 import { messageCard } from "./message-card.js";
@@ -34,7 +35,6 @@ export class BotsChat {
     this.name = null;
     this.items = [];
     this.loaded = false;
-    this.drafts = {};
     this.outgoing = {};
     this.status = null;
     this.error = null;
@@ -126,8 +126,9 @@ export class BotsChat {
     this.questions.retry(name);
     this.found.leave();
     this.message.focus();
+    const draft = readDraft(chatDraft(name)) ?? "";
     cx.spawn(async (cx) => {
-      this.message.set_value(this.drafts[name] ?? "");
+      this.message.set_value(draft);
       while (this.name === name) {
         const changed = transcriptsChanged(foldersToFollow(name));
         await this.reload(name, cx);
@@ -145,18 +146,23 @@ export class BotsChat {
     const bot = readBot(this.name);
     const freeOption = this.questions.freeOption(bot);
     if (text && freeOption >= 0) {
-      this.message.set_value("");
+      this.clearMessage();
       this.answer(bot, freeOption, text, cx);
       return;
     }
     if (!text || !this.canWrite(bot)) return;
     this.showMemory = false;
     this.showProfile = false;
-    this.message.set_value("");
+    this.clearMessage();
     this.enqueue(bot.name, text, null);
     this.found.leave();
     this.scroll.scroll_to_item(this.items.length + this.outgoing[bot.name].length);
     cx.notify();
+  }
+
+  clearMessage() {
+    this.message.set_value("");
+    saveDraft(chatDraft(this.name), null);
   }
 
   enqueue(name, text, source) {
@@ -255,7 +261,9 @@ export class BotsChat {
 
   answer(bot, index, text, cx) {
     this.questions.answer(bot, index, text, cx, () => {
-      if (text && this.name === bot.name) this.message.set_value(text);
+      if (!text) return;
+      giveBack(chatDraft(bot.name), text);
+      if (this.name === bot.name) this.message.set_value(readDraft(chatDraft(bot.name)));
     });
   }
 
@@ -516,7 +524,7 @@ export class BotsChat {
   render(cx) {
     const name = selectedBot();
     const root = v_flex().size_full().bg(theme().background);
-    if (this.name && this.name === name) this.drafts[name] = this.message.value();
+    if (this.name && this.name === name) keepDraft(chatDraft(name), this.message.value() || null);
     if (name && this.name !== name) this.open(name, cx);
     if (!name) return root;
     this.followFound(name, cx);
