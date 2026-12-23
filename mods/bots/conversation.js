@@ -1,63 +1,66 @@
-import { window } from "herdr";
+import { div } from "gpui-kit";
+import { h_flex } from "gpui-base";
+import { settings, theme } from "herdr";
 import { Board } from "./board.js";
 import { BotsChat } from "./chat.js";
-import { Inbox } from "./inbox.js";
+import { inboxPanel } from "./inbox-panel.js";
 import { Preferences } from "./preferences.js";
 import { Questions } from "./questions.js";
 import { RoomChat } from "./room.js";
+import { Steady, retryInterval } from "./steady.js";
 import { selectedRoom } from "./team.js";
 import { TeamView } from "./team-view.js";
-import { openView } from "./views.js";
+import { followWidth, inboxCovers, isInboxOpen, openView } from "./views.js";
 
-const retryInterval = 300;
+const widthOfInbox = 360;
 
-const screens = { team: TeamView, board: Board, inbox: Inbox, settings: Preferences };
+const screens = { team: TeamView, board: Board, settings: Preferences };
 
-export class Conversation {
+export class Conversation extends Steady {
   init(cx) {
-    const questions = new Questions();
+    const questions = new Questions(() => cx.notify());
     this.chat = new BotsChat();
     this.room = new RoomChat();
     this.chat.init(cx, questions);
     this.room.init(cx);
     this.screens = Object.fromEntries(Object.entries(screens).map(([id, Screen]) => [id, new Screen()]));
     Object.values(this.screens).forEach((screen) => screen.init(cx, questions));
-    this.unfinished = false;
+    this.inbox = cx.new(inboxPanel(questions));
+    this.wasOpen = isInboxOpen();
     cx.timer.every(retryInterval, (cx) => this.keepDrawn(cx));
   }
 
   current() {
+    if (inboxCovers()) return null;
     return this.screens[openView()] ?? (selectedRoom() ? this.room : this.chat);
   }
 
-  keepDrawn(cx) {
-    if (window()?.visible === false) return;
-    const screen = this.current();
-    if (this.unfinished) {
-      screen.rows?.stopMeasuring();
-      screen.recover?.();
-      cx.notify();
-      return;
-    }
-    if (screen.rows?.advance()) cx.notify();
-  }
-
-  render(cx) {
-    this.unfinished = true;
-    const element = this.draw(cx);
-    this.current().rows?.finish();
-    this.unfinished = false;
-    return element;
-  }
-
   draw(cx) {
-    const screen = this.screens[openView()];
-    if (screen) {
-      this.chat.deliverWaiting(cx);
-      return screen.render(cx);
-    }
-    if (!selectedRoom()) return this.chat.render(cx);
-    this.chat.deliverWaiting(cx);
-    return this.room.render(cx);
+    cx.spawn((cx) => {
+      if (isInboxOpen()) cx.notify(this.inbox);
+    });
+    this.keepAtEnd();
+    const colors = theme();
+    const covers = inboxCovers();
+    const screen = this.current();
+    if (screen !== this.chat) this.chat.deliverWaiting(cx);
+    return h_flex()
+      .size_full()
+      .bg(colors.background)
+      .on_size_change((size) => followWidth(size.width / (settings().zoom || 1)))
+      .children(screen ? [div().id("screen").flex_1().min_w(0).h_full().child(screen.render(cx))] : [])
+      .when(isInboxOpen(), (element) => element.child(div()
+        .id("inbox-panel")
+        .h_full()
+        .when(covers, (panel) => panel.w_full())
+        .when(!covers, (panel) => panel.w(widthOfInbox).flex_none().border_l(1).border_color(colors.border))
+        .child(this.inbox)));
+  }
+
+  keepAtEnd() {
+    if (this.wasOpen === isInboxOpen()) return;
+    this.wasOpen = isInboxOpen();
+    const rows = this.current()?.rows;
+    if (rows?.isOnScreen && rows.isFollowing()) rows.goToEnd();
   }
 }

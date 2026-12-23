@@ -230,6 +230,25 @@ test("the finished task alerts with the inbox open but not with the board open",
   await ticks(alerts);
   assert.equal(sent.length, 1);
 });
+test("the Inbox beside the chat adds what is on screen, and over the chat it hides the chat", async () => {
+  const alerts = await start();
+  world.window = { visible: true };
+  Object.assign(world.shared, { "bots.view": "board", "bots.inbox": true, "bots.inboxCovers": false });
+  block("editor");
+  const one = await begin(1, "reviewer");
+  await t.finishRun(one.id, "x");
+  await ticks(alerts);
+  assert.equal(sent.length, 0);
+  world.shared["bots.inboxCovers"] = true;
+  const two = await begin(2, "reviewer");
+  await t.finishRun(two.id, "x");
+  await ticks(alerts);
+  assert.equal(sent.length, 1);
+  world.shared["bots.expanded"] = true;
+  block("tester");
+  await ticks(alerts);
+  assert.equal(sent.length, 2);
+});
 test("switch: on by default, off is quiet, turning it on does not bring old ones", async () => {
   const settings = new Preferences();
   const view = settings.render(cx);

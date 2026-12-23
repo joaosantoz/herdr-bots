@@ -401,8 +401,10 @@ An epic is a goal with one lead bot. The lead plans it as up to 6 tasks, you app
 
 ## Inbox
 
-Click the inbox icon at the foot of the list. The number on it says how many things wait for you, and the oldest comes first.
+Click the inbox icon at the foot of the list. The Inbox opens in a panel on the right, beside the chat or any other view. The number on the icon says how many things wait for you, and the oldest comes first.
 
+- Click the icon again, or the **x** of the panel, to close it. It stays as you left it when you open Herdr again.
+- When there is little room, the Inbox covers the chat instead of squeezing it. Then it closes when you choose a bot, a room or another view. An answer that you are typing stays there.
 - Permissions and questions have the same card as in the conversation. Answer in either place.
 - Tasks and epics that need you keep their reason and actions. A problem appears once: as the task that has it, or as the epic when the epic is what waits, such as a plan to review. A task held by a question appears under that question.
 - Room answers that failed have **Try again**, until your next message in that room.

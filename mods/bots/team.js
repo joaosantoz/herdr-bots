@@ -4,7 +4,7 @@ import { choiceOptions } from "./choices.js";
 import { query } from "./database.js";
 import { readDraft } from "./draft.js";
 import { hasConversation } from "./transcript.js";
-import { openView, showView } from "./views.js";
+import { isShown, showView } from "./views.js";
 
 const mostLooks = 25;
 
@@ -37,7 +37,7 @@ export const selectedRoom = () => (selected().startsWith("#") ? selected().slice
 
 function select(key) {
   setShared("bots.selected", key);
-  if (openView() !== "chat") showView("chat");
+  if (!isShown("chat")) showView("chat");
 }
 
 export const selectRoom = (name) => select(`#${name}`);

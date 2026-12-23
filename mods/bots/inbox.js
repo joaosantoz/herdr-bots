@@ -10,7 +10,7 @@ import { questionCard } from "./question-card.js";
 import { changeDelivery } from "./rooms.js";
 import { RowWindow } from "./row-window.js";
 import { selectBot, selectRoom, startBot } from "./team.js";
-import { openView } from "./views.js";
+import { closeInbox, isInboxOpen } from "./views.js";
 import { Waiting } from "./waiting.js";
 
 const usualItem = 130;
@@ -43,12 +43,12 @@ function card(item, { origin, title, text, note, actions, open }) {
     .cursor_pointer()
     .hover((style) => style.bg(colors.hover))
     .on_click(() => open())
-    .when(Boolean(origin), (element) => element.child(div().min_w(0).truncate().text_size(11).text_color(colors.dim).child(origin ?? "")))
+    .when(Boolean(origin), (element) => element.child(div().min_w(0).text_size(11).text_color(colors.dim).child(origin ?? "")))
     .child(h_flex()
       .gap(8)
       .items_center()
       .child(avatar(item.bot, 22))
-      .child(div().flex_1().min_w(0).truncate().text_size(13).font_semibold().text_color(colors.foreground).child(title))
+      .child(div().flex_1().min_w(0).text_size(13).font_semibold().text_color(colors.foreground).child(title))
       .child(div().flex_none().text_size(11).text_color(colors.dim).child(ageOf(item.since))))
     .when(Boolean(text), (element) => element.child(div().min_w(0).text_size(12).text_color(colors.muted).child(text ?? "")))
     .when(Boolean(note), (element) => element.child(div().min_w(0).text_size(12).text_color(colors.blocked).child(note ?? "")))
@@ -103,7 +103,7 @@ export class Inbox {
     this.scroll = ScrollHandle.new();
     this.rows = new RowWindow(this.scroll, () => usualItem, { gap: itemGap, top: spaceAbove });
     cx.timer.every(60000, (cx) => {
-      if (openView() === "inbox") cx.notify();
+      if (isInboxOpen()) cx.notify();
     });
   }
 
@@ -191,7 +191,24 @@ export class Inbox {
     return v_flex()
       .size_full()
       .bg(colors.background)
-      .child(h_flex().h(52).px(18).flex_none().items_center().child(div().text_size(15).font_semibold().text_color(colors.foreground).child("Inbox")))
+      .child(h_flex()
+        .h(52)
+        .px(18)
+        .flex_none()
+        .items_center()
+        .justify_between()
+        .child(div().text_size(15).font_semibold().text_color(colors.foreground).child("Inbox"))
+        .child(div()
+          .id("close-inbox")
+          .p(6)
+          .rounded(8)
+          .cursor_pointer()
+          .role("button")
+          .accessibility_label("Close the Inbox")
+          .tooltip("Close")
+          .hover((style) => style.bg(colors.hover))
+          .on_click(closeInbox)
+          .child(svg("mods/workspace-chrome/x.svg").size(14).text_color(colors.muted))))
       .when(Boolean(this.waiting.error), (element) => element.child(div().px(18).pb(8).flex_none().text_size(12).text_color(colors.blocked).child(this.waiting.error ?? "")))
       .child(this.body(this.waiting.items(), cx));
   }

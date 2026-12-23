@@ -2,7 +2,7 @@ import { exec, notify, shared, window } from "herdr";
 import { beginningOf, cleaned } from "./requests.js";
 import { roomMembers } from "./rooms.js";
 import { selectedBot, selectedRoom } from "./team.js";
-import { openView } from "./views.js";
+import { inboxCovers, isInboxOpen, openView } from "./views.js";
 
 const longestName = 40;
 const mostLines = 4;
@@ -27,8 +27,9 @@ export function reasonFor({ kind, bot, task }) {
 
 function isOnScreen({ kind, bot, answer }) {
   if (!window()?.visible) return false;
+  if (isInboxOpen() && shared("bots.expanded") !== true && kind !== "finished") return true;
+  if (inboxCovers()) return false;
   const view = openView();
-  if (view === "inbox") return kind !== "finished";
   if (view === "board") return kind === "task" || kind === "finished";
   if (view !== "chat") return false;
   if (kind === "answer") return selectedRoom() === answer.room;

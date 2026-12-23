@@ -17,7 +17,7 @@ import { isChecking } from "./task-check.js";
 import { labelOfColumn } from "./task-history.js";
 import { columnOf, mostCheckReturns, isHeld, moveTask, opensBot, readTasks, startTask, stopTask, tasksVersion } from "./tasks.js";
 import { isFree, openTerminalOf, readBot, selectBot, startBot } from "./team.js";
-import { openView } from "./views.js";
+import { isShown } from "./views.js";
 import { waitOf, waitsForText } from "./waits.js";
 
 const widthForColumns = 940;
@@ -209,13 +209,13 @@ export class Board {
     });
     this.window = new BoardWindow(this.drag.scrolls);
     cx.timer.every(60000, (cx) => {
-      if (openView() === "board") cx.notify();
+      if (isShown("board")) cx.notify();
     });
     cx.timer.every(retryInterval, (cx) => this.tryAgain(cx));
   }
 
   tryAgain(cx) {
-    if (openView() !== "board" || window()?.visible === false || !(this.unfinished || this.window.isAnyBehind())) return;
+    if (!isShown("board") || window()?.visible === false || !(this.unfinished || this.window.isAnyBehind())) return;
     if (this.unfinished) this.version = null;
     cx.notify();
   }
