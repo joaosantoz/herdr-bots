@@ -1,0 +1,13 @@
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+ Tool use
+ shop — List All Orders Tool: (MCP)
+
+ About the shop — List All Orders Tool:
+ │ List
+
+ Do you want to proceed?
+ ❯ 1. Yes
+   2. Yes, and don't ask again for shop — List All Orders commands in /work/w
+   3. No
+
+ tab to amend · esc to cancel

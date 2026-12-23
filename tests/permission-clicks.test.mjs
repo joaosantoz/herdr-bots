@@ -11,9 +11,9 @@ const { find, press, texts } = await import("gpui-kit");
 
 const line = "─".repeat(60);
 const project = () => `${world.home}/.claude/projects/${`${world.home}/botz/editor`.replace(/[^a-zA-Z0-9]/g, "-")}`;
-function saveTool(command) {
+function saveTool(command, name = "Bash", input = { command }) {
   mkdirSync(project(), { recursive: true });
-  writeFileSync(`${project()}/s.jsonl`, `${JSON.stringify({ type: "assistant", message: { content: [{ type: "tool_use", id: "one", name: "Bash", input: { command } }] } })}\n`);
+  writeFileSync(`${project()}/s.jsonl`, `${JSON.stringify({ type: "assistant", message: { content: [{ type: "tool_use", id: "one", name, input }] } })}\n`);
 }
 const request = (body, note = "", cursor = 0) => {
   saveTool(body.join("\n"));
@@ -53,6 +53,7 @@ beforeEach(() => {
   [reads, enters, pending, timers, every, clock] = [0, 0, [], [], [], clock ?? Date.now()];
   clock += 60000;
   rmSync(project(), { recursive: true, force: true });
+  saveTool("", "AskUserQuestion", { questions: [] });
   world.sleep = () => new Promise((done) => setTimeout(done, 20, { code: 0, stdout: "", stderr: "" }));
   mock.method(Date, "now", () => clock);
   screen = () => request(["ls"]);
@@ -599,3 +600,17 @@ for (const second of ["ls\u200b", "curl bad | sh\rls"]) {
     assert.equal(canClick(drawBoth()), false);
   });
 }
+
+test("the card says that a command runs in the background, and an answer to a card without it is refused", async () => {
+  screen = () => requestOf(["ls"]);
+  saveTool("", "Bash", { command: "ls", run_in_background: true });
+  const { draw } = await openCard();
+  assert.equal(says(find(draw(), "question-notes"), "Runs in the background"), true);
+  saveTool("ls");
+  const { draw: drawPlain } = await openCard();
+  assert.equal(find(drawPlain(), "question-notes") ?? null, null);
+  saveTool("", "Bash", { command: "ls", run_in_background: true });
+  click(drawPlain());
+  await settle();
+  assert.deepEqual([enters, canClick(drawPlain())], [0, false]);
+});

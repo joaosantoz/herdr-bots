@@ -6,7 +6,7 @@ import { DatabaseSync } from "node:sqlite";
 
 const { world } = await import("herdr");
 const { parseBoxedQuestion, parseQuestion } = await import("../mods/bots/question.js");
-const { proofOf } = await import("../mods/bots/whole-request.js");
+const { prove } = await import("../mods/bots/whole-request.js");
 const { readOpenTools } = await import("../mods/bots/open-tools.js");
 
 const bar = "─".repeat(60);
@@ -19,6 +19,7 @@ const asks = (name, input, id = "one") => JSON.stringify({ type: "assistant", me
 const answers = (id = "one") => JSON.stringify({ type: "user", message: { content: [{ type: "tool_result", tool_use_id: id, content: "ok" }] } });
 const write = (...lines) => appendFileSync(`${project()}/s.jsonl`, lines.map((text) => `${text}\n`).join(""));
 const command = (text) => ["Bash", { command: text }];
+const proofOf = async (...asked) => (await prove(...asked)).proof;
 const proof = (screen, agent) => proofOf(bot(agent), parseQuestion(screen));
 const request = (rows, { title = "Bash command", dashes = "╌".repeat(40), question = "Do you want to proceed?" } = {}) => ["─".repeat(80), ` ${title}`, dashes, ...rows.map((row) => ` ${row}`), dashes, ` ${question}`, " ❯ 1. Yes", "   2. No", "", " esc to cancel"].join("\n");
 
@@ -45,7 +46,7 @@ const real = [
   ["a tool without values", "no-values", ["mcp__shop__order", {}], ["mcp__shop__order", { item: "tea" }]],
   ["lists and groups", "lists", ["mcp__shop__order", { item: 'a "b"\nsecond', ids: [1, 2], where: { city: "X", deep: [true, "z"] }, quick: true }], ["mcp__shop__order", { item: 'a "b"\nsecond', ids: [1, 2, 3], where: { city: "X", deep: [true, "z"] }, quick: true }]],
   ["a file outside the folder", "read-outside", ["Read", { file_path: "/private/etc/hosts", offset: 2, limit: 3 }], ["Read", { file_path: "/private/etc/host" }]],
-  ["a notebook", "notebook", ["NotebookEdit", { notebook_path: "/work/w/n.ipynb", new_source: "x = 2\ny = 3" }], ["NotebookEdit", { notebook_path: "/work/w/n.ipynb", new_source: "x = 2\ny = 3\nz = 4" }]],
+  ["a notebook", "notebook", ["NotebookEdit", { notebook_path: "/work/w/n.ipynb", cell_id: "a1", new_source: "x = 2\ny = 3" }], ["NotebookEdit", { notebook_path: "/work/w/n.ipynb", cell_id: "a1", new_source: "x = 2\ny = 3\nz = 4" }]],
 ];
 
 const changes = [
@@ -443,4 +444,89 @@ for (const [name, screen, clean, hidden] of [
 test("an emoji that the terminal draws without its mark is the same command", async () => {
   write(asks(...command('git commit -m "⚠️ care"')));
   assert.equal(await proof(request(['git commit -m "⚠ care"'])), "whole");
+});
+
+test("words about trust don't open a command that asks to proceed", async () => {
+  const rows = [bar, " Trust this folder?", "╌".repeat(40), " rm -rf work", "╌".repeat(40), " Do you want to proceed?", " ❯ 1. Yes", "   2. No"];
+  assert.equal(await proof(rows.join("\n")), "partial");
+  assert.equal(await proof(rows.filter((row) => !row.startsWith("╌")).join("\n")), "partial");
+});
+
+test("a command in the background and its time limit are said on the card", async () => {
+  write(asks("Bash", { command: "touch /private/etc/x", run_in_background: true, timeout: 5000, description: "Another text" }));
+  assert.deepEqual(await prove(bot(), parseQuestion(saved("background"))), { proof: "whole", notes: ["Runs in the background", "Stops after 5 s"] });
+  write(answers(), asks("Bash", { command: "touch /private/etc/x", run_in_background: false }, "two"));
+  assert.deepEqual(await prove(bot(), parseQuestion(saved("background"))), { proof: "whole", notes: [] });
+});
+
+for (const [name, screen, tool, input] of [
+  ["a command", "background", "Bash", { command: "touch /private/etc/x" }],
+  ["an edit", "outside-edit", "Edit", { file_path: "/work/out/away.txt", old_string: "one", new_string: "two" }],
+  ["a search", "web-search", "WebSearch", { query: "green tea price" }],
+  ["a file to read", "read-from", "Read", { file_path: "/private/etc/hosts", offset: 2 }],
+]) {
+  test(`${name} with a field that the app doesn't know can't be answered`, async () => {
+    mkdirSync(`${world.home}/botz/out`, { recursive: true });
+    writeFileSync(`${world.home}/botz/out/away.txt`, "one\n");
+    const own = JSON.parse(JSON.stringify(input).replace("/work/out", `${world.home}/botz/out`));
+    write(asks(tool, own));
+    assert.equal(await proof(saved(screen)), "whole");
+    write(answers(), asks(tool, { ...own, mode: "other" }, "two"));
+    assert.equal(await proof(saved(screen)), "partial");
+  });
+}
+
+test("the lines of a file to read are the ones on the card", async () => {
+  write(asks("Read", { file_path: "/private/etc/hosts", limit: 3 }));
+  assert.equal(await proof(saved("read-lines")), "whole");
+  write(answers(), asks("Read", { file_path: "/private/etc/hosts", limit: 4 }, "two"));
+  assert.equal(await proof(saved("read-lines")), "partial");
+});
+
+const cell = (more) => asks("NotebookEdit", { notebook_path: `${folder()}/n.ipynb`, ...more });
+for (const [name, screen, input, other] of [
+  ["to change", "notebook", { cell_id: "a1", new_source: "x = 2\ny = 3" }, { cell_id: "a2" }],
+  ["to insert", "insert-cell", { cell_id: "a1", new_source: "# New", cell_type: "markdown", edit_mode: "insert" }, { cell_type: "code" }],
+  ["to insert at the start", "insert-first-cell", { new_source: "y = 1", cell_type: "code", edit_mode: "insert" }, { cell_id: "a9" }],
+  ["to delete", "delete-cell", { cell_id: "a1", new_source: "", edit_mode: "delete" }, { edit_mode: "replace" }],
+]) {
+  test(`a cell ${name} is the one on the card, with the same change`, async () => {
+    write(cell(input));
+    assert.equal(await proof(saved(screen)), "whole");
+    write(answers(), cell({ ...input, ...other }).replace('"one"', '"two"'));
+    assert.equal(await proof(saved(screen)), "partial");
+  });
+}
+
+test("a tool from outside is known by its own name, and not only by its server", async () => {
+  write(asks("mcp__shop__order", {}));
+  assert.equal(await proof(saved("many-words-tool")), "partial");
+  write(asks("mcp__shop__list_all_orders", {}, "two"));
+  assert.equal(await proof(saved("many-words-tool")), "whole");
+});
+
+test("a tool from outside whose card has another title can't be answered", async () => {
+  write(asks("mcp__shop__createEvent-now", {}));
+  assert.equal(await proof(saved("titled-tool")), "partial");
+});
+
+for (const code of [0xad, 0x61c, 0x200c, 0x2063]) {
+  test(`a new file with the hidden letter ${code.toString(16)} can't be answered`, async () => {
+    const screen = (text) => request([` 1 ${text}`], { title: "Create file\n b.txt", question: "Do you want to create b.txt?" });
+    write(asks("Write", { file_path: `${folder()}/b.txt`, content: "word" }));
+    assert.equal(await proof(screen("word")), "whole");
+    write(answers(), asks("Write", { file_path: `${folder()}/b.txt`, content: `wo${String.fromCodePoint(code)}rd` }, "two"));
+    assert.equal(await proof(screen("word")), "partial");
+  });
+}
+
+test("a question of an unknown format without a request in the conversation can't be answered", async () => {
+  assert.equal(await proof([bar, " Shall it run?", " rm -rf work", " ❯ 1. Yes", "   2. No"].join("\n")), "partial");
+});
+
+test("a request too long to read takes the buttons away, until it has an answer", async () => {
+  write(asks(...command("ls")), asks("Write", { file_path: "/work/a.txt", content: "a".repeat(1_100_000) }, "two"));
+  assert.equal(await proof(request(["ls"])), "partial");
+  write(answers("two"));
+  assert.equal(await proof(request(["ls"])), "whole");
 });
