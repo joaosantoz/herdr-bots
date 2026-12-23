@@ -1,0 +1,9 @@
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+ Enter plan mode?
+
+ Claude explores the code and writes a plan. No code changes until you approve it.
+
+ ❯ Yes, and switch to plan mode (research and propose changes without making them) for this session
+   No
+
+ enter to confirm · esc to cancel

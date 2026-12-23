@@ -7,11 +7,12 @@ const invisible = /[^\P{C}\n\t]|[\p{Zl}\p{Zp}\u00a0\u034f\u115f\u1160\u17b4\u17b
 const hiddenInFile = /[\u00ad\u061c\u200c\u2063\u034f\u115f\u1160\u2800\u3164\uffa0\u200b\u200e\u200f\u202a-\u202e\u2060\u2066-\u2069\ufeff\u{e0000}-\u{e01ef}]/u;
 const partsOfEmoji = /(?<=\p{Extended_Pictographic}\p{Emoji_Modifier}?\ufe0f?)[\ufe0f\u200d]/gu;
 const asksToApprove = /^\s*(Do you want|Would you like) to\b/;
-const approvesNoCommand = /^(Trust this folder|Make auto mode your default permission mode|Do you trust the files in this folder|Allow external CLAUDE\.md file imports|Detected a custom API key)/;
+const approvesNoCommand = /^(Trust this folder|Enter plan mode|Make auto mode your default permission mode|Do you trust the files in this folder|Allow external CLAUDE\.md file imports|Detected a custom API key)/;
 const asksThePerson = ["AskUserQuestion", "AskUser"];
 const approvesNothing = ["Agent", "Task", "EnterPlanMode"];
 const kinds = [
   [/^Bash command/, (name) => name === "Bash"],
+  [/^Monitor$/, (name) => name === "Monitor"],
   [/^(Edit|Create|Overwrite) file/, (name) => ["Edit", "Write"].includes(name)],
   [/^Edit notebook/, (name) => name === "NotebookEdit"],
   [/^Read file/, (name) => name === "Read"],
@@ -42,7 +43,8 @@ const fields = {
   Edit: ["file_path", "old_string", "new_string", "replace_all"],
   Write: ["file_path", "content"],
   NotebookEdit: ["notebook_path", "cell_id", "new_source", "cell_type", "edit_mode"],
-  Read: ["file_path", "offset", "limit"],
+  Monitor: ["command", "description", "timeout_ms", "persistent"],
+  Read: ["file_path", "offset", "limit", "pages", "allow_large"],
   WebSearch: ["query"],
 };
 const cellChanges = { replace: "Replace cell contents for cell", insert: "Insert new cell for cell", delete: "Delete cell for cell" };
@@ -63,8 +65,9 @@ function hasUnknownField({ name, input }) {
 
 function notesOf({ name, input }) {
   if (!isCommand({ name, input })) return [];
-  const limit = Number(input.timeout) > 0 ? [`Stops after ${Number(input.timeout) / 1000} s`] : [];
-  return [...(input.run_in_background === true ? ["Runs in the background"] : []), ...limit];
+  const time = Number(input.timeout ?? input.timeout_ms);
+  const limit = time > 0 && input.persistent !== true ? [`Stops after ${time / 1000} s`] : [];
+  return [...(input.run_in_background === true ? ["Runs in the background"] : []), ...(input.persistent === true ? ["Runs until it is stopped"] : []), ...limit];
 }
 
 function hidesPart({ title }, { name, input }) {
@@ -152,13 +155,17 @@ function hasSearch({ inside }, { query }) {
   return packed(inside) === packed(`WebSearch(${JSON.stringify(query)})`);
 }
 
-function linesToRead({ offset, limit }) {
+function linesToRead({ offset, limit, pages }) {
+  if (pages !== undefined) return ` · pages ${pages}`;
   if (limit === undefined) return offset === undefined ? "" : ` · from line ${offset}`;
   const first = offset ?? 1;
   return ` · lines ${first}-${first + limit - 1}`;
 }
 
-const hasPath = ({ inside }, input) => packed(inside) === packed(`Read(${input.file_path}${linesToRead(input)})`);
+function hasPath({ inside }, input) {
+  const asked = input.allow_large === undefined ? `${input.file_path}${linesToRead(input)}` : formatted(input).slice(1, -1);
+  return packed(inside) === packed(`Read(${asked})`);
+}
 
 function withWholeCells(text) {
   return text.split(tableBorder).map((part) => {
@@ -197,7 +204,7 @@ function isShown(bot, request, { name, input }) {
 const isAsked = ({ text }, { questions }) => [questions].flat().some((asked) => Boolean(asked?.question) && packed(text).includes(packed(asked.question)));
 
 function hasName({ title, text }, { name }) {
-  const row = wordsOf(filled(text)[1] ?? "").toLowerCase();
+  const row = wordsOf(filled(text).slice(1, 4).join("")).toLowerCase();
   const [, server, tool] = name.match(/^mcp__(.+?)__(.+)$/) ?? [];
   return !title.startsWith("Tool use") || !tool || row.startsWith(wordsOf(`${server}${tool}tool`).toLowerCase());
 }

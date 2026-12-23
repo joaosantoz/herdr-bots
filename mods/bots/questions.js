@@ -47,7 +47,7 @@ export class Questions {
     entry.proof = null;
     if (!question) return;
     cx.spawn(async (cx) => {
-      const found = await prove(bot, question);
+      const found = await prove(bot, question).catch(() => ({ proof: "partial", notes: [] }));
       if (entry.question !== question) return;
       Object.assign(entry, found);
       this.redraw(cx);
