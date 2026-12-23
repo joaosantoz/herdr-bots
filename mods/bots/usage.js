@@ -11,6 +11,7 @@ import { readAllSources, readFirstTime, readLimits, readSources, readTotals, rea
 const pause = 3000;
 const oneMinute = 60000;
 const devinOverlap = 200;
+const longestListing = 2700000;
 const claudeLines = '"type":"assistant"';
 const droidLines = '"type":"(message|agent_turn_outcome|agent_turn_figures)"';
 
@@ -44,10 +45,11 @@ async function run(command, options) {
 }
 
 async function listFiles(folders, pattern) {
-  const found = await Promise.all(folders.map(exists));
+  const found = await Promise.all(folders.map((folder) => exists(folder)));
   const existing = folders.filter((_folder, index) => found[index]);
   if (!existing.length) return [];
   const listing = await run("find", [...existing, "-type", "f", "-name", pattern, "-exec", "/usr/bin/stat", "-f", "%z %Fm %N", "{}", "+"]);
+  if (existing.length > 1 && listing.length > longestListing) throw new Error("The list of files may be cut");
   return listing.split("\n").filter(Boolean).map((line) => {
     const [, size, changed, path] = line.match(/^(\d+) (\S+) (.*)$/);
     return { path, size: Number(size), changed };
@@ -148,17 +150,32 @@ const hasClaudeNews = (files, sources) => files.some(({ path, size }) => path.en
 const hasDroidNews = (files, sources) => droidSessionsIn(files).some(({ file, settings }) => !isDroidRead(file, settings, sources));
 
 function agentsWithNews(folder, files, sources, hasDevin) {
-  const filesIn = (project) => files.filter(({ path }) => path.startsWith(`${project}/`));
-  const news = { claude: hasClaudeNews(filesIn(projectFolder(folder)), sources), droid: hasDroidNews(filesIn(droidProject(folder)), sources), devin: hasDevin };
+  const claudeFiles = files.get(projectFolder(folder)) ?? [];
+  const droidFiles = files.get(droidProject(folder)) ?? [];
+  const news = { claude: hasClaudeNews(claudeFiles, sources), droid: hasDroidNews(droidFiles, sources), devin: hasDevin };
   return Object.keys(news).filter((agent) => news[agent]);
+}
+
+async function listByProject(folders) {
+  const projects = folders.flatMap((folder) => [projectFolder(folder), droidProject(folder)]);
+  const depth = projectFolder("").split("/").length;
+  const files = await listFiles(projects, "*.json*");
+  return files.reduce((found, file) => {
+    const project = file.path.split("/").slice(0, depth).join("/");
+    if (!found.has(project)) found.set(project, []);
+    found.get(project).push(file);
+    return found;
+  }, new Map());
 }
 
 async function listNews(names) {
   const folders = names.map((name) => `${botsRoot()}/${name}`);
-  const projects = folders.flatMap((folder) => [projectFolder(folder), droidProject(folder)]);
-  const [sources, files, hasDevin] = await Promise.all([readAllSources(), listFiles(projects, "*.json*").catch(() => null), exists(devinDatabase())]);
-  if (!files) return new Map(names.map((name) => [name, Object.keys(readers)]));
-  return new Map(names.map((name, index) => [name, agentsWithNews(folders[index], files, sources.get(name) ?? new Map(), hasDevin)]));
+  try {
+    const [sources, files, hasDevin] = await Promise.all([readAllSources(), listByProject(folders), exists(devinDatabase())]);
+    return new Map(names.map((name, index) => [name, agentsWithNews(folders[index], files, sources.get(name) ?? new Map(), hasDevin)]));
+  } catch {
+    return new Map(names.map((name) => [name, Object.keys(readers)]));
+  }
 }
 
 async function readBot(name, agents) {

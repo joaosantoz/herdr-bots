@@ -52,7 +52,7 @@ function create(bot) {
 beforeEach(async () => {
   rmSync(world.home, { recursive: true, force: true, maxRetries: 5 });
   names.forEach(create);
-  Object.assign(world, { shared: {}, bots: {}, props: { botsRoot: "~/botz" }, beforeExec: null, afterExec: null, programs: null });
+  Object.assign(world, { shared: {}, bots: {}, props: { botsRoot: "~/botz" }, beforeExec: null, afterExec: null, programs: null, cutOutput: null });
   count = 0;
   names.forEach((name, index) => write(name, 10 ** index));
   reader = new UsageReader();
@@ -139,6 +139,33 @@ test("a Droid session is read again when only its settings changed", async () =>
   await read();
   assert.deepEqual(await totals(), { editor: 2001, scout: 10, writer: 100 });
 });
+
+test("a Droid session that grows with the same settings is read", async () => {
+  const folder = droidProject(home("editor"));
+  mkdirSync(folder, { recursive: true });
+  const message = (id) => `${JSON.stringify({ type: "message", id, timestamp: new Date().toISOString(), message: { role: "assistant", content: [] } })}\n`;
+  writeFileSync(`${folder}/s.settings.json`, JSON.stringify({ model: "m" }));
+  writeFileSync(`${folder}/s.jsonl`, message("one"));
+  await read();
+  const position = async () => Number((await query`select position from usage_sources where path = ${`${folder}/s.jsonl`}`)[0].position);
+  const before = await position();
+  appendFileSync(`${folder}/s.jsonl`, message("two"));
+  await read();
+  assert.ok((await position()) > before);
+});
+
+for (const [name, part] of [["list of files", "find"], ["list of what was read", "sqlite3"]]) {
+  test(`when the ${name} is too long to arrive whole, every bot is read one by one`, async () => {
+    write("editor", 2);
+    write("writer", 200);
+    world.cutOutput = (command, args) => command === part && (command === "find" ? args.length > 11 : args.at(-1).includes("select bot, path, position"));
+    await read();
+    world.cutOutput = null;
+    assert.deepEqual(failures(), {});
+    assert.equal(world.shared["bots.usage"].error, null);
+    assert.deepEqual(await totals(), { editor: 3, scout: 10, writer: 300 });
+  });
+}
 
 test("the new messages of Devin are counted, each for the bot of its folder", async () => {
   mkdirSync(dirname(devinDatabase()), { recursive: true });
