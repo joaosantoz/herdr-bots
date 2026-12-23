@@ -238,16 +238,15 @@ export class BotsChat {
       const bot = message?.state === "waiting" && !isHeldByText(name) ? reserveBot(name) : null;
       if (!bot) return;
       message.state = "sending";
-      message.sentAt = Date.now();
+      message.sentAt = 0;
       cx.spawn((cx) => this.deliver(bot, message, cx));
     });
   }
 
   async deliver(bot, message, cx) {
-    const result = await sendUnlessTextWaits(bot, message.text).catch((error) => ({ code: 1, stderr: error.message }));
+    const result = await sendUnlessTextWaits(bot, message.text, () => (message.sentAt = Date.now())).catch((error) => ({ code: 1, stderr: error.message }));
     if (!result) {
       message.state = "waiting";
-      message.sentAt = 0;
       cx.notify();
       return;
     }
@@ -258,7 +257,8 @@ export class BotsChat {
   }
 
   interrupt(bot) {
-    return interruptBot(bot, () => [...this.items, ...this.outgoingOf(bot.name)].at(-1));
+    const wasSent = (message) => message.state !== "waiting" && message.sentAt > 0;
+    return interruptBot(bot, () => [...this.items, ...this.outgoingOf(bot.name).filter(wasSent)].at(-1));
   }
 
   canWrite(bot) {

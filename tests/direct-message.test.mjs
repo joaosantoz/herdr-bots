@@ -216,3 +216,44 @@ test("a reading that breaks leaves the bot free and the message not sent", async
   world.paint = null;
   assert.deepEqual([sent(), chat.outgoingOf("editor")[0].state, isHeld("editor")], [[], "failed", false]);
 });
+
+const erased = () => world.hc.filter(([name]) => name === "keys").length;
+const stop = () => chat.interrupt(readBot("editor"));
+
+test("Stop doesn't erase the terminal for a message that waits", async () => {
+  world.bots.editor = "working";
+  world.paint = () => box("half a text");
+  chat.enqueue("editor", "first", null);
+  await attempt();
+  world.paint = () => box("");
+  await stop();
+  world.paint = null;
+  assert.deepEqual([chat.outgoingOf("editor")[0].state, erased()], ["waiting", 0]);
+});
+
+test("Stop doesn't erase the terminal while it is read for a message that is about to go", async () => {
+  world.bots.editor = "working";
+  let finish;
+  world.paint = () => new Promise((resolve) => (finish = () => resolve(box("half a text"))));
+  chat.enqueue("editor", "first", null);
+  chat.deliverWaiting(cx);
+  await new Promise(setImmediate);
+  world.paint = () => box("");
+  await stop();
+  const seen = [chat.outgoingOf("editor")[0].state, erased()];
+  finish();
+  await Promise.all(pending.splice(0));
+  world.paint = null;
+  assert.deepEqual(seen, ["sending", 0]);
+});
+
+for (const [what, screen, times] of [["text not sent", box("half a text"), 0], ["a screen that can't be read", { stdout: "" }, 0], ["an empty box", box(""), 1]]) {
+  test(`Stop right after a message left, with ${what} before it, erases ${times ? "the message that came back" : "nothing"}`, async () => {
+    await deliver("first");
+    world.bots.editor = "working";
+    world.paint = () => screen;
+    await stop();
+    world.paint = null;
+    assert.deepEqual([world.hc.filter(([name]) => name === "interrupt").length, erased()], [1, times]);
+  });
+}

@@ -68,6 +68,8 @@ If the terminal of a bot has text that you typed and did not send, a message wou
 - The room, the card and the direct message say why they wait, with **Open terminal**. The phone page says why too.
 - The app reads the terminal just before it sends, and every 5 seconds while there is text. What you start to type in the last moment can still go out together with the message.
 - If the terminal can't be read 3 times in a row, the message is sent, unless the app had already seen text there.
+- **Stop** never erases that text. If the terminal can't be read at that moment, the message that you stopped can stay in it, and the next ones wait for it.
+- If a card ended without saying its result and you send the text, instead of erasing it, the card goes to **Needs you**: the bot moved on to your message.
 - Only in Claude Code: in Devin and Droid the app can't see that text.
 
 ## Rooms

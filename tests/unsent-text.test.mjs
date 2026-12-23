@@ -13,7 +13,7 @@ const { BotsChat } = await import(base + "chat.js");
 const { draftIn, watch } = await import(base + "draft.js");
 const { deliverHandoff } = await import(base + "handoff.js");
 const { roomFor } = await import(base + "phone-views.js");
-const { createRoom, postMessage, readDeliveries } = await import(base + "rooms.js");
+const { createRoom, postMessage, readDeliveries, stopRoom } = await import(base + "rooms.js");
 const tasks = await import(base + "tasks.js");
 const { canSendTo, hasDraft } = await import(base + "unsent-text.js");
 const { readBot, selectRoom } = await import(base + "team.js");
@@ -129,6 +129,34 @@ test("a card waits for the text in the terminal, says why and opens it", async (
   assert.deepEqual(firstLines(), ["[task #1] Count"]);
 });
 
+const begins = {
+  card: async () => {
+    await tasks.createTask({ title: "Count", details: "", bot: "writer" });
+    await tasks.startTask(1, "todo");
+    return () => tasks.stopTask(1);
+  },
+  room: async () => {
+    await createRoom("team", ["writer", "planner"]);
+    await postMessage("team", "", "Hi", 0, ["writer"]);
+    return () => stopRoom("team");
+  },
+};
+
+for (const [place, begin] of Object.entries(begins)) {
+  for (const [text, erases] of [["half a text", false], ["", true]]) {
+    test(`stopping a ${place} before the first answer, with ${text ? "text in the terminal, erases nothing" : "an empty terminal, erases what came back"}`, async () => {
+      const stop = await begin();
+      await advance();
+      type(text);
+      await stop();
+      await advance();
+      await advance(20);
+      const names = world.hc.map(([name]) => name);
+      assert.deepEqual([names.includes("interrupt"), names.includes("keys")], [true, erases]);
+    });
+  }
+}
+
 test("the queue of a bot goes on in order when the text is gone", async () => {
   type("half a text");
   await createRoom("team", ["writer", "planner"]);
@@ -230,17 +258,21 @@ test("a room message and a direct message never go out at the same time", async 
   await createRoom("team", ["writer", "planner"]);
   await postMessage("team", "", "Hi", 0, ["writer"]);
   chat.enqueue("writer", "Hello", null);
-  const together = async () => {
-    const spawned = [];
-    chat.deliverWaiting({ notify() {}, spawn: (work) => spawned.push(work({ notify() {} })) });
-    await Promise.all([advance(), ...spawned]);
+  const spawned = [];
+  const view = { notify() {}, spawn: (work) => spawned.push(work(view)) };
+  const deliverDirect = async () => {
+    chat.deliverWaiting(view);
+    await Promise.all(spawned.splice(0));
   };
-  await together();
-  assert.equal(sent().length, 1);
-  world.bots.writer = "idle";
-  ahead += 6000;
-  await together();
-  assert.deepEqual(firstLines().toSorted(), ["Hello", "[room team #1]"]);
+  world.paint = () => {
+    chat.deliverWaiting(view);
+    return painted("");
+  };
+  await advance();
+  await Promise.all(spawned);
+  assert.deepEqual([firstLines(), chat.outgoingOf("writer")[0].state], [["[room team #1]"], "waiting"]);
+  await deliverDirect();
+  assert.deepEqual(firstLines(), ["[room team #1]", "Hello"]);
 });
 
 test("a message in the queue of Claude Code is not text that was not sent", () => {

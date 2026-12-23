@@ -54,12 +54,15 @@ export function reserveBot(name) {
   return turn && { ...bot, turn };
 }
 
-export async function sendUnlessTextWaits(bot, text) {
+export async function sendUnlessTextWaits(bot, text, begin = () => {}) {
   const isClear = await canSendTo(bot).catch((error) => {
     release(bot.turn);
     throw error;
   });
-  if (isClear) return sendMessage(bot, text);
+  if (isClear) {
+    begin();
+    return sendMessage(bot, text);
+  }
   release(bot.turn);
   return null;
 }
