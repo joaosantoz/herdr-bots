@@ -20,8 +20,8 @@ async function readIntroductions() {
   return introductions.filter(([, introduction]) => introduction);
 }
 
-export async function loadProfiles() {
-  const [rows, introductions] = await Promise.all([query`
+export async function loadProfiles(read = query) {
+  const [rows, introductions] = await Promise.all([read`
     select bot, role, description, reports_to, color, body, extra, category
     from (select bot from bot_profiles union select bot from bot_categories) left join bot_profiles using (bot) left join bot_categories using (bot)`, readIntroductions()]);
   const saved = Object.fromEntries(rows.map(({ bot, ...profile }) => [bot, profile]));
