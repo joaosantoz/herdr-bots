@@ -64,7 +64,7 @@ export async function readTasks() {
     (select count(*) from subtasks join tasks as part on part.id = subtasks.task join delegations as round on round.id = delegation where round.task = tasks.id) as parts,
     (select count(*) from subtasks join tasks as part on part.id = subtasks.task join delegations as round on round.id = delegation where round.task = tasks.id and part.state = 'done') as parts_done,
     exists (select 1 from epics where task = tasks.id union all select 1 from delegations as round where round.task = tasks.id) as is_epic,
-    exists (select 1 from bot_cards where task = tasks.id) as is_from_bot,
+    exists (select 1 from bot_cards where task = tasks.id) as is_from_bot, card_places.position,
     (select origin.task from subtasks join delegations as origin on origin.id = delegation where subtasks.task = tasks.id) as epic,
     (select json_group_array(json_object('id', needed.id, 'title', needed.title, 'bot', needed.bot)) from task_needs join tasks as needed on needed.id = needs
       where task_needs.task = tasks.id and needed.state <> 'done') as waits_for,
@@ -80,6 +80,7 @@ export async function readTasks() {
     coalesce((select done_when from task_conditions where task = tasks.id), '') as done_when
   from tasks left join task_runs as last on last.id = (select max(id) from task_runs where task = tasks.id)
     left join delegation_runs on run = last.id left join delegations on delegations.id = delegation_runs.delegation
+    left join card_places on card_places.task = tasks.id
   order by coalesce(last.ended_at, tasks.created_at) desc, tasks.id desc`;
   return withSkillProblems(tasks.map((task) => ({ ...task, plan: JSON.parse(task.plan), trouble: JSON.parse(task.trouble), waits_for: JSON.parse(task.waits_for), last_changes: JSON.parse(task.last_changes), is_epic: Boolean(task.is_epic) })));
 }
@@ -166,6 +167,7 @@ export async function deleteTask(id) {
     delete from task_needs where ${String(id)} in (task, needs) and not exists (select 1 from tasks where id = ${String(id)});
     delete from task_conditions where task = ${String(id)} and not exists (select 1 from tasks where id = ${String(id)});
     delete from task_changes where task = ${String(id)} and not exists (select 1 from tasks where id = ${String(id)});
+    delete from task_places where task not in (select id from tasks);
     delete from start_notices where change not in (select id from task_changes);
     commit;`;
   announce();
@@ -195,14 +197,37 @@ export async function startTask(id, from, comment = "") {
 }
 
 export async function moveTask(id, from, to) {
-  await query`
+  const [moved] = await query`
     begin immediate;
     update tasks set state = ${to} where id = ${String(id)} and state = ${from}
       and not (${to} = 'backlog' and (id in (select task from epics) or id in (select task from delegations)))
-      and not exists (select 1 from task_runs where task = tasks.id and state in ('waiting', 'sending', 'sent', 'stopping', 'planned'));
+      and not exists (select 1 from task_runs where task = tasks.id and state in ('waiting', 'sending', 'sent', 'stopping', 'planned'))
+      returning id;
     insert into task_changes (task, author_kind, field, previous, value) select id, 'user', 'column', ${from}, ${to} from tasks where changes() > 0 and id = ${String(id)};
     commit;`;
   announce();
+  return Boolean(moved);
+}
+
+export async function placeTask(id, from, to, side, neighbor) {
+  const [placed] = await query`
+    begin immediate;
+    create temp table moved as select tasks.id, 0.5 + case when ${side} = 'after' and line is not null then line
+        else coalesce((select max(above.line) from card_lines as above where above.place = ${to} and above.task <> tasks.id and (above.is_here or above.chosen_by_user) and (card_places.line is null or above.line < card_places.line)), 0) end as line
+      from tasks left join card_places on place = ${to} and task = cast(${String(neighbor ?? 0)} as integer)
+      where tasks.id = ${String(id)} and tasks.state = ${from} and ${to} in ('backlog', 'todo')
+        and (card_places.task is not null or ${String(neighbor ?? 0)} = '0')
+        and tasks.id not in (select task from epics) and tasks.id not in (select task from delegations)
+        and not exists (select 1 from task_runs where task = tasks.id and state in ('waiting', 'sending', 'sent', 'stopping', 'planned'));
+    insert or replace into task_places (task, place, position, chosen_by_user)
+      select task, ${to}, row_number() over (order by line), chosen_by_user
+      from (select task, line, chosen_by_user from card_lines where place = ${to} and task <> cast(${String(id)} as integer) union all select id, line, 1 from moved) where exists (select 1 from moved);
+    insert into task_changes (task, author_kind, field, previous, value) select id, 'user', iif(${from} = ${to}, 'order', 'column'), iif(${from} = ${to}, null, ${from}), ${to} from moved;
+    update tasks set state = ${to} where id in (select id from moved);
+    select id from moved;
+    commit;`;
+  announce();
+  return Boolean(placed);
 }
 
 export async function stopTask(id) {

@@ -140,6 +140,7 @@ The list starts with **Bot Resources**, a bot that interviews you and hires othe
 Click the board icon at the foot of the list, then **+** to write a **Task** or an **Epic**. A task has one bot, and nothing is sent until you press **Start** or a bot starts it. An epic has a lead, the bot that plans it as tasks, and begins with **Plan**.
 
 - **Backlog** is for what you don't want to do yet. A new card enters **To do**. **Move to Backlog** and **Move to To do** change its place, and a card in either column has **Start**. Epics stay in their own row, without a backlog.
+- Your order stays in Backlog and To do, also after Herdr closes. The other columns go by date. Until you put a card in a place, these two go by date as well, the newest first. After that, a card that arrives enters at the end, and one that was there before comes back to its place.
 - A bot does one thing at a time: tasks and room messages wait for each other.
 - The card moves to **Done** only when the bot says that the work is done. It moves to **Needs you** when the bot asks something, is offline or didn't finish.
 - **Done when** is an optional text that says how to check that the task is finished. The bot receives it, and the card shows it.
@@ -190,6 +191,8 @@ bots board create --title "Fix the login" --details "The button does nothing" --
 bots board edit 12 --version 40 --title "Fix the login page"
 bots board assign 12 nilo --version 41
 bots board move 12 done --version 42
+bots board order 15 first --version 44
+bots board order 15 after 9 --version 45
 bots board start 12 --version 43
 bots board comment 12 "The error is in the form"
 bots board confirm 57
@@ -200,6 +203,7 @@ bots board confirm 57
 - **Your choices stay.** After you move, start or stop a card, a bot can't move it out of that column. After you change its bot, a bot can't give it to another. It can comment and ask. A card that you only created is still open: an owner can move it or give it to another bot, until you do one of those.
 - A comment starts nothing. The bot of the card receives it with the next attempt, as information and with the name of who wrote it. When there are many, it receives the newest ones, up to 20,000 characters, and how many were left out.
 - A card that is with its bot accepts only comments. One that you started and is still waiting also accepts new text.
+- `order` puts a card `first`, `last`, `before` another or `after` another, in Backlog or To do. `list` prints the cards in that order. A card that you put in a place stays there: a bot can't move it, take it to another column or pass another card over it, also while the card is in progress. It can still start the card. While the card is in Done, others can pass it.
 - Bots move cards between Backlog, To do and Done. They can't mark as done a card with a **Check**, stop or delete a card, choose a skill, set a **Check** or change an epic. The tasks of an epic are normal cards.
 - A bot starts cards with `start`, as explained below.
 - `list` doesn't know if a bot is offline or waits for you, so it can say `Doing` for a card that the board shows in **Needs you**.
