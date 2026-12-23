@@ -9,6 +9,7 @@ import { compareConversations, conversationKey, isUnread, togglePinned, updatedR
 import { RoomCourier } from "./courier.js";
 import { addRecruiter } from "./create.js";
 import { OutsideChanges } from "./outside-changes.js";
+import { forgetMissingBots, loadPermissions } from "./permissions.js";
 import { loadProfiles } from "./profiles.js";
 import { readRooms, roomsVersion } from "./rooms.js";
 import { SearchResults } from "./search-results.js";
@@ -127,11 +128,20 @@ export class BotsList {
       this.names = [];
       this.error = String(error);
     }
+    if (!this.error) await this.forgetMissing();
     await this.loadMessages(cx);
   }
 
+  async forgetMissing() {
+    try {
+      await forgetMissingBots(this.names);
+    } catch (error) {
+      notify({ title: "Couldn't take the permissions of deleted bots away", body: error.message, level: "error" });
+    }
+  }
+
   async loadMessages(cx) {
-    await Promise.all([loadAgents(this.names), loadProfiles(), loadChoices()]);
+    await Promise.all([loadAgents(this.names), loadProfiles(), loadPermissions(), loadChoices()]);
     const found = await Promise.all(this.names.map(async (name) => {
       const items = await readTranscript(this.bot(name), 60);
       return [name, items.filter((item) => item.kind !== "event").at(-1) ?? this.last[name]];
