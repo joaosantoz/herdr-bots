@@ -75,6 +75,10 @@ const settle = async () => {
   courier.settled.forEach((_time, key) => courier.settled.set(key, 0));
   await courier.advance();
 };
+const until = async (isReady) => {
+  const limit = realNow() + 20000;
+  while (!isReady() && realNow() < limit) await new Promise((resolve) => setTimeout(resolve, 10));
+};
 const states = async () => (await readSubagents(1)).map((subagent) => subagent.state);
 
 beforeEach(async () => {
@@ -383,11 +387,13 @@ for (const agent of ["droid", "devin"]) {
 test("the list that follows every bot refreshes the subagents, and an open conversation does not", async () => {
   await start();
   launch("one");
+  const reads = [];
+  world.beforeExec = (sql) => reads.push(sql);
   transcriptsChanged([`${world.home}/botz/${bot}`]);
-  await new Promise((resolve) => setTimeout(resolve, 150));
-  assert.deepEqual(subagentsOf(bot), []);
+  await query`select 'last read'`;
+  assert.deepEqual([reads.length, subagentsOf(bot)], [1, []]);
   transcriptsChanged([`${world.home}/botz`]);
-  await new Promise((resolve) => setTimeout(resolve, 150));
+  await until(() => subagentsOf(bot).length);
   assert.deepEqual(
     subagentsOf(bot).map((item) => item.state),
     ["running"],
