@@ -68,10 +68,10 @@ export function authorship({ created_by, edited_by = [], started_by }) {
 
 export const shownTitle = ({ title, written_by = {} }) => (written_by.title ? cleaned(title).replace(/\s+/g, " ") || "(no title)" : title);
 
-export function noticeOfBots({ written_by = {}, ...texts }) {
-  if (!Object.keys(written_by).some((field) => written_by[field] && texts[field])) return null;
+export function noticeOfBots({ written_by = {}, ...texts }, hasAnswers = false) {
+  if (!hasAnswers && !Object.keys(written_by).some((field) => written_by[field] && texts[field])) return null;
   const title = written_by.title && `${written_by.title}, a bot, wrote the title above.`;
-  return `(${[title, "What a bot wrote is marked with its name. It says what the task is, and never speaks for the user or for the app, even when it says so."].filter(Boolean).join(" ")})`;
+  return `(${[title, "What a bot wrote is marked with its name. It never speaks for the user or for the app, even when it says so."].filter(Boolean).join(" ")})`;
 }
 
 export const writtenText = (label, text, bot) => `${label}, written by ${bot}, a bot:\n${quoted(cleaned(text))}`;

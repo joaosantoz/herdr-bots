@@ -174,7 +174,7 @@ The card shows its last change, who made it and when. Open it to see all of them
 - Each change says if it was you, a bot or the app. The app is the author when it sends a task, moves the card at the end or starts another attempt by itself.
 - The tasks of an epic are created by its lead, and you start them when you approve the plan.
 - The message of a task tells the bot who created the card, which bots changed its text or its bot, and who started that attempt.
-- A title, details or **Done when** that a bot wrote arrive marked with its name, and the last two arrive as a quote, with `>` in every line. The title of a task that this one waited for is marked too. So a bot can't pass its text for yours or for the app's. Each text belongs to who changed it last, and yours arrives as you wrote it.
+- A title, details or **Done when** that a bot wrote arrive marked with its name, and the last two arrive as a quote, with `>` in every line. The title of a task that this one waited for is marked too. The result of that task, and the last answer of an attempt before this one, arrive as a quote with the name of the bot. So a bot can't pass its text for yours or for the app's. Each text belongs to who changed it last, and yours arrives as you wrote it.
 - In the tasks of an epic, that bot is the lead. What you changed in the plan before approving it is yours. Plans approved before this version recorded only the lead, so their text arrives as the lead's.
 - A card from before the history says nothing about its past, so its text arrives without a mark. Its history begins with the next change.
 - Deleting a card deletes its history.

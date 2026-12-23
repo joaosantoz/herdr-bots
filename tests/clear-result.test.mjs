@@ -148,23 +148,23 @@ test("try again continues: answer, reason and every comment go along", async () 
   await begin({ done_when: "the tests pass" });
   await answer("writer", "Blue or red?\nRESULT: needs you");
   assert.match(sent()[0], /the page\n\nDone when:\nthe tests pass\n\n\(Before you start, run [^\n]+\)\n\n\(You are writer/);
-  assert.doesNotMatch(sent()[0], /last attempt|Earlier result/);
+  assert.doesNotMatch(sent()[0], /The last attempt|Earlier result/);
   assert.equal(await t.startTask(1, "doing", "blue"), true);
   await answer("writer", "Half.\nRESULT: not finished");
   assert.match(
     sent()[1],
-    /Earlier result, from writer:\nBlue or red\?\n\nThe last attempt did not end as done\. The board says: writer needs something from you\n[^\n]*continue from there[^\n]*\n\nThe user sent this task back with a comment:\nblue\n\n/,
+    /Earlier result, from writer, a bot:\n> Blue or red\?\n\nThe last attempt did not end as done\. The board says: writer needs something from you\n[^\n]*continue from there[^\n]*\n\nThe user sent this task back with a comment:\nblue\n\n/,
   );
   assert.equal(await t.startTask(1, "doing", "dark blue"), true);
   await answer("writer", "Ready.\nRESULT: done");
-  assert.match(sent()[2], /Earlier result, from writer:\nHalf\./);
+  assert.match(sent()[2], /Earlier result, from writer, a bot:\n> Half\./);
   assert.match(sent()[2], /writer says it is not finished/);
   assert.match(sent()[2], /comment:\nblue\ndark blue\n/);
   await t.startTask(1, "done", "smaller");
   await courier.advance();
-  assert.match(sent()[3], /Earlier result, from writer:\nReady\./);
+  assert.match(sent()[3], /Earlier result, from writer, a bot:\n> Ready\./);
   assert.match(sent()[3], /comment:\nsmaller\n/);
-  assert.doesNotMatch(sent()[3], /last attempt|blue/);
+  assert.doesNotMatch(sent()[3], /The last attempt|blue/);
 });
 test("an attempt without an answer says why, and keeps the older answer", async () => {
   await begin();
@@ -182,7 +182,7 @@ test("an attempt without an answer says why, and keeps the older answer", async 
   );
   await act(1, "start");
   await courier.advance();
-  assert.match(sent()[2], /from writer:\nHalf\.\n\n[^\n]*board says: Made up limit/);
+  assert.match(sent()[2], /from writer, a bot:\n> Half\.\n\n[^\n]*board says: Made up limit/);
 });
 test("after three attempts the card says so and nothing starts alone", async () => {
   await begin();
@@ -215,7 +215,7 @@ test("stop wins over an answer that is not done, and keeps it", async () => {
   assert.deepEqual([card.state, card.run_state, card.reply], ["todo", "stopped", "Half."]);
   await t.startTask(1, "todo");
   await courier.advance();
-  assert.match(sent()[1], /Earlier result, from writer:\nHalf\./);
+  assert.match(sent()[1], /Earlier result, from writer, a bot:\n> Half\./);
   write("writer", "assistant", "All.\nRESULT: done");
   world.bots.writer = "idle";
   await t.stopTask(1);
@@ -256,7 +256,7 @@ test("a parent waits for a subtask that is not done, then ends with its own resu
   assert.equal(await note(1), "planner says it is not finished");
   await act(1, "start");
   await courier.advance();
-  assert.match(sent().at(-1), /Result from reviewer, for the task with this title, written by planner, a bot:\n> Check\n\n2 bugs\./);
+  assert.match(sent().at(-1), /Result from reviewer, for the task with this title, written by planner, a bot:\n> Check\n\nThe result, written by reviewer, a bot:\n> 2 bugs\./);
   assert.match(sent().at(-1), /Almost\./);
   await answer("planner", "Live.\nRESULT: done");
   assert.equal(await place(1), "done");
@@ -269,9 +269,9 @@ test("marking a subtask done passes on what the bot said, and says who decided",
   await act(3, "move-done");
   await courier.advance();
   await courier.advance();
-  assert.match(sent().at(-1), /\(the bot did not say it is done, the user marked it as done\), for the task with this title, written by planner, a bot:\n> Check\n\nHalf\./);
-  assert.match(sent().at(-1), /a bot:\n> Write\n\nText\./);
-  assert.doesNotMatch(sent().at(-1), /last attempt/);
+  assert.match(sent().at(-1), /\(the bot did not say it is done, the user marked it as done\), for the task with this title, written by planner, a bot:\n> Check\n\nThe result, written by reviewer, a bot:\n> Half\./);
+  assert.match(sent().at(-1), /a bot:\n> Write\n\nThe result, written by writer, a bot:\n> Text\./);
+  assert.doesNotMatch(sent().at(-1), /The last attempt/);
 });
 test("a subtask moved back to do holds the parent, and the inbox shows it", async () => {
   await approved();
@@ -330,7 +330,7 @@ test("a plan failure before the delegation is not told in the final request", as
   await courier.advance();
   await courier.advance();
   assert.match(sent().at(-1), /The tasks above are done/);
-  assert.doesNotMatch(sent().at(-1), /last attempt/);
+  assert.doesNotMatch(sent().at(-1), /The last attempt/);
   assert.equal((await task(1)).failed_attempts, 0);
 });
 test("the plan reads done when, and plans without it still work", async () => {
