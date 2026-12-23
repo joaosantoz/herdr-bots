@@ -118,7 +118,7 @@ export class UsagePanel {
     const texts = [
       "From the highest total to the lowest. The total adds input, output and cached.",
       this.period === "total" && sinceText(usage),
-      ...notes(rowsIn("total", usage), "All time"),
+      ...notes(rows, rowsIn("total", usage), "All time"),
       ...agentsOf({ team }).map((agent) => `${agentName(agent)} limits · ${accountLimits({ agent })}`),
     ].filter(Boolean);
     return v_flex()

@@ -118,10 +118,10 @@ function periodRows(name, period) {
     .when(!rows.length, (element) => element.child(div().text_size(13).text_color(colors.dim).child(missingText([name], period))));
 }
 
-export function notes(rows, total) {
+export function notes(rows, everyRow, total) {
   const namesOf = (found) => [...new Set(found.map((row) => agentName(row.agent)))].join(" and ");
-  const undated = namesOf(rows.filter((row) => row.undated && row.saved));
-  const incomplete = rows.some((row) => row.saved) && namesOf(rows.filter((row) => row.unsaved));
+  const undated = namesOf(everyRow.filter((row) => row.undated && row.saved));
+  const incomplete = namesOf([...rows, ...everyRow.filter((row) => row.undated)].filter((row) => row.unsaved));
   return [
     undated && `${undated} saved no date for part of this. It counts only in ${total}.`,
     incomplete && `${incomplete} did not save the numbers of some answers.`,
@@ -139,5 +139,5 @@ export function usageSection(name) {
       .children(Object.values(kinds).map((label) => cell(label, colors.muted))))
     .when(!readUsage(), (element) => element.child(div().text_size(13).text_color(colors.muted).child("Reading")))
     .when(Boolean(readUsage()), (element) => element.children(Object.keys(periods).map((period) => periodRows(name, period))))
-    .children([...failureOf(name), ...notes(rowsOf(name, "total"), "the total")].map((note) => div().text_size(12).text_color(colors.muted).child(note)));
+    .children([...failureOf(name), ...notes(rowsOf(name, "total"), rowsOf(name, "total"), "the total")].map((note) => div().text_size(12).text_color(colors.muted).child(note)));
 }

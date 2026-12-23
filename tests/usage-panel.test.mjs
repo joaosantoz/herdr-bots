@@ -198,6 +198,21 @@ test("usage without a date is explained in every period", async () => {
   assert.deepEqual(after(drawn(), "▸ writer"), ["505", "5", "500", "0"]);
 });
 
+test("an old answer without numbers is noted only in its periods, and one without a date in all of them", async () => {
+  const unsaved = (id, time) => ({ id, model: "m", time, input: null, written: null, cached: null, output: null });
+  const note = "Droid did not save the numbers of some answers.";
+  await saveResponses("claude", "writer", "w", [answer("a", 5, 0, 5)]);
+  await saveResponses("droid", "writer", "d", [unsaved("b", daysAgo(40))]);
+  await reader.read();
+  assert.ok(!drawn().includes(note));
+  clickOn("usage-total");
+  assert.ok(drawn().includes(note));
+  await saveResponses("droid", "writer", "d", [unsaved("c", null)]);
+  await reader.read();
+  clickOn("usage-today");
+  assert.ok(drawn().includes(note));
+});
+
 test("the value of an older version of the app is drawn", () => {
   world.shared["bots.usage"] = { day: "2020-1-1", totals: [], limits: [], quota: null, error: null };
   assert.equal(after(drawn(), "Team", 1)[0], "Reading");
