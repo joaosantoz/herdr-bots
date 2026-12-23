@@ -260,9 +260,9 @@ export const readOpenRuns = () => query`
   from task_runs left join delegation_runs on delegation_runs.run = task_runs.id left join run_reminders on run_reminders.run = task_runs.id where state in ('waiting', 'sending', 'sent', 'stopping')
     and (state <> 'waiting' or (task not in (select task from held_tasks) and task_runs.bot not in (select bot from restarting_bots) and not exists (select 1 from delivery_pauses))) order by id`;
 
-export async function readRuns(bot) {
+export async function readRuns(bot, read = query) {
   if (checking()) return [];
-  return query`
+  return read`
     select task_runs.id, title, sent_at as start, coalesce(ended_at, '9999') as end from task_runs join tasks on tasks.id = task
     where task_runs.bot = ${bot} and sent_at is not null order by task_runs.id desc limit 50`;
 }
