@@ -12,6 +12,7 @@ import { OutsideChanges } from "./outside-changes.js";
 import { pauseButton, pausedNotice } from "./pause-view.js";
 import { loadPause } from "./pause.js";
 import { forgetMissingBots, loadPermissions } from "./permissions.js";
+import { PhonePage } from "./phone-page.js";
 import { loadProfiles } from "./profiles.js";
 import { readRooms, roomsVersion } from "./rooms.js";
 import { SearchResults } from "./search-results.js";
@@ -64,6 +65,7 @@ export function openCreate(names) {
 export class BotsList {
   init(cx) {
     this.names = [];
+    this.listed = false;
     this.last = {};
     this.rooms = [];
     this.version = roomsVersion();
@@ -74,6 +76,8 @@ export class BotsList {
     this.courier.init(cx);
     this.outside = new OutsideChanges();
     this.outside.init(cx);
+    this.phone = new PhonePage();
+    this.phone.init(cx, () => this.listed && ({ bots: this.names.map((name) => this.bot(name)), waiting: this.waiting.items() }));
     this.usage = new UsageReader();
     this.usage.init(cx);
     this.error = null;
@@ -131,7 +135,9 @@ export class BotsList {
       const entries = await readdir(botsRoot(), { withFileTypes: true });
       this.names = entries.filter((entry) => entry.isDirectory() && !entry.name.startsWith(".")).map((entry) => entry.name);
       this.error = null;
+      this.listed = true;
     } catch (error) {
+      this.listed = false;
       this.names = [];
       this.error = String(error);
     }

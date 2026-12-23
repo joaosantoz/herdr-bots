@@ -18,6 +18,7 @@ A layout and mod for the Herdr app that show terminal agents as a list of bots, 
 - A terminal command that lets the bots read and organize the board, with permissions that only you give
 - Inbox: everything that waits for you, answered in one place
 - Alerts: a macOS notification when a bot needs you or finishes a task
+- Phone: a page on your home Wi-Fi to see the bots and talk to them from the phone
 - Templates: make a new bot from one that already works
 - Usage: what each bot used today, in the last 7 days and in total, by agent and model
 - Unread marks, and pins to keep a conversation at the top
@@ -345,6 +346,40 @@ The gear at the bottom of the list opens the settings. They belong to this compu
 
 - **How bots talk:** **To the point** saves tokens and leaves out greetings and thanks. **Friendly** lets bots greet, thank and joke in rooms and tasks. One-to-one conversations send only your text, so there the tone comes from the `AGENTS.md` of the bot.
 - **Alerts:** macOS notifications on or off.
+- **Phone page:** talk to your bots from a phone on the same Wi-Fi. It comes off. See [Phone](#phone).
+
+## Phone
+
+A page made for the phone, served by this Mac to your home Wi-Fi. It shows the bots, which of them need you, and your direct conversation with each one, to read and write. Nothing is installed on the phone or on the Mac.
+
+> **The traffic is not encrypted.** Someone with access to your Wi-Fi and technical knowledge could read the conversations and copy the access of your phone. Use the page only on your home Wi-Fi, never on a public or shared one.
+
+**Turn it on**
+
+1. On the Mac, open the settings with the gear and turn **Phone page** on. The address appears there, such as `http://your-mac.local:4820`.
+2. Open that address on the phone. Prefer the one that ends in `.local`: the other one has the IP of the Mac, which can change. A phone paired in one address is not paired in the other.
+3. Make the icon before you pair. On the iPhone, in Safari: **Share**, then **Add to Home Screen**. On Android, in Chrome: the menu, then **Add to Home screen**. The icon may not share the access of the browser, so pair inside it.
+4. Open the page by the icon. On the Mac, press **Pair a phone**, and type the code on the phone.
+
+The code works once, for 5 minutes, and five wrong tries in total cancel it, no matter which device made them. Then only a new code, asked for on the Mac, pairs a phone. The access lasts 90 days.
+
+**What to expect**
+
+- A message from the phone goes to the bot as yours, with the same rules as in the app, and appears in the conversation on the Mac. It waits while the bot is starting, and the page shows if it is waiting, was sent or failed. If the connection drops, the phone sends it when it comes back, and only once. If Herdr closes while a message goes out, the page says that it may not have arrived, and never repeats it by itself.
+- Permissions and questions are answered on the Mac. The page only says that the bot needs you.
+- The Mac must stay awake, with Herdr open in the `bots` layout. The window can be hidden and the screen can be off, but a Mac that sleeps delivers nothing: change it in **System Settings**, in the battery or energy options, or use an app that keeps it awake. When Herdr is closed or in another layout, the page says so and takes no messages.
+
+**Who can get in**
+
+- The page answers only on the Wi-Fi address of the Mac, to devices of the same network. It never asks you to open a port on the router: don't do it. On a guest network or one that isolates its devices, the phone may not reach the Mac.
+- It opens only on the Wi-Fi where you turned it on, recognized by the router. On another one, or in doubt, it closes and the settings say why. **Use on this Wi-Fi** moves it to the current one.
+- Any device on that Wi-Fi can reach the screen that asks for the code, which shows nothing about you, your bots or your Mac.
+- **Remove**, next to a phone in the settings, takes its access away at once. Do it if you lose the phone.
+- It doesn't protect you from the bots themselves. They run as your user on this Mac, so a bot determined to do it could already write in your name, with or without the page. The `bots` command has no way to do it.
+
+**Turn it off:** press **Off**. The connections end, the copies of the conversations and the code are erased, and a message that was waiting is marked as not sent. The paired phones stay in the list for the next time.
+
+The page keeps its files in `~/.config/herdr-app/bots-phone`, which only your user can read: the hash of the access of each phone, never the access or the code, the messages on their way, and a copy of the conversations open on a phone, erased 10 minutes after the last one closes.
 
 ## Usage
 

@@ -1,0 +1,318 @@
+import "./support/register.mjs";
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { beforeEach, test } from "node:test";
+import { appHome, world } from "./support/herdr.mjs";
+
+await import("../mods/bots/board.js");
+const { PhonePage, conversationFor, stateFor } = await import("../mods/bots/phone-page.js");
+const files = await import("../mods/bots/phone-files.js");
+const { PhoneSettings } = await import("../mods/bots/phone-settings.js");
+const { projectFolder } = await import("../mods/bots/transcript.js");
+const { press, texts } = await import("./support/gpui.mjs");
+const { readBot } = await import("../mods/bots/team.js");
+
+const folder = join(appHome(), "bots-phone");
+const spawned = [];
+const cx = { spawn: (work) => spawned.push(work(cx)), notify() {} };
+const messagePath = (id) => join(folder, "messages", `${id}.json`);
+const load = (name) => JSON.parse(readFileSync(join(folder, name), "utf8"));
+const stateOf = (id) => load(`messages/${id}.json`).state;
+const sends = () => world.hc.filter(([name]) => name === "send");
+const shown = () => ({ bots: ["ana", "bia"].map((name) => ({ ...readBot(name), last: null })), waiting: [] });
+
+async function settled() {
+  while (spawned.length) await spawned.shift();
+}
+
+function pageNow() {
+  const page = new PhonePage();
+  page.init({ timer: { every() {} } }, shown);
+  return page;
+}
+
+async function advance(page) {
+  await page.follow(cx);
+  await settled();
+}
+
+function receive(changes = {}) {
+  const message = { id: randomUUID(), bot: "ana", text: "hello", time: Date.now(), state: "waiting", ...changes };
+  writeFileSync(messagePath(message.id), JSON.stringify(message));
+  return message.id;
+}
+
+function record(text, time = new Date().toISOString()) {
+  const path = projectFolder(`${world.home}/botz/ana`);
+  mkdirSync(path, { recursive: true });
+  writeFileSync(join(path, "one.jsonl"), [
+    { type: "user", uuid: "u1", timestamp: time, message: { content: text } },
+    { type: "assistant", uuid: "a1", timestamp: time, message: { content: [{ type: "text", text: "the answer" }] } },
+  ].map((line) => `${JSON.stringify(line)}\n`).join(""));
+}
+
+const answerNetwork = (network) => writeFileSync(join(appHome(), "mods/bots/phone/server.pl"), `print '${JSON.stringify(network)}' if $ARGV[0] eq '--network';\n`);
+
+beforeEach(async () => {
+  [appHome(), `${world.home}/botz`, `${world.home}/.claude`].forEach((path) => rmSync(path, { recursive: true, force: true }));
+  mkdirSync(join(appHome(), "mods/bots/phone"), { recursive: true });
+  mkdirSync(`${world.home}/botz`, { recursive: true });
+  answerNetwork({ address: "192.168.1.10", router: "aa:bb:cc:dd:ee:ff" });
+  Object.assign(world, { shared: { "bots.agents": { ana: "claude", bia: "claude" } }, bots: { ana: "idle", bia: "idle" }, hc: [], onHc: null, failedHc: null, notified: [] });
+  world.writeTextFile = (path, text, expected) => {
+    const current = existsSync(path) ? readFileSync(path, "utf8") : null;
+    if (current !== expected) throw new Error("The file changed outside Herdr");
+    writeFileSync(path, text);
+  };
+});
+
+async function turnedOn() {
+  assert.equal(await files.turnOn(), null);
+  mkdirSync(join(folder, "messages"));
+  writeFileSync(join(folder, "config.json"), JSON.stringify({ ...load("config.json"), since: Date.now() - 1000 }));
+}
+
+test("a page that was never turned on writes nothing", async () => {
+  await advance(pageNow());
+  assert.equal(existsSync(folder), false);
+});
+
+test("an open page shows the bots and a sign of life, in files that only the user reads", async () => {
+  await turnedOn();
+  await advance(pageNow());
+  assert.deepEqual(load("state.json").bots.map(({ name, status, can_write }) => [name, status, can_write]), [["ana", "idle", true], ["bia", "idle", true]]);
+  assert.ok(Date.now() - load("alive.json") < 5000);
+  assert.equal(statSync(folder).mode & 0o777, 0o700);
+  assert.deepEqual(["config.json", "state.json", "alive.json"].map((name) => statSync(join(folder, name)).mode & 0o777), [0o600, 0o600, 0o600]);
+});
+
+test("a bot that needs the user comes first, with the reason", () => {
+  const bot = (name, status) => ({ name, status, action: null, last: { text: "**hi**\nthere", time: "2026-01-01", received: true } });
+  const { bots } = stateFor([bot("ana", "idle"), bot("bia", "blocked")], [{ kind: "question", bot: bot("bia", "blocked") }]);
+  assert.deepEqual(bots.map(({ name, needs, can_write, last }) => [name, needs, can_write, last.text]), [["bia", "needs a permission or an answer", false, "hi there"], ["ana", null, true, "hi there"]]);
+});
+
+test("a message goes once, as the user's, and leaves the queue when the conversation has it", async () => {
+  await turnedOn();
+  const page = pageNow();
+  const id = receive({ text: "ask @bia" });
+  await advance(page);
+  await advance(page);
+  assert.deepEqual(sends(), [["send", "--json", "--", "t-ana", "ask @bia "]]);
+  assert.equal(stateOf(id), "sent");
+  record("ask @bia");
+  writeFileSync(join(folder, "open.json"), JSON.stringify({ ana: Date.now() }));
+  page.done = {};
+  await advance(page);
+  assert.equal(existsSync(messagePath(id)), false);
+  assert.equal(existsSync(join(folder, "done", id)), true);
+  const conversation = load(files.conversationFile("ana"));
+  assert.deepEqual(conversation.items.map(({ kind, text }) => [kind, text]), [["mine", "ask @bia"], ["reply", "the answer"]]);
+  assert.deepEqual(conversation.outgoing, []);
+});
+
+test("two lists open at the same time send a message only once", async () => {
+  await turnedOn();
+  const id = receive();
+  const states = [];
+  let release;
+  const held = new Promise((resolve) => (release = resolve));
+  world.onHc = () => {
+    states.push(stateOf(id));
+    return held;
+  };
+  await pageNow().follow(cx);
+  while (!states.length) await new Promise((resolve) => setTimeout(resolve, 5));
+  await pageNow().follow(cx);
+  release();
+  await settled();
+  assert.deepEqual(states, ["sending"]);
+  assert.equal(sends().length, 1);
+  assert.deepEqual(world.notified, []);
+});
+
+test("messages wait while the bot can't receive them, and go in order", async () => {
+  await turnedOn();
+  const page = pageNow();
+  const [first, second] = [receive({ time: Date.now() }), receive({ text: "second", time: Date.now() + 1 })];
+  for (const status of ["blocked", "starting", "offline"]) {
+    world.bots.ana = status;
+    await advance(page);
+  }
+  world.bots.ana = "idle";
+  world.shared["bots.handoffs"] = { ana: {} };
+  await advance(page);
+  assert.deepEqual([sends().length, stateOf(first), stateOf(second)], [0, "waiting", "waiting"]);
+  world.shared["bots.handoffs"] = {};
+  world.bots.ana = "working";
+  await advance(page);
+  await advance(page);
+  assert.deepEqual(sends().map((args) => args.at(-1)), ["hello", "second"]);
+});
+
+test("a failed message is never sent again by itself and doesn't hold the next one", async () => {
+  await turnedOn();
+  const page = pageNow();
+  world.failedHc = "send";
+  const failed = receive();
+  await advance(page);
+  world.failedHc = null;
+  await advance(page);
+  assert.deepEqual([stateOf(failed), sends().length], ["failed", 1]);
+  const again = receive({ text: "again", replaces: failed });
+  await advance(page);
+  assert.equal(existsSync(messagePath(failed)), false);
+  assert.equal(stateOf(again), "sent");
+});
+
+test("a message that was going out when Herdr closed is not sent twice", async () => {
+  await turnedOn();
+  const lost = receive({ state: "sending", sentAt: Date.now() - 61_000 });
+  const recent = receive({ bot: "bia", state: "sending", sentAt: Date.now() });
+  await advance(pageNow());
+  assert.deepEqual([stateOf(lost), stateOf(recent), sends().length], ["failed", "sending", 0]);
+});
+
+test("a command of the agent leaves the queue when it is sent", async () => {
+  await turnedOn();
+  const id = receive({ text: "/clear" });
+  await advance(pageNow());
+  assert.equal(existsSync(join(folder, "done", id)), true);
+});
+
+test("turning the page off erases the copies and marks what was waiting as not sent, for good", async () => {
+  await turnedOn();
+  const page = pageNow();
+  world.bots.ana = "blocked";
+  const id = receive();
+  record("before");
+  writeFileSync(join(folder, "open.json"), JSON.stringify({ ana: Date.now() }));
+  await files.newCode();
+  await advance(page);
+  assert.equal(existsSync(join(folder, files.conversationFile("ana"))), true);
+  await files.turnOff();
+  assert.deepEqual(["state.json", "open.json", "pairing.json", "conversations"].filter((name) => existsSync(join(folder, name))), []);
+  assert.equal(stateOf(id), "unsent");
+  const late = receive();
+  world.bots.ana = "idle";
+  await advance(page);
+  assert.equal(stateOf(late), "unsent");
+  await files.turnOn();
+  await advance(page);
+  assert.deepEqual([stateOf(id), stateOf(late), sends().length], ["unsent", "unsent", 0]);
+});
+
+test("a message from before the page was turned on again is not sent", async () => {
+  await turnedOn();
+  const id = receive({ time: Date.now() - 5000 });
+  await advance(pageNow());
+  assert.deepEqual([stateOf(id), sends().length], ["unsent", 0]);
+});
+
+test("a message already in the conversation while it goes out still ends well", async () => {
+  await turnedOn();
+  const page = pageNow();
+  const id = receive();
+  writeFileSync(join(folder, "open.json"), JSON.stringify({ ana: Date.now() }));
+  world.onHc = async () => {
+    record("hello");
+    await page.showConversation(readBot("ana"));
+  };
+  await advance(page);
+  assert.deepEqual([stateOf(id), world.notified], ["sent", []]);
+});
+
+test("a copy that was erased is written again", async () => {
+  await turnedOn();
+  const page = pageNow();
+  await advance(page);
+  rmSync(join(folder, "state.json"));
+  await advance(page);
+  assert.ok(existsSync(join(folder, "state.json")));
+});
+
+test("nothing is marked as not sent before the list of bots is read", async () => {
+  await turnedOn();
+  const id = receive();
+  const page = new PhonePage();
+  page.init({ timer: { every() {} } }, () => false);
+  await advance(page);
+  assert.equal(stateOf(id), "waiting");
+});
+
+test("turning the page off erases the copies even when a message changes meanwhile", async () => {
+  await turnedOn();
+  await advance(pageNow());
+  receive();
+  const write = world.writeTextFile;
+  world.writeTextFile = (path, ...rest) => {
+    if (path.includes("/messages/")) throw new Error("The file changed outside Herdr");
+    write(path, ...rest);
+  };
+  await files.turnOff();
+  assert.equal(existsSync(join(folder, "state.json")), false);
+});
+
+test("a message to a bot that is gone is marked as not sent", async () => {
+  await turnedOn();
+  const id = receive({ bot: "old" });
+  await advance(pageNow());
+  assert.equal(stateOf(id), "unsent");
+});
+
+test("a conversation that no phone has open is not copied", async () => {
+  await turnedOn();
+  record("hello");
+  writeFileSync(join(folder, "open.json"), JSON.stringify({ ana: Date.now() - 60_000 }));
+  await advance(pageNow());
+  assert.equal(existsSync(join(folder, "conversations")), false);
+});
+
+test("a long conversation keeps its newest messages", () => {
+  const items = Array.from({ length: 5 }, (_value, index) => ({ kind: "reply", id: String(index), time: "2026-01-01", text: "a".repeat(90_000) }));
+  const { older, items: kept } = conversationFor(items, []);
+  assert.deepEqual([older, kept.map(({ id }) => id)], [true, ["3", "4"]]);
+  assert.equal(conversationFor([{ ...items[0], text: "a".repeat(300_000) }], []).items.length, 1);
+  assert.deepEqual(conversationFor([], []), { older: false, items: [], outgoing: [] });
+});
+
+test("the code is not saved anywhere, only its hash", async () => {
+  await turnedOn();
+  const { text, expires } = await files.newCode();
+  assert.match(text, /^[A-HJ-NP-Z2-9]{4}-[A-HJ-NP-Z2-9]{4}$/);
+  assert.ok(expires - Date.now() <= 5 * 60_000);
+  const saved = readdirSync(folder, { recursive: true, withFileTypes: true }).filter((entry) => entry.isFile()).map((entry) => readFileSync(join(entry.parentPath, entry.name), "utf8")).join();
+  [text, text.replace("-", "")].forEach((code) => assert.ok(![saved, JSON.stringify(world.shared), JSON.stringify(world.hc)].some((found) => found.includes(code))));
+});
+
+test("the page doesn't turn on in a Wi-Fi that the app can't recognize", async () => {
+  answerNetwork({ problem: "unknown_network" });
+  assert.equal(await files.turnOn(), "unknown_network");
+  assert.equal(existsSync(folder), false);
+});
+
+test("the settings turn the page on, make a code, list the phones and remove one", async () => {
+  const settings = new PhoneSettings();
+  const pressed = async (id) => {
+    press(settings.render(), id, cx);
+    await settled();
+    return texts(settings.render()).join("\n");
+  };
+  assert.match(await pressed("phone-on"), /Opening the page/);
+  writeFileSync(join(folder, "server.json"), JSON.stringify({ open: true, address: "192.168.1.10", name: "home.local", port: 4820 }));
+  assert.match(await pressed("phone-pair"), /http:\/\/home\.local:4820\n.*http:\/\/192\.168\.1\.10:4820\n[A-Z2-9]{4}-[A-Z2-9]{4}\n/);
+  mkdirSync(join(folder, "phones"));
+  writeFileSync(join(folder, "phones/0123456789abcdef.json"), JSON.stringify({ id: "0123456789abcdef", name: "iPhone", paired: Date.now(), expires: Date.now() + 1000 }));
+  rmSync(join(folder, "pairing.json"));
+  await settings.refresh(cx);
+  assert.match(texts(settings.render()).join("\n"), /Pair a phone\niPhone, paired/);
+  assert.doesNotMatch(await pressed("phone-remove-0123456789abcdef"), /iPhone/);
+  assert.deepEqual(readdirSync(join(folder, "phones")), []);
+  writeFileSync(join(folder, "server.json"), JSON.stringify({ open: false, problem: "other_network" }));
+  await settings.refresh(cx);
+  assert.match(texts(settings.render()).join("\n"), /not the Wi-Fi where you turned the page on.*\nUse on this Wi-Fi/);
+  assert.doesNotMatch(await pressed("phone-off"), /Wi-Fi where/);
+  assert.equal(load("config.json").enabled, false);
+});

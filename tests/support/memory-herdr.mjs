@@ -1,5 +1,6 @@
 export const world = { shared: { "bots.selected": "editor" }, terminals: [], agents: [], sent: [], transcript: "", hold: null, code: 0 };
 export const home = () => "/h",
+  appHome = () => "/h/.config/herdr-app",
   props = () => ({ botsRoot: "/h/b" }),
   shared = (k) => world.shared[k],
   setShared = (k, v) => {
