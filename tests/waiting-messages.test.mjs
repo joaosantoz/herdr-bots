@@ -489,3 +489,54 @@ test("a send that ends after its message was removed doesn't bring it back", asy
   assert.equal(message.state, "removed");
   assert.deepEqual(app.states(), [["next", "waiting"]]);
 });
+
+async function stoppedAtLook(app, text) {
+  await app.write(text);
+  let look;
+  world.paint = () => new Promise((resolve) => (look = resolve));
+  app.chat.deliverWaiting(cx);
+  for (let turn = 0; turn < 400 && !look; turn += 1) await new Promise((resolve) => setTimeout(resolve, 5));
+  const slow = pending.splice(0);
+  world.paint = null;
+  return async () => {
+    look({ stdout: `${"─".repeat(60)}\n❯\n${"─".repeat(60)}` });
+    await Promise.all(slow);
+  };
+}
+
+test("the mod that loads again while the app looks at the terminal sends the message only once", async () => {
+  const before = await openHerdr();
+  await before.write("zero");
+  await before.tick(1);
+  const goOn = await stoppedAtLook(before, "first");
+  record("zero");
+  const held = world.shared["bots.held"];
+  const app = await openHerdr();
+  world.shared["bots.held"] = held;
+  await app.chat.load("editor", cx);
+  await goOn();
+  assert.deepEqual(sent(), ["zero"]);
+  await app.tick();
+  assert.deepEqual([sent(), app.states(), world.notified], [["zero", "first"], [["first", "sent"]], []]);
+});
+
+test("a bot deleted while the app looks at its terminal doesn't receive the message", async () => {
+  const app = await openHerdr();
+  const goOn = await stoppedAtLook(app, "secret");
+  app.outgoing.forgetMissingQueues(["other"]);
+  await goOn();
+  assert.deepEqual([sent(), app.states(), saved(), world.notified, world.shared["bots.held"]], [[], [], {}, [], {}]);
+});
+
+test("a message that the conversation has before its send ends still counts as sent", async () => {
+  const app = await openHerdr();
+  await app.write("first");
+  const [message] = app.chat.outgoingOf("editor");
+  world.onHc = async ([name]) => {
+    if (name !== "send") return;
+    record("first");
+    await app.chat.load("editor", cx);
+  };
+  await app.tick(1);
+  assert.deepEqual([app.states(), message.state], [[], "sent"]);
+});

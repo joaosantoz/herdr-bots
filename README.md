@@ -115,7 +115,7 @@ A message that you write while the bot can't receive it waits, and goes out when
 - The line stays when Herdr closes. When you open it again, the messages that had not left go out by themselves, once and in order.
 - If Herdr closes while a message goes out, the app looks for the same text in the conversation of the bot. If it isn't there 90 seconds after Herdr opens, the app says that it may not have arrived and leaves the choice to you. This can happen with a command such as `/compact`, which may not appear in the conversation. A message that arrived may also be asked about, when the bot is still busy or its text was joined to another one.
 - The line is in `shared.json`, in the folder of the Herdr app, as plain text, so don't send a password. Each message leaves the file when the conversation has it.
-- If you delete a bot, its line is erased, and a new bot with the same name doesn't receive it. The same happens when you rename its folder or put back a copy of it. This doesn't cover a message from the [phone](#phone) when the bot is deleted and made again while Herdr is closed.
+- If you delete a bot, its line is erased without a notice, and a new bot with the same name doesn't receive it. The same happens when you rename its folder or put it back from a backup. This doesn't cover a message from the [phone](#phone) when the bot is deleted and made again while Herdr is closed.
 
 ### Text you didn't send
 
