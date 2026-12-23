@@ -4,11 +4,12 @@ import assert from "node:assert/strict";
 import { appendFileSync, mkdirSync, rmSync } from "node:fs";
 const { world } = await import("herdr");
 const { BotsChat } = await import("../mods/bots/chat.js");
+const { chooseFound } = await import("../mods/bots/found.js");
 const { Questions } = await import("../mods/bots/questions.js");
 
 const cx = {
   notify() {},
-  spawn: (work) => work(cx),
+  spawn: (work) => new Promise((resolve) => setImmediate(resolve)).then(() => work(cx)),
   timer: { every(_time, work) { tick = () => work(cx); }, after() {} },
 };
 const transcript = () => `${world.home}/.claude/projects/${`${world.home}/botz/editor`.replace(/[^a-zA-Z0-9]/g, "-")}`;
@@ -103,6 +104,101 @@ test("a chat that missed nothing doesn't read again when it comes back", async (
   chat.render(cx);
   await new Promise((resolve) => setTimeout(resolve, 100));
   assert.equal(chat.items, items);
+});
+
+const settled = () => new Promise((resolve) => setTimeout(resolve, 150));
+
+function countReadings() {
+  const read = chat.load.bind(chat);
+  const names = [];
+  chat.load = (name, cx) => {
+    names.push(name);
+    return read(name, cx);
+  };
+  return names;
+}
+
+async function missOne() {
+  world.shared["bots.view"] = "board";
+  record("missed");
+  await fileChanges();
+  await settled();
+}
+
+test("coming back reads once, also when the status changed and the chat is drawn many times", async () => {
+  await missOne();
+  world.bots.editor = "working";
+  world.shared["bots.view"] = "chat";
+  const readings = countReadings();
+  chat.render(cx);
+  chat.render(cx);
+  await settled();
+  chat.render(cx);
+  await settled();
+  assert.deepEqual(readings, ["editor"]);
+});
+
+test("coming back to another bot reads only that bot, once", async () => {
+  mkdirSync(`${world.home}/botz/scout`, { recursive: true });
+  world.bots.scout = "idle";
+  await missOne();
+  Object.assign(world.shared, { "bots.view": "chat", "bots.selected": "scout" });
+  const readings = countReadings();
+  chat.render(cx);
+  await settled();
+  assert.deepEqual(readings, ["scout"]);
+});
+
+const reasons = {
+  "a new status": () => (world.bots.editor = "working"),
+  "a message chosen in the search": () => chooseFound("editor", { id: "record-0", time: new Date().toISOString() }),
+};
+for (const [what, change] of Object.entries(reasons)) {
+  test(`${what} reads the chat on the screen once`, async () => {
+    const readings = countReadings();
+    change();
+    chat.render(cx);
+    chat.render(cx);
+    await settled();
+    assert.deepEqual(readings, ["editor"]);
+  });
+}
+
+test("a hidden Devin chat doesn't read every 1.5 seconds, and one on the screen does", async () => {
+  world.shared["bots.agents"].editor = "devin";
+  world.bots.editor = "working";
+  chat.render(cx);
+  await settled();
+  const readings = countReadings();
+  world.shared["bots.view"] = "board";
+  tick();
+  await settled();
+  assert.deepEqual(readings, []);
+  world.shared["bots.view"] = "chat";
+  tick();
+  await settled();
+  assert.deepEqual(readings, ["editor"]);
+});
+
+test("a reading that ends late doesn't take a newer message off the screen", async () => {
+  await missOne();
+  world.shared["bots.view"] = "chat";
+  const place = chat.withMessages.bind(chat);
+  let release;
+  chat.withMessages = async (...given) => {
+    const items = await place(...given);
+    chat.withMessages = place;
+    await new Promise((resolve) => (release = resolve));
+    return items;
+  };
+  chat.render(cx);
+  await until(() => release, "the late reading begins");
+  record("last");
+  await fileChanges();
+  await until(() => shown().includes("last"), "the newer reading ends");
+  release();
+  await settled();
+  assert.deepEqual(shown(), ["first", "missed", "last"]);
 });
 
 test("with the board in front, sent messages are recognized, the next one goes and none goes twice", async () => {

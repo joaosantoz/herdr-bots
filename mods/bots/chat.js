@@ -58,6 +58,8 @@ export class BotsChat {
     this.questions = questions;
     this.name = null;
     this.isBehind = false;
+    this.readings = 0;
+    this.shownReading = 0;
     this.forgotten = {};
     this.items = [];
     this.loaded = false;
@@ -111,11 +113,14 @@ export class BotsChat {
   }
 
   async load(name, cx) {
+    this.readings += 1;
+    const reading = this.readings;
     const follow = !this.loaded || this.isFollowing();
     const items = await this.withMessages(name, await readTranscript(readBot(name), transcriptLines));
     await forgetOldBot(readBot(name));
     forgetArrived(name, items);
-    if (this.name !== name) return;
+    if (this.name !== name || reading < this.shownReading) return;
+    this.shownReading = reading;
     this.items = items;
     this.loaded = true;
     this.error = null;
@@ -134,11 +139,11 @@ export class BotsChat {
     cx.notify();
   }
 
-  followFound(name, cx) {
-    if (!this.found.follow(name)) return;
+  followFound(name) {
+    if (!this.found.follow(name)) return false;
     this.showMemory = false;
     this.showProfile = false;
-    if (this.loaded) cx.spawn((cx) => this.reload(name, cx));
+    return this.loaded;
   }
 
   async reload(name, cx) {
@@ -155,16 +160,15 @@ export class BotsChat {
     if (!this.isBehind) await this.reload(name, cx);
   }
 
-  catchUp(name, cx) {
-    if (!this.isBehind) return;
+  readAgain(name, cx) {
     this.isBehind = false;
     cx.spawn((cx) => this.reload(name, cx));
   }
 
-  followStatus(bot, cx) {
-    if (this.status === bot.status) return;
+  followStatus(bot) {
+    if (this.status === bot.status) return false;
     this.status = bot.status;
-    if (this.loaded) cx.spawn((cx) => this.reload(bot.name, cx));
+    return this.loaded;
   }
 
   open(name, cx) {
@@ -172,6 +176,7 @@ export class BotsChat {
     this.items = [];
     this.rows.clear();
     this.loaded = false;
+    this.isBehind = false;
     this.error = null;
     this.showProfile = false;
     this.questions.retry(name);
@@ -726,13 +731,13 @@ export class BotsChat {
     if (name && this.filled === name) keepDraft(chatDraft(name), this.message.value() || null);
     if (name && this.name !== name) this.open(name, cx);
     if (!name) return root;
-    this.catchUp(name, cx);
-    this.followFound(name, cx);
+    const hasNewFound = this.followFound(name);
     this.deliverWaiting(cx);
     this.memory.followRequests();
     const bot = readBot(name);
     const question = this.questions.follow(bot, cx, () => this.scrollToEnd(name));
-    this.followStatus(bot, cx);
+    const hasNewStatus = this.followStatus(bot);
+    if (this.isBehind || hasNewFound || hasNewStatus) this.readAgain(name, cx);
     return root
       .child(this.header(bot))
       .child(this.body(bot, cx))
