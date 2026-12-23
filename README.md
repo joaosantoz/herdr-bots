@@ -94,6 +94,8 @@ If the terminal of a bot has text that you typed and did not send, a message wou
 - If a card ended without saying its result and you send the text, instead of erasing it, the card goes to **Needs you**: the bot moved on to your message.
 - Only in Claude Code: in Devin and Droid the app can't see that text.
 
+**Pasted text stays out of a hidden terminal.** Herdr gives a paste to the last terminal used when no text field has the keyboard, for example from a dictation app. In this layout that terminal can be hidden, so the app keeps a tab called **No terminal** as the active one. A text pasted at that moment goes nowhere: click the message field and paste again. The tab also appears in the main layout of Herdr. If you close it, the app makes it again.
+
 ## Rooms
 
 Click **+**, then **New room**.
