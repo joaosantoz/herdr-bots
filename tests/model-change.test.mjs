@@ -1,6 +1,7 @@
 import "./support/register.mjs";
 import test, { afterEach, beforeEach } from "node:test";
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { appendFileSync, mkdirSync, rmSync, utimesSync } from "node:fs";
 import { bots, card, cleanUp, cx, prepare, settle } from "./support/command.mjs";
 const { world } = await import("herdr");
@@ -22,6 +23,7 @@ const { find, press, texts } = await import("gpui-kit");
 const { Questions } = await import(base + "questions.js");
 const { postMessage, createRoom, readOpenDeliveries } = await import(base + "rooms.js");
 const { followStarts, readBot, startBot } = await import(base + "team.js");
+const { userWroteSince } = await import(base + "turns.js");
 
 const realNow = Date.now;
 const minute = 60000;
@@ -389,6 +391,51 @@ test("a card that a bot started turns an offline bot on in a new conversation", 
   await rest();
   assert.deepEqual([resumes(), sent().length], [[false], 1]);
 });
+
+test("a card that waits before the one that turns the bot on doesn't share its conversation", async () => {
+  live("writer").state = "finished";
+  world.bots.writer = "offline";
+  await start({ title: "Alpha" });
+  await start({ title: "Beta" });
+  await query`update task_changes set author_kind = 'bot', author = 'planner' where field = 'column' and value = 'doing' and task = 2`;
+  await advance();
+  await advance(6);
+  await rest();
+  assert.deepEqual([calls("kill").length, sent().length, (await attempts()).map(([, state]) => state)], [0, 1, ["sent", "waiting"]]);
+  await answerTask("Alpha is done.\nRESULT: done");
+  await rest();
+  await rest();
+  assert.deepEqual([calls("kill").length, resumes(), sent().length], [1, [false, false], 2]);
+});
+
+test("a card stopped while the new conversation opens still tells the user that the bot is off", async () => {
+  world.answerHc = (args) => (args[0] === "run" ? { code: 1, stderr: "no space left" } : programs[args[0]]?.(args));
+  await start();
+  world.onHc = async (args) => {
+    if (args[0] !== "kill") return;
+    world.onHc = null;
+    await t.stopTask(1);
+  };
+  await rest();
+  await rest();
+  assert.equal((await attempts())[0][1], "stopped");
+  assert.deepEqual(world.notified.map(({ title, body }) => [title, body]), [["Couldn't open a new conversation for writer", "no space left"]]);
+});
+
+for (const [who, text, wrote] of [["another bot", '<hc from="t9 planner">hi</hc>', false], ["the user", "hi", true]]) {
+  test(`in Devin, a message of ${who} ${wrote ? "counts" : "doesn't count"} as written by the user`, async () => {
+    const devin = `${world.home}/.local/share/devin/cli`;
+    mkdirSync(devin, { recursive: true });
+    const message = JSON.stringify({ role: "user", content: text, metadata: { is_user_input: true } });
+    execFileSync("sqlite3", [`${devin}/sessions.db`], {
+      input: `create table sessions (id text, working_directory text, hidden integer, main_chain_id integer, last_activity_at integer);
+      create table message_nodes (session_id text, node_id integer, parent_node_id integer, chat_message text, created_at integer, metadata text);
+      insert into sessions values ('one', '${folder("writer")}', 0, 1, 1);
+      insert into message_nodes values ('one', 1, null, '${message}', ${Math.floor(realNow() / 1000)}, '{}');`,
+    });
+    assert.equal(await userWroteSince("devin", readBot("writer"), new Date(realNow() - 60 * minute)), wrote);
+  });
+}
 
 test("a new conversation of another agent doesn't cut the one of Claude Code", async () => {
   await query`insert into bot_conversations (bot, agent, run, state) values ('writer', 'devin', 1, 'open')`;

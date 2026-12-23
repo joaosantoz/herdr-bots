@@ -9,12 +9,13 @@ export const readOpenConversations = () => query`
   select id, 'conversation' as kind, bot, state, terminal, run, created_at from bot_conversations where state in ('restarting', 'starting') order by id`;
 
 export async function needsConversation(run, bot) {
-  const [{ opened, opened_for, switched, tried }] = await query`
+  const [{ opened, is_own, switched, tried }] = await query`
     select (select created_at from bot_conversations where bot = ${bot.name} and state <> 'failed' order by id desc limit 1) as opened,
-      (select run from bot_conversations where bot = ${bot.name} and state <> 'failed' order by id desc limit 1) as opened_for,
+      (select run = cast(${String(run.id)} as integer) and not exists (select 1 from task_runs where bot = opening.bot and id <> opening.run and sent_at >= opening.created_at)
+        from bot_conversations as opening where bot = ${bot.name} and state <> 'failed' order by id desc limit 1) as is_own,
       (select max(created_at) from bot_switches where bot = ${bot.name}) as switched,
       (select max(sent_at) from task_runs where task = ${String(run.task)} and bot = ${bot.name} and id < cast(${String(run.id)} as integer)) as tried`;
-  if (opened_for === run.id || (tried && tried >= (opened ?? "") && tried >= (switched ?? ""))) return false;
+  if (is_own || (tried && tried >= (opened ?? "") && tried >= (switched ?? ""))) return false;
   const agent = await agentOf(bot.name);
   if (await userWroteSince(agent, bot, new Date(Date.now() - timeOfUser))) return false;
   return hasConversation(agent, bot);
@@ -45,6 +46,10 @@ export const forgetConversation = ({ id }) => query`delete from bot_conversation
 export async function changeConversation({ id }, from, to) {
   const [changed] = await query`update bot_conversations set state = ${to} where id = ${String(id)} and state = ${from} returning id`;
   return Boolean(changed);
+}
+
+export async function hasFailed(run) {
+  return (await query`select 1 from task_runs where id = ${String(run)} and state = 'failed'`).length > 0;
 }
 
 export const failConversationOf = (run) => query`update bot_conversations set state = 'failed' where run = ${String(run)}`;
