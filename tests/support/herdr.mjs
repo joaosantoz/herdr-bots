@@ -2,7 +2,7 @@ import { execFile } from "node:child_process";
 import { mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { answerQuery } from "./database.mjs";
+import { answerQuery, needsProgram } from "./database.mjs";
 const temporaryHome = mkdtempSync(join(realpathSync(tmpdir()), "herdr-bots-"));
 export const world = {
   get home() {
@@ -79,7 +79,8 @@ async function execute(command, args, options = {}) {
   if (args.includes("attach")) return { code: 0, stdout: world.paint ? "" : `${edge}\n❯\n${edge}`, stderr: "", ...(await world.paint?.(args.at(-1))) };
   const sql = args.slice(args.findIndex((arg) => arg.endsWith(".db")) + 1).join(";\n");
   if (command === "sqlite3") await world.beforeExec?.(sql);
-  const result = command === "sqlite3" && !world.usesProgram ? await answerQuery(args) : await runProgram(command, args, options);
+  const isInside = command === "sqlite3" && !world.usesProgram && !needsProgram(args);
+  const result = isInside ? await answerQuery(args) : await runProgram(command, args, options);
   if (command === "sqlite3") await world.afterExec?.(sql);
   world.outputs?.push(result.stdout);
   world.errors?.push(result.stderr);

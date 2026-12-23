@@ -2,7 +2,7 @@ import "./support/register.mjs";
 import test, { after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { existsSync, mkdirSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 const { exec, world } = await import("herdr");
 const { query, readFrom } = await import("../mods/bots/database.js");
 
@@ -72,7 +72,7 @@ testBoth("a wrong query, a folder that doesn't exist and a change in a database 
   assert.equal(existsSync(`${world.home}/nothing`), false);
 });
 
-testBoth("a query waits for another program that changes the database, for 2 seconds at most", async () => {
+testBoth("a query waits for another program that changes the database, and gives up if it takes long", async () => {
   await query`select 1`;
   const other = spawn("sqlite3", [path]);
   const ended = new Promise((resolve) => other.on("close", resolve));
@@ -128,6 +128,15 @@ for (const [name, statements] of Object.entries(queries)) {
     assert.deepEqual(inside, program);
   });
 }
+
+test("what the SQLite of Node doesn't do like the program goes to the program", async () => {
+  world.usesProgram = false;
+  writeFileSync(`${world.home}/botz/note.txt`, "one\ntwo");
+  const [found] = await query`select 'editor' regexp ${"^ed"} as matches, cast(readfile(${`${world.home}/botz/note.txt`}) as text) as text`;
+  assert.deepEqual(found, { matches: 1, text: "one\ntwo" });
+  const [{ data }] = await query`select json_object('list', (select json_group_array(value) from json_each('[1,2]'))) as data`;
+  assert.deepEqual(JSON.parse(data), { list: [1, 2] });
+});
 
 test("an option of sqlite3 that the tests don't know is refused", async () => {
   world.usesProgram = false;

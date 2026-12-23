@@ -3,6 +3,7 @@ import { setImmediate as nextTurn, setTimeout as pause } from "node:timers/promi
 
 const timeToRetry = 5;
 const busy = 5;
+const onlyInProgram = [/\bregexp\b/i, /\breadfile\s*\(/i, /'\w+',\s*\(\s*select\s+json/i];
 
 function readArguments(given) {
   const [flag, value, ...others] = given;
@@ -94,6 +95,8 @@ async function runAll(database, { commands, statements }) {
   }
   return total;
 }
+
+export const needsProgram = (given) => readArguments(given).statements.some((statement) => onlyInProgram.some((pattern) => pattern.test(statement)));
 
 export async function answerQuery(given) {
   const wanted = readArguments(given);
