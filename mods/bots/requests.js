@@ -4,7 +4,7 @@ const controlCharacters = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/g;
 
 export const cleaned = (text) => text.replace(/\r\n?/g, "\n").replace(controlCharacters, "").trim();
 
-const quoted = (text) => text.split("\n").map((line) => `> ${line}`.trimEnd()).join("\n");
+export const quoted = (text) => text.split("\n").map((line) => `> ${line}`.trimEnd()).join("\n");
 
 export function beginningOf(text, limit) {
   let length = 0;

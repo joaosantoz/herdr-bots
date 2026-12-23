@@ -245,7 +245,7 @@ export async function claimRun(run) {
   if (!claimed) return null;
   announce();
   const [request] = await query`
-    select title, details, current.comment, previous.bot as previous_bot, previous.reply as previous_reply,
+    select tasks.id as card, title, details, current.comment, previous.bot as previous_bot, previous.reply as previous_reply,
       (select problem from task_runs where task = tasks.id and id < current.id and sent_at is not null
         and (state in ('answered', 'delegated') or problem is not null) order by id desc limit 1) as last_problem,
       coalesce((select skill from task_skills where task = tasks.id), '') as skill,
@@ -253,6 +253,10 @@ export async function claimRun(run) {
       exists (select 1 from subtasks where task = tasks.id) as belongs_to_epic,
       (select json_object('kind', author_kind, 'name', author) from task_changes where task = tasks.id and field = 'created' order by id limit 1) as created_by,
       (select json_object('kind', author_kind, 'name', author) from task_changes where task = tasks.id and field = 'column' and run = current.id order by id limit 1) as started_by,
+      (select json_group_array(json_object('name', author, 'fields', json(fields))) from (select author, json_group_array(distinct field) as fields from task_changes
+        where task = tasks.id and author_kind = 'bot' and field in ('title', 'details', 'done_when', 'bot') group by author order by min(id))) as edited_by,
+      (select json_group_array(json_object('name', author, 'text', note)) from (select author, note from task_changes where task = tasks.id and field = 'comment'
+        and created_at >= coalesce((select max(sent_at) from task_runs where task = tasks.id and id < current.id and state = 'answered'), '') order by id)) as comments,
       (select group_concat(distinct author_kind) from task_changes where task = tasks.id and field = 'column' and value = 'doing' and note is not null and author_kind <> 'app'
         and run > coalesce((select max(id) from task_runs where task = tasks.id and id < current.id and state = 'answered'), 0)) as commented_by,
       (select json_group_array(json_object('bot', bot, 'title', title, 'reply', reply, 'is_marked', marked_by_user, 'moved_by', moved_by))
@@ -260,7 +264,7 @@ export async function claimRun(run) {
     from task_runs as current join tasks on tasks.id = current.task
     left join kept_answers as previous on previous.id = (select max(id) from kept_answers where task = current.task)
     where current.id = ${String(run.id)}`;
-  return { ...request, created_by: JSON.parse(request.created_by), started_by: JSON.parse(request.started_by), needed_results: JSON.parse(request.needed_results) };
+  return { ...request, created_by: JSON.parse(request.created_by), started_by: JSON.parse(request.started_by), edited_by: JSON.parse(request.edited_by), comments: JSON.parse(request.comments), needed_results: JSON.parse(request.needed_results) };
 }
 
 export async function markSent(id) {

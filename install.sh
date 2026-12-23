@@ -31,5 +31,28 @@ if command -v jq >/dev/null; then
 fi
 command -v jq >/dev/null || printf '%s\n' "jq was not found. Add the agents to $programs by hand (see the README)."
 
+link_command() {
+  command_file="$target/mods/bots/command/bots"
+  link="$HOME/.local/bin/bots"
+  if [ "$target" != "$HOME/.config/herdr-app" ]; then
+    printf '%s\n' "HERDR_APP_HOME is set, so $link was not touched. The command of this copy is $command_file"
+    return
+  fi
+  linked=$(readlink "$link" || true)
+  if [ "$linked" != "$command_file" ] && { [ -e "$link" ] || [ -L "$link" ]; }; then
+    printf '%s\n' "There is already another $link, and it was not changed. The command is $command_file"
+    return
+  fi
+  if [ -z "$linked" ] && ! { mkdir -p "$HOME/.local/bin" && ln -s "$command_file" "$link"; }; then
+    printf '%s\n' "$link could not be made. The command is $command_file"
+    return
+  fi
+  case ":$PATH:" in
+    *":$HOME/.local/bin:"*) ;;
+    *) printf '%s\n' "$HOME/.local/bin is not in your PATH. Add it, so that the bots find the command bots." ;;
+  esac
+}
+
+link_command
 herdr-app check "$target/mods/bots"
 printf '%s\n' "Installed. To open it: herdr-app do layout.switch --name bots"
