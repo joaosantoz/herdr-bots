@@ -360,10 +360,10 @@ test("an answer that failed comes back to its conversation", async () => {
   const chat = openChat();
   await draw(chat);
   let fail;
-  chat.questions.answer = (_bot, _index, _text, _cx, onFailure) => {
+  chat.questions.answer = (_bot, _asked, _index, _text, _cx, onFailure) => {
     fail = onFailure;
   };
-  chat.answer({ name: "ana" }, 0, "my answer", cx);
+  chat.answer({ name: "ana" }, null, 0, "my answer", cx);
   selectBot("bia");
   await draw(chat);
   fail();
@@ -371,7 +371,7 @@ test("an answer that failed comes back to its conversation", async () => {
   selectBot("ana");
   await draw(chat);
   assert.equal(chat.message.value(), "my answer");
-  chat.answer({ name: "ana" }, 0, null, cx);
+  chat.answer({ name: "ana" }, null, 0, null, cx);
   fail();
   assert.equal(chat.message.value(), "my answer");
 });
