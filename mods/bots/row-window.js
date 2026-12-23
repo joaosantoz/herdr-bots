@@ -14,8 +14,11 @@ const widthOfLine = 90;
 const heightOfLine = 22;
 const heightAround = 40;
 const longestRead = 20000;
+const leastInView = 0.25;
 
 export const heightOfText = (text) => heightAround + heightOfLine * text.slice(0, longestRead).split("\n").reduce((lines, line) => lines + Math.max(1, Math.ceil(line.length / widthOfLine)), 0);
+
+const zoom = () => settings().zoom || 1;
 
 const atTheEnd = Infinity;
 const nothing = { rows: [], drawn: new Set(), fixed: new Map(), lead: 0 };
@@ -39,6 +42,12 @@ export class RowWindow {
     this.kept = null;
     this.sizeCorrected = null;
     this.hasScrolled = false;
+    this.reading = null;
+    this.isLastRead = false;
+    this.sizeRead = null;
+    this.isHeld = false;
+    this.isReadingOld = false;
+    this.zoom = 1;
     this.isMeasuring = false;
     this.isOnScreen = false;
     this.tried = new Set();
@@ -65,18 +74,23 @@ export class RowWindow {
   }
 
   leaveAim() {
+    this.reading = this.kept ?? this.reading;
+    this.isReadingOld = true;
     this.aim = null;
     this.kept = null;
     this.hasScrolled = false;
   }
 
   holdStill() {
-    if (this.aim === null || !this.isInSpareSpace()) this.leaveAim();
+    if (this.aim !== null && this.isInSpareSpace()) return;
+    this.leaveAim();
+    this.isHeld = true;
   }
 
   keepAim() {
     if (this.aim === null) return;
-    this.kept = this.aim === atTheEnd ? atTheEnd : this.shown.rows[this.aim]?.id ?? null;
+    const end = this.isLastRead ? this.reading : atTheEnd;
+    this.kept = this.aim === atTheEnd ? end : this.shown.rows[this.aim]?.id ?? null;
     this.aim = null;
   }
 
@@ -84,10 +98,15 @@ export class RowWindow {
     return this.scroll.offset().y + this.scroll.viewport_size().height >= this.scroll.content_size().height - tolerance;
   }
 
+  keptIn(rows) {
+    const isLast = this.isLastRead && this.kept === this.reading && this.kept === rows.at(-1)?.id;
+    return isLast || this.kept === atTheEnd ? atTheEnd : rows.findIndex((row) => row.id === this.kept);
+  }
+
   returnToKept(tolerance = closeToEnd) {
     if (this.kept === null) return false;
-    const index = this.kept === atTheEnd ? atTheEnd : this.shown.rows.findIndex((row) => row.id === this.kept);
-    const isInPlace = index === atTheEnd ? this.isAtEnd(tolerance) : index < 0 || this.isVisible(index);
+    const index = this.keptIn(this.shown.rows);
+    const isInPlace = index === atTheEnd ? this.isAtEnd(tolerance) : index < 0 || this.isStillRead(index);
     const size = `${this.scroll.content_size().height} ${this.viewport()}`;
     if (isInPlace && tolerance === exactlyAtEnd) this.sizeCorrected = null;
     if (isInPlace || this.sizeCorrected === size) return false;
@@ -97,12 +116,12 @@ export class RowWindow {
   }
 
   measure(id, size) {
-    this.heights.set(id, size.height / (settings().zoom || 1));
+    this.heights.set(id, size.height / zoom());
   }
 
   heightOf(row, previous) {
     if (this.heights.has(row.id)) return this.heights.get(row.id);
-    if (!this.guesses.has(row.id)) this.guesses.set(row.id, this.estimate(row, previous));
+    if (!this.guesses.has(row.id)) this.guesses.set(row.id, Math.round(this.estimate(row, previous) * this.zoom) / this.zoom);
     return this.guesses.get(row.id);
   }
 
@@ -168,9 +187,32 @@ export class RowWindow {
     return Math.min(this.aim, rows.length);
   }
 
+  nearestTo(id, rows) {
+    const left = new Set(rows.map((row) => row.id));
+    if (id === null || id === atTheEnd || left.has(id)) return id;
+    const known = this.shown.rows.map((row) => row.id);
+    const index = known.indexOf(id);
+    return known.slice(index).find((other) => left.has(other)) ?? known.slice(0, index).findLast((other) => left.has(other)) ?? null;
+  }
+
+  followRemovedRows(rows) {
+    const nearest = this.nearestTo(this.reading, rows);
+    if (this.kept === this.reading) this.kept = nearest;
+    this.reading = nearest;
+  }
+
+  followZoom() {
+    if (this.zoom === zoom()) return;
+    this.zoom = zoom();
+    this.guesses.clear();
+  }
+
   choose(rows) {
+    this.followZoom();
+    this.followRemovedRows(rows);
     if (this.isAimDrawn && this.aim !== atTheEnd && this.isReached()) this.keepAim();
-    if (this.aim === null && this.isInSpareSpace()) this.goTo(0);
+    this.followSize();
+    if (this.aim === null && this.isInSpareSpace()) this.goTo(this.fitsAll() ? Math.max(0, this.keptIn(rows)) : 0);
     const places = this.place(rows);
     const lead = this.keepPosition(places);
     if (this.aim !== null) this.scroll.scroll_to_item(this.target(rows));
@@ -223,9 +265,55 @@ export class RowWindow {
     return (places.at(-1)?.end ?? 0) <= bottom + closeToEnd + rows.length * roundingOfRow;
   }
 
+  isStillRead(index) {
+    const { rows, lead } = this.shown;
+    const place = this.place(rows, (row) => this.shownHeightOf(row))[index];
+    const top = this.scroll.offset().y - lead;
+    const bottom = top + this.viewport();
+    return Math.min(place.end, bottom) - Math.max(place.start, top) >= Math.min(place.height, this.viewport()) * leastInView;
+  }
+
   isFollowing() {
     if (this.aim !== null) return this.aim === atTheEnd;
-    return this.kept === atTheEnd || this.isAtEnd();
+    const isReadingAbove = this.kept !== null && this.kept === this.reading;
+    return this.kept === atTheEnd || (!isReadingAbove && this.isAtEnd());
+  }
+
+  fitsAll() {
+    return this.scroll.content_size().height - this.shown.lead <= this.scroll.viewport_size().height + exactlyAtEnd;
+  }
+
+  rowInTheMiddle() {
+    const { rows, lead } = this.shown;
+    const middle = this.scroll.offset().y - lead + this.viewport() / 2;
+    return this.place(rows, (row) => this.shownHeightOf(row)).find((place) => place.end > middle)?.id ?? null;
+  }
+
+  followSize() {
+    const { width, height } = this.scroll.viewport_size();
+    const size = `${width} ${height}`;
+    const isResized = this.sizeRead !== null && this.sizeRead !== size;
+    this.sizeRead = size;
+    if (!isResized || this.aim !== null || this.kept !== null) return;
+    if (this.isReadingOld && !this.fitsAll()) this.readPlace();
+    if (this.reading === null) return;
+    this.kept = this.reading;
+    this.hasScrolled = false;
+    this.isHeld = false;
+  }
+
+  readPlace() {
+    const isAtEnd = this.isAtEnd();
+    this.isLastRead = isAtEnd && !this.followsEnd;
+    if (this.isLastRead) this.reading = this.shown.rows.at(-1)?.id ?? null;
+    if (!this.isLastRead) this.reading = isAtEnd ? atTheEnd : this.rowInTheMiddle();
+  }
+
+  rememberReading() {
+    this.isReadingOld = false;
+    if ((!this.hasScrolled && !this.isHeld) || this.fitsAll()) return;
+    this.readPlace();
+    if (this.followsEnd && this.hasScrolled && this.isAtEnd(exactlyAtEnd)) this.kept = atTheEnd;
   }
 
   followScroll(cx) {
@@ -237,9 +325,10 @@ export class RowWindow {
 
   advance() {
     if (!this.isOnScreen) return false;
+    this.followSize();
     if (this.aim !== null && !this.isReached()) return true;
     this.keepAim();
-    if (this.followsEnd && this.hasScrolled && this.isAtEnd(exactlyAtEnd)) this.kept = atTheEnd;
+    this.rememberReading();
     if (this.returnToKept() || this.isBehind()) return true;
     this.isMeasuring = Date.now() > this.restsUntil && this.toMeasure(this.place(this.shown.rows)).length > 0;
     return this.isMeasuring || this.returnToKept(exactlyAtEnd);

@@ -6,6 +6,7 @@ What changed in herdr-bots for who uses it, newest first. There are no version n
 
 ### Added
 
+- **Who needs you, in the list:** the row of a bot says **Needs you**, with the reason when there is one, or **Offline**. ([#50](https://github.com/joaosantoz/herdr-bots/pull/50))
 - **Inbox on the right:** it opens in a panel beside the chat, so you answer a bot without leaving the conversation. In a narrow window, it covers the chat. ([#36](https://github.com/joaosantoz/herdr-bots/pull/36))
 - **Tools in the profile:** the MCP servers, skills, plugins and connectors of a bot, with where each one comes from and whether it is on. Keys are never shown or saved. ([#47](https://github.com/joaosantoz/herdr-bots/pull/47))
 - **Same bot or New bot:** when a folder with the name of an old bot appears, the app asks you once. Nothing is sent to that bot until you answer. ([#46](https://github.com/joaosantoz/herdr-bots/pull/46))
@@ -57,6 +58,7 @@ What changed in herdr-bots for who uses it, newest first. There are no version n
 - The app could fail to load. ([#44](https://github.com/joaosantoz/herdr-bots/pull/44))
 - The board, long chats, rooms and the Inbox could disappear from the screen. ([#17](https://github.com/joaosantoz/herdr-bots/pull/17), [#33](https://github.com/joaosantoz/herdr-bots/pull/33))
 - In a narrow window, a long chat opened above its end and stopped following new messages. A search could also stop at the wrong message. ([#35](https://github.com/joaosantoz/herdr-bots/pull/35))
+- A change in the size of the window could take a chat, a room or the Inbox away from what you were reading. With a zoom of 125%, the text could also move by itself. ([#51](https://github.com/joaosantoz/herdr-bots/pull/51))
 
 ## 2026-12-22
 
