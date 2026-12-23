@@ -3,7 +3,7 @@ import { hold, isHeld, isResting, release } from "./bot-lock.js";
 import { awaitsHandoff } from "./handoff.js";
 import { runsInBackground } from "./subagents.js";
 import { appearance, commandFor, isFree, openTerminal, readBot } from "./team.js";
-import { endRestartAnyway, isClear } from "./unsent-text.js";
+import { endRestartAnyway, forgetClosedTerminal, isClear } from "./unsent-text.js";
 import { showWait } from "./waits.js";
 
 const timeToSettle = 5000;
@@ -168,6 +168,7 @@ export class SafeRestart {
     await this.end(change, bot, problem);
     if (problem) return;
     this.looks.delete(bot.name);
+    forgetClosedTerminal(bot.name, address);
     this.watch(change, bot, address);
     await appearance(bot.name, address);
   }

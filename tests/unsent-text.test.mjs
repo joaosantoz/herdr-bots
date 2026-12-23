@@ -316,6 +316,34 @@ test("the room and the phone say that the box isn't visible, the wait keeps its 
   assert.deepEqual(firstLines(), ["[room team #1]"]);
 });
 
+test("Continue anyway ends 30 seconds after the press, also when a restart reads the terminal all the time", async () => {
+  world.paint = () => ({ stdout: "Hello" });
+  await canSendTo(readBot("writer"));
+  ahead += 2000;
+  await canSendTo(readBot("writer"));
+  continueAnyway("writer", "send");
+  for (let look = 0; look < 5; look += 1) {
+    ahead += 5000;
+    assert.equal(await isClear(readBot("writer"), "restart"), false);
+  }
+  assert.equal(await canSendTo(readBot("writer")), true);
+  ahead += 6000;
+  assert.equal(await isClear(readBot("writer"), "restart"), false);
+  assert.deepEqual([await canSendTo(readBot("writer")), wayToContinue("writer")?.label], [false, "Continue anyway"]);
+});
+
+test("allowing the restart takes back what Continue anyway allowed", async () => {
+  world.paint = () => ({ stdout: "Hello" });
+  await canSendTo(readBot("writer"));
+  ahead += 2000;
+  await canSendTo(readBot("writer"));
+  continueAnyway("writer", "send");
+  ahead += 5000;
+  await isClear(readBot("writer"), "restart");
+  continueAnyway("writer", "restart");
+  assert.deepEqual([await canSendTo(readBot("writer")), await isClear(readBot("writer"), "restart")], [false, true]);
+});
+
 for (const [what, change] of [
   ["a good reading", async () => (type(""), await canSendTo(readBot("writer")))],
   ["a new terminal", async () => (world.addresses = { writer: "t9" })],

@@ -6,6 +6,7 @@ const timeToRepeat = 1000;
 const timeToLookAgain = 5000;
 const timeToRefresh = 3000;
 const timeToForget = 30000;
+const timeToSend = 30000;
 const looksToShow = 2;
 
 const terminals = () => shared("bots.texts") ?? {};
@@ -14,7 +15,9 @@ const mayHaveText = (seen) => Boolean(seen) && seen.hasText !== false;
 
 const isFresh = (seen) => Date.now() < (seen.until ?? 0);
 
-const allows = (seen, purpose) => Boolean(seen?.allowed?.[purpose]) && isFresh(seen) && !isFromBefore(seen.allowed[purpose]);
+const isInTime = (purpose, allowedAt) => purpose === "restart" || Math.abs(Date.now() - allowedAt) < timeToSend;
+
+const allows = (seen, purpose) => Boolean(seen?.allowed?.[purpose]) && isFresh(seen) && !isFromBefore(seen.allowed[purpose]) && isInTime(purpose, seen.allowed[purpose]);
 
 export const isRestartAllowed = (name) => allows(terminals()[name], "restart");
 
@@ -51,19 +54,20 @@ export const isClear = async (bot, purpose) => recordReading(bot, await readDraf
 
 export const canSendTo = async (bot) => !isHeldByText(bot.name) && isClear(bot, "send");
 
-const isUnread = (seen) => isFresh(seen) && !mayHaveText(seen) && seen.looks >= looksToShow && !allows(seen, "send");
+const isUnread = (seen, purpose) => isFresh(seen) && !mayHaveText(seen) && seen.looks >= looksToShow && !allows(seen, purpose);
 
-export function terminalWait(name) {
+export function terminalWait(name, purpose = "send") {
   const seen = terminals()[name];
   if (!seen || Date.now() >= seen.nextLook + timeToRefresh) return null;
   if (mayHaveText(seen)) return "text";
-  return isUnread(seen) ? "unread" : null;
+  return isUnread(seen, purpose) ? "unread" : null;
 }
 
 export function continueAnyway(name, purpose) {
-  if (terminalWait(name) !== "unread") return;
+  if (terminalWait(name, purpose) !== "unread") return;
   const seen = terminals()[name];
-  keep(name, { ...seen, allowed: { ...seen.allowed, [purpose]: Date.now() }, nextLook: 0 });
+  const others = purpose === "restart" ? {} : seen.allowed;
+  keep(name, { ...seen, allowed: { ...others, [purpose]: Date.now() }, nextLook: 0 });
 }
 
 export function endRestartAnyway(name) {
@@ -71,4 +75,8 @@ export function endRestartAnyway(name) {
   if (seen?.allowed?.restart) keep(name, { ...seen, allowed: { ...seen.allowed, restart: 0 } });
 }
 
-export const unreadTerminals = () => Object.entries(terminals()).filter(([, seen]) => isUnread(seen)).map(([name, { since }]) => ({ name, since }));
+export function forgetClosedTerminal(name, address) {
+  if (terminals()[name]?.address !== address) keep(name, null);
+}
+
+export const unreadTerminals = () => Object.entries(terminals()).filter(([, seen]) => isUnread(seen, "send")).map(([name, { since }]) => ({ name, since }));

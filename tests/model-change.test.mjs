@@ -819,6 +819,80 @@ test("the button is the one of the restart since the change starts to wait", asy
   assert.equal(wayToContinue("writer").label, "Restart and lose any text");
 });
 
+async function continueSending() {
+  world.paint = () => ({ stdout: "Select model" });
+  await canSendTo(readBot("writer"));
+  ahead += 2000;
+  await canSendTo(readBot("writer"));
+  assert.equal(wayToContinue("writer").label, "Continue anyway");
+  wayToContinue("writer").press();
+  assert.equal(await canSendTo(readBot("writer")), true);
+}
+
+const waitings = {
+  "a change of model": {
+    begin: () => request(),
+    async shown() {
+      const history = new ModelHistory();
+      history.init();
+      const [change] = await query`select * from model_changes`;
+      return texts(history.waiting(change, readBot("writer")));
+    },
+  },
+  "a card in a new conversation": {
+    begin: () => start(),
+    async shown() {
+      const [task] = await t.readTasks();
+      return [await noteOfCard(), ...actionsFor(task, readBot("writer")).map(({ label }) => label)];
+    },
+  },
+};
+
+for (const [what, { begin, shown }] of Object.entries(waitings)) {
+  test(`after Continue anyway, ${what} says why it waits, with the ways out, and restarts once`, async () => {
+    const closed = readBot("writer").address;
+    await continueSending();
+    await begin();
+    await rest();
+    await advance(6);
+    assert.equal(await canSendTo(readBot("writer")), true);
+    const during = await shown();
+    assert.ok([unread, "Open terminal", "Restart and lose any text"].every((text) => during.includes(text)), during.join(" | "));
+    for (let look = 0; look < 6; look += 1) await advance(6);
+    const later = await shown();
+    assert.ok([unread, "Open terminal", "Restart and lose any text"].every((text) => later.includes(text)), later.join(" | "));
+    assert.deepEqual([await canSendTo(readBot("writer")), calls("kill").length, sent()], [false, 0, []]);
+    world.paint = (address) => (address === closed ? { stdout: "Select model" } : painted(""));
+    wayToContinue("writer").press();
+    for (let look = 0; look < 4; look += 1) await advance(6);
+    assert.equal(calls("kill").length, 1);
+    assert.ok(sent().every(([address]) => address !== closed));
+  });
+}
+
+test("the room says why a restart waits after Continue anyway, with the ways out", async () => {
+  await createRoom("team", ["writer", "planner"]);
+  await continueSending();
+  await request();
+  await rest();
+  await advance(6);
+  const notices = new RoomChat().notices([readBot("writer")], []);
+  const shown = notices.flatMap((notice) => texts(notice)).join(" ");
+  assert.match(shown, /Can't see the text box in the terminal of writer.*Restart and lose any text.*Open terminal/);
+});
+
+test("after a restart that was allowed, the new terminal receives at once", async () => {
+  const closed = readBot("writer").address;
+  world.paint = (address) => (address === closed ? { stdout: "Select model" } : painted(""));
+  await request();
+  for (let look = 0; look < 4; look += 1) await advance(6);
+  wayToContinue("writer").press();
+  await advance(6);
+  assert.deepEqual([calls("kill").length, await states()], [1, ["applied"]]);
+  assert.notEqual(readBot("writer").address, closed);
+  assert.equal(await canSendTo(readBot("writer")), true);
+});
+
 test("a cut screen is read again before the restart, so the text that it hid stays", async () => {
   let looks = 0;
   world.paint = () => {

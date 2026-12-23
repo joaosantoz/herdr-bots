@@ -30,20 +30,21 @@ export function showWait(name, wait) {
 
 export const forgetWaits = () => setShared("bots.waits", {});
 
-export const waitsForText = (name) => Boolean(terminalWait(name));
+const shownWait = (name) => terminalWait(name) ?? (isRestarting(name) ? terminalWait(name, "restart") : null);
+
+export const waitsForText = (name) => Boolean(shownWait(name));
 
 export const roomWaitOf = (name) => roomReasons[terminalWait(name)] ?? null;
 
-export const terminalNotice = (name) => notices[terminalWait(name)]?.(name) ?? null;
+export const terminalNotice = (name) => notices[shownWait(name)]?.(name) ?? null;
 
 export function waitOf(name) {
-  const wait = isRestartAllowed(name) ? null : terminalWait(name);
+  const wait = isRestarting(name) || isRestartAllowed(name) ? terminalWait(name, "restart") : terminalWait(name);
   return reasons[wait ?? waits()[name]]?.(name) ?? null;
 }
 
 export function wayToContinue(name) {
-  if (terminalWait(name) !== "unread") return null;
   const purpose = isRestarting(name) ? "restart" : "send";
-  if (purpose === "restart" && isRestartAllowed(name)) return null;
+  if (terminalWait(name, purpose) !== "unread") return null;
   return { label: purpose === "restart" ? "Restart and lose any text" : "Continue anyway", press: () => continueAnyway(name, purpose) };
 }
