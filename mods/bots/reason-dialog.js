@@ -5,8 +5,11 @@ import { fittingHeight } from "./dialog-height.js";
 import { solidButton } from "./pieces.js";
 
 const markdownSigns = /[!-/:-@[-`{-~]/g;
+const tabWidth = 4;
 
-const asWritten = (text) => text.split("\n").map((line) => line.replace(markdownSigns, "\\$&").replace(/^\s+|^$/, (space) => "\u00a0".repeat(space.length || 1))).join("\\\n");
+const indented = (space) => "\u00a0".repeat(space.replaceAll("\t", " ".repeat(tabWidth)).length || 1);
+
+const asWritten = (text) => text.split(/\r?\n/).map((line) => line.replace(markdownSigns, "\\$&").replace(/^\s+|^$/, indented)).join("\\\n");
 
 export const openReason = (title, reason) => openOverlay({ mod: "bots", kind: "dialog", width: 480, height: fittingHeight(320), props: { part: "reason", title, reason } });
 

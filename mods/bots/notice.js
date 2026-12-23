@@ -24,7 +24,8 @@ function startOf(reason) {
   let line = 1;
   let used = 0;
   let word = 0;
-  const end = [...reason.slice(0, mostCharacters)].findIndex((character) => {
+  const characters = [...reason.slice(0, mostCharacters)];
+  const end = characters.findIndex((character) => {
     const width = widthOf(character);
     word = character === " " ? 0 : word + width;
     used += width;
@@ -36,7 +37,7 @@ function startOf(reason) {
     }
     return used > lineWidth - ellipsisWidth;
   });
-  return end < 0 ? reason : shortened(reason, end);
+  return end < 0 ? reason : shortened(reason, characters.slice(0, end).join("").length);
 }
 
 function reasonOf(level, body) {
