@@ -12,6 +12,7 @@ import { loadProfiles, readDescribed } from "./profiles.js";
 import { quotedText, shortQuote } from "./quotes.js";
 import { beginningOf } from "./requests.js";
 import { changeDelivery, claimDelivery, markedDelivery, markerFor, mentionedBots, postAnswer, readOpenDeliveries, readUnseen, roomsVersion } from "./rooms.js";
+import { SilentStarts } from "./silent-starts.js";
 import { StartNotices } from "./start-notices.js";
 import { needsConversation, readOpenConversations } from "./task-conversations.js";
 import { taskSteps } from "./task-courier.js";
@@ -175,6 +176,7 @@ export class RoomCourier {
     this.readers = new Map();
     this.opener = new BotOpener();
     this.notices = new StartNotices();
+    this.silent = new SilentStarts();
     this.models = new ModelChanger();
     this.conversations = new ConversationOpener();
     if (checking()) return;
@@ -205,6 +207,7 @@ export class RoomCourier {
 
   followStarts(cx) {
     const bots = Object.keys(shared("bots.agents") ?? {}).map(readBot);
+    this.silent.follow(bots, cx);
     bots.filter((bot) => !isFree(bot) && !isBusy(bot)).forEach((bot) => this.readers.delete(bot.name));
     bots.filter((bot) => isFree(bot) && this.readers.get(bot.name) !== bot.address).forEach((bot) => {
       this.readers.set(bot.name, bot.address);
