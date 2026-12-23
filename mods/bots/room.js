@@ -7,14 +7,14 @@ import { giveBack, keepDraft, readDraft, roomDraft, saveDraft } from "./drafts.j
 import { FoundMessage, chooseFound } from "./found.js";
 import { MentionMenu } from "./mention-menu.js";
 import { isPaused } from "./pause.js";
-import { bubble, centered, heightOfDay, heightOfTime, markdown, messageField, notice, roundButton, solidButton, submittedText, timed, timeOf } from "./pieces.js";
+import { bubble, centered, heightOfDay, heightOfTime, markdown, messageField, notice, quietButton, roundButton, solidButton, submittedText, timed, timeOf } from "./pieces.js";
 import { heightOfQuote, quoteInField, quoteInMessage, replyAction } from "./quote-view.js";
 import { giveQuoteBack, quoteOf, readQuote, saveQuote } from "./quotes.js";
 import { RowWindow, heightOfText } from "./row-window.js";
 import { changeDelivery, postMessage, readDeliveries, readMessages, readMessagesNear, recipientsOf, roomChange, roomMembers, roomsVersion, stopRoom } from "./rooms.js";
 import { settingsButton } from "./settings.js";
 import { isFree, openTerminalOf, readBot, selectBot, selectedRoom, startBot } from "./team.js";
-import { roomWaitOf, waitsForText } from "./waits.js";
+import { roomWaitOf, terminalNotice, waitsForText, wayToContinue } from "./waits.js";
 
 const rowGap = 18;
 const spaceAbove = 12;
@@ -223,6 +223,16 @@ export class RoomChat {
       .child(div().flex_1().min_w(0).truncate().text_size(13).text_color(theme().muted).child(`${bot.name} · ${label}`)));
   }
 
+  terminalButtons(bot) {
+    const way = wayToContinue(bot.name);
+    return h_flex()
+      .flex_none()
+      .gap(12)
+      .items_center()
+      .when(Boolean(way), (element) => element.child(quietButton(`continue-${bot.name}`, way?.label ?? "", () => way.press())))
+      .child(solidButton(`terminal-${bot.name}`, "Open terminal").on_click(() => openTerminalOf(bot.name)));
+  }
+
   notices(waiting, unanswered) {
     const offline = waiting.filter((bot) => bot.status === "offline");
     const blocked = waiting.filter((bot) => bot.status === "blocked");
@@ -230,7 +240,7 @@ export class RoomChat {
     return [
       ...(offline.length ? [notice(`${offline.map((bot) => bot.name).join(", ")} ${offline.length === 1 ? "is" : "are"} offline`, solidButton("start-members", "Start").on_click((_event, cx) => cx.spawn(() => Promise.all(offline.map(startBot)))))] : []),
       ...blocked.map((bot) => notice(`${bot.name} needs you`, solidButton(`open-${bot.name}`, "Open").on_click(() => selectBot(bot.name)))),
-      ...withText.map((bot) => notice(`${bot.name} has text not sent in its terminal`, solidButton(`terminal-${bot.name}`, "Open terminal").on_click(() => openTerminalOf(bot.name)))),
+      ...withText.map((bot) => notice(terminalNotice(bot.name), this.terminalButtons(bot))),
       ...unanswered.map((delivery) => notice(`${delivery.bot} ${endings[delivery.state]}`, solidButton(`retry-${delivery.id}`, "Try again").on_click((_event, cx) => cx.spawn(() => changeDelivery(delivery.id, "waiting"))))),
     ];
   }
