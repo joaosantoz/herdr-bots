@@ -38,9 +38,9 @@ function announceChange(from, to, members) {
   announce();
 }
 
-export async function readRooms() {
+export async function readRooms(read = query) {
   const version = roomsVersion();
-  const rows = await query`
+  const rows = await read`
     select name, (select json_group_array(bot) from room_members where room = name) as members,
       sender, text, coalesce(room_messages.created_at, rooms.created_at) as time
     from rooms left join room_messages on id = (select max(id) from room_messages where room = name)`;

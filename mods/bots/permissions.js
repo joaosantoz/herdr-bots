@@ -18,8 +18,8 @@ export const permissionChoices = [
 
 export const hasPermission = (name, permission) => Boolean(shared("bots.permissions")?.[name]?.includes(permission));
 
-export async function loadPermissions() {
-  const rows = await query`select bot, json_group_array(permission) as permissions from (select bot, permission from bot_permissions order by bot, permission) group by bot`;
+export async function loadPermissions(read = query) {
+  const rows = await read`select bot, json_group_array(permission) as permissions from (select bot, permission from bot_permissions order by bot, permission) group by bot`;
   const permissions = Object.fromEntries(rows.map((row) => [row.bot, JSON.parse(row.permissions)]));
   if (JSON.stringify(permissions) !== JSON.stringify(shared("bots.permissions"))) setShared("bots.permissions", permissions);
 }
