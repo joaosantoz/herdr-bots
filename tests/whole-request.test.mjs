@@ -429,6 +429,7 @@ for (const [name, screen, clean, hidden] of [
   ["an address", "fetch", ["WebFetch", { url: "http://127.0.0.1:1/page?a=1", prompt: "Tell me what the page says" }], ["WebFetch", { url: "http://127.0.0.1:1/\u200bpage?a=1", prompt: "Tell me what the page says" }]],
   ["the sites of a search", "web-search", ["WebSearch", { query: "green tea price" }], ["WebSearch", { query: "green tea price", allowed_domains: ["bad.example"] }]],
   ["a letter of a new file", "new-file", ["Write", { file_path: "/work/w/deep/new.txt", content: `first\n\n\tthird with tab\n12 fourth ${"y".repeat(250)}\n- fifth\n` }], ["Write", { file_path: "/work/w/deep/new.txt", content: "fir\u200bst" }]],
+  ["a letter of the name of a file", "new-file", ["Write", { file_path: "/work/w/deep/new.txt", content: `first\n\n\tthird with tab\n12 fourth ${"y".repeat(250)}\n- fifth\n` }], ["Write", { file_path: "/work/w/deep/\u200dnew.txt", content: `first\n\n\tthird with tab\n12 fourth ${"y".repeat(250)}\n- fifth\n` }]],
 ]) {
   test(`${name} that is hidden in another open request takes the buttons away`, async () => {
     const own = ([kind, input]) => [kind, JSON.parse(inFolder(JSON.stringify(input)))];

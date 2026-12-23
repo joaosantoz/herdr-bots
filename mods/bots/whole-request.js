@@ -46,7 +46,7 @@ function textsOf(value) {
 }
 
 function hidesPart({ title }, { name, input }) {
-  if (writers.includes(name)) return textsOf(input).some((text) => hiddenInFile.test(text));
+  if (writers.includes(name)) return invisible.test(input.file_path ?? input.notebook_path ?? "") || textsOf(input).some((text) => hiddenInFile.test(text));
   if (name === "WebSearch" && Object.keys(input).length > 1) return true;
   return textsOf(input).some(isHidden) || (input.dangerouslyDisableSandbox === true && !/sandbox/i.test(title));
 }
