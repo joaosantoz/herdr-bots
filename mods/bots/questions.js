@@ -2,7 +2,7 @@ import { notify, shared, window } from "herdr";
 import { answerQuestion, isOwnMark, isSame, readQuestion, waitForQuestion } from "./question.js";
 import { readBot, selectedBot, selectedRoom } from "./team.js";
 import { isInboxOpen, isShown } from "./views.js";
-import { proofNow, proofOf } from "./whole-request.js";
+import { prove, proveNow } from "./whole-request.js";
 
 const timeToRead = 1000;
 const timeToRedraw = timeToRead + 50;
@@ -47,9 +47,9 @@ export class Questions {
     entry.proof = null;
     if (!question) return;
     cx.spawn(async (cx) => {
-      const proof = await proofOf(bot, question).catch(() => "partial");
+      const found = await prove(bot, question).catch(() => ({ proof: "partial", notes: [] }));
       if (entry.question !== question) return;
-      entry.proof = proof;
+      Object.assign(entry, found);
       this.redraw(cx);
     });
   }
@@ -74,7 +74,7 @@ export class Questions {
       entry.readFrom = Date.now();
       cx.timer.after(timeToRedraw, (cx) => this.redraw(cx));
     }
-    return { ...entry.question, notice: entry.notice, tried: entry.tried, isPartial: entry.proof === "partial", isReady: this.isReady(entry) };
+    return { ...entry.question, notice: entry.notice, notes: entry.notes, tried: entry.tried, isPartial: entry.proof === "partial", isReady: this.isReady(entry) };
   }
 
   isReady(entry) {
@@ -95,7 +95,7 @@ export class Questions {
     this.leave(bot);
     const before = left.get(bot.address);
     const wasShown = Boolean(before) && isRecent(before.time);
-    const entry = { key, question: null, proof: null, notice: null, tried: null, mustRead: wasShown, readFrom: null, read: false, readAt: 0, onRead };
+    const entry = { key, question: null, proof: null, notes: [], notice: null, tried: null, mustRead: wasShown, readFrom: null, read: false, readAt: 0, onRead };
     this.entries.set(bot.name, entry);
     cx.spawn(async (cx) => {
       try {
@@ -147,6 +147,11 @@ export class Questions {
     if (entry?.read && !entry.question) this.entries.delete(name);
   }
 
+  async isStillWhole(bot, { question, notes }) {
+    const found = await proveNow(bot, question);
+    return found.proof === "whole" && found.notes.join() === notes.join();
+  }
+
   freeOption(bot) {
     const entry = this.entries.get(bot.name);
     if (bot.status !== "blocked" || isAnswering(bot) || entry?.proof !== "whole") return -1;
@@ -164,7 +169,7 @@ export class Questions {
     this.redraw(cx);
     cx.spawn(async (cx) => {
       try {
-        const result = await answerQuestion(bot, entry.question, index, text, async () => (await proofNow(bot, entry.question)) === "whole");
+        const result = await answerQuestion(bot, entry.question, index, text, () => this.isStillWhole(bot, entry));
         if (result.outcome === "partial") entry.proof = "partial";
         if (result.outcome !== "partial") this.finish(bot, entry, result, index, text, cx);
         if (result.outcome !== "answered") onFailure?.();

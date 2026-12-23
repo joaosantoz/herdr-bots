@@ -1,0 +1,12 @@
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+ Tool use
+ green-tea-shop-online — Get Every Order Of The … Tool: (MCP)
+
+ About the green-tea-shop-online — Get Every Order Of The … Tool:
+ │ Order things
+
+ Do you want to proceed?
+ ❯ 1. Yes
+   2. No
+
+ tab to amend · esc to cancel
