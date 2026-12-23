@@ -74,15 +74,13 @@ export async function readTasks() {
       where delegation = delegations.id and delegations.state <> 'plan' and (part.state in ('backlog', 'todo') or (part.state = 'doing' and part_run.state = 'failed')) order by position limit 1) as trouble,
     (select parent.title from subtasks join delegations as origin on origin.id = delegation join tasks as parent on parent.id = origin.task
       where subtasks.task = tasks.id) as parent,
-    (select json_group_array(json_object('author_kind', author_kind, 'author', author, 'field', field, 'previous', substr(previous, 1, 120), 'value', substr(value, 1, 120), 'time', created_at))
-      from (select * from task_changes where task = tasks.id and created_at = (select created_at from task_changes where task = tasks.id order by id desc limit 1) order by id)) as last_changes,
     coalesce((select skill from task_skills where task = tasks.id), '') as skill,
     coalesce((select done_when from task_conditions where task = tasks.id), '') as done_when
   from tasks left join task_runs as last on last.id = (select max(id) from task_runs where task = tasks.id)
     left join delegation_runs on run = last.id left join delegations on delegations.id = delegation_runs.delegation
     left join card_places on card_places.task = tasks.id
   order by coalesce(last.ended_at, tasks.created_at) desc, tasks.id desc`;
-  return withSkillProblems(tasks.map((task) => ({ ...task, plan: JSON.parse(task.plan), trouble: JSON.parse(task.trouble), waits_for: JSON.parse(task.waits_for), last_changes: JSON.parse(task.last_changes), is_epic: Boolean(task.is_epic) })));
+  return withSkillProblems(tasks.map((task) => ({ ...task, plan: JSON.parse(task.plan), trouble: JSON.parse(task.trouble), waits_for: JSON.parse(task.waits_for), is_epic: Boolean(task.is_epic) })));
 }
 
 export async function readLastChange() {

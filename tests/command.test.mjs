@@ -32,12 +32,13 @@ test("a card that an owner creates in the backlog and gives to another bot appea
   assert.deepEqual(await look(), []);
   const created = await as("planner", ["create", "--title", "Fix it", "--details", "the page"]);
   assert.deepEqual([created.code, created.stdout], [0, "Card 1 was created for planner. Its version is 1.\n"]);
-  assert.ok((await look()).some((text) => text.startsWith("planner created it · ")));
+  assert.ok((await look()).includes("planner"));
+  assert.deepEqual(await lines(1), ["planner created it"]);
   const assigned = await as("planner", ["assign", "1", "writer", "--version", "1"]);
   assert.deepEqual([assigned.code, assigned.stdout], [0, "Card 1 now belongs to writer. Its version is now 2.\n"]);
   const shown = await look();
   assert.ok(shown.includes("writer"));
-  assert.ok(shown.some((text) => text.startsWith("planner changed the bot from planner to writer · ")));
+  assert.equal((await lines(1)).at(-1), "planner changed the bot from planner to writer");
 });
 
 test("a bot that is not an owner can't touch the card of another, and changes its own", async () => {

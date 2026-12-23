@@ -51,7 +51,7 @@ test("what another program changes appears on the board, which reads the cards a
   await outside.follow();
   assert.equal(t.tasksVersion(), before);
   await moveFromOutside();
-  assert.ok((await cards()).some((text) => text.startsWith("planner moved it to Backlog · ")));
+  assert.ok((await cards()).includes("Move to To do"));
 });
 
 test("what changed before the first question is not missed", async () => {

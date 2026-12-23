@@ -144,7 +144,7 @@ test("a comment of an attempt that failed is sent again", async () => {
   assert.match(await messageOf(1), /> Look at the footer\./);
 });
 
-test("an open card shows the whole comment, and the card on the board only who commented", async () => {
+test("an open card shows the whole comment, and the card on the board shows none of it", async () => {
   await card();
   const text = `${"word ".repeat(300)}end`;
   await as("planner", ["comment", "1", text]);
@@ -158,7 +158,8 @@ test("an open card shows the whole comment, and the card on the board only who c
   board.width = 1200;
   board.render(cx);
   await settle();
-  assert.ok(texts(board.render(cx)).some((shown) => shown.startsWith("planner commented · ")));
+  assert.ok(texts(board.render(cx)).includes("Fix it"));
+  assert.ok(!texts(board.render(cx)).some((shown) => /planner commented|word word/.test(shown)));
 });
 
 test("the command also runs in a shell that follows only the standard", async () => {

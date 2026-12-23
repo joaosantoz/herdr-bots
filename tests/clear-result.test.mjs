@@ -371,7 +371,7 @@ test("the plan reads done when, and plans without it still work", async () => {
   assert.equal(sent().filter((text) => /Done when:\nit reads well/.test(text)).length, 1);
   assert.equal(sent().filter((text) => /Done when:\n/.test(text)).length, 1);
 });
-test("the dialogs and the card show the reason, the answer and done when", async () => {
+test("the card shows the reason, and the dialogs also the answer and done when", async () => {
   const dialog = new TaskDialog();
   dialog.init(cx);
   await settle();
@@ -390,7 +390,8 @@ test("the dialogs and the card show the reason, the answer and done when", async
   await settle();
   const card = await task(1);
   const shown = texts(board.card(card, readBot("writer"), "attention"));
-  for (const text of ["Blue or red?", "Done when: it works", "writer needs something from you"]) assert.ok(shown.includes(text), text);
+  assert.ok(shown.includes("writer needs something from you"));
+  for (const text of ["Blue or red?", "Done when: it works"]) assert.ok(!shown.includes(text), text);
   await act(1, "send-back");
   world.props = { ...world.props, ...world.opened.at(-1).props };
   const open = new TaskDialog();

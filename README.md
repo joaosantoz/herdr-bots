@@ -145,7 +145,8 @@ Click the board icon at the foot of the list, then **+** to write a **Task** or 
 - Dragging follows the rules of the buttons. A card that was started, or that waits for other tasks, has to be stopped first. A card dropped in Doing or **Needs you** stays where it was, and the board says why. So does one that changed while you dragged it. The order changes nothing in what was already started.
 - A bot does one thing at a time: tasks and room messages wait for each other.
 - The card moves to **Done** only when the bot says that the work is done. It moves to **Needs you** when the bot asks something, is offline or didn't finish.
-- **Done when** is an optional text that says how to check that the task is finished. The bot receives it, and the card shows it.
+- **Done when** is an optional text that says how to check that the task is finished. The bot receives it.
+- On the board, a card shows its title, in at most two lines, its bot, and what it waits for or needs from you. Open it to see the details, **Done when** and the skill. A card with an answer opens on the answer, and **Edit** shows the others.
 - Open a card with an answer to read it, reply or send it back with a comment.
 - **Try again** and **Send back** give the bot its last answer, your comments and what went wrong, so it can continue. After 3 attempts in a row without done, the card says so. A new attempt starts only when you or a bot asks for it.
 - A message you send while the bot works on a task is part of that task.
@@ -172,7 +173,7 @@ The pause button beside **+**, at the top of the list, holds every new task and 
 
 ### History
 
-The card shows its last change, who made it and when. Open it to see all of them, the newest first. An epic shows its history only when you open it.
+Open a card to see its changes, who made each one and when, the newest first. An epic shows its history only when you open it.
 
 - Each change says if it was you, a bot or the app. The app is the author when it sends a task, moves the card at the end or starts another attempt by itself.
 - The tasks of an epic are created by its lead, and you start them when you approve the plan.
