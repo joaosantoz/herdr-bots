@@ -221,6 +221,30 @@ for (const name of ["claude", "devin"]) {
   });
 }
 
+for (const [what, name, write] of [
+  ["droid: an empty message before the end of the turn", "droid", () => droid.message("assistant", [])],
+  ["devin: an empty message that was cancelled", "devin", () => devin.node({ role: "assistant", content: "", tool_calls: [], metadata: { finish_reason: "cancelled" } })],
+  ["devin: an empty message without a reason", "devin", () => devin.node({ role: "assistant", content: "", tool_calls: [], metadata: {} })],
+  ["devin: a message whose content the app can't read", "devin", () => devin.node({ role: "assistant", content: [{ text: "42" }], tool_calls: [], metadata: { finish_reason: "stop" } })],
+])
+  test(`${what} is not a clean end`, async () => {
+    await startRoom(name);
+    agents[name].work("Let me look, @reviewer");
+    write();
+    world.bots.editor = "idle";
+    await courier.advance();
+    assert.deepEqual([await delivery(), await answers()], ["sent", []]);
+  });
+test("claude: an empty end of a later turn doesn't finish the text of an earlier one", async () => {
+  await startRoom("claude");
+  claude.work("Let me look, @reviewer");
+  world.bots.editor = "idle";
+  claude.prompt("something else");
+  emptyEnd.claude();
+  await courier.advance();
+  assert.equal(await delivery(), "sent");
+  assert.deepEqual(await answers(), []);
+});
 test("droid: a turn that ended well with a tool is answered", async () => {
   await startRoom("droid");
   droid.work("The plan is ready");
@@ -269,7 +293,25 @@ test("droid: a notice after the answer keeps it", async () => {
   assert.deepEqual(await run(), answered("42"));
 });
 
+const emptyEnd = {
+  claude: () => claude.entry("assistant", [], { stop_reason: "end_turn" }),
+  droid: () => {
+    droid.message("assistant", []);
+    droid.end();
+  },
+  devin: () => devin.reply(""),
+};
 for (const name of ["claude", "droid", "devin"]) {
+  for (const queued of [false, true])
+    test(`${name}: text before a tool is the answer when the turn ends well without text${queued ? ", also with a queued message" : ""}`, async () => {
+      await startRoom(name);
+      agents[name].work("The answer is 42");
+      if (queued) agents[name].steer("and this too");
+      emptyEnd[name]();
+      world.bots.editor = "idle";
+      await courier.advance();
+      assert.deepEqual([await delivery(), await answers()], ["answered", ["The answer is 42"]]);
+    });
   for (const [what, addition] of Object.entries({
     nothing: () => {},
     "a queued message": () => agents[name].steer("and this too"),
