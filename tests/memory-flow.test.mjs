@@ -19,7 +19,7 @@ function setup(statuses = { editor: "idle", reviewer: "idle" }) {
   world.sent = [];
   world.code = 0;
   world.hold = null;
-  world.shared["bots.selected"] = "editor";
+  Object.assign(world.shared, { "bots.selected": "editor", "bots.outgoing": {}, "bots.usedRecords": {} });
   world.terminals = Object.keys(statuses).map((name) => ({ address: "t-" + name, name, state: "live", cwd: "/h/b/" + name }));
   world.agents = Object.entries(statuses).map(([name, status]) => ({ address: "t-" + name, status }));
   world.transcript = [line("user", "u1", "hi **there**"), line("assistant", "a1", "one\n\n`two`")].join("\n");

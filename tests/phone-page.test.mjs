@@ -44,6 +44,25 @@ async function advance(page) {
   await settled();
 }
 
+async function inTwoMinutes(work) {
+  const now = Date.now;
+  Date.now = () => now() + 120_000;
+  try {
+    await work();
+  } finally {
+    Date.now = now;
+  }
+}
+
+async function endDoubt() {
+  const page = pageNow();
+  await advance(page);
+  await inTwoMinutes(async () => {
+    await advance(page);
+    await advance(page);
+  });
+}
+
 function receive(changes = {}) {
   const message = { id: randomUUID(), bot: "ana", text: "hello", time: Date.now(), state: "waiting", ...changes };
   writeFileSync(messagePath(message.id), JSON.stringify(message));
@@ -306,8 +325,7 @@ test("the user is told of a failed message from the phone, also when Herdr close
   assert.deepEqual(world.notified.map(({ title }) => title), ["The message from your phone to ana may not have arrived"]);
   world.notified = [];
   receive({ bot: "bia", state: "sending", sentAt: Date.now() - 61_000 });
-  await advance(pageNow());
-  await advance(pageNow());
+  await endDoubt();
   assert.deepEqual(world.notified.map(({ title }) => title), ["The message from your phone to bia may not have arrived"]);
 });
 
@@ -355,9 +373,34 @@ test("sending the failed message again keeps its place, also when it fails twice
 test("a message that was going out when Herdr closed is not sent twice", async () => {
   await turnedOn();
   const lost = receive({ state: "sending", sentAt: Date.now() - 61_000 });
-  const recent = receive({ bot: "bia", state: "sending", sentAt: Date.now() });
   await advance(pageNow());
+  assert.equal(stateOf(lost), "sending");
+  const recent = receive({ bot: "bia", state: "sending", sentAt: Date.now() + 100_000 });
+  await endDoubt();
   assert.deepEqual([stateOf(lost), stateOf(recent), sends().length], ["failed", "sending", 0]);
+});
+
+test("a message that was going out when Herdr closed leaves the queue when the conversation has it, and the next one goes", async () => {
+  await turnedOn();
+  const arrived = receive({ state: "sending", sentAt: Date.now() - 61_000 });
+  const next = receive({ text: "next", time: Date.now() + 1 });
+  record("hello");
+  const page = pageNow();
+  await advance(page);
+  await advance(page);
+  assert.deepEqual([existsSync(messagePath(arrived)), stateOf(next), sentTexts(), world.notified], [false, "sent", ["next"], []]);
+});
+
+test("one message in the conversation confirms only one from the phone", async () => {
+  await turnedOn();
+  const time = Date.now();
+  const first = receive({ state: "sent", sentAt: time - 62_000, time: time - 1000 });
+  const second = receive({ state: "sending", sentAt: time - 61_000, time: time - 900 });
+  record("hello");
+  await advance(pageNow());
+  assert.deepEqual([existsSync(messagePath(first)), stateOf(second)], [false, "sending"]);
+  await endDoubt();
+  assert.equal(stateOf(second), "failed");
 });
 
 test("a command of the agent leaves the queue when it is sent", async () => {
@@ -546,7 +589,7 @@ test("a room message that was going out when Herdr closed is not posted again", 
   await turnedOn();
   await roomWith("ana", "bia");
   const id = receiveInRoom("hello", { state: "sending", sentAt: Date.now() - 61_000 });
-  await advance(pageNow());
+  await endDoubt();
   assert.deepEqual([stateOf(id), await rooms.readMessages("team")], ["failed", []]);
 });
 
@@ -724,4 +767,37 @@ test("turning the page off and on again right before a send keeps the message fr
   await advance(page);
   world.writeTextFile = write;
   assert.deepEqual([sends().length, await rooms.readMessages("team"), ids.map((id) => load(`messages/${id}.json`).sentAt)], [0, [], [undefined, undefined]]);
+});
+
+test("a page that closes during a send doesn't leave the message going out for ever", async () => {
+  await turnedOn();
+  const id = receive();
+  world.onHc = () => new Promise(() => {});
+  await pageNow().follow({ spawn: (work) => void work() });
+  for (let turn = 0; turn < 400 && !sends().length; turn += 1) await new Promise((resolve) => setTimeout(resolve, 5));
+  world.onHc = null;
+  world.shared["bots.held"] = {};
+  await advance(pageNow());
+  assert.equal(stateOf(id), "sending");
+  await inTwoMinutes(endDoubt);
+  assert.deepEqual([stateOf(id), sends().length], ["failed", 1]);
+});
+
+test("another page leaves a send that is still going out alone, and checks at once one from before Herdr opened", async () => {
+  await turnedOn();
+  const going = receive({ state: "sending", sentAt: Date.now() });
+  const before = receive({ bot: "bia", state: "sending", sentAt: Date.now() - 30_000 });
+  record("hello");
+  const path = projectFolder(`${world.home}/botz/bia`);
+  mkdirSync(path, { recursive: true });
+  writeFileSync(join(path, "one.jsonl"), readFileSync(join(projectFolder(`${world.home}/botz/ana`), "one.jsonl"), "utf8"));
+  await advance(pageNow());
+  assert.deepEqual([existsSync(messagePath(going)), existsSync(messagePath(before))], [true, false]);
+});
+
+test("a page that sees an old send for the first time waits 90 seconds before it asks", async () => {
+  await turnedOn();
+  const id = receive({ state: "sending", sentAt: Date.now() });
+  await inTwoMinutes(() => advance(pageNow()));
+  assert.equal(stateOf(id), "sending");
 });

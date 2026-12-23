@@ -150,6 +150,7 @@ test("a message that fails again holds the next ones again", async () => {
 test("a failed message to one bot doesn't hold the messages to another", async () => {
   Object.assign(world, { bots: { editor: "idle", other: "idle" } });
   world.shared["bots.agents"].other = "claude";
+  mkdirSync(`${world.home}/botz/other`);
   await failFirst();
   chat.enqueue("other", "hello", null);
   await tick();
@@ -237,7 +238,7 @@ test("Stop doesn't erase the terminal while it is read for a message that is abo
   world.paint = () => new Promise((resolve) => (finish = () => resolve(box("half a text"))));
   chat.enqueue("editor", "first", null);
   chat.deliverWaiting(cx);
-  await new Promise(setImmediate);
+  for (let turn = 0; turn < 400 && !finish; turn += 1) await new Promise((resolve) => setTimeout(resolve, 5));
   world.paint = () => box("");
   await stop();
   const seen = [chat.outgoingOf("editor")[0].state, erased()];

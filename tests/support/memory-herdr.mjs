@@ -23,6 +23,7 @@ export const exec = async (c, a) => {
     };
   if (c === "ls") return { stdout: "s.jsonl" };
   if (c === "perl" && a.at(-1).endsWith("/s.jsonl")) return { stdout: world.transcript };
+  if (c === "perl" && a[1]?.includes("stat shift")) return { code: 0, stdout: "1" };
   return { stdout: "" };
 };
 export const readTextFile = async () => "",
