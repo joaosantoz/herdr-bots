@@ -96,6 +96,7 @@ async function prepare(name) {
   await rooms.createRoom("one", ["editor", "reviewer"]);
   await rooms.readRooms();
   await openApp();
+  await keepConversation();
 }
 
 const answer = async (reply) => {
@@ -138,7 +139,6 @@ const change = "Your AGENTS.md changed after you read it. The lines below come f
 const readAgain = "Your AGENTS.md changed after you read it. Read it again before you answer: what it says now holds from now on.";
 
 beforeEach(() => prepare("claude"));
-beforeEach(keepConversation);
 afterEach(() => started.splice(0).forEach((child) => child.kill()));
 after(() => rmSync(world.home, { recursive: true, force: true }));
 

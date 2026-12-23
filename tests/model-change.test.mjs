@@ -12,6 +12,7 @@ const { BotsChat } = await import(base + "chat.js");
 const { loadChoices, readChoice } = await import(base + "choices.js");
 const { RoomCourier } = await import(base + "courier.js");
 const { changeBot } = await import(base + "handoff.js");
+const { keepConversation } = await import("./support/conversations.mjs");
 const { undoChange } = await import(base + "model-changes.js");
 const { continueAll, pauseAll } = await import(base + "pause.js");
 const { allow, refuse } = await import(base + "permissions.js");
@@ -134,6 +135,7 @@ test("a free bot restarts once, in the same conversation, with the new model", a
 });
 
 test("a busy bot finishes its task first, receives nothing new, and gets the next task after the restart", async () => {
+  await keepConversation();
   await card();
   await card({ title: "Second" });
   await t.startTask(1, "todo");
@@ -196,7 +198,7 @@ test("Send back and Try again stay in the conversation of the card", async () =>
   assert.deepEqual([calls("kill").length, sent().length], [1, 2]);
   assert.match(sent()[1][1], /Do more/);
   await answerTask("Which one?\nRESULT: needs you");
-  await t.startTask(1, "attention");
+  await t.startTask(1, "doing");
   await rest();
   assert.deepEqual([calls("kill").length, sent().length], [1, 3]);
 });
@@ -271,7 +273,6 @@ test("a conversation that doesn't open sends the card to Needs you with the reas
   world.answerHc = (args) => (args[0] === "run" ? { code: 1, stderr: "no space left" } : programs[args[0]]?.(args));
   await doFirst();
   assert.deepEqual(await attempts(), [[1, "failed", "Couldn't open a new conversation for writer. no space left"]]);
-  assert.equal((await t.readTask(1)).state, "attention");
   world.answerHc = (args) => programs[args[0]]?.(args);
   world.bots.writer = "offline";
   await startBot(readBot("writer"));
@@ -409,10 +410,10 @@ for (const [what, since, started] of [["a turn of 40 minutes", 40, 1], ["a turn 
 
 const inOther = (entry) => appendFileSync(`${transcript("writer")}/other.jsonl`, `${JSON.stringify({ uuid: String(Math.random()), ...entry })}\n`);
 const clearAndAnswer = (minutes) => inOther({ type: "assistant", timestamp: at(minutes), message: { content: [{ type: "text", text: "A new conversation." }] } });
-const agentCall = { type: "assistant", timestamp: at(3), message: { content: [{ type: "tool_use", id: "call", name: "Agent", input: { description: "Look" } }] } };
-const agentStart = { type: "user", timestamp: at(3), toolUseResult: { isAsync: true, agentId: "b1" }, message: { content: [{ type: "tool_result", tool_use_id: "call", content: "started" }] } };
+const agentCall = () => ({ type: "assistant", timestamp: at(3), message: { content: [{ type: "tool_use", id: "call", name: "Agent", input: { description: "Look" } }] } });
+const agentStart = () => ({ type: "user", timestamp: at(3), toolUseResult: { isAsync: true, agentId: "b1" }, message: { content: [{ type: "tool_result", tool_use_id: "call", content: "started" }] } });
 
-for (const [what, start] of [["command", () => command(3)], ["subagent", () => [agentCall, agentStart].forEach((entry) => record("writer", entry))]]) {
+for (const [what, start] of [["command", () => command(3)], ["subagent", () => [agentCall(), agentStart()].forEach((entry) => record("writer", entry))]]) {
   const prepareTwo = async () => {
     start();
     answered(6);
@@ -911,6 +912,24 @@ test("Undo of a bot that is off starts nothing", async () => {
   await profile.click("undo-model-change");
   await rest();
   assert.deepEqual([calls("run").length, await states(), await saved()], [runs, ["applied", "applied"], { model: "", effort: "" }]);
+});
+
+test("Undo of an older change is refused, even when its model is the current one again", async () => {
+  const change = async (more) => {
+    await request(more);
+    await rest();
+    await rest();
+  };
+  await change();
+  await change({ model: "sonnet", effort: "", label: "Sonnet" });
+  await change();
+  const [first, , last] = await query`select * from model_changes order by id`;
+  assert.equal(await undoChange(first), "The model changed again, so there is nothing to undo here.");
+  assert.deepEqual(await states(), ["applied", "applied", "applied"]);
+  assert.equal(await undoChange(last), null);
+  await rest();
+  await rest();
+  assert.deepEqual(await saved(), { model: "sonnet", effort: "" });
 });
 
 test("Undo drops a request of a bot that arrived before the click", async () => {

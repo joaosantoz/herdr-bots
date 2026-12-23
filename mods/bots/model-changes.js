@@ -78,6 +78,7 @@ export async function undoChange({ id, agent, previous_label }) {
     create temp table undone as select id, bot, agent, previous_model, previous_effort, previous_label from model_changes as last
       where id = ${String(id)} and state = 'applied' and agent = coalesce((select agent from bots where name = last.bot), 'claude')
         and exists (select 1 from bot_models where bot_models.bot = last.bot and bot_models.agent = last.agent and bot_models.model = last.model and bot_models.effort = last.effort)
+        and not exists (select 1 from model_changes as newer where newer.bot = last.bot and newer.agent = last.agent and newer.state = 'applied' and newer.id > last.id)
         and not exists (select 1 from model_changes as later where later.bot = last.bot and (later.state in ('restarting', 'starting') or (later.state = 'waiting' and later.author_kind = 'user')));
     create temp table refused as select id from undone where exists (select 1 from agent_models where agent_models.agent = undone.agent)
       and not exists (select 1 from agent_models where agent_models.agent = undone.agent and model = previous_model and effort = previous_effort);
