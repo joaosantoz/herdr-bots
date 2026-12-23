@@ -3,9 +3,8 @@ import { h_flex, v_flex } from "gpui-base";
 import { theme } from "herdr";
 import { drawing } from "./avatar.js";
 import { lookOf } from "./look.js";
-import { quietButton } from "./pieces.js";
+import { quietButton, timeOf } from "./pieces.js";
 import { readProfile } from "./profiles.js";
-import { shortTime } from "./team.js";
 
 const shownLines = 3;
 const lineLength = 95;
@@ -41,7 +40,7 @@ export function messageCard({ id, time, from, to, text }, expanded, toggle) {
       .child(div().min_w(0).truncate().child(from))
       .child(div().flex_none().text_color(colors.muted).child("→"))
       .child(div().flex_1().min_w(0).truncate().child(to))
-      .child(div().flex_none().text_size(11).text_color(colors.dim).child(shortTime(time))))
+      .child(timeOf({ id, time })))
     .child(div().min_w(0).text_size(13).text_color(colors.foreground).child(expanded ? text : beginning))
     .when(beginning !== text, (element) => element.child(h_flex().child(quietButton(`more-${id}`, expanded ? "Show less" : "Show more", toggle))));
 }

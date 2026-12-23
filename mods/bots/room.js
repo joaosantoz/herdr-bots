@@ -6,7 +6,7 @@ import { giveBack, keepDraft, readDraft, roomDraft, saveDraft } from "./drafts.j
 import { FoundMessage } from "./found.js";
 import { MentionMenu } from "./mention-menu.js";
 import { isPaused } from "./pause.js";
-import { bubble, centered, markdown, messageField, notice, roundButton, solidButton, submittedText, timed } from "./pieces.js";
+import { bubble, centered, markdown, messageField, notice, roundButton, solidButton, submittedText, timed, timeOf } from "./pieces.js";
 import { changeDelivery, postMessage, readDeliveries, readMessages, readMessagesNear, recipientsOf, roomChange, roomMembers, roomsVersion, stopRoom } from "./rooms.js";
 import { settingsButton } from "./settings.js";
 import { isFree, openTerminalOf, readBot, selectBot, selectedRoom, startBot } from "./team.js";
@@ -151,7 +151,7 @@ export class RoomChat {
   }
 
   row(message, previous) {
-    if (!message.sender) return timed(message, previous, bubble(message.text));
+    if (!message.sender) return timed(message, previous, bubble(message));
     return timed(message, previous, h_flex()
       .id(`message-${message.id}`)
       .min_w(0)
@@ -162,7 +162,11 @@ export class RoomChat {
         .flex_1()
         .min_w(0)
         .gap(4)
-        .child(div().text_size(12).font_semibold().text_color(theme().muted).child(message.sender))
+        .child(h_flex()
+          .gap(8)
+          .items_center()
+          .child(div().min_w(0).truncate().text_size(12).font_semibold().text_color(theme().muted).child(message.sender))
+          .child(timeOf(message)))
         .child(markdown(`room-message-${message.id}`, message.text))));
   }
 

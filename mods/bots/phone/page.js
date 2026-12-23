@@ -2,7 +2,6 @@ import { activeMention, mentionOptions, mentionReplacement } from "/mentions.js"
 
 const pollTime = 2000;
 const longestRequest = 10000;
-const pauseBetweenTimes = 30 * 60 * 1000;
 const storageKey = "messages";
 const cardsShown = 40;
 const tabs = { bots: "Bots", rooms: "Rooms", board: "Board" };
@@ -63,6 +62,22 @@ function shortTime(time) {
   if (Number.isNaN(date.getTime())) return "";
   const isToday = date.toDateString() === new Date().toDateString();
   return isToday ? date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : date.toLocaleDateString([], { day: "numeric", month: "short" });
+}
+
+const isSameDay = (first, second) => new Date(first).toDateString() === new Date(second).toDateString();
+
+function dayOf(time) {
+  const yesterday = new Date();
+  yesterday.setDate(yesterday.getDate() - 1);
+  if (isSameDay(time, new Date())) return "Today";
+  return isSameDay(time, yesterday) ? "Yesterday" : shortTime(time);
+}
+
+function timeOf(item) {
+  const date = new Date(item.time);
+  const label = made("span", "time", date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }));
+  label.title = date.toLocaleString([], { dateStyle: "full", timeStyle: "short" });
+  return label;
 }
 
 function appendInline(parent, text) {
@@ -237,7 +252,7 @@ function smallButton(label, press) {
 
 function myMessage(item) {
   const own = made("div", "mine");
-  own.append(made("div", "bubble", item.text));
+  own.append(made("div", "bubble", item.text), timeOf(item));
   if (!["pending", "lost"].includes(item.kind)) return own;
   const failed = ["failed", "unsent"].includes(item.state) || Boolean(item.problem);
   own.append(made("span", `sending${failed ? " failed" : ""}`, sendingLabel(item)));
@@ -270,7 +285,15 @@ function itemsOf(conversation) {
 
 function namedReply(item) {
   const reply = made("div", "from");
-  reply.append(made("span", "sender", item.sender), formatted(item.text));
+  const heading = made("div", "line");
+  heading.append(made("span", "sender", item.sender), timeOf(item));
+  reply.append(heading, formatted(item.text));
+  return reply;
+}
+
+function timedReply(item) {
+  const reply = formatted(item.text);
+  reply.append(timeOf(item));
   return reply;
 }
 
@@ -299,8 +322,8 @@ function drawConversation(talk) {
   if (page.data.view?.older) list.append(made("p", "when", "Older messages are on the Mac"));
   items.forEach((item, index) => {
     const previous = items[index - 1];
-    if (!previous || new Date(item.time) - new Date(previous.time) > pauseBetweenTimes) list.append(made("span", "when", shortTime(item.time)));
-    const views = { reply: () => (item.sender ? namedReply(item) : formatted(item.text)), steps: () => stepsLine(item) };
+    if (!previous || !isSameDay(item.time, previous.time)) list.append(made("span", "when", dayOf(item.time)));
+    const views = { reply: () => (item.sender ? namedReply(item) : timedReply(item)), steps: () => stepsLine(item) };
     list.append((views[item.kind] ?? (() => myMessage(item)))());
   });
   if (talk.status === "working") list.append(made("div", "steps", talk.action ?? "Working"));
