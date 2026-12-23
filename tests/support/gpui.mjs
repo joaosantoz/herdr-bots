@@ -58,8 +58,14 @@ function state(options = {}) {
 }
 export const InputState = { new: state };
 export const TextareaState = { new: state };
+export const measures = { viewport: 0, content: 0, offset: 0, items: [] };
 export const ScrollHandle = {
-  new: () => ({ offset: () => ({ y: 0 }), viewport_size: () => ({ height: 0 }), content_size: () => ({ height: 0 }), scroll_to_item() {} }),
+  new: () => ({
+    offset: () => ({ y: measures.offset }),
+    viewport_size: () => ({ height: measures.viewport }),
+    content_size: () => ({ height: measures.content }),
+    scroll_to_item: (index) => measures.items.push(index),
+  }),
 };
 export class View {}
 export function find(root, id) {

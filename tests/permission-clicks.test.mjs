@@ -6,14 +6,15 @@ import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 const { world } = await import("herdr");
 const { Questions } = await import("../mods/bots/questions.js");
 const { questionCard } = await import("../mods/bots/question-card.js");
+const { RequestViews, refuses } = await import("../mods/bots/request-view.js");
 const { readBot } = await import("../mods/bots/team.js");
-const { find, press, texts } = await import("gpui-kit");
+const { find, press, texts, measures } = await import("gpui-kit");
 
 const line = "─".repeat(60);
 const project = () => `${world.home}/.claude/projects/${`${world.home}/botz/editor`.replace(/[^a-zA-Z0-9]/g, "-")}`;
-function saveTool(command, name = "Bash", input = { command }) {
+function saveTool(command, name = "Bash", input = { command }, ids = ["one"]) {
   mkdirSync(project(), { recursive: true });
-  writeFileSync(`${project()}/s.jsonl`, `${JSON.stringify({ type: "assistant", message: { content: [{ type: "tool_use", id: "one", name, input }] } })}\n`);
+  writeFileSync(`${project()}/s.jsonl`, `${JSON.stringify({ type: "assistant", message: { content: ids.map((id) => ({ type: "tool_use", id, name, input })) } })}\n`);
 }
 const request = (body, note = "", cursor = 0) => {
   saveTool(body.join("\n"));
@@ -56,6 +57,8 @@ beforeEach(() => {
   saveTool("", "AskUserQuestion", { questions: [] });
   world.sleep = () => new Promise((done) => setTimeout(done, 20, { code: 0, stdout: "", stderr: "" }));
   mock.method(Date, "now", () => clock);
+  Object.assign(measures, { viewport: 100, content: 100, offset: 0, items: [] });
+  new Questions(() => {}).follow({ ...readBot("editor"), status: "idle" }, cx);
   screen = () => request(["ls"]);
   onEnter = () => (screen = () => working);
   world.screen = () => screen((reads += 1));
@@ -82,14 +85,16 @@ const readShown = async () => {
 async function openCard() {
   const questions = new Questions(() => {});
   questions.init(cx);
+  const views = new RequestViews();
   const draw = () => {
     const bot = readBot("editor");
     const question = questions.follow(bot, cx);
-    return question && questionCard(bot, question, { label: "Open terminal", press() {} }, () => terminals.push(bot.name), (index, cx) => questions.answer(bot, question, index, null, cx));
+    const view = views.look(bot.name, question, cx);
+    return question && questionCard(bot, question, view, { label: "Open terminal", press() {} }, () => terminals.push(bot.name), (index, cx) => questions.answer(bot, question, index, null, cx));
   };
   draw();
   await settle();
-  return { questions, draw };
+  return { questions, views, draw };
 }
 const click = (card, id = "option-0") => {
   if (canClick(card, id)) press(card, id, cx);
@@ -341,6 +346,7 @@ for (const [name, before, after] of [
 test("a typed answer that the bot ignores comes back", async () => {
   const { questions, draw } = await openCard();
   let back = 0;
+  draw();
   questions.answer(readBot("editor"), questions.asked(readBot("editor")), 0, "my answer", cx, () => (back += 1));
   await settle();
   assert.deepEqual([back, noticeOf(draw()), Boolean(find(draw(), "question-again"))], [1, [ignored], false]);
@@ -613,4 +619,107 @@ test("the card says that a command runs in the background, and an answer to a ca
   click(drawPlain());
   await settle();
   assert.deepEqual([enters, canClick(drawPlain())], [0, false]);
+});
+
+const sameRequest = (...ids) => () => {
+  saveTool("ls", "Bash", { command: "ls" }, ids);
+  return requestOf(["ls"]);
+};
+
+test("an equal request that takes the place of an answered one is new, without Try again", async () => {
+  screen = sameRequest("one");
+  const { draw } = await openCard();
+  onEnter = () => (screen = sameRequest("two"));
+  click(draw());
+  await settle();
+  assert.deepEqual([enters, noticeOf(draw()), Boolean(find(draw(), "question-again")), canClick(draw())], [1, [changed], false, false]);
+  pass(1050);
+  click(draw());
+  await settle();
+  assert.equal(enters, 2);
+});
+
+test("an equal request that comes before the click is not answered", async () => {
+  screen = sameRequest("one");
+  const { draw } = await openCard();
+  const card = draw();
+  screen = sameRequest("two");
+  click(card);
+  await settle();
+  assert.deepEqual([enters, noticeOf(draw())], [0, [changed]]);
+});
+
+for (const [name, ids] of [["two equal requests open at once", ["one", "two"]], ["a request without an id", [undefined]]]) {
+  test(`${name} never have Try again`, async () => {
+    screen = sameRequest(...ids);
+    const { draw } = await openCard();
+    onEnter = () => {};
+    click(draw());
+    await settle();
+    assert.deepEqual([enters, Boolean(find(draw(), "question-again")), canClick(draw())], [1, false, false]);
+  });
+}
+
+const longCard = async () => {
+  Object.assign(measures, { viewport: 220, content: 460, offset: 0 });
+  return openCard();
+};
+
+test("a long request says how many lines are below and only a refusal can be clicked", async () => {
+  const { draw } = await longCard();
+  assert.ok(says(draw(), "12 more lines"));
+  assert.deepEqual(["option-0", "option-1", "option-2"].map((id) => canClick(draw(), id)), [false, false, true]);
+  click(draw());
+  await settle();
+  assert.equal(enters, 0);
+});
+
+test("the end of a long request frees the options at once, also in the other view and after going up", async () => {
+  const { questions, draw } = await longCard();
+  draw();
+  measures.offset = 240;
+  assert.ok(canClick(draw()));
+  measures.offset = 0;
+  assert.ok(canClick(draw()));
+  const other = new RequestViews().look("editor", questions.follow(readBot("editor"), cx), cx);
+  assert.deepEqual([other.below, questions.follow(readBot("editor"), cx).hasSeen], [12, true]);
+});
+
+test("another request has to be read to the end again", async () => {
+  const { draw } = await longCard();
+  measures.offset = 240;
+  draw();
+  measures.offset = 0;
+  screen = () => request(["rm notes"]);
+  await readShown();
+  draw();
+  pass(1050);
+  assert.deepEqual([canClick(draw()), says(draw(), "12 more lines")], [false, true]);
+});
+
+test("the lines below open and then go down without leaving one out", async () => {
+  screen = () => request(Array.from({ length: 20 }, (_line, index) => `step ${index}`));
+  const { draw } = await longCard();
+  press(draw(), "question-more", cx);
+  assert.deepEqual(measures.items, []);
+  press(draw(), "question-more", cx);
+  assert.ok(measures.items[0] > 10 && measures.items[0] <= 20, `went to ${measures.items[0]}`);
+});
+
+test("a measure that doesn't come opens the terminal, and one that comes late brings the options back", async () => {
+  measures.viewport = 0;
+  const { draw } = await openCard();
+  draw();
+  Array.from({ length: 200 }).forEach(() => {
+    pass(1000);
+    draw();
+  });
+  assert.deepEqual([says(draw(), "can't tell if the request has more below"), Boolean(find(draw(), "question-terminal")), canClick(draw()), timers.length], [true, true, false, 0]);
+  Object.assign(measures, { viewport: 100, content: 100 });
+  assert.deepEqual([canClick(draw()), Boolean(find(draw(), "question-terminal"))], [true, false]);
+});
+
+test("only a clear refusal doesn't wait for the end", () => {
+  const free = ["No", "No, and tell Claude what to do differently", "Not now, allow", "Notify", "No, allow it once", "Yes"].filter((label) => refuses({ label }));
+  assert.deepEqual(free, ["No", "No, and tell Claude what to do differently"]);
 });

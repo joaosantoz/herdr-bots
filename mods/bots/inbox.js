@@ -8,6 +8,7 @@ import { centered, choiceButton, messageField, notice, roundButton, solidButton,
 import { openPlan } from "./plan-dialog.js";
 import { questionCard, unknownNotice } from "./question-card.js";
 import { answersFor, whatHappens } from "./returning-view.js";
+import { RequestViews } from "./request-view.js";
 import { changeDelivery } from "./rooms.js";
 import { RowWindow } from "./row-window.js";
 import { openTerminalOf, selectBot, selectRoom, startBot } from "./team.js";
@@ -106,6 +107,7 @@ function heldTask(task) {
 export class Inbox {
   init(cx, questions) {
     this.questions = questions;
+    this.requests = new RequestViews();
     this.waiting = new Waiting();
     this.fields = {};
     this.scroll = ScrollHandle.new();
@@ -144,7 +146,7 @@ export class Inbox {
     const free = !question.isPartial && question.options.some((option) => option.free);
     return v_flex()
       .gap(8)
-      .child(questionCard(bot, question, { label: "Open conversation", press: open }, () => openTerminalOf(bot.name), (index, cx) => this.questions.answer(bot, question, index, null, cx)))
+      .child(questionCard(bot, question, this.requests.look(bot.name, question, cx), { label: "Open conversation", press: open }, () => openTerminalOf(bot.name), (index, cx) => this.questions.answer(bot, question, index, null, cx)))
       .when(free, (element) => element.child(this.answerField(bot)))
       .children(tasks.map(heldTask));
   }

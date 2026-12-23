@@ -25,6 +25,7 @@ import { questionCard, unknownNotice } from "./question-card.js";
 import { messageRequest } from "./requests.js";
 import { placeOf, readNear } from "./saved.js";
 import { botsRoot, interruptBot, isFree, memoryPath, readBot, selectedBot, startBot, statusLabels, writesSilently } from "./team.js";
+import { RequestViews } from "./request-view.js";
 import { isSilent, silentNotice } from "./silent-starts.js";
 import { showTerminal } from "./terminal-guard.js";
 import { readTranscript, transcriptsChanged } from "./transcript.js";
@@ -50,6 +51,7 @@ const terminalReasons = { text: "Waits for text not sent in the terminal", unrea
 export class BotsChat {
   init(cx, questions, isOnScreen = () => true) {
     this.questions = questions;
+    this.requests = new RequestViews();
     this.isOnScreen = isOnScreen;
     this.name = null;
     this.isBehind = false;
@@ -588,8 +590,8 @@ export class BotsChat {
     return this.questions.isUnknown(bot) ? unknownNotice(bot.name) : `${bot.name} needs you`;
   }
 
-  blockedNotice(bot, question) {
-    if (question) return questionCard(bot, question, { label: "Open terminal", press: () => showTerminal(bot.address) }, null, (index, cx) => this.answer(bot, question, index, null, cx));
+  blockedNotice(bot, question, view) {
+    if (question) return questionCard(bot, question, view, { label: "Open terminal", press: () => showTerminal(bot.address) }, null, (index, cx) => this.answer(bot, question, index, null, cx));
     return notice(isSilent(bot) ? silentNotice(bot.name) : this.questionNotice(bot), solidButton("open-terminal", "Open terminal").on_click(() => showTerminal(bot.address)));
   }
 
@@ -635,13 +637,13 @@ export class BotsChat {
       .child(messageField(this.message, enabled, button));
   }
 
-  footer(bot, question) {
+  footer(bot, question, view) {
     if (bot.status === "unknown") return askInChat(bot.name);
     if (bot.status === "offline") return notice(`${bot.name} is offline`, solidButton("start", "Start").on_click((_event, cx) => cx.spawn(() => startBot(bot))));
     return v_flex()
       .gap(8)
       .when(Boolean(this.error), (element) => element.child(div().text_size(12).text_color(theme().blocked).child(`Couldn't read the conversation: ${this.error}`)))
-      .when(bot.status === "blocked", (element) => element.child(this.blockedNotice(bot, question)))
+      .when(bot.status === "blocked", (element) => element.child(this.blockedNotice(bot, question, view)))
       .children(this.terminalNotices(bot))
       .child(this.composer(bot));
   }
@@ -741,6 +743,6 @@ export class BotsChat {
     return root
       .child(this.header(bot))
       .child(this.body(bot, cx))
-      .child(centered(v_flex().gap(8).children(this.found.notices((cx) => this.showLatest(cx))).child(this.footer(bot, question))).pt(12).pb(18));
+      .child(centered(v_flex().gap(8).children(this.found.notices((cx) => this.showLatest(cx))).child(this.footer(bot, question, this.requests.look(name, question, cx)))).pt(12).pb(18));
   }
 }

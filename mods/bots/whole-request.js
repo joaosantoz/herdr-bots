@@ -216,29 +216,34 @@ function hasName({ title, text }, { name }) {
 
 async function matching(bot, request) {
   const isApproval = request.dashes > 0 || Boolean(kindOf(request.title)) || asksToApprove.test(linesOf(request.text).at(-1));
-  if (!isApproval && (request.isQuestion || (bot.agent === "claude" && approvesNoCommand.test(request.title)))) return [];
+  if (!isApproval && (request.isQuestion || (bot.agent === "claude" && approvesNoCommand.test(request.title)))) return { tools: [], approves: false };
   const open = (await readOpenTools(bot)).filter(({ name }) => !approvesNothing.includes(name));
   const asking = open.filter(({ name }) => asksThePerson.includes(name));
-  if (request.isQuestion && asking.some(({ input }) => isAsked(request, input))) return [];
+  const asked = asking.filter(({ input }) => isAsked(request, input));
+  if (request.isQuestion && asked.length) return { tools: asked, approves: false };
   if (open.some(({ name }) => name === tooLong)) return null;
   const isKind = kindOf(request.title) ?? (() => true);
   const tools = open.filter((tool) => !asking.includes(tool) && isKind(tool.name));
-  if (!tools.length) return !isApproval && asking.length ? [] : null;
+  if (!tools.length) return !isApproval && asking.length ? { tools: asking, approves: false } : null;
   if (tools.some((tool) => hasUnknownField(tool) || hidesPart(request, tool))) return null;
   const shown = await Promise.all(tools.map((tool) => hasName(request, tool) && isShown(bot, request, tool)));
   const found = tools.filter((_tool, index) => shown[index]);
   const isAnyEnough = request.dashes > 0 || !tools.some(isCommand);
-  return found.length && (isAnyEnough || found.length === tools.length) ? found : null;
+  return found.length && (isAnyEnough || found.length === tools.length) ? { tools: found, approves: true } : null;
 }
 
+const idsOf = (tools) => (tools.every(({ id }) => id) ? tools.map(({ id }) => id).sort() : []);
+
+export const unproven = { proof: "partial", approves: true, ids: [], notes: [] };
+
 export async function prove(bot, { request }, first = 0) {
-  if (request.isCut || request.dashes % 2) return { proof: "partial", notes: [] };
+  if (request.isCut || request.dashes % 2) return unproven;
   for (let attempt = first; attempt < attempts; attempt += 1) {
     const found = await matching(bot, request).catch(() => null);
-    if (found) return { proof: "whole", notes: [...new Set(found.flatMap((tool) => notesOf(request, tool)))] };
+    if (found) return { proof: "whole", approves: found.approves, ids: idsOf(found.tools), notes: [...new Set(found.tools.flatMap((tool) => notesOf(request, tool)))] };
     await exec("sleep", ["0.4"]);
   }
-  return { proof: "partial", notes: [] };
+  return unproven;
 }
 
 export const proveNow = (bot, question) => prove(bot, question, attempts - 1);

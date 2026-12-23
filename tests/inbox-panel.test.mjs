@@ -22,7 +22,7 @@ const host = {
     notified.push(target ?? "conversation");
   },
   spawn: (work) => cx.spawn(() => work(host)),
-  timer: { every: (time, run) => timers.push([time, run]) },
+  timer: { every: (time, run) => timers.push([time, run]), after() {} },
 };
 const inboxHost = { ...host, notify: () => notified.push("inbox itself") };
 const tick = () => timers.filter(([time]) => time === 300).forEach(([, run]) => run(host));

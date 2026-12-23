@@ -54,19 +54,19 @@ async function openInFiles(folder) {
   const lines = output.stdout.split("\n").map(parsed).filter(Boolean);
   const answered = new Set(lines.filter((line) => typeof line === "string"));
   const blocks = lines.flatMap((line) => (Array.isArray(line.message?.content) ? line.message.content : []));
-  return blocks.filter((block) => block.type === "tool_use" && !answered.has(block.id)).map(({ name, input }) => ({ name, input: input ?? {} }));
+  return blocks.filter((block) => block.type === "tool_use" && !answered.has(block.id)).map(({ id, name, input }) => ({ id, name, input: input ?? {} }));
 }
 
 async function openInDevin(folder) {
   if (!(await exists(devinDatabase()))) return [];
   const rows = await readFrom(devinDatabase())`
-    select tool_call_json as call, tool_call_update_json as changed from tool_call_state
+    select tool_call_id as id, tool_call_json as call, tool_call_update_json as changed from tool_call_state
     where session_id = (select id from sessions where working_directory = ${folder} and hidden = 0 order by last_activity_at desc limit 1)
     order by rowid desc limit 50`;
-  return rows.map(({ call, changed }) => {
+  return rows.map(({ id, call, changed }) => {
     const changes = Object.entries(parsed(changed) ?? {}).filter(([, value]) => value !== null);
-    return { ...parsed(call), ...Object.fromEntries(changes) };
-  }).filter(({ status }) => openStates.includes(status)).map(({ kind, rawInput }) => ({ name: kind ?? "", input: rawInput ?? {} }));
+    return { ...parsed(call), ...Object.fromEntries(changes), id };
+  }).filter(({ status }) => openStates.includes(status)).map(({ id, kind, rawInput }) => ({ id, name: kind ?? "", input: rawInput ?? {} }));
 }
 
 export function readOpenTools({ agent, folder }) {
