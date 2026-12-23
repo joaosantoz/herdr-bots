@@ -3,13 +3,13 @@ import { ScrollHandle, TextareaState, h_flex, v_flex } from "gpui-base";
 import { notify, theme } from "herdr";
 import { withActions } from "./actions.js";
 import { avatar } from "./avatar.js";
-import { giveBack, keepDraft, readDraft, roomDraft, saveDraft } from "./drafts.js";
+import { keepDraft, readDraft, roomDraft, saveDraft } from "./drafts.js";
 import { FoundMessage, chooseFound } from "./found.js";
 import { MentionMenu } from "./mention-menu.js";
 import { isPaused } from "./pause.js";
 import { bubble, centered, heightOfDay, heightOfTime, markdown, messageField, notice, quietButton, restoreText, roundButton, solidButton, submittedText, timed, timeOf } from "./pieces.js";
 import { heightOfQuote, quoteInField, quoteInMessage, replyAction } from "./quote-view.js";
-import { giveQuoteBack, quoteOf, readQuote, saveQuote } from "./quotes.js";
+import { giveMessageBack, quoteOf, readQuote, saveQuote } from "./quotes.js";
 import { RowWindow, heightOfText } from "./row-window.js";
 import { changeDelivery, postMessage, readDeliveries, readMessages, readMessagesNear, recipientsOf, roomChange, roomMembers, roomsVersion, stopRoom } from "./rooms.js";
 import { settingsButton } from "./settings.js";
@@ -18,6 +18,7 @@ import { inboxButton } from "./views.js";
 import { roomWaitOf, terminalNotice, waitsForText, wayToContinue } from "./waits.js";
 
 const rowGap = 18;
+const isQuoted = (line) => line.startsWith(">");
 const spaceAbove = 12;
 
 const heightOfRow = (message, previous) => heightOfText(message.text) + heightOfQuote(message) + heightOfDay(message, previous) + (message.sender ? 0 : heightOfTime);
@@ -110,7 +111,10 @@ export class RoomChat {
   }
 
   mention(name, cx) {
-    restoreText(this.message, this.message.value().replace(wordOf(name), `@${name}`));
+    const lines = this.message.value().split("\n");
+    const place = lines.findIndex((line) => !isQuoted(line) && wordOf(name).test(line));
+    if (place >= 0) lines[place] = lines[place].replace(wordOf(name), `@${name}`);
+    restoreText(this.message, lines.join("\n"));
     this.mentions.restored();
     this.message.focus();
     cx.notify();
@@ -120,7 +124,8 @@ export class RoomChat {
     const text = this.message.value().trim();
     if (!text || !this.loaded || !members.length) return [];
     const received = recipientsOf(text, members, this.messages, readQuote(roomDraft(this.name)));
-    const named = members.filter((name) => !received.includes(name) && /^[\w-]+$/.test(name) && wordOf(name).test(text));
+    const written = text.split("\n").filter((line) => !isQuoted(line)).join("\n");
+    const named = members.filter((name) => !received.includes(name) && /^[\w-]+$/.test(name) && wordOf(name).test(written));
     return [h_flex()
       .id("recipients")
       .px(12)
@@ -183,8 +188,7 @@ export class RoomChat {
       try {
         await postMessage(name, "", text, 0, recipientsOf(text, members, this.messages, quote), quote);
       } catch (error) {
-        giveBack(roomDraft(name), text);
-        giveQuoteBack(roomDraft(name), quote);
+        giveMessageBack(roomDraft(name), text, quote);
         if (this.name === name) {
           restoreText(this.message, readDraft(roomDraft(name)));
           this.mentions.restored();
@@ -302,7 +306,7 @@ export class RoomChat {
       .overflow_y_scroll()
       .track_scroll(this.scroll)
       .on_scroll_wheel((_event, cx) => this.rows.followScroll(cx))
-      .children(this.rows.draw((message, index) => this.found.mark(message, this.row(message, messages[index - 1]))))
+      .children(this.rows.draw((message, index) => this.found.mark(message, this.row(message, messages[index - 1]), -8)))
       .child(v_flex().min_h(1).flex_none().gap(8).children((this.found.past ? [] : active).map((bot) => this.activity(bot))));
   }
 
