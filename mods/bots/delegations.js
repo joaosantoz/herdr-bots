@@ -36,7 +36,7 @@ export async function instructionsFor(run) {
   const reports = directReports(run.bot).map(readDescribed);
   if (run.purpose === "plan") return planInstructions(run.bot, reports);
   const results = await query`
-    select bot, title, (select card_writers.bot from card_writers where card_writers.task = task_results.task and field = 'title') as title_writer, reply, marked_by_user as is_marked, (select author_kind from task_changes where task = task_results.task and field = 'column' order by id desc limit 1) as moved_by, coalesce(round, 1) as round
+    select coalesce((select kept_answers.bot from kept_answers where kept_answers.task = task_results.task order by id desc limit 1), task_results.bot) as bot, title, (select card_writers.bot from card_writers where card_writers.task = task_results.task and field = 'title') as title_writer, reply, marked_by_user as is_marked, (select author_kind from task_changes where task = task_results.task and field = 'column' order by id desc limit 1) as moved_by, coalesce(round, 1) as round
     from subtasks join task_results using (task) left join subtask_rounds using (task) where delegation = ${String(run.delegation)} order by position`;
   return resultInstructions(run.bot, results, reports);
 }

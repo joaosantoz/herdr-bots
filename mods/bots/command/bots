@@ -457,11 +457,11 @@ start_card() {
   failures="(select count(*) from task_runs where task = card.id and state = 'failed' and id > coalesce((select max(id) from task_runs where task = card.id and state in ('answered', 'delegated')), 0))"
   open_cards="from bot_cards where bot = name and place in ('doing', 'attention') and task <> card.id"
   starts_today="(select count(*) from bot_starts where bot = name and date(created_at, 'localtime') = date('now', 'localtime'))"
-  kept_by_user="(select value = 'backlog' or (value = 'todo' and previous = 'doing') from task_changes where task = card.id and field = 'column' and author_kind = 'user' order by id desc limit 1)"
+  kept_by_user="(select field = 'stop' or value = 'backlog' or (value = 'todo' and previous = 'doing') from task_changes where task = card.id and field in ('column', 'stop') and author_kind = 'user' order by id desc limit 1)"
   change_card "$is_with_bot
       when state = 'doing' and run_state = 'waiting' then 'Card $card was already started, and waits for ' || bot || '.'
       $(is_old_version)
-      when state = 'done' then 'Card $card is done. Only the user can start it again.'
+      when state = 'done' then 'Card $card is done. A bot starts only a card that is in the backlog, in To do or failed.'
       when $kept_by_user then 'The user stopped card $card or put it back in the backlog. Only the user can start it now. Comment on the card to ask.'
       when $has_bot = 0 then 'The bot of card $card, ' || bot || ', no longer exists. Give the card to another bot first.'
       when $failures >= $most_failures then 'Card $card failed ' || $failures || ' times in a row. Only the user can try again now. Comment on the card to say what you found.'

@@ -110,6 +110,11 @@ export function inOrder(deliveries) {
   return deliveries.toSorted((first, second) => placeInLine(first) - placeInLine(second) || Date.parse(first.created_at) - Date.parse(second.created_at));
 }
 
+function nextFor(delivery, open) {
+  if (delivery.state !== "waiting" || readBot(delivery.bot).status !== "offline") return delivery;
+  return open.find((candidate) => candidate.bot === delivery.bot && candidate.is_from_bot) ?? delivery;
+}
+
 export class RoomCourier {
   init(cx) {
     this.version = null;
@@ -126,10 +131,14 @@ export class RoomCourier {
     cx.timer.every(1000, (cx) => {
       this.followHandoffs(cx);
       this.followStarts(cx);
-      if (this.running || (!this.pending && this.version === workVersion())) return;
+      if (this.running || this.isIdle()) return;
       this.running = true;
       cx.spawn(() => this.advance());
     });
+  }
+
+  isIdle() {
+    return !this.pending && this.version === workVersion() && !this.notices.canDeliver();
   }
 
   followHandoffs(cx) {
@@ -163,14 +172,14 @@ export class RoomCourier {
       if (this.version !== version) await settleDelegations();
       this.version = version;
       const [deliveries, runs] = await Promise.all([readOpenDeliveries(), readOpenRuns()]);
-      this.opener.keepOnly(runs);
+      this.opener.follow(runs);
       const notices = await this.notices.read(runs);
       const open = inOrder([...deliveries, ...runs, ...notices.filter((notice) => isFree(readBot(notice.bot)))]);
-      this.pending = open.length > 0 || notices.length > 0;
+      this.pending = open.length > 0;
       const stopping = open.filter((delivery) => delivery.state === "stopping" && !busy.includes(delivery.bot));
       this.stops = new Map(stopping.map((delivery) => [keyOf(delivery), this.stops.get(keyOf(delivery)) ?? Date.now()]));
       this.settled = new Map(open.map(keyOf).filter((key) => this.settled.has(key)).map((key) => [key, this.settled.get(key)]));
-      const first = open.filter((delivery, index) => open.findIndex((candidate) => candidate.bot === delivery.bot) === index);
+      const first = open.filter((delivery, index) => open.findIndex((candidate) => candidate.bot === delivery.bot) === index).map((delivery) => nextFor(delivery, open));
       return first.filter((delivery) => !busy.includes(delivery.bot) && !this.notices.isResting(delivery.bot));
     } finally {
       this.running = false;
