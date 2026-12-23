@@ -235,10 +235,12 @@ export class BotsList {
   }
 
   async loadMessages(cx) {
+    const version = roomsVersion();
     const together = queryTogether();
     await Promise.all([this.loadTeam(together), loadProfiles(together), loadPermissions(together), loadChoices(together), this.readRooms(together)]);
     this.last = await this.latest.read(this.names.map(readBot));
     if (this.listed) this.usage.follow(this.names);
+    if (version !== roomsVersion()) await this.readRooms();
     this.results.refresh(cx);
     this.settleGroups();
     const [first] = this.names.map((name) => this.bot(name)).sort(compareConversations);

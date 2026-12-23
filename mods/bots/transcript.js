@@ -364,6 +364,8 @@ export async function foldedItems(name, items) {
   return foldedTurns(items, isCut ? await readRuns(name) : []);
 }
 
+const openEnd = "9999";
+
 export async function readTranscript(bot, lines, read = readConversations) {
   const birth = await birthOf(bot.folder);
   const together = queryTogether();
@@ -371,7 +373,8 @@ export async function readTranscript(bot, lines, read = readConversations) {
   const agents = [...new Set(periods.map((period) => period.agent))];
   const items = Object.fromEntries(await Promise.all(agents.map(async (agent) => [agent, (await read(agent, bot, lines)).filter(since(birth))])));
   const isCut = Object.values(items).some((found) => found.length && found[0].kind !== "mine");
-  return periods.flatMap((period) => periodItems(period, items[period.agent], isCut ? runs : []));
+  const cards = isCut && runs.some((run) => run.end === openEnd) ? await readRuns(bot.name) : runs;
+  return periods.flatMap((period) => periodItems(period, items[period.agent], isCut ? cards : []));
 }
 
 async function existingFolders() {
