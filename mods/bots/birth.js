@@ -19,4 +19,8 @@ export async function birthOf(folder) {
   return time <= Date.now() ? new Date(time).toISOString() : "";
 }
 
-export const since = (birth) => (item) => !item.time || item.time >= birth;
+const timeOf = (time) => new Date(time ?? NaN).getTime();
+
+export const isFrom = (time, start) => timeOf(time) >= timeOf(start);
+
+export const since = (birth) => ({ time }) => !birth || Number.isNaN(timeOf(time)) || isFrom(time, birth);

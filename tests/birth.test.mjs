@@ -5,6 +5,7 @@ import { execFileSync } from "node:child_process";
 import { appendFileSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 const { world } = await import("herdr");
 const base = "../mods/bots/";
+const { since } = await import(base + "birth.js");
 const { createBot } = await import(base + "create.js");
 const { query } = await import(base + "database.js");
 const { BotsList } = await import(base + "list.js");
@@ -201,4 +202,11 @@ test("the list doesn't keep the last message of the old bot, even if it never sa
   rmSync(`${world.home}/.claude`, { recursive: true });
   await list.load(cx);
   assert.equal(list.last.eva.text, "new answer");
+});
+
+test("times are compared as times, and one that can't be read hides nothing", () => {
+  const isShown = since("2026-12-23T10:00:00.000Z");
+  const times = ["2026-12-23T07:00:06-03:00", "2026-12-23T06:59:06-03:00", Date.parse("2026-12-23T10:00:01Z"), Date.parse("2026-12-23T09:59:59Z"), "soon", "", null, undefined];
+  assert.deepEqual(times.map((time) => isShown({ time })), [true, false, true, false, true, true, true, true]);
+  assert.equal(since("")({ time: "1999-01-01T00:00:00Z" }), true);
 });
