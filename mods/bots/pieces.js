@@ -4,8 +4,6 @@ import { theme } from "herdr";
 import { showImagesAsText } from "./image-text.js";
 import { clockTime, dayOf, fullTime, isSameDay } from "./team.js";
 
-export const plainPreview = (text, limit = 120) => text.replace(/[*_`#>]/g, "").replace(/\s+/g, " ").trim().slice(0, limit);
-
 export const centered = (element) => h_flex().w_full().flex_none().justify_center().px(24).child(element.w_full().max_w(720));
 
 export const markdown = (id, text) => div().min_w(0).text_size(14).text_color(theme().foreground).child(TextView.markdown(id, showImagesAsText(text)).raw_html(false).selectable(true));

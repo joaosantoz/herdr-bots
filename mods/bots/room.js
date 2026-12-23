@@ -18,6 +18,7 @@ import { inboxButton } from "./views.js";
 import { roomWaitOf, terminalNotice, waitsForText, wayToContinue } from "./waits.js";
 
 const rowGap = 18;
+const isQuoted = (line) => line.startsWith(">");
 const spaceAbove = 12;
 
 const heightOfRow = (message, previous) => heightOfText(message.text) + heightOfQuote(message) + heightOfDay(message, previous) + (message.sender ? 0 : heightOfTime);
@@ -110,7 +111,10 @@ export class RoomChat {
   }
 
   mention(name, cx) {
-    restoreText(this.message, this.message.value().replace(wordOf(name), `@${name}`));
+    const lines = this.message.value().split("\n");
+    const place = lines.findIndex((line) => !isQuoted(line) && wordOf(name).test(line));
+    if (place >= 0) lines[place] = lines[place].replace(wordOf(name), `@${name}`);
+    restoreText(this.message, lines.join("\n"));
     this.mentions.restored();
     this.message.focus();
     cx.notify();
@@ -120,7 +124,8 @@ export class RoomChat {
     const text = this.message.value().trim();
     if (!text || !this.loaded || !members.length) return [];
     const received = recipientsOf(text, members, this.messages, readQuote(roomDraft(this.name)));
-    const named = members.filter((name) => !received.includes(name) && /^[\w-]+$/.test(name) && wordOf(name).test(text));
+    const written = text.split("\n").filter((line) => !isQuoted(line)).join("\n");
+    const named = members.filter((name) => !received.includes(name) && /^[\w-]+$/.test(name) && wordOf(name).test(written));
     return [h_flex()
       .id("recipients")
       .px(12)

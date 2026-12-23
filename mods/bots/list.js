@@ -2,7 +2,7 @@ import { div, svg } from "gpui-kit";
 import { Input, InputState, h_flex, v_flex } from "gpui-base";
 import { readdir } from "fs/promises";
 import { checking, exec, layouts, notify, openOverlay, props, run, setShared, settings, shared, spaces, theme, watchFolder, window } from "herdr";
-import { plainPreview } from "./pieces.js";
+import { plainPreview } from "./plain-text.js";
 import { AgentChanges } from "./agent-changes.js";
 import { Alerts } from "./alerts.js";
 import { avatar } from "./avatar.js";
