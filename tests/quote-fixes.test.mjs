@@ -65,3 +65,15 @@ test("a cut quote that joins the text ends with an ellipsis", () => {
   giveMessageBack("room crew", "old", { ...first, isCut: true });
   assert.equal(readDraft("room crew"), "> writer: the plan…\n\nold\nnew");
 });
+
+const untouched = ["rm *.log and tmp.*", "src/*.c and include/*.h", "copy **/*.ts and lib/**", "x**2 + y**2"];
+untouched.forEach((text) => test(`plain text keeps ${text}`, () => assert.equal(plainPreview(text), text)));
+
+test("code keeps its characters, fenced or in one line", () => {
+  assert.equal(plainPreview('```py\n# install\n- a\n- b\nif __name__ == "__main__":\n```'), '# install - a - b if __name__ == "__main__":');
+  assert.equal(plainPreview("Run:\n```make``` first"), "Run: make first");
+});
+
+test("a preview cut in the middle of an emoji leaves no half of it", () => {
+  assert.equal(plainPreview(`x${" ".repeat(478)}😀`), "x");
+});
