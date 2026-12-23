@@ -48,6 +48,7 @@ async function reload() {
 }
 
 beforeEach(async () => {
+  world.usesProgram = true;
   rmSync(world.home, { recursive: true, force: true });
   ["ana", "eva"].forEach((name) => mkdirSync(folder(name), { recursive: true }));
   Object.assign(world, { shared: { "bots.agents": { ana: "claude", eva: "claude" } }, bots: {}, hc: [], notified: [], beforeExec: null, props: { botsRoot: "~/botz" } });

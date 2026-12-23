@@ -1,6 +1,7 @@
 import "./support/register.mjs";
 import assert from "node:assert/strict";
 import { mkdirSync, rmSync } from "node:fs";
+import { rest } from "./support/rest.mjs";
 import { beforeEach, test } from "node:test";
 
 const { world } = await import("herdr");
@@ -57,6 +58,7 @@ function openPlanOf(delegation) {
 
 beforeEach(async () => {
   writeDrafts();
+  await rest();
   rmSync(world.home, { recursive: true, force: true });
   ["ana", "bia"].forEach((bot) => mkdirSync(`${world.home}/botz/${bot}`, { recursive: true }));
   Object.assign(world, { shared: { "bots.agents": { ana: "claude", bia: "claude" } }, bots: { ana: "idle", bia: "idle" }, hc: [], onHc: null, closed: [], notified: [], props: { botsRoot: "~/botz", overlay: "o" } });

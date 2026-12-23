@@ -62,7 +62,7 @@ beforeEach(async () => {
   rmSync(world.home, { recursive: true, force: true });
   team.forEach((name) => mkdirSync(folder(name), { recursive: true }));
   Object.assign(world, {
-    shared: {}, bots: {}, hc: [], notified: [], beforeExec: null, diskOf: null, onHc: null, props: { botsRoot: "~/botz" },
+    shared: {}, bots: {}, hc: [], notified: [], beforeExec: null, usesProgram: false, diskOf: null, onHc: null, props: { botsRoot: "~/botz" },
     knownAgents: ["claude", "devin"].map((key) => ({ key, installed: true, run: [key] })),
     answerHc(args) {
       if (args[0] !== "run") return null;
@@ -157,6 +157,7 @@ async function prepareWork() {
 const states = async () => [(await query`select state from room_deliveries`)[0].state, (await query`select state from task_runs`)[0].state];
 
 test("New bot starts clean, receives nothing of what waited, and nothing is lost", async () => {
+  world.usesProgram = true;
   await prepareWork();
   await checkFolders(team);
   await newBot("eva");
@@ -654,6 +655,7 @@ test("a new conversation that was about to open waits for the answer, and its ca
 });
 
 test("a failure after the old data was kept says how to finish, and the second press doesn't keep it twice", async () => {
+  world.usesProgram = true;
   await prepareWork();
   await checkFolders(team);
   await query`create trigger refuse before delete on bot_conversations begin select raise(abort, 'busy'); end`;
