@@ -82,10 +82,12 @@ for my $path (@paths) {
 print map { "$_\n" } reverse @kept;`;
 const mostConversations = 5;
 const pastedMarks = /^<\/?pasted_content(?: id="[^"]*")?>\n?/gm;
+const withoutMarks = (text) => text.replace(pastedMarks, "").trim();
+const joinedMessage = /^([\s\S]*?\S)(?:\s*<pasted_content(?: id="[^"]*")?>\s*)?<hc from="([^"]*)"[^<>]*>((?:(?!<hc from=")[\s\S])*)<\/hc>\s*(?:<\/pasted_content(?: id="[^"]*")?>\s*)?$/;
 const roomMarker = /^\[room (\S+) #\d+\]/;
 const handoffMarker = /^\[handoff (.+) to (.+)\]/;
 export const hiddenPrompts = [roomMarker, taskMarker, handoffMarker, noticeMarker].map((marker) => marker.source).join("|");
-export const isFromTerminal = (text) => /^<hc from="/.test(text.replace(pastedMarks, "").trim());
+export const isFromTerminal = (text) => /^<hc from="/.test(withoutMarks(text));
 const fileName = (path) => String(path ?? "").split("/").pop();
 const quietTools = ["ToolSearch", "ListAgents", "TodoWrite", "TaskCreate", "TaskUpdate"];
 
@@ -178,12 +180,15 @@ function assistantItems(entry, results) {
   });
 }
 
-function receivedEvent(entry, sender, detail, received = true) {
-  return [{ kind: "event", id: entry.uuid, time: entry.timestamp, title: `Message from ${sender}`, changes: null, failed: false, detail, received, ...(received && { message: { from: sender, text: detail.trim() } }) }];
+function receivedEvent(entry, sender, detail, received = true, id = entry.uuid) {
+  return [{ kind: "event", id, time: entry.timestamp, title: `Message from ${sender}`, changes: null, failed: false, detail, received, ...(received && { message: { from: sender, text: detail.trim() } }) }];
 }
 
+const mineEvent = (entry, text) => ({ kind: "mine", id: entry.uuid, time: entry.timestamp, ...splitQuote(text), queued: entry.queued === true });
+
 function userItems(entry) {
-  const text = plainText(entry.message.content).replace(pastedMarks, "").trim();
+  const written = plainText(entry.message.content);
+  const text = withoutMarks(written);
   if (entry.notice) return noticeEvent(entry, text);
   if (entry.isCompactSummary) return [compactionEvent(entry.uuid, entry.timestamp)];
   if (entry.origin?.kind === "peer") return receivedEvent(entry, entry.origin.name ?? "another bot", entry.origin.body ?? text, !entry.origin.handback);
@@ -191,7 +196,9 @@ function userItems(entry) {
   if (terminalMessage) return receivedEvent(entry, terminalMessage[1], terminalMessage[2]);
   if (entry.isMeta || !text || /^<[a-z-]+>/.test(text)) return [];
   if (text.startsWith("[Request interrupted")) return [{ kind: "event", id: entry.uuid, time: entry.timestamp, title: "Interrupted by you", changes: null, failed: false, detail: "", interrupted: true }];
-  return [{ kind: "mine", id: entry.uuid, time: entry.timestamp, ...splitQuote(text), queued: entry.queued === true }];
+  const joined = written.match(joinedMessage);
+  if (joined) return [mineEvent(entry, withoutMarks(joined[1])), ...receivedEvent(entry, joined[2], joined[3], true, `${entry.uuid}-received`)];
+  return [mineEvent(entry, text)];
 }
 
 function toolResults(entries) {

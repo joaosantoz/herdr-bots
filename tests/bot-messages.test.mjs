@@ -54,6 +54,26 @@ test("one message is received by one bot and sent by the other", async () => {
   assert.deepEqual(brief(messages.sentBy("planner")), ["planner > writer: Write the text"]);
   assert.deepEqual([messages.sentBy("reviewer").length, messages.receivedBy("reviewer").length], [1, 0]);
 });
+for (const [how, content] of [["pasted", '\n\n<pasted_content id="1">\n<hc from="t20 reviewer">One problem</hc>\n</pasted_content id="1">\n'], ["short", '<hc from="t20 reviewer">One problem</hc>']]) {
+  test(`a ${how} message of a bot that went out with unsent text of the user is shown apart from it`, async () => {
+    save("planner", mine(1, `Is this right?${content}`));
+    assert.deepEqual(words(await shown("planner")), ["Is this right?", "reviewer > planner: One problem"]);
+    assert.deepEqual(words(await shown("reviewer")), []);
+    await messages.refresh(start);
+    assert.deepEqual(brief(messages.sentBy("reviewer")), ["reviewer > planner: One problem"]);
+  });
+}
+
+test("text of the user that was pasted is also shown apart from the message of the bot", async () => {
+  save("planner", mine(1, '\n\n<pasted_content id="1">\nOne\nTwo\n</pasted_content id="1">\n\n\n<pasted_content id="1">\n<hc from="t20 reviewer">One problem</hc>\n</pasted_content id="1">\n'));
+  assert.deepEqual(words(await shown("planner")), ["One\nTwo", "reviewer > planner: One problem"]);
+});
+for (const [place, quoted] of [["in the middle", 'What is <hc from="t20 reviewer">One problem</hc> about?'], ["at the end", 'What is this? <hc from="t20 reviewer">One problem</hc>'], ["in the last line", 'What is this?\n<hc from="t20 reviewer">One problem</hc>']]) {
+  test(`a message of the user that quotes a message of a bot ${place} stays whole`, async () => {
+    save("planner", mine(1, quoted), mine(2, `\n\n<pasted_content id="1">\n${quoted}\n</pasted_content id="1">\n`));
+    assert.deepEqual(words(await shown("planner")), [quoted, quoted]);
+  });
+}
 test("only what is new is read, and a line is read only when it is complete", async () => {
   save("writer", peer(1, "planner", "One"));
   await messages.refresh(start);

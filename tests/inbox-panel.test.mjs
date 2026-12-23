@@ -8,6 +8,7 @@ const { find, press, texts } = await import("gpui-kit");
 const base = "../mods/bots/";
 const { Conversation } = await import(base + "conversation.js");
 const { Questions } = await import(base + "questions.js");
+const { createRoom } = await import(base + "rooms.js");
 const { selectBot, selectRoom } = await import(base + "team.js");
 const { followWidth, inboxCovers, isInboxOpen, isShown, openView, showView, viewButtons } = await import(base + "views.js");
 
@@ -58,13 +59,42 @@ after(cleanUp);
 test("the icon opens the Inbox beside the chat, and closes it", () => {
   const conversation = open();
   assert.deepEqual([hasScreen(conversation.render(host)), hasInbox(conversation.render(host))], [true, false]);
-  press(viewButtons({ inbox: 3 })[0], "view-inbox", host);
+  press(conversation.render(host), "toggle-inbox", host);
   const drawn = conversation.render(host);
   assert.deepEqual([hasScreen(drawn), hasInbox(drawn), openView()], [true, true, "chat"]);
   assert.deepEqual(callOf(find(drawn, "inbox-panel"), "w"), [360]);
-  assert.ok(texts(viewButtons({ inbox: 3 })[0]).includes("3"));
-  press(viewButtons({ inbox: 3 })[0], "view-inbox", host);
+  press(drawn, "toggle-inbox", host);
   assert.equal(hasInbox(conversation.render(host)), false);
+});
+
+const places = {
+  chat: { "bots.view": "chat" },
+  "chat without a bot": { "bots.view": "chat", "bots.selected": null, "bots.agents": {} },
+  room: { "bots.view": "chat", "bots.selected": "#team" },
+  team: { "bots.view": "team" },
+  board: { "bots.view": "board" },
+  settings: { "bots.view": "settings" },
+};
+for (const [place, shared] of Object.entries(places)) {
+  test(`the same button opens and closes the Inbox: ${place}`, async () => {
+    if (place === "room") await createRoom("team", ["writer", "planner"]);
+    const conversation = open({ ...shared, "bots.inboxCount": 3 });
+    const button = () => find(conversation.render(host), "toggle-inbox");
+    assert.deepEqual([texts(button()), callOf(button(), "accessibility_label")], [["3"], ["Inbox, 3 waiting"]]);
+    assert.equal(find(conversation.render(host), "toggle-pin"), null);
+    press(conversation.render(host), "toggle-inbox", host);
+    assert.equal(hasInbox(conversation.render(host)), true);
+    press(conversation.render(host), "toggle-inbox", host);
+    assert.equal(hasInbox(conversation.render(host)), false);
+    world.shared["bots.inboxCount"] = 0;
+    assert.deepEqual([texts(button()), callOf(button(), "accessibility_label")], [[], ["Inbox"]]);
+    world.shared["bots.inboxCount"] = 12;
+    assert.deepEqual(texts(button()), ["9+"]);
+  });
+}
+
+test("the foot of the list has no Inbox button", () => {
+  assert.deepEqual(["chat", "team", "board", "settings", "inbox"].filter((id) => find(viewButtons()[0], `view-${id}`)), ["chat", "team", "board", "settings"]);
 });
 
 test("the panel stays as it was left when the app opens again", () => {
@@ -80,7 +110,7 @@ test("who had the Inbox as the open view finds the chat with the panel", () => {
   showView("board");
   assert.deepEqual([openView(), isInboxOpen()], ["board", true]);
   showView("chat");
-  press(viewButtons({})[0], "view-inbox", host);
+  press(open().render(host), "toggle-inbox", host);
   assert.deepEqual([openView(), isInboxOpen()], ["chat", false]);
 });
 
