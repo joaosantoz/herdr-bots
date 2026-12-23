@@ -14,6 +14,8 @@ import { followWidth, inboxCovers, isInboxOpen, openView } from "./views.js";
 
 const widthOfInbox = 360;
 
+const placeOfInbox = () => `${isInboxOpen()} ${inboxCovers()}`;
+
 const screens = { team: TeamView, board: Board, settings: Preferences };
 
 export class Conversation extends Steady {
@@ -26,7 +28,7 @@ export class Conversation extends Steady {
     this.screens = Object.fromEntries(Object.entries(screens).map(([id, Screen]) => [id, new Screen()]));
     Object.values(this.screens).forEach((screen) => screen.init(cx, questions));
     this.inbox = cx.new(inboxPanel(questions));
-    this.wasOpen = isInboxOpen();
+    this.place = placeOfInbox();
     cx.timer.every(retryInterval, (cx) => this.keepDrawn(cx));
   }
 
@@ -43,6 +45,7 @@ export class Conversation extends Steady {
     const screen = this.current();
     if (screen !== this.chat) this.chat.deliverWaiting(cx);
     return h_flex()
+      .id("conversation")
       .size_full()
       .bg(colors.background)
       .on_size_change((size) => followWidth(size.width / (settings().zoom || 1)))
@@ -61,8 +64,8 @@ export class Conversation extends Steady {
   }
 
   keepAtEnd() {
-    if (this.wasOpen === isInboxOpen()) return;
-    this.wasOpen = isInboxOpen();
+    if (this.place === placeOfInbox()) return;
+    this.place = placeOfInbox();
     const rows = this.current()?.rows;
     if (rows?.isOnScreen && rows.isFollowing()) rows.goToEnd();
   }

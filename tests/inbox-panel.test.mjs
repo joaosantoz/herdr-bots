@@ -75,6 +75,9 @@ test("the panel stays as it was left when the app opens again", () => {
 test("who had the Inbox as the open view finds the chat with the panel", () => {
   const drawn = open({ "bots.view": "inbox" }).render(host);
   assert.deepEqual([openView(), hasScreen(drawn), hasInbox(drawn)], ["chat", true, true]);
+  showView("board");
+  assert.deepEqual([openView(), isInboxOpen()], ["board", true]);
+  showView("chat");
   press(viewButtons({})[0], "view-inbox", host);
   assert.deepEqual([openView(), isInboxOpen()], ["chat", false]);
 });
@@ -183,6 +186,36 @@ test("an end that was in view stays in view when the panel opens, and another pl
     assert.equal(asked, following ? 1 : 0);
     world.shared["bots.inbox"] = false;
   }
+});
+
+test("the end is still in view after the window grows and the Inbox stops covering the chat", () => {
+  const conversation = open({ "bots.inbox": true, "bots.inboxCovers": true });
+  conversation.render(host);
+  let asked = 0;
+  Object.assign(conversation.chat.rows, { isOnScreen: true, isFollowing: () => true, goToEnd: () => (asked += 1) });
+  followWidth(900);
+  conversation.render(host);
+  assert.equal(asked, 1);
+});
+
+test("messages that wait are still sent while the Inbox covers the chat", () => {
+  const conversation = open({ "bots.inbox": true, "bots.inboxCovers": true });
+  let delivered = 0;
+  conversation.chat.deliverWaiting = () => (delivered += 1);
+  conversation.render(host);
+  assert.equal(delivered, 1);
+});
+
+test("an answer given in one screen shows in the other, when it starts and when it ends", async () => {
+  let refreshed = 0;
+  const questions = new Questions(() => (refreshed += 1));
+  const bot = { name: "scout", address: "t-scout", status: "blocked", since: 1, action: "x", folder: "" };
+  questions.entries.set("scout", { key: "", read: true, question: { signature: "gone", options: [{ label: "Yes" }] } });
+  world.screen = () => "nothing";
+  questions.answer(bot, 0, null, cx);
+  assert.equal(refreshed, 1);
+  await until(() => refreshed === 2);
+  world.screen = null;
 });
 
 test("both screens hear about a question that only one of them read", async () => {

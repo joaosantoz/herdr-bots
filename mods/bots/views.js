@@ -35,7 +35,7 @@ export function followWidth(width) {
 }
 
 export function showView(id) {
-  if (inboxCovers()) closeInbox();
+  setShared("bots.inbox", isInboxOpen() && !inboxCovers());
   setShared("bots.view", id);
 }
 
