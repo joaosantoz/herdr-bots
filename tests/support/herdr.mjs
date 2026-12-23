@@ -56,9 +56,11 @@ export async function hc(args) {
   const pid = args[0] === "get" && world.pids?.[args.at(-1)?.replace(/^t-/, "")];
   return { code: 0, stdout: pid ? JSON.stringify({ foreground: { pid } }) : "{}", stderr: "" };
 }
+const edge = "─".repeat(60);
+
 export async function exec(command, args, options = {}) {
   if (command === "osascript") return world.osascript(args);
-  if (args.includes("attach")) return { code: 0, stdout: "", stderr: "", ...(await world.paint?.(args.at(-1))) };
+  if (args.includes("attach")) return { code: 0, stdout: world.paint ? "" : `${edge}\n❯\n${edge}`, stderr: "", ...(await world.paint?.(args.at(-1))) };
   const sql = args.slice(args.findIndex((arg) => arg.endsWith(".db")) + 1).join(";\n");
   if (command === "sqlite3") await world.beforeExec?.(sql);
   const result = await new Promise((resolve, reject) =>

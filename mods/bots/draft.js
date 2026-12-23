@@ -1,6 +1,21 @@
 import { exec } from "herdr";
 
-const watch = 'open(STDIN, "<", "/dev/null"); alarm 1; exec(@ARGV) or exit 127';
+export const watch = String.raw`
+use strict;
+use IO::Select;
+use Time::HiRes qw(time);
+my ($longest, $quiet) = (1, 0.05);
+open(STDIN, "<", "/dev/null");
+my $process = open(my $screen, "-|", @ARGV) or exit 127;
+my $ready = IO::Select->new($screen);
+my ($text, $end) = ("", time + $longest);
+while ((my $left = $end - time) > 0) {
+  my $edges = () = $text =~ /(?:\xe2\x94\x80){8,}/g;
+  last unless $ready->can_read($edges >= 2 && $quiet < $left ? $quiet : $left);
+  sysread($screen, $text, 65536, length $text) or last;
+}
+kill "TERM", $process;
+print $text;`;
 const notFound = 127;
 const suggestion = /(?:\x1b\[7m[^\x1b]\x1b\[0m)?\x1b\[2(?:;[\d;]*)?m[^\x1b]*/g;
 const codes = /\x1b\[[0-?]*[ -/]*[@-~]/g;

@@ -119,6 +119,26 @@ test("a message goes once, as the user's, and leaves the queue when the conversa
   assert.deepEqual(conversation.outgoing, []);
 });
 
+test("a message waits for text not sent in the terminal, the page says why, and it goes once when the text is gone", async () => {
+  const box = (text) => ({ stdout: `${"─".repeat(20)}\n❯ ${text}\n${"─".repeat(20)}` });
+  world.paint = () => box("half a text");
+  await turnedOn();
+  const page = pageNow();
+  const id = receive();
+  world.bots.ana = "working";
+  await advance(page);
+  writeFileSync(join(folder, "open.json"), JSON.stringify({ "bot:ana": Date.now() }));
+  page.done = {};
+  await advance(page);
+  assert.deepEqual([sends().length, stateOf(id), load(files.conversationFile("bot:ana")).outgoing[0].wait], [0, "waiting", "text"]);
+  world.paint = () => box("");
+  world.shared["bots.texts"] = {};
+  await advance(page);
+  await advance(page);
+  world.paint = null;
+  assert.deepEqual([sends().length, stateOf(id)], [1, "sent"]);
+});
+
 test("two lists open at the same time send a message only once", async () => {
   await turnedOn();
   const id = receive();

@@ -19,6 +19,7 @@ import { acceptNotes, currentNotes, savingInstruction } from "./team-notes.js";
 import { agentOf, interruptBot, isBusy, isFree, readBot } from "./team.js";
 import { readTone } from "./tone.js";
 import { readTurn } from "./turns.js";
+import { canSendTo } from "./unsent-text.js";
 import { waitsForText } from "./waits.js";
 
 const deepestAnswer = 3;
@@ -252,7 +253,7 @@ export class RoomCourier {
       await this.conversations.advance(delivery);
       return;
     }
-    await deliver(delivery, bot);
+    if (await canSendTo(bot)) await deliver(delivery, bot);
   }
 
   async step(delivery) {

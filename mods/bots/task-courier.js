@@ -13,6 +13,7 @@ import { acceptNotes, currentNotes, savingInstruction } from "./team-notes.js";
 import { agentOf, interruptBot, isBusy, isFree, readBot } from "./team.js";
 import { readTone } from "./tone.js";
 import { readTurn } from "./turns.js";
+import { canSendTo } from "./unsent-text.js";
 
 const keyOf = (run) => `task-${run.id}`;
 const longestReply = 6000;
@@ -174,6 +175,7 @@ function endOfCommands(turn) {
 async function remind(run, bot, turn, answer) {
   if (run.reminded_at || run.purpose === "plan" || !turn.current || (run.purpose === "final" && resemblesPlan(answer))) return false;
   if (!["missing", "unreadable"].includes(splitResult(answer).result)) return false;
+  if (!(await canSendTo(bot))) return true;
   const claimed = await claimReminder(run.id, withoutResult(answer));
   if (!claimed) return false;
   const { code } = await hc(["send", "--json", "--", bot.address, reminderFor(run, claimed, await readCheck(run.task))]);
