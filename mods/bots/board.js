@@ -6,7 +6,6 @@ import { chooseBot, chooseEpic, emptyMessage, filtered, showEverything } from ".
 import { CardDrag, dropLine } from "./board-drag.js";
 import { delegateTask } from "./delegations.js";
 import { epicsRow } from "./epics-row.js";
-import { plainPreview } from "./list.js";
 import { isPaused } from "./pause.js";
 import { choiceButton, quietButton, solidButton } from "./pieces.js";
 import { openPlan } from "./plan-dialog.js";
@@ -14,13 +13,19 @@ import { beginningOf } from "./requests.js";
 import { runningNote } from "./subagents-view.js";
 import { isChecking } from "./task-check.js";
 import { labelOfColumn } from "./task-history.js";
-import { lastChange } from "./task-history-view.js";
 import { columnOf, mostCheckReturns, isHeld, moveTask, opensBot, readTasks, startTask, stopTask, tasksVersion } from "./tasks.js";
 import { readBot, selectBot, startBot } from "./team.js";
 import { openView } from "./views.js";
 
 const widthForColumns = 940;
 const cardsShown = 40;
+const titleLines = 2;
+const titleLineHeight = 18;
+const widthOfCharacter = 8;
+const longestUnmeasuredTitle = 120;
+const boardPadding = 36;
+const cardPadding = 26;
+const columnGap = 14;
 const manyAttempts = 3;
 const columns = [
   { id: "backlog", empty: "Nothing in the backlog" },
@@ -216,13 +221,18 @@ export class Board {
       .child(div().flex_none().text_size(11).text_color(colors.dim).child(ageOf(task.time)));
   }
 
+  longestTitle() {
+    if (!this.width) return longestUnmeasuredTitle;
+    const count = this.width >= widthForColumns ? columns.length : 1;
+    const width = (this.width - boardPadding - columnGap * (count - 1)) / count - cardPadding;
+    return titleLines * Math.max(1, Math.floor(width / widthOfCharacter));
+  }
+
   card(task, bot, column, index, last) {
     const colors = theme();
-    const text = plainPreview(task.unfinished_answer || (column === "done" && task.reply) || task.details);
     const note = noteFor(task, bot);
     const actions = actionsFor(task, bot);
     const running = runningNote(task, bot);
-    const change = lastChange(task.last_changes);
     const line = this.drag.lineOn(column, task.id);
     return v_flex()
       .relative()
@@ -245,14 +255,10 @@ export class Board {
       })
       .when(Boolean(line), (element) => element.child(dropLine(line)))
       .when(Boolean(task.parent), (element) => element.child(div().min_w(0).truncate().text_size(11).text_color(colors.dim).child(task.parent ?? "")))
-      .child(div().min_w(0).text_size(13).font_semibold().text_color(colors.foreground).child(shortened(task.title, 120)))
-      .when(Boolean(text), (element) => element.child(div().min_w(0).text_size(12).text_color(colors.muted).child(shortened(text, 110))))
-      .when(Boolean(task.done_when), (element) => element.child(div().min_w(0).text_size(11).text_color(colors.muted).child(shortened(`Done when: ${task.done_when}`, 110))))
-      .when(Boolean(task.skill), (element) => element.child(div().min_w(0).truncate().text_size(11).text_color(colors.muted).child(`Skill: ${task.skill}`)))
+      .child(div().id("title").min_w(0).max_h(titleLines * titleLineHeight).overflow_hidden().line_height(`${titleLineHeight}px`).text_size(13).font_semibold().text_color(colors.foreground).child(shortened(task.title, this.longestTitle())))
       .child(this.botLine(task, bot))
       .when(Boolean(note), (element) => element.child(div().min_w(0).text_size(12).text_color(column === "attention" || task.skill_problem ? colors.blocked : colors.muted).child(shortened(note ?? "", 90))))
       .when(Boolean(running), (element) => element.child(div().text_size(11).text_color(colors.dim).child(running ?? "")))
-      .when(Boolean(change), (element) => element.child(div().min_w(0).text_size(11).text_color(colors.dim).child(change ? `${shortened(change.text, 90)} · ${ageOf(change.time)}` : "")))
       .when(actions.length > 0, (element) => element.child(h_flex().flex_wrap().gap(6).children(actions.map(actionButton))));
   }
 
@@ -340,7 +346,7 @@ export class Board {
       .flex_1()
       .min_h(0)
       .px(18)
-      .gap(14)
+      .gap(columnGap)
       .items_stretch()
       .children(groups.map(({ column, found }) => v_flex()
         .flex_1()

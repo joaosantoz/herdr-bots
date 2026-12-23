@@ -12,11 +12,6 @@ const longestChange = 300;
 
 const changeText = (changes) => cleaned(describeChange(changes)).replace(/\s+/g, " ");
 
-export function lastChange(changes) {
-  const last = groupedChanges(changes).at(-1);
-  return last ? { text: changeText(last.map((change) => ({ ...change, note: null }))), time: last[0].time } : null;
-}
-
 const shownText = (changes) => (changes[0].field === "comment" ? changeText(changes) : shortened(changeText(changes), longestChange));
 
 function changeLine(changes, index) {

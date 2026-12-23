@@ -155,12 +155,12 @@ test("an epic has no backlog", async () => {
   await t.moveTask(1, "todo", "backlog");
   assert.deepEqual([(await task(1)).state, await version(1)], ["todo", before]);
 });
-test("the card shows its last change, and open it shows them all", async () => {
+test("an open card shows all its changes, and the card on the board none", async () => {
   await card();
   await t.changeTask(1, { title: "Fix the page", done_when: "it opens" });
   await t.changeTask(1, { bot: "reviewer" });
   const view = await board(1200);
-  assert.ok(texts(find(view.draw(), "task-1")).some((text) => text.startsWith("You changed the bot from writer to reviewer · ")));
+  assert.ok(!texts(find(view.draw(), "task-1")).some((text) => text.startsWith("You changed")));
   const { draw } = await open({ task: 1 });
   const shown = texts(find(draw(), "task-history"));
   assert.deepEqual(shown.filter((text) => /^(You|The app)/.test(text)), ["You changed the bot from writer to reviewer", "You changed the title and Done when", "You created it"]);
@@ -183,8 +183,6 @@ test("the history tells the user from the app, and says what the app did alone",
   await t.moveTask(1, "done", "todo");
   await t.startTask(1, "todo");
   await answer("writer", "Which?\nRESULT: needs you");
-  const view = await board(1200);
-  assert.ok(texts(find(view.draw(), "task-1")).some((text) => text.startsWith("The app moved it to Needs you · ")));
   const { draw } = await open({ task: 1 });
   assert.equal(texts(find(draw(), "task-history")).filter((text) => /^(You|The app)/.test(text)).length, 5);
   press(draw(), "more-changes", cx);
@@ -322,8 +320,6 @@ test("the tasks of a plan are created by its lead, and the user who approves it 
   await d.approvePlan(epic, epic.plan);
   assert.deepEqual(await lines(2), ["planner created it", "You started it"]);
   assert.deepEqual((await lines(1)).slice(-2), ["The app moved it to Needs you: Plan ready to review", "You approved the plan"]);
-  const view = await board(1200);
-  assert.ok(texts(find(view.draw(), "task-2")).some((text) => text.startsWith("You started it · ")));
   await t.stopTask(2);
   await t.deleteTask(2);
   assert.equal((await lines(3)).at(-1), "You deleted a task it waited for");
