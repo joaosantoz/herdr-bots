@@ -296,6 +296,7 @@ export class BotsChat {
 
   async deliver(bot, message, cx) {
     const isCurrent = () => message.attempt === bot.turn.id && message.state !== "removed";
+    const isInLine = () => this.outgoingOf(bot.name).includes(message);
     if (!(await this.belongsTo(bot, message))) {
       release(bot.turn);
       if (isCurrent()) message.state = "waiting";
@@ -304,13 +305,13 @@ export class BotsChat {
       return;
     }
     const begin = () => {
-      if (!isCurrent()) throw new Error("Another part of the app took this message");
+      if (!isCurrent() || !isInLine()) throw new Error("Another part of the app took this message");
       message.sentAt = Date.now();
       saveOutgoing();
     };
     const result = await sendUnlessTextWaits(bot, message.text, begin).catch((error) => ({ code: 1, stderr: error.message }));
     release(bot.turn);
-    if (!isCurrent()) return;
+    if (!isCurrent() || (!message.sentAt && !isInLine())) return;
     if (!result) {
       message.state = "waiting";
       cx.notify();
@@ -318,7 +319,7 @@ export class BotsChat {
     }
     message.state = result.code === 0 ? "sent" : "failed";
     if (message.state === "failed") notify({ title: `Your message to ${bot.name} may not have arrived`, body: result.stderr.trim(), level: "error" });
-    if (message.state === "sent" && isCommand(message.text)) this.outgoing[bot.name] = this.outgoing[bot.name].filter((candidate) => candidate !== message);
+    if (message.state === "sent" && isCommand(message.text)) this.outgoing[bot.name] = this.outgoingOf(bot.name).filter((candidate) => candidate !== message);
     saveOutgoing();
     cx.notify();
   }
