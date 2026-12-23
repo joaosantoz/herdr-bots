@@ -134,6 +134,7 @@ test("what the SQLite of Node doesn't do like the program goes to the program", 
   writeFileSync(`${world.home}/botz/note.txt`, "one\ntwo");
   const [found] = await query`select 'editor' regexp ${"^ed"} as matches, cast(readfile(${`${world.home}/botz/note.txt`}) as text) as text`;
   assert.deepEqual(found, { matches: 1, text: "one\ntwo" });
+  assert.deepEqual(await query`select value from generate_series(1, 2)`, [{ value: 1 }, { value: 2 }]);
   const [{ data }] = await query`select json_object('list', (select json_group_array(value) from json_each('[1,2]'))) as data`;
   assert.deepEqual(JSON.parse(data), { list: [1, 2] });
 });
