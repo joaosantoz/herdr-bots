@@ -22,8 +22,10 @@ const { ProfileView } = await import(base + "profile.js");
 const { saveModels } = await import(base + "model-lists.js");
 const { find, press, texts } = await import("gpui-kit");
 const { Questions } = await import(base + "questions.js");
-const { postMessage, createRoom, readOpenDeliveries } = await import(base + "rooms.js");
-const { followStarts, readBot, startBot } = await import(base + "team.js");
+const { postMessage, createRoom, readDeliveries, readOpenDeliveries } = await import(base + "rooms.js");
+const { roomFor } = await import(base + "phone-views.js");
+const { RoomChat } = await import(base + "room.js");
+const { followStarts, readBot, selectRoom, startBot } = await import(base + "team.js");
 const { userWroteSince } = await import(base + "turns.js");
 
 const realNow = Date.now;
@@ -494,6 +496,181 @@ test("a bot that works shows no reason of before, and Herdr opens without old re
   assert.equal(await noteOfCard(), "Waiting for writer");
   new RoomCourier().init(cx);
   assert.deepEqual(world.shared["bots.waits"], {});
+});
+
+const answerRoom = async (text) => {
+  write("writer", "assistant", text);
+  world.bots.writer = "idle";
+  await advance();
+};
+const talkInRoom = async (count) => {
+  await createRoom("team", ["writer", "planner"]);
+  for (let number = 1; number <= count; number += 1) {
+    await postMessage("team", "", `Question ${number}`, 0, ["writer"]);
+    await advance();
+    await answerRoom(`Answer ${number}`);
+  }
+};
+const inNewConversation = () => query`insert into bot_conversations (bot, agent, run, state) values ('writer', 'claude', 1, 'open')`;
+const record10 = /latest messages of this room that you already saw or wrote/;
+
+test("the first room message in a new conversation carries what was said, and the next one doesn't", async () => {
+  await talkInRoom(2);
+  assert.doesNotMatch(sent().at(-1)[1], record10);
+  await inNewConversation();
+  await postMessage("team", "planner", "Meanwhile", 0, []);
+  await postMessage("team", "", "Question 3", 0, ["writer"]);
+  await advance();
+  const first = sent().at(-1)[1];
+  assert.match(first, record10);
+  assert.ok(first.includes("User: Question 1\n\nwriter: Answer 1\n\nUser: Question 2\n\nwriter: Answer 2\n\n(From here on, the messages are new to you.)\n\nplanner: Meanwhile\n\nUser: Question 3\n\n"), first);
+  assert.doesNotMatch(first, /left out/);
+  await answerRoom("Answer 3");
+  await postMessage("team", "", "Question 4", 0, ["writer"]);
+  await advance();
+  assert.doesNotMatch(sent().at(-1)[1], /Question 3|new conversation/);
+});
+
+test("the first room message in a new conversation says how many older ones it left out", async () => {
+  await talkInRoom(7);
+  await inNewConversation();
+  await postMessage("team", "", "Question 8", 0, ["writer"]);
+  await advance();
+  const first = sent().at(-1)[1];
+  assert.match(first, /\(4 older messages of this room were left out\.\)/);
+  assert.match(first, /User: Question 3\n/);
+  assert.doesNotMatch(first, /Answer 2/);
+});
+
+test("a bot new to the room gets no record in a new conversation", async () => {
+  await createRoom("team", ["writer", "planner"]);
+  await inNewConversation();
+  await postMessage("team", "", "Hello", 0, ["writer"]);
+  await advance();
+  assert.doesNotMatch(sent().at(-1)[1], record10);
+});
+
+for (const [what, hold] of [["work in the background", () => (command(3), answered(2))], ["a terminal that can't be read", () => (world.paint = () => ({ code: 1 }))]]) {
+  test(`a card held by ${what} lets the room messages pass, and stays in line`, async () => {
+    hold();
+    await start();
+    await createRoom("team", ["writer", "planner"]);
+    await postMessage("team", "", "Hi @writer", 0, ["writer"]);
+    await rest();
+    await advance();
+    assert.deepEqual([calls("kill").length, sent().length, (await attempts())[0][1]], [0, 1, "waiting"]);
+    assert.match(sent()[0][1], /^\[room team #1\]/);
+  });
+}
+
+for (const [what, prepare] of [["text not sent", () => {}], ["text not sent and work in the background", () => (command(3), answered(2))]]) {
+  test(`${what} holds the card and the room, which says why, and both go on in order when the text is gone`, async () => {
+    prepare();
+    world.paint = () => painted("half a text");
+    await start();
+    await createRoom("team", ["writer", "planner"]);
+    await postMessage("team", "", "Hi @writer", 0, ["writer"]);
+    await rest();
+    await advance();
+    await advance(60);
+    assert.deepEqual([calls("kill").length, sent().length], [0, 0]);
+    const room = new RoomChat();
+    room.init(cx);
+    selectRoom("team");
+    room.render(cx);
+    await settle();
+    assert.ok(texts(room.render(cx)).includes("writer · Waiting: text not sent in its terminal"));
+    assert.deepEqual(roomFor([], await readDeliveries("team"), []).activity, [{ text: "writer · Waiting: text not sent in its terminal", alert: false }]);
+    world.paint = () => painted("");
+    ahead += 40 * minute;
+    await rest();
+    await rest();
+    assert.deepEqual([calls("kill").length, sent().length], [1, 1]);
+    assert.match(sent()[0][1], /^\[task #1\]/);
+    await answerTask("Done.\nRESULT: done");
+    await rest();
+    await rest();
+    assert.match(sent()[1][1], /^\[room team #1\]/);
+  });
+}
+
+
+test("a bot that turns off after its terminal can't be read still starts for the card, with a room message in line", async () => {
+  world.paint = () => ({ code: 1 });
+  await start();
+  await query`update task_changes set author_kind = 'bot', author = 'planner' where field = 'column' and value = 'doing'`;
+  await rest();
+  live("writer").state = "finished";
+  world.bots.writer = "offline";
+  await createRoom("team", ["writer", "planner"]);
+  await postMessage("team", "", "Hi @writer", 0, ["writer"]);
+  await rest();
+  await rest();
+  assert.deepEqual([calls("run").length, (await attempts())[0][1]], [1, "sent"]);
+});
+
+test("a busy room doesn't keep the card waiting after the work in the background ends", async () => {
+  command(3);
+  answered(2);
+  await start();
+  await createRoom("team", ["writer", "planner"]);
+  await postMessage("team", "", "One @writer", 0, ["writer"]);
+  await rest();
+  await advance();
+  assert.match(sent()[0][1], /^\[room team #1\]/);
+  await postMessage("team", "", "Two @writer", 0, ["writer"]);
+  record("writer", { type: "user", timestamp: new Date(Date.now()).toISOString(), origin: { kind: "task-notification" }, message: { content: "<task-notification>\n<task-id>b1</task-id>\n<status>completed</status>" } });
+  await advance(6);
+  await answerRoom("Hi");
+  await rest();
+  await rest();
+  assert.match(sent()[1][1], /^\[task #1\]/);
+});
+
+test("a room message posted during the restart stays behind the card", async () => {
+  command(3);
+  answered(2);
+  await start();
+  await rest();
+  record("writer", { type: "user", timestamp: new Date(Date.now()).toISOString(), origin: { kind: "task-notification" }, message: { content: "<task-notification>\n<task-id>b1</task-id>\n<status>completed</status>" } });
+  await createRoom("team", ["writer", "planner"]);
+  world.onHc = async (args) => {
+    if (args[0] !== "kill") return;
+    world.onHc = null;
+    await postMessage("team", "", "Hi @writer", 0, ["writer"]);
+  };
+  await rest();
+  await rest();
+  assert.match(sent()[0][1], /^\[task #1\]/);
+});
+
+test("a stopped card doesn't pass its failed readings to the next one", async () => {
+  world.paint = () => ({ code: 1 });
+  await start({ title: "First" });
+  await start({ title: "Second" });
+  for (let look = 0; look < 10; look += 1) await advance(6);
+  await t.stopTask(1);
+  for (let look = 0; look < 6; look += 1) await advance(6);
+  assert.equal((await attempts())[1][1], "waiting");
+});
+
+test("many new messages leave room for the record of the room", async () => {
+  await talkInRoom(1);
+  await inNewConversation();
+  for (let number = 1; number <= 12; number += 1) await postMessage("team", "planner", `News ${number}`, 0, []);
+  await postMessage("team", "", "Question 2", 0, ["writer"]);
+  await advance();
+  assert.match(sent().at(-1)[1], record10);
+  assert.doesNotMatch(sent().at(-1)[1], /left out/);
+});
+
+test("a card that only waits for its turn still goes before a newer room message", async () => {
+  await start();
+  await createRoom("team", ["writer", "planner"]);
+  await postMessage("team", "", "Hi @writer", 0, ["writer"]);
+  await rest();
+  await rest();
+  assert.match(sent()[0][1], /^\[task #1\]/);
 });
 
 test("another agent receives only the conversation after a /clear", async () => {

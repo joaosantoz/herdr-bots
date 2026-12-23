@@ -165,15 +165,23 @@ export const readOpenDeliveries = () => query`
   order by state <> 'stopping', state = 'waiting', room_deliveries.id`;
 
 export const readUnseen = (id) => query`
-  select * from (
-    select room_messages.id, sender, text, current.room, count(*) over () as unseen,
+  with current as (
+    select *, coalesce((select max(message_id) from room_deliveries as earlier
+        where earlier.room = delivery.room and earlier.bot = delivery.bot and earlier.state in ('answered', 'passed') and earlier.id < delivery.id), 0) as seen,
+      exists (select 1 from bot_conversations as opening where opening.bot = delivery.bot and opening.state <> 'failed' and not exists (
+        select 1 from room_deliveries as earlier where earlier.room = delivery.room and earlier.bot = delivery.bot and earlier.state in ('answered', 'passed')
+          and earlier.id < delivery.id and earlier.sent_at >= opening.created_at)) as is_new
+    from room_deliveries as delivery where id = ${String(id)} and state = 'sending'
+  ),
+  found as (
+    select room_messages.id, sender, text, current.room, count(*) over () as total, sender = current.bot or room_messages.id <= seen as known,
+      row_number() over (order by room_messages.id desc) as place,
       (select json_group_array(bot) from room_members where room_members.room = current.room) as members
-    from room_deliveries as current join room_messages on room_messages.room = current.room
-    where current.id = ${String(id)} and current.state = 'sending' and sender <> current.bot and room_messages.id <= current.message_id
-      and room_messages.id > coalesce((select max(message_id) from room_deliveries as earlier
-        where earlier.room = current.room and earlier.bot = current.bot and earlier.state in ('answered', 'passed') and earlier.id < current.id), 0)
-    order by room_messages.id desc limit 30
-  ) order by id`;
+    from current join room_messages on room_messages.room = current.room
+    where room_messages.id <= current.message_id and (is_new or (sender <> current.bot and room_messages.id > seen))
+  )
+  select * from (select *, row_number() over (partition by known order by id desc) as place_in_part from found)
+  where place <= 30 and (not known or place_in_part <= 10) order by id`;
 
 export async function claimDelivery(delivery) {
   const [claimed] = await query`

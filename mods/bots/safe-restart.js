@@ -59,7 +59,7 @@ export class SafeRestart {
   follow(changes) {
     const names = changes.map((change) => change.bot);
     const ids = changes.map((change) => change.id);
-    const gone = [...this.free.keys(), ...this.blind.keys()].filter((name) => !names.includes(name) || (this.held.has(name) && !ids.includes(this.held.get(name))));
+    const gone = [...this.free.keys(), ...this.blind.keys()].filter((name) => !names.includes(name) || (this.held.has(name) && !ids.includes(this.held.get(name).id)));
     gone.forEach((name) => {
       this.forget(name);
       this.blind.delete(name);
@@ -68,6 +68,10 @@ export class SafeRestart {
 
   waits(name) {
     return Date.now() < (this.looks.get(name) ?? 0);
+  }
+
+  letsRoomsPass(name) {
+    return Boolean(this.held.get(name)?.letsRoomsPass) && this.waits(name);
   }
 
   forget(name) {
@@ -102,7 +106,7 @@ export class SafeRestart {
     if (Date.now() - this.free.get(bot.name).since < timeToSettle || Date.now() < (this.looks.get(bot.name) ?? 0)) return false;
     this.looks.set(bot.name, Date.now() + timeToLookAgain);
     const { isRead, wait } = await this.look(bot);
-    this.held.set(bot.name, change.id);
+    this.held.set(bot.name, { id: change.id, letsRoomsPass: !isRead || wait === "background" });
     showWait(bot.name, wait);
     if (isRead) {
       this.blind.delete(bot.name);
@@ -120,9 +124,9 @@ export class SafeRestart {
   async look(bot) {
     const opened = await openedAt(bot.address);
     if (opened === null) return { isRead: false, wait: null };
-    if (await runsInBackground(bot, opened)) return { isRead: true, wait: "background" };
-    const draft = await hasDraft(bot);
-    return { isRead: draft !== null, wait: draft ? "draft" : null };
+    const [isWorking, draft] = await Promise.all([runsInBackground(bot, opened), hasDraft(bot)]);
+    if (draft) return { isRead: true, wait: "draft" };
+    return { isRead: isWorking || draft !== null, wait: isWorking ? "background" : null };
   }
 
   async begin(change, bot, terminal) {

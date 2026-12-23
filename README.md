@@ -71,6 +71,7 @@ Click **+**, then **New room**.
 - **Stop** interrupts only the bots that are answering in that room.
 - If you stop a bot in its own conversation or terminal while it answers a room, the unfinished answer is not posted and calls no other bot. The room says that the bot was stopped, with **Try again**. With Devin, the app doesn't see the stop, so a text cut while it is being written may still be posted.
 - The message that calls a bot arrives whole. With it go the newest messages that the bot has not seen, up to 30 in all, and each older one up to 6,000 characters. If something was left out, the bot is told how much.
+- The first message after the app opens [a new conversation](#tasks) also carries up to 10 of the latest messages that the bot already saw or wrote, marked as a record.
 - Rooms share the conversation. Memory stays with each bot.
 - Each message to a bot includes the role of the other members and how other bots see them, so it can call the right one. Write both in the [profile](#profile) of each bot, or how other bots see it in its `AGENTS.md`.
 
@@ -194,7 +195,7 @@ Click the board icon at the foot of the list, then **+** to write a **Task** or 
 - **Each card starts in a new conversation,** so the bot doesn't read again what came before. It knows its `AGENTS.md`, its `MEMORY.md` and what the card says. It forgets what was only in the old conversation.
   - **Send back**, **Try again** and a fix after a failed **Check** stay in the conversation of the card. If the bot already moved to another one, they start a new one, with the earlier result and the comments.
   - If you wrote to the bot in the last hour, in the app, from the phone or in its terminal, the task stays in the current conversation.
-  - To open it, the app restarts the bot, with the same care as in [a change of model](#changing-the-model-of-a-bot): it waits for subagents, background commands and text that you did not send. While it waits for one of these, the card says which. It sees these three only in Claude Code: in Devin and Droid the restart stops what runs in the background and loses that text. A change of model that waits uses the same restart. Room messages and direct messages never open a new conversation.
+  - To open it, the app restarts the bot, with the same care as in [a change of model](#changing-the-model-of-a-bot): it waits for subagents, background commands and text that you did not send. While it waits for one of these, the card says which. It sees these three only in Claude Code: in Devin and Droid the restart stops what runs in the background and loses that text. A change of model that waits uses the same restart. Room messages and direct messages never open a new conversation, and a card that waits for a subagent or a command doesn't hold them: they go to the current conversation. Text that you did not send holds the room messages too, because they would be sent together with it. The room says so, and all go on when you send or erase the text.
   - The app still shows the old conversations above the new one, from the five newest, and search finds them all.
   - If the new conversation doesn't open, the card goes to **Needs you** with the reason.
 - A message you send while the bot works on a task is part of that task.

@@ -8,11 +8,12 @@ import { isPaused } from "./pause.js";
 import { bubble, centered, markdown, messageField, notice, roundButton, solidButton, submittedText, timed } from "./pieces.js";
 import { changeDelivery, postMessage, readDeliveries, readMessages, readMessagesNear, recipientsOf, roomChange, roomMembers, roomsVersion, stopRoom } from "./rooms.js";
 import { settingsButton } from "./settings.js";
-import { readBot, selectBot, selectedRoom, startBot } from "./team.js";
+import { isFree, readBot, selectBot, selectedRoom, startBot } from "./team.js";
+import { roomWaitOf } from "./waits.js";
 
 const endings = { failed: "didn't answer", interrupted: "was stopped before it answered" };
 
-const idleLabel = () => (isPaused() ? "Paused" : "Waiting");
+const idleLabel = (bot) => (isPaused() ? "Paused" : (isFree(bot) && roomWaitOf(bot.name)) || "Waiting");
 
 export class RoomChat {
   init(cx) {
@@ -162,7 +163,7 @@ export class RoomChat {
   }
 
   activity(bot) {
-    const label = bot.status === "working" ? bot.action ?? "Working" : idleLabel();
+    const label = bot.status === "working" ? bot.action ?? "Working" : idleLabel(bot);
     return centered(h_flex()
       .gap(10)
       .items_center()

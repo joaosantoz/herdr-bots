@@ -6,7 +6,8 @@ import { isPaused } from "./pause.js";
 import { runningNote } from "./subagents-view.js";
 import { labelOfColumn } from "./task-history.js";
 import { columnOf } from "./tasks.js";
-import { readBot } from "./team.js";
+import { isFree, readBot } from "./team.js";
+import { roomWaitOf } from "./waits.js";
 
 const mostCharacters = 200000;
 const longestPreview = 120;
@@ -86,7 +87,7 @@ function activityOf({ bot: name, state }) {
   if (bot.status === "offline") return { text: `${name} is offline. Start it on the Mac`, alert: true };
   if (bot.status === "blocked") return { text: `${name} needs you. Answer it on the Mac`, alert: true };
   if (bot.status === "working") return { text: `${name} · ${bot.action ?? "Working"}`, alert: false };
-  return { text: `${name} · ${isPaused() ? "Paused" : "Waiting"}`, alert: false };
+  return { text: `${name} · ${isPaused() ? "Paused" : (isFree(bot) && roomWaitOf(name)) || "Waiting"}`, alert: false };
 }
 
 export function roomFor(items, deliveries, outgoing) {

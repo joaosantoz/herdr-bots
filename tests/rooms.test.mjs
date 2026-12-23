@@ -450,7 +450,7 @@ test("stop during the send interrupts after the prompt arrives", async () => {
 test("stop, delete or removal before the send keeps the prompt from going out", async () => {
   const actions = [() => rooms.stopRoom("one"), () => rooms.changeRoom("one", "one", ["reviewer", "tester"]), () => rooms.deleteRoom("one", null)];
   for (const action of actions) {
-    for (const moment of ["set state = 'sending'", "current.state"]) {
+    for (const moment of ["set state = 'sending'", "current.message_id"]) {
       await rooms.deleteRoom("one", null);
       await rooms.createRoom("one", ["editor", "reviewer"]);
       await rooms.postMessage("one", "", "hi", 0, ["editor"]);
