@@ -19,6 +19,7 @@ const { postMessage, createRoom } = await import(base + "rooms.js");
 const { followStarts, readBot, startBot } = await import(base + "team.js");
 
 const realNow = Date.now;
+const minute = 60000;
 let ahead = 0;
 let courier;
 let machine;
@@ -45,7 +46,7 @@ async function rest() {
 }
 function open(name, label = null) {
   machine.count += 1;
-  machine.terminals.push({ address: `t${machine.count}`, name, cwd: folder(name), state: "live", label });
+  machine.terminals.push({ address: `t${machine.count}`, name, cwd: folder(name), state: "live", label, created_ms: Date.now() });
   const address = `t${machine.count}`;
   const show = () => {
     world.addresses[name] = address;
@@ -57,8 +58,13 @@ function open(name, label = null) {
 const edge = `\x1b[0m\x1b[38;2;136;136;136m${"─".repeat(60)}`;
 const painted = (prompt) => ({ stdout: ["Hello", edge, `❯\u00a0${prompt}`, edge, "\x1b[0m  ⏵⏵ auto mode on (shift+tab to cycle)"].join("\r\n") });
 const live = (name) => machine.terminals.find((terminal) => terminal.name === name && terminal.state === "live");
+const listed = ({ address, name, cwd, state }) => ({ address, agent: "claude", cwd, name, state, status: "idle", turn: 0 });
 const programs = {
-  ls: (args) => ({ stdout: JSON.stringify({ terminals: machine.terminals.filter(({ state, label }) => (args.includes("--all") || state === "live") && (!args.includes("--label") || label === args.at(-1))) }) }),
+  ls: (args) => ({ stdout: JSON.stringify({ terminals: machine.terminals.filter(({ state, label }) => (args.includes("--all") || state === "live") && (!args.includes("--label") || label === args.at(-1))).map(listed) }) }),
+  get(args) {
+    const terminal = machine.terminals.find(({ address }) => address === args.at(-1));
+    return terminal ? { stdout: JSON.stringify({ ...listed(terminal), created_ms: terminal.created_ms }) } : { code: 3, stdout: "", stderr: "not_found" };
+  },
   kill(args) {
     const terminal = machine.terminals.find(({ address, state }) => address === args.at(-1) && state === "live");
     if (!terminal || machine.refusesToStop) return { code: 1, stderr: "no such terminal" };
@@ -96,6 +102,7 @@ beforeEach(async () => {
     mkdirSync(transcript(bot), { recursive: true });
     write(bot, "assistant", "Hello");
     open(bot);
+    live(bot).created_ms = realNow() - 60 * minute;
   });
   await allow("planner", "models");
   courier = new RoomCourier();
@@ -210,7 +217,6 @@ test("a screen that did not arrive in time is read again before the bot stops", 
   assert.deepEqual([calls("kill").length, await states()], [1, ["applied"]]);
 });
 
-const minute = 60000;
 const at = (minutes) => new Date(realNow() - minutes * minute).toISOString();
 const command = (minutes) => record("writer", { type: "user", timestamp: at(minutes), toolUseResult: { backgroundTaskId: "b1" }, message: { content: [{ type: "tool_result", tool_use_id: "c1", content: "running" }] } });
 const answered = (minutes) => record("writer", { type: "assistant", timestamp: at(minutes), message: { content: [{ type: "text", text: "It runs in the background." }] } });
@@ -241,7 +247,6 @@ const agentStart = { type: "user", timestamp: at(3), toolUseResult: { isAsync: t
 
 for (const [what, start] of [["command", () => command(3)], ["subagent", () => [agentCall, agentStart].forEach((entry) => record("writer", entry))]]) {
   const prepareTwo = async () => {
-    live("writer").created_ms = realNow() - 60 * minute;
     start();
     answered(6);
     clearAndAnswer(0);
@@ -270,7 +275,6 @@ for (const [what, start] of [["command", () => command(3)], ["subagent", () => [
 }
 
 test("the 30 minutes count from the last answer, also when it is not in the current conversation", async () => {
-  live("writer").created_ms = realNow() - 60 * minute;
   command(3);
   clearAndAnswer(29);
   answered(0);
@@ -461,7 +465,7 @@ test("a request that comes while the user changes the model waits for the end", 
 
 test("closed before the bot stopped, the change waits again and restarts it once", async () => {
   await request({ state: "restarting", terminal: "t2" });
-  world.shared["bots.held"] = { writer: Date.now() + 10000 };
+  world.shared["bots.held"] = { writer: { id: "another", until: Date.now() + 10000 } };
   courier = new RoomCourier();
   courier.init(cx);
   await advance();
@@ -599,6 +603,39 @@ test("a direct message sent while the app looks at the screen is not lost", asyn
   assert.deepEqual([sent(), calls("kill").length, await states()], [[["t2", "One more thing"]], 0, ["waiting"]]);
 });
 
+test("a terminal that can't be asked when it opened is asked again, and the bot keeps running", async () => {
+  let refused = 2;
+  command(3);
+  world.answerHc = (args) => (args[0] === "get" && refused-- > 0 ? { code: 1, stderr: "no answer" } : programs[args[0]]?.(args));
+  await request();
+  await rest();
+  await rest();
+  assert.deepEqual([calls("kill").length, await states()], [0, ["waiting"]]);
+  record("writer", { type: "user", timestamp: at(0), origin: { kind: "task-notification" }, message: { content: "<task-notification>\n<task-id>b1</task-id>\n<status>completed</status>" } });
+  await rest();
+  await rest();
+  assert.deepEqual([calls("kill").length, await states()], [1, ["applied"]]);
+});
+
+test("a terminal that never says when it opened ends the change without stopping the bot", async () => {
+  world.answerHc = (args) => (args[0] === "get" ? { code: 1, stderr: "no answer" } : programs[args[0]]?.(args));
+  await request();
+  for (let look = 0; look < 14; look += 1) await advance(6);
+  assert.deepEqual([calls("kill").length, await states(), world.notified.length], [0, ["failed"], 1]);
+});
+
+test("two turns that end at the same moment are still two", async () => {
+  const now = Date.now();
+  Date.now = () => now;
+  const late = hold("writer");
+  world.shared["bots.held"] = {};
+  const current = hold("writer");
+  release(late);
+  assert.equal(isHeld("writer"), true);
+  release(current);
+  assert.equal(isHeld("writer"), false);
+});
+
 test("a work that ends late doesn't free the bot that another one holds", async () => {
   const late = hold("writer");
   ahead += 301000;
@@ -617,7 +654,7 @@ test("a terminal that just closed is not taken for the new one", async () => {
     if (args[0] === "run" && !failed++) return { code: 1, stderr: "temporary" };
     const answer = programs[args[0]]?.(args);
     if (args[0] !== "ls" || failed !== 1 || !closed) return answer;
-    return { stdout: JSON.stringify({ terminals: [closed] }) };
+    return { stdout: JSON.stringify({ terminals: [listed(closed)] }) };
   };
   await request();
   await rest();
@@ -626,7 +663,7 @@ test("a terminal that just closed is not taken for the new one", async () => {
 
 test("a window that closed in the middle of its work doesn't hold the bot for ever", async () => {
   await programs.kill(["kill", "t2"]);
-  world.shared["bots.held"] = { writer: Date.now() + 10000 };
+  world.shared["bots.held"] = { writer: { id: "another", until: Date.now() + 10000 } };
   assert.equal(hold("writer"), null);
   ahead += 11000;
   await startBot(readBot("writer"));

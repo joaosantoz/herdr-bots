@@ -23,6 +23,11 @@ async function listTerminals(options) {
 
 const terminalOf = async (bot) => (await listTerminals([])).find((terminal) => terminal.state === "live" && terminal.name === bot.name && terminal.cwd === bot.folder) ?? null;
 
+async function openedAt(address) {
+  const terminal = await hc(["get", "--json", "--", address]);
+  return terminal.code === 0 ? (JSON.parse(terminal.stdout).created_ms ?? null) : null;
+}
+
 const wasStarted = async (change) => (await listTerminals(["--all", "--label", labelOf(change)])).length > 0;
 
 async function attempt(work) {
@@ -90,19 +95,23 @@ export class ModelChanger {
     if (known?.address !== bot.address) this.free.set(bot.name, { address: bot.address, since: Date.now() });
     if (Date.now() - this.free.get(bot.name).since < timeToSettle || Date.now() < (this.looks.get(bot.name) ?? 0)) return false;
     this.looks.set(bot.name, Date.now() + timeToLookAgain);
-    if (await runsInBackground(bot, (await terminalOf(bot))?.created_ms)) return false;
-    return this.isClear(change, bot, await hasDraft(bot));
-  }
-
-  async isClear(change, bot, draft) {
-    if (draft !== null) {
+    const isClear = await this.look(bot);
+    if (isClear !== null) {
       this.blind.delete(bot.name);
-      return !draft;
+      return isClear;
     }
     const looks = (this.blind.get(bot.name) ?? 0) + 1;
     this.blind.set(bot.name, looks);
-    if (looks >= mostBlindLooks) await this.giveUp(change, bot, "The app couldn't see if there is a text not sent in its terminal");
+    if (looks >= mostBlindLooks) await this.giveUp(change, bot, "The app couldn't read its terminal");
     return false;
+  }
+
+  async look(bot) {
+    const opened = await openedAt(bot.address);
+    if (opened === null) return null;
+    if (await runsInBackground(bot, opened)) return false;
+    const draft = await hasDraft(bot);
+    return draft === null ? null : !draft;
   }
 
   async begin(change, bot, terminal) {

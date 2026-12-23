@@ -9,15 +9,14 @@ const timeToRenew = 2;
 const held = () => shared("bots.held") ?? {};
 const rests = () => shared("bots.rests") ?? {};
 
-export const isHeld = (name) => Date.now() < (held()[name] ?? 0);
+export const isHeld = (name) => Date.now() < (held()[name]?.until ?? 0);
 
 export const isResting = (name) => Date.now() < (rests()[name] ?? 0);
 
-const isCurrent = (turn) => held()[turn.name] === turn.until;
+const isCurrent = (turn) => held()[turn.name]?.id === turn.id;
 
 function extend(turn) {
-  turn.until = Date.now() + lease;
-  setShared("bots.held", { ...held(), [turn.name]: turn.until });
+  setShared("bots.held", { ...held(), [turn.name]: { id: turn.id, until: Date.now() + lease } });
 }
 
 async function renew(turn) {
@@ -30,7 +29,7 @@ async function renew(turn) {
 
 export function hold(name) {
   if (isHeld(name)) return null;
-  const turn = { name, until: 0 };
+  const turn = { name, id: `${Date.now()}-${Math.random()}` };
   extend(turn);
   renew(turn);
   return turn;
