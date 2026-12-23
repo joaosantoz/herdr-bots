@@ -53,6 +53,7 @@ beforeEach(() => {
   [reads, enters, pending, timers, every, clock] = [0, 0, [], [], [], clock ?? Date.now()];
   clock += 60000;
   rmSync(project(), { recursive: true, force: true });
+  world.sleep = () => new Promise((done) => setTimeout(done, 20, { code: 0, stdout: "", stderr: "" }));
   mock.method(Date, "now", () => clock);
   screen = () => request(["ls"]);
   onEnter = () => (screen = () => working);
@@ -555,6 +556,7 @@ test("a request that is not whole has no button, says why and opens the terminal
 });
 
 test("the buttons wait while the app looks for the request", async () => {
+  world.sleep = null;
   screen = () => requestOf(["ls"]);
   const questions = new Questions(() => {});
   questions.follow(readBot("editor"), cx);
@@ -570,4 +572,13 @@ test("a question that the app can't read is told apart from one that it is still
   const { questions } = await openCard();
   assert.equal(questions.isUnknown(readBot("editor")), true);
   assert.equal(new Questions(() => {}).isUnknown(readBot("editor")), false);
+});
+
+test("an answer that the bot takes doesn't leave a notice about a question that can't be read", async () => {
+  const { questions, draw } = await openCard();
+  click(draw());
+  await settle();
+  assert.equal(questions.isUnknown(readBot("editor")), false);
+  await readShown();
+  assert.equal(questions.isUnknown(readBot("editor")), true);
 });

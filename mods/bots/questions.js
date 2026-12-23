@@ -56,7 +56,7 @@ export class Questions {
 
   replace(bot, entry, question, notice, cx) {
     if (entry.question) left.set(bot.address, { time: Date.now(), question: null });
-    Object.assign(entry, { question, notice, tried: null, mustRead: true, readFrom: null });
+    Object.assign(entry, { question, notice, tried: null, mustRead: true, readFrom: null, isUnknown: false });
     this.check(bot, entry, cx);
   }
 
@@ -100,6 +100,7 @@ export class Questions {
     cx.spawn(async (cx) => {
       try {
         entry.question = await waitForQuestion(bot);
+        entry.isUnknown = !entry.question;
         if (wasShown && before.question && (before.notice === "changed" || !isSame(before.question, entry.question))) entry.notice = "changed";
       } finally {
         entry.read = true;
@@ -127,6 +128,10 @@ export class Questions {
     Object.assign(entry, { reading: true, readAt: Date.now() });
     try {
       const latest = await readQuestion(bot);
+      if (!latest && !question && !entry.isUnknown) {
+        entry.isUnknown = true;
+        this.redraw(cx);
+      }
       if (!latest || isAnswering(bot) || entry.question !== question || isSame(latest, question)) return;
       this.replace(bot, entry, latest, question ? "changed" : null, cx);
       this.redraw(cx);
@@ -173,8 +178,7 @@ export class Questions {
   }
 
   isUnknown(bot) {
-    const entry = this.entries.get(bot.name);
-    return Boolean(entry?.read) && !entry.question;
+    return this.entries.get(bot.name)?.isUnknown === true;
   }
 
   asked(bot) {

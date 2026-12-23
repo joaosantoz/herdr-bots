@@ -64,7 +64,7 @@ export function questionCard(bot, question, link, openTerminal, answer) {
     .gap(10)
     .rounded(16)
     .bg(colors.raised)
-    .opacity(enabled ? 1 : 0.6)
+    .opacity(enabled || isPartial ? 1 : 0.6)
     .child(h_flex()
       .justify_between()
       .items_center()

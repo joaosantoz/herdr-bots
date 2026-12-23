@@ -2,94 +2,140 @@ import { exec } from "herdr";
 import { readOpenTools } from "./open-tools.js";
 
 const attempts = 6;
+const lateFile = 2;
 const largestFile = 400000;
-const invisible = /[^\P{C}\n\t]|[\p{Zl}\p{Zp}\u00a0\u115f\u1160\u2000-\u200a\u202f\u205f\u2800\u3000\u3164\uffa0]/u;
+const mostChanges = 400;
+const invisible = /[^\P{C}\n\t]|[\p{Zl}\p{Zp}\u00a0\u034f\u115f\u1160\u17b4\u17b5\u180b-\u180f\u2000-\u200a\u202f\u205f\u2800\u3000\u3164\ufe00-\ufe0f\uffa0\u{e0100}-\u{e01ef}]/u;
 const reordering = /[\u202a-\u202e\u2066-\u2069]/;
 const asksToApprove = /^\s*(Do you want|Would you like) to\b/;
-const asksToTrust = /trust .*folder|external CLAUDE\.md file imports/i;
+const approvesNoCommand = /^(Trust this folder|Do you trust the files in this folder|Allow external CLAUDE\.md file imports|Detected a custom API key)/;
 const asksThePerson = ["AskUserQuestion", "AskUser"];
-const runsOthers = ["Agent", "Task"];
-const fileTools = ["Edit", "Write"];
+const approvesNothing = ["Agent", "Task", "EnterPlanMode"];
 const kinds = [
   [/^Bash command/, (name) => name === "Bash"],
-  [/^(Edit|Create|Overwrite) file/, (name) => fileTools.includes(name)],
+  [/^(Edit|Create|Overwrite) file/, (name) => ["Edit", "Write"].includes(name)],
+  [/^Edit notebook/, (name) => name === "NotebookEdit"],
+  [/^Read file/, (name) => name === "Read"],
   [/^Fetch/, (name) => name === "WebFetch"],
-  [/^Tool use/, (name) => name.startsWith("mcp__")],
+  [/^Tool use/, (name) => name === "WebSearch" || name.startsWith("mcp__")],
   [/^(Ready to code|Exit plan mode)/, (name) => name === "ExitPlanMode"],
 ];
+const marks = [/^/, /^\s*\d+/, /^\s*\d*\s*[+-]/];
 
 const packed = (text) => text.replace(/\s+/g, "");
 const linesOf = (text) => String(text ?? "").split("\n");
 const kindOf = (title) => kinds.find(([pattern]) => pattern.test(title))?.[1];
 
+function readableRows(text, forms = [/^/]) {
+  return linesOf(text).filter((line) => line.trim()).map((line) => forms.map((form) => packed(line.replace(form, ""))).filter(Boolean));
+}
+
+function runsFrom(rows, index, wanted) {
+  if (!wanted) return true;
+  return (rows[index] ?? []).some((part) => wanted.startsWith(part) && runsFrom(rows, index + 1, wanted.slice(part.length)));
+}
+
+const hasRun = (rows, wanted) => rows.some((_row, index) => runsFrom(rows, index, wanted));
+
 function hasCommand({ inside, dashes }, { command }) {
-  if (typeof command !== "string" || !packed(command) || invisible.test(command)) return false;
-  return dashes ? packed(inside) === packed(command) : packed(inside).includes(packed(command));
+  const wanted = packed(command);
+  if (!wanted || invisible.test(command)) return false;
+  return dashes ? packed(inside) === wanted : hasRun(readableRows(inside, [/^/, /^\s*\$/]), wanted);
 }
 
-async function changedLines(name, { file_path: path, content, old_string: before, new_string: after }) {
-  if (name === "Edit") return [...linesOf(before), ...linesOf(after)];
-  const file = await exec("head", ["-c", String(largestFile), path]);
-  const [saved, written] = [linesOf(file.code === 0 ? file.stdout : ""), linesOf(content)];
-  const [known, kept] = [new Set(saved), new Set(written)];
-  return [...written.filter((line) => !known.has(line)), ...saved.filter((line) => !kept.has(line))];
+function changedLines(before, after) {
+  const [old, written] = [linesOf(before), linesOf(after)];
+  const first = written.findIndex((line, index) => line !== old[index]);
+  if (first < 0) return old.slice(written.length);
+  const shortest = Math.min(old.length, written.length) - first;
+  const same = Array.from({ length: shortest }, (_line, index) => old.at(-1 - index) === written.at(-1 - index)).indexOf(false);
+  const last = same < 0 ? shortest : same;
+  const [removed, added] = [old, written].map((lines) => lines.slice(first, lines.length - last));
+  const [known, kept] = [new Set(removed), new Set(added)];
+  const changed = [...removed.filter((line) => !kept.has(line)), ...added.filter((line) => !known.has(line))];
+  return changed.length ? changed : [...removed, ...added];
 }
 
-async function hasChange({ text, inside }, { name, input }) {
-  if (typeof input.file_path !== "string" || !text.includes(input.file_path.split("/").at(-1))) return false;
-  const lines = await changedLines(name, input);
-  const shown = [/^\s*\d*/, /^\s*\d*\s*[+-]?/].map((mark) => packed(linesOf(inside).map((line) => line.replace(mark, "")).join("")));
-  return lines.every((line) => !reordering.test(line) && shown.some((part) => part.includes(packed(line))));
+async function savedFile(path) {
+  const file = await exec("head", ["-c", String(largestFile), "--", path]);
+  return file.code === 0 ? file.stdout : "";
 }
 
-function valuesOf(value, key = "") {
-  if (value === null || value === undefined) return [];
-  if (typeof value === "object") return Object.entries(value).flatMap(([name, inner]) => valuesOf(inner, name));
-  return [[key, value]];
+async function linesToShow(name, input) {
+  if (name === "Edit") return changedLines(input.old_string, input.new_string);
+  if (name === "NotebookEdit") return linesOf(input.new_source);
+  return changedLines(await savedFile(input.file_path), input.content);
+}
+
+async function hasChange({ text, inside, dashes }, name, input) {
+  const path = input.file_path ?? input.notebook_path;
+  if (!dashes || typeof path !== "string" || !text.includes(path.split("/").at(-1))) return false;
+  const lines = (await linesToShow(name, input)).filter((line) => line.trim());
+  const rows = readableRows(inside, marks);
+  return lines.length <= mostChanges && lines.every((line) => !reordering.test(line) && hasRun(rows, packed(line)));
+}
+
+function formatted(value) {
+  if (Array.isArray(value)) return `[${value.map(formatted).join(",")}]`;
+  if (value === null || typeof value !== "object") return JSON.stringify(value);
+  return `{${Object.entries(value).map(([key, inner]) => `${key}:${formatted(inner)}`).join(",")}}`;
 }
 
 function hasValues({ inside }, input) {
-  const shown = packed(inside);
-  const values = valuesOf(input);
-  return values.length > 0 && values.every(([key, value]) => {
-    if (typeof value !== "string") return shown.includes(`${key}:${value}`) || shown.includes(`"${key}":${value}`);
-    return !invisible.test(value) && (shown.includes(packed(value)) || shown.includes(packed(JSON.stringify(value).slice(1, -1))));
+  const rows = readableRows(inside);
+  return Object.entries(input).every(([key, value]) => {
+    const forms = [formatted(value), ...(typeof value === "string" ? [value] : [])];
+    return !invisible.test(forms.at(-1)) && forms.some((form) => hasRun(rows, packed(`${key}:${form}`)));
   });
+}
+
+function hasSearch({ inside }, { query, ...more }) {
+  return !Object.keys(more).length && !invisible.test(query) && packed(inside) === packed(`WebSearch(${JSON.stringify(query)})`);
+}
+
+function hasPath({ inside }, { file_path: path }) {
+  const shown = packed(inside);
+  return !invisible.test(path) && (shown === packed(`Read(${path})`) || shown.startsWith(packed(`Read(${path}·lines`)));
 }
 
 const wordsOf = (text) => text.replace(/[^\p{L}\p{N}]/gu, "");
 
 function hasPlan({ inside, dashes }, { plan }) {
-  const last = linesOf(plan).map(wordsOf).filter(Boolean).at(-1) ?? "";
-  return !last || (dashes > 0 && wordsOf(inside).includes(last));
+  if (!plan) return !dashes;
+  const shown = wordsOf(inside);
+  const lines = linesOf(plan).filter((line) => !line.trim().startsWith("```"));
+  return dashes > 0 && lines.every((line) => [line, line.replace(/\]\([^)]*\)/g, "]")].some((form) => shown.includes(wordsOf(form))));
 }
 
 function isShown(request, { name, input }) {
   if (typeof input.command === "string") return hasCommand(request, input);
-  if (fileTools.includes(name) && request.dashes) return hasChange(request, { name, input });
+  if (["Edit", "Write", "NotebookEdit"].includes(name)) return hasChange(request, name, input);
   if (name === "ExitPlanMode") return hasPlan(request, input);
+  if (name === "WebSearch") return hasSearch(request, input);
+  if (name === "Read") return hasPath(request, input);
   return hasValues(request, input);
 }
 
 const isAsked = ({ text }, { questions }) => [questions].flat().some((asked) => Boolean(asked?.question) && packed(text).includes(packed(asked.question)));
 
-async function isWhole(bot, request) {
-  const kind = kindOf(request.title) ?? (() => true);
+async function isWhole(bot, request, attempt) {
   const isApproval = request.dashes > 0 || Boolean(kindOf(request.title)) || asksToApprove.test(linesOf(request.text).at(-1));
-  if (!isApproval && (request.isQuestion || asksToTrust.test(request.text))) return true;
-  const open = (await readOpenTools(bot)).filter(({ name }) => !runsOthers.includes(name));
-  const tools = open.filter(({ name }) => !asksThePerson.includes(name) && kind(name));
-  const shown = await Promise.all(tools.map((tool) => isShown(request, tool)));
-  if (shown.includes(true)) return true;
+  if (bot.agent === "claude" && approvesNoCommand.test(request.title)) return true;
+  if (!isApproval && request.isQuestion) return true;
+  const open = (await readOpenTools(bot)).filter(({ name }) => !approvesNothing.includes(name));
   const asking = open.filter(({ name }) => asksThePerson.includes(name));
   if (request.isQuestion && asking.some(({ input }) => isAsked(request, input))) return true;
-  return !isApproval && !tools.length && (bot.agent === "claude" || asking.length > 0);
+  const isKind = kindOf(request.title) ?? (() => true);
+  const tools = open.filter((tool) => !asking.includes(tool) && isKind(tool.name));
+  const shown = await Promise.all(tools.map((tool) => isShown(request, tool)));
+  if (shown.includes(true)) return true;
+  return !isApproval && !tools.length && (asking.length > 0 || (bot.agent === "claude" && attempt >= lateFile));
 }
 
 export async function proofOf(bot, { request }) {
   if (request.isCut || request.dashes % 2) return "partial";
   for (let attempt = 0; attempt < attempts; attempt += 1) {
-    if (await isWhole(bot, request)) return "whole";
+    if (await isWhole(bot, request, attempt).catch(() => false)) return "whole";
     await exec("sleep", ["0.4"]);
   }
   return "partial";

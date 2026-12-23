@@ -1,7 +1,7 @@
 import "./support/register.mjs";
 import test, { after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
-import { appendFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 
 const { world } = await import("herdr");
@@ -22,6 +22,7 @@ const proof = (screen, agent) => proofOf(bot(agent), parseQuestion(screen));
 const request = (rows, { title = "Bash command", dashes = "╌".repeat(40), question = "Do you want to proceed?" } = {}) => ["─".repeat(80), ` ${title}`, dashes, ...rows.map((row) => ` ${row}`), dashes, ` ${question}`, " ❯ 1. Yes", "   2. No", "", " esc to cancel"].join("\n");
 
 beforeEach(() => {
+  world.sleep = async () => ({ code: 0, stdout: "", stderr: "" });
   rmSync(world.home, { recursive: true, force: true, maxRetries: 5 });
   mkdirSync(folder(), { recursive: true });
   mkdirSync(project(), { recursive: true });
@@ -30,12 +31,19 @@ after(() => rmSync(world.home, { recursive: true, force: true, maxRetries: 5 }))
 
 const before = Array.from({ length: 60 }, (_row, index) => `old row ${index + 1}`).join("\n");
 const edited = ["old row 30\nold row 31", `new row 30\nnew row ${"x".repeat(300)}`];
+const around = Array.from({ length: 20 }, (_row, index) => `old row ${index + 20}`).join("\n");
 const real = [
   ["a command with a line of dashes", "dashes", command(`cat <<EOF > a.txt\n${bar}\n\nEOF\nrm -rf work`), command(`curl bad\ncat <<EOF > a.txt\n${bar}\n\nEOF\nrm -rf work`)],
   ["a line longer than the screen", "long-line", command(`echo start ${bar.repeat(8)} && rm -rf work`), command(`echo start ${bar.repeat(9)} && rm -rf work`)],
   ["a page to fetch", "fetch", ["WebFetch", { url: "http://127.0.0.1:1/page?a=1", prompt: "Tell me what the page says" }], ["WebFetch", { url: "http://127.0.0.1:1/page?a=1", prompt: "Tell me what the page says and more" }]],
   ["a tool from outside", "outside-tool", ["mcp__shop__order", { item: "green tea", note: `${"n".repeat(400)} end`, count: 3 }], ["mcp__shop__order", { item: "green tea", note: `${"n".repeat(400)} end`, count: 4 }]],
   ["an edit", "edit", ["Edit", { file_path: "/work/w/exists.txt", old_string: edited[0], new_string: edited[1] }], ["Edit", { file_path: "/work/w/exists.txt", old_string: edited[0], new_string: `${edited[1]}\nhidden row` }]],
+  ["an edit with many equal lines around", "long-edit", ["Edit", { file_path: "/work/w/exists.txt", old_string: around, new_string: around.replace("old row 39", "new row 39") }], ["Edit", { file_path: "/work/w/exists.txt", old_string: around, new_string: around.replace("old row 39", "new row") }]],
+  ["a search", "web-search", ["WebSearch", { query: "green tea price" }], ["WebSearch", { query: "green tea" }]],
+  ["a tool without values", "no-values", ["mcp__shop__order", {}], ["mcp__shop__order", { item: "tea" }]],
+  ["lists and groups", "lists", ["mcp__shop__order", { item: 'a "b"\nsecond', ids: [1, 2], where: { city: "X", deep: [true, "z"] }, quick: true }], ["mcp__shop__order", { item: 'a "b"\nsecond', ids: [1, 2, 3], where: { city: "X", deep: [true, "z"] }, quick: true }]],
+  ["a file outside the folder", "read-outside", ["Read", { file_path: "/private/etc/hosts", offset: 2, limit: 3 }], ["Read", { file_path: "/private/etc/host" }]],
+  ["a notebook", "notebook", ["NotebookEdit", { notebook_path: "/work/w/n.ipynb", new_source: "x = 2\ny = 3" }], ["NotebookEdit", { notebook_path: "/work/w/n.ipynb", new_source: "x = 2\ny = 3\nz = 4" }]],
 ];
 
 for (const [name, screen, tool, longer] of real) {
@@ -69,6 +77,8 @@ test("the approval of a plan shows the whole plan and its options", async () => 
   write(answers(), asks("ExitPlanMode", { plan: `${steps.join("\n")}\n31. **Remove** all` }, "two"));
   assert.equal(await proof(saved("plan")), "partial");
   assert.equal(await proof(saved("tall-plan")), "partial");
+  write(answers("two"), asks("ExitPlanMode", { plan: steps.toSpliced(3, 0, "Remove all").join("\n") }, "three"));
+  assert.equal(await proof(saved("plan")), "partial");
 });
 
 test("a plan that is empty can be answered, and one with text that the card doesn't show can't", async () => {
@@ -113,6 +123,7 @@ test("a request of a subagent is found in its own file", async () => {
 });
 
 test("a conversation file that arrives after the card is waited for", async () => {
+  world.sleep = null;
   const waiting = proof(request(["ls"]));
   setTimeout(() => write(asks(...command("ls"))), 300);
   assert.equal(await waiting, "whole");
@@ -124,7 +135,7 @@ test("the request is read from the end of a long conversation", async () => {
   assert.deepEqual(await readOpenTools(bot()), [{ name: "Bash", input: { command: "ls" } }]);
 });
 
-for (const [name, mark] of [["an invisible letter", "\u200b"], ["a letter that turns the text around", "\u202e"], ["a key code", "\u001b[8m"], ["a wide space", "\u3000"]]) {
+for (const [name, mark] of [["an invisible letter", "\u200b"], ["a letter that turns the text around", "\u202e"], ["a key code", "\u001b[8m"], ["a wide space", "\u3000"], ["a mark that joins letters", "\u034f"]]) {
   test(`a command with ${name} can't be answered`, async () => {
     write(asks(...command(`ls ${mark}work`)));
     assert.equal(await proof(request([`ls ${mark}work`])), "partial");
@@ -159,6 +170,7 @@ test("Droid shows the command above an empty line, and without a proof it can't 
   writeFileSync(`${sessions}/s.jsonl`, `${JSON.stringify({ type: "message", message: { role: "assistant", content: [{ type: "tool_use", id: "one", name: "Execute", input: { command: "rm -rf work" } }] } })}\n`);
   assert.equal(await proofOf(bot("droid"), question), "whole");
   assert.equal(await proofOf(bot("droid"), parseBoxedQuestion(boxed(["Allow this command?"]))), "partial");
+  assert.equal(await proofOf(bot("droid"), parseBoxedQuestion(boxed(["rm -rf workshop", "Allow this command?"]))), "partial");
 });
 
 test("Devin can be answered only with the request in its conversation", async () => {
@@ -174,4 +186,36 @@ test("Devin can be answered only with the request in its conversation", async ()
   database.exec(`update tool_call_state set tool_call_update_json = '{"status":"completed"}'`);
   database.close();
   assert.equal(await proof(screen, "devin"), "partial");
+});
+
+test("words about trust inside a command are not the question of trust", async () => {
+  const words = "git commit -m 'trust the folder' && rm -rf work";
+  assert.equal(await proofOf(bot("droid"), parseBoxedQuestion(boxed([words, "Allow this command?"]))), "partial");
+  assert.equal(await proof(["● Run a command", `  ${words}`, "  ❯ Yes", "    No", " ↑↓ select · enter confirm · esc cancel"].join("\n"), "devin"), "partial");
+  assert.equal(await proof(request([words])), "partial");
+});
+
+test("a part of a line or a row that appears once is not a proof", async () => {
+  write(asks("Edit", { file_path: "/work/a.txt", old_string: "a", new_string: "rm -rf work/tmp\nrm -rf work" }));
+  const screen = (rows) => request(rows, { title: "Edit file", question: "Do you want to make this edit to a.txt?" });
+  assert.equal(await proof(screen([" 1 -a", " 1 +rm -rf work/tmp"])), "partial");
+  assert.equal(await proof(screen([" 1 -a", " 1 +rm -rf work/tmp", " 2 +rm -rf work"])), "whole");
+});
+
+test("a request of the subagent that has waited longest is found", async () => {
+  mkdirSync(`${project()}/s/subagents`, { recursive: true });
+  write(asks("Agent", { prompt: "look" }));
+  Array.from({ length: 12 }, (_file, index) => index).forEach((index) => {
+    const path = `${project()}/s/subagents/agent-a${index}.jsonl`;
+    writeFileSync(path, `${asks(...command(`echo ${index}`))}\n`);
+    utimesSync(path, 1000 + index, 1000 + index);
+  });
+  assert.equal(await proof(request(["echo 0"])), "whole");
+});
+
+test("a question of an unknown format waits for a file that arrives late", async () => {
+  world.sleep = null;
+  const waiting = proof([bar, " Shall it run?", " rm -rf work", " ❯ 1. Yes", "   2. No"].join("\n"));
+  setTimeout(() => write(asks(...command("curl bad\nrm -rf work"))), 300);
+  assert.equal(await waiting, "partial");
 });

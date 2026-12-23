@@ -1,8 +1,9 @@
-import { exec, home } from "herdr";
+import { exec } from "herdr";
 import { exists } from "fs/promises";
 import { readFrom } from "./database.js";
 import { devinDatabase } from "./devin.js";
 import { droidProject } from "./droid.js";
+import { projectFolder } from "./transcript.js";
 
 const openStates = ["pending", "in_progress"];
 
@@ -19,7 +20,7 @@ for my $session (@sessions) {
   push @helpers, map { "$own/$_" } grep { /^agent-.*\.jsonl$/ } readdir $files;
 }
 my (%answered, @asked);
-for my $path (@sessions, $newest->(5, @helpers)) {
+for my $path (@sessions, $newest->(50, @helpers)) {
   open(my $file, "<", $path) or next;
   my $size = -s $file;
   seek $file, $size > $tail ? $size - $tail : 0, 0;
@@ -68,5 +69,5 @@ async function openInDevin(folder) {
 export function readOpenTools({ agent, folder }) {
   if (agent === "devin") return openInDevin(folder);
   if (agent === "droid") return openInFiles(droidProject(folder));
-  return openInFiles(`${home()}/.claude/projects/${folder.replace(/[^a-zA-Z0-9]/g, "-")}`);
+  return openInFiles(projectFolder(folder));
 }

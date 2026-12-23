@@ -141,7 +141,7 @@ export class Inbox {
     const open = () => selectBot(bot.name);
     if (!question && this.questions.isUnknown(bot)) return v_flex().gap(8).child(notice(unknownNotice(bot.name), solidButton(`terminal-${bot.name}`, "Open terminal").on_click(() => openTerminalOf(bot.name)))).children(tasks.map(heldTask));
     if (!question) return v_flex().gap(8).child(notice(`${bot.name} needs you`, solidButton(`open-${bot.name}`, "Open").on_click(open))).children(tasks.map(heldTask));
-    const free = question.options.some((option) => option.free);
+    const free = !question.isPartial && question.options.some((option) => option.free);
     return v_flex()
       .gap(8)
       .child(questionCard(bot, question, { label: "Open conversation", press: open }, () => openTerminalOf(bot.name), (index, cx) => this.questions.answer(bot, question, index, null, cx)))
