@@ -10,6 +10,7 @@ import { loadChoices } from "./choices.js";
 import { compareConversations, conversationKey, isUnread, needsUser, togglePinned, updatedRead } from "./conversations.js";
 import { RoomCourier } from "./courier.js";
 import { addRecruiter } from "./create.js";
+import { DockCount } from "./dock-count.js";
 import { writeDrafts } from "./drafts.js";
 import { categoryTag, groupTitle } from "./group-view.js";
 import { Groups, groupOf } from "./groups.js";
@@ -97,6 +98,7 @@ export class BotsList {
     this.version = roomsVersion();
     this.waiting = new Waiting();
     this.alerts = new Alerts(this.waiting);
+    this.dock = new DockCount(this.waiting);
     this.width = widthForLayoutName;
     this.courier = new RoomCourier();
     this.courier.init(cx);
@@ -128,10 +130,15 @@ export class BotsList {
       this.followCutCreations(cx);
       this.changes.follow(cx);
       this.alerts.follow(cx);
+      this.dock.follow();
       const pending = this.silentWrites;
       this.silentWrites = this.names.some((name) => writesSilently(readBot(name)));
       if (pending || this.silentWrites) cx.spawn((cx) => this.loadMessages(cx));
     });
+  }
+
+  close() {
+    this.dock.close();
   }
 
   async followFolders(cx) {

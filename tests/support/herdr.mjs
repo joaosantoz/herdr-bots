@@ -34,6 +34,7 @@ export const terminals = () =>
     .filter(([, status]) => status !== "offline")
     .map(([name]) => ({ state: "live", name, cwd: `${home()}/botz/${name}`, address: addressOf(name), report: { msg: world.reports?.[name] ?? null } }));
 export const agents = () => Object.entries(world.bots).map(([name, status]) => ({ address: addressOf(name), status, since: world.since?.[name] ?? null }));
+export const setBadge = (text) => world.badges?.push(text);
 export const window = () => world.window ?? { visible: true };
 export const notify = (message) => world.notified.push(message);
 export const theme = () => new Proxy({}, { get: (_target, key) => String(key) });

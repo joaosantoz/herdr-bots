@@ -63,7 +63,7 @@ export class Preferences {
         ))
         .child(preference(
           "Alerts",
-          "A macOS notification when a bot needs you or finishes a task.",
+          "A macOS notification when a bot needs you or finishes a task, and the number of things that wait for you on the Dock icon.",
           "bots.alerts",
           onOrOff("alerts"),
           alertsAreOn(),
