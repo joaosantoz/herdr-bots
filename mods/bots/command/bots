@@ -131,13 +131,20 @@ is_blank() {
 }
 
 need_title() {
-  title=$(printf '%s' "$title" | LC_ALL=C tr -s '[:space:]' ' ' | sed 's/^ //; s/ $//')
+  title=$(printf '%s' "$title" | LC_ALL=C tr -s '[:space:]' ' ' | LC_ALL=C sed 's/^ //; s/ $//')
   [ -n "$title" ] || misuse "The title is empty."
   need_text title "$title" "$longest_title"
 }
 
 need_bot() {
   is_bot "$1" || refuse "There is no bot named $1. Nothing was changed."
+}
+
+is_allowed() {
+  for option in $allowed; do
+    [ "$option" != "$1" ] || return 0
+  done
+  return 1
 }
 
 read_options() {
@@ -150,10 +157,7 @@ read_options() {
       --check*) refuse "Only the user can set a Check, in the app. Nothing was changed." ;;
       --skill*) refuse "Only the user can choose a skill, in the app. Nothing was changed." ;;
     esac
-    case " $allowed " in
-      *" $1 "*) ;;
-      *) misuse "$1 is not an option here." ;;
-    esac
+    is_allowed "$1" || misuse "$1 is not an option here."
     [ $# -gt 1 ] || misuse "$1 needs a value."
     given="$given$1 "
     case "$1" in

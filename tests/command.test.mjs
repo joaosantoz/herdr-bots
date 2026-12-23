@@ -91,6 +91,19 @@ test("a permission that the user takes away stops working at once", async () => 
   await refused(await as("planner", ["edit", "1", "--title", "x", ...(await read(1))]), "Card 1 belongs to writer. Only a board owner can change it.", await total());
 });
 
+test("another permission doesn't make a bot an owner of the board", async () => {
+  await card({ bot: "planner" });
+  await allow("writer", "models");
+  await refused(await as("writer", ["edit", "1", "--title", "x", ...(await read(1))]), "Card 1 belongs to planner. Only a board owner can change it.", await total());
+});
+
+test("the terminal of a bot whose folder was deleted only lists and shows", async () => {
+  await card();
+  rmSync(`${world.home}/botz/planner`, { recursive: true });
+  await refused(await as("planner", ["edit", "1", "--title", "x", ...(await read(1))]), "Only a bot can change the board, from its own terminal, and this one was not recognized. Here you can use list and show.", await total());
+  assert.equal((await as("planner", ["list"])).code, 0);
+});
+
 test("what the user changed after the bot read the card is not overwritten", async () => {
   await card();
   const seen = await read(1);
@@ -134,6 +147,13 @@ test("a card that the user put in a column or gave to a bot stays there", async 
   await refused(await as("planner", ["assign", "1", "writer", ...(await read(1))]), "The user chose reviewer for card 1. Only the user can change it. Comment on the card to ask.", await total());
   await t.startTask(1, "backlog");
   await t.stopTask(1);
+  await refused(await as("planner", ["move", "1", "backlog", ...(await read(1))]), "The user put card 1 in To do. Only the user can take it from there. Comment on the card to ask.", await total());
+});
+
+test("a card that a bot moved and the user put back stays where the user put it", async () => {
+  await card();
+  assert.equal((await as("planner", ["move", "1", "backlog", ...(await read(1))])).code, 0);
+  await t.moveTask(1, "backlog", "todo");
   await refused(await as("planner", ["move", "1", "backlog", ...(await read(1))]), "The user put card 1 in To do. Only the user can take it from there. Comment on the card to ask.", await total());
 });
 
@@ -200,6 +220,19 @@ test("epics are only read, and what is left to the user is refused by name", asy
   for (const action of ["start", "stop", "delete", "epic"]) await refused(await as("planner", [action, "1"]), `A bot can't use ${action}. Only the user can do that, in the app. Nothing was changed.`, await total());
   await refused(await as("planner", ["move", "1", "doing", ...(await read(1))]), "The app moves cards to Doing and Needs you by itself. Choose backlog, todo or done. Nothing was changed.", await total());
   await refused(await as("planner", ["create", "--title", "x", "--skill", "rigor"]), "Only the user can choose a skill, in the app. Nothing was changed.", await total());
+});
+
+test("two options between the same quotes are not an option, and erase nothing", async () => {
+  await card({ done_when: "it opens" });
+  const before = await total();
+  const joined = [["edit", "1", ...(await read(1)), "--details --done-when", "x"], ["edit", "1", ...(await read(1)), "--title --details", "x"], ["create", "--title", "x", "--bot --column", "x"], ["list", "--column --bot", "x"], ["show", "1", "", "x"]];
+  for (const args of joined) {
+    const result = await as("planner", args);
+    assert.deepEqual([result.code, result.stdout], [2, ""], args.join("|"));
+    assert.match(result.stderr, / is not an option here\./);
+  }
+  const saved = await t.readTask(1);
+  assert.deepEqual([saved.title, saved.details, saved.done_when, await total()], ["Fix it", "the page", "it opens", before]);
 });
 
 test("what is missing or doesn't exist is said, and nothing is written", async () => {

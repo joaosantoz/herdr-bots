@@ -183,7 +183,7 @@ bots board comment 12 "The error is in the form"
 - A new card enters the backlog and belongs to the bot that creates it, unless the command says otherwise.
 - `show` prints the version of the card, and a change must repeat it. If anyone changed the card after that, the change is refused, and the bot has to read the card again.
 - **Your choices stay.** After you move, start or stop a card, a bot can't take it out of that column. After you change its bot, a bot can't give it to another. It can comment and ask. A card that you only created is still open: an owner can move it or give it to another bot, until you do one of those.
-- A comment starts nothing. The bot of the card receives it with the next attempt, as information and with the name of who wrote it.
+- A comment starts nothing. The bot of the card receives it with the next attempt, as information and with the name of who wrote it. When there are many, it receives the newest ones, up to 20,000 characters, and how many were left out.
 - A card that is with its bot accepts only comments. One that you started and is still waiting also accepts new text.
 - Bots move cards between Backlog, To do and Done. They can't mark as done a card with a **Check**, start, stop or delete a card, choose a skill, set a **Check** or change an epic. The tasks of an epic are normal cards.
 - `list` doesn't know if a bot is offline or waits for you, so it can say `Doing` for a card that the board shows in **Needs you**.
