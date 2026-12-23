@@ -7,7 +7,12 @@ import { beforeEach, test } from "node:test";
 import { appHome, world } from "./support/herdr.mjs";
 
 await import("../mods/bots/board.js");
-const { PhonePage, conversationFor, stateFor } = await import("../mods/bots/phone-page.js");
+const { PhonePage } = await import("../mods/bots/phone-page.js");
+const { boardFor, conversationFor, stateFor } = await import("../mods/bots/phone-views.js");
+const rooms = await import("../mods/bots/rooms.js");
+const tasks = await import("../mods/bots/tasks.js");
+const { Board, groupsOf } = await import("../mods/bots/board.js");
+const { query } = await import("../mods/bots/database.js");
 const files = await import("../mods/bots/phone-files.js");
 const { PhoneSettings } = await import("../mods/bots/phone-settings.js");
 const { projectFolder } = await import("../mods/bots/transcript.js");
@@ -21,7 +26,7 @@ const messagePath = (id) => join(folder, "messages", `${id}.json`);
 const load = (name) => JSON.parse(readFileSync(join(folder, name), "utf8"));
 const stateOf = (id) => load(`messages/${id}.json`).state;
 const sends = () => world.hc.filter(([name]) => name === "send");
-const shown = () => ({ bots: ["ana", "bia"].map((name) => ({ ...readBot(name), last: null })), waiting: [] });
+const shown = () => ({ bots: ["ana", "bia"].map((name) => ({ ...readBot(name), last: null })), roomRow: (room) => ({ name: room.name, room: true, bots: room.members.map(readBot), status: "idle", last: { ...room.last, text: room.last.text ?? "", received: true } }), waiting: [] });
 
 async function settled() {
   while (spawned.length) await spawned.shift();
@@ -90,7 +95,7 @@ test("an open page shows the bots and a sign of life, in files that only the use
 
 test("a bot that needs the user comes first, with the reason", () => {
   const bot = (name, status) => ({ name, status, action: null, last: { text: "**hi**\nthere", time: "2026-01-01", received: true } });
-  const { bots } = stateFor([bot("ana", "idle"), bot("bia", "blocked")], [{ kind: "question", bot: bot("bia", "blocked") }]);
+  const { bots } = stateFor({ bots: [bot("ana", "idle"), bot("bia", "blocked")], rooms: [], waiting: [{ kind: "question", bot: bot("bia", "blocked") }] });
   assert.deepEqual(bots.map(({ name, needs, can_write, last }) => [name, needs, can_write, last.text]), [["bia", "needs a permission or an answer", false, "hi there"], ["ana", null, true, "hi there"]]);
 });
 
@@ -103,12 +108,12 @@ test("a message goes once, as the user's, and leaves the queue when the conversa
   assert.deepEqual(sends(), [["send", "--json", "--", "t-ana", "ask @bia "]]);
   assert.equal(stateOf(id), "sent");
   record("ask @bia");
-  writeFileSync(join(folder, "open.json"), JSON.stringify({ ana: Date.now() }));
+  writeFileSync(join(folder, "open.json"), JSON.stringify({ "bot:ana": Date.now() }));
   page.done = {};
   await advance(page);
   assert.equal(existsSync(messagePath(id)), false);
   assert.equal(existsSync(join(folder, "done", id)), true);
-  const conversation = load(files.conversationFile("ana"));
+  const conversation = load(files.conversationFile("bot:ana"));
   assert.deepEqual(conversation.items.map(({ kind, text }) => [kind, text]), [["mine", "ask @bia"], ["reply", "the answer"]]);
   assert.deepEqual(conversation.outgoing, []);
 });
@@ -124,7 +129,7 @@ test("two lists open at the same time send a message only once", async () => {
     return held;
   };
   await pageNow().follow(cx);
-  while (!states.length) await new Promise((resolve) => setTimeout(resolve, 5));
+  for (let turn = 0; turn < 400 && !states.length; turn += 1) await new Promise((resolve) => setTimeout(resolve, 5));
   await pageNow().follow(cx);
   release();
   await settled();
@@ -188,10 +193,10 @@ test("turning the page off erases the copies and marks what was waiting as not s
   world.bots.ana = "blocked";
   const id = receive();
   record("before");
-  writeFileSync(join(folder, "open.json"), JSON.stringify({ ana: Date.now() }));
+  writeFileSync(join(folder, "open.json"), JSON.stringify({ "bot:ana": Date.now() }));
   await files.newCode();
   await advance(page);
-  assert.equal(existsSync(join(folder, files.conversationFile("ana"))), true);
+  assert.equal(existsSync(join(folder, files.conversationFile("bot:ana"))), true);
   await files.turnOff();
   assert.deepEqual(["state.json", "open.json", "pairing.json", "conversations"].filter((name) => existsSync(join(folder, name))), []);
   assert.equal(stateOf(id), "unsent");
@@ -215,10 +220,10 @@ test("a message already in the conversation while it goes out still ends well", 
   await turnedOn();
   const page = pageNow();
   const id = receive();
-  writeFileSync(join(folder, "open.json"), JSON.stringify({ ana: Date.now() }));
+  writeFileSync(join(folder, "open.json"), JSON.stringify({ "bot:ana": Date.now() }));
   world.onHc = async () => {
     record("hello");
-    await page.showConversation(readBot("ana"));
+    await page.showConversation("ana");
   };
   await advance(page);
   assert.deepEqual([stateOf(id), world.notified], ["sent", []]);
@@ -265,7 +270,7 @@ test("a message to a bot that is gone is marked as not sent", async () => {
 test("a conversation that no phone has open is not copied", async () => {
   await turnedOn();
   record("hello");
-  writeFileSync(join(folder, "open.json"), JSON.stringify({ ana: Date.now() - 60_000 }));
+  writeFileSync(join(folder, "open.json"), JSON.stringify({ "bot:ana": Date.now() - 60_000 }));
   await advance(pageNow());
   assert.equal(existsSync(join(folder, "conversations")), false);
 });
@@ -315,4 +320,219 @@ test("the settings turn the page on, make a code, list the phones and remove one
   assert.match(texts(settings.render()).join("\n"), /not the Wi-Fi where you turned the page on.*\nUse on this Wi-Fi/);
   assert.doesNotMatch(await pressed("phone-off"), /Wi-Fi where/);
   assert.equal(load("config.json").enabled, false);
+});
+
+async function roomWith(...members) {
+  await rooms.createRoom("team", members);
+  return "team";
+}
+
+const receiveInRoom = (text, changes = {}) => receive({ bot: undefined, room: "team", text, ...changes });
+const openView = (key) => writeFileSync(join(folder, "open.json"), JSON.stringify({ [key]: Date.now() }));
+const deliveriesOf = async () => (await rooms.readDeliveries("team")).map(({ bot, state }) => [bot, state]);
+
+test("a room message is recorded once as the user's and calls the bot it names", async () => {
+  await turnedOn();
+  await roomWith("ana", "bia");
+  const page = pageNow();
+  const id = receiveInRoom("look at this @bia");
+  await advance(page);
+  await advance(page);
+  assert.equal(stateOf(id), "sent");
+  assert.deepEqual((await rooms.readMessages("team")).map(({ sender, text }) => [sender, text]), [["", "look at this @bia"]]);
+  assert.deepEqual(await deliveriesOf(), [["bia", "waiting"]]);
+  assert.equal(sends().length, 0);
+  openView("room:team");
+  page.done = {};
+  await advance(page);
+  assert.deepEqual([existsSync(messagePath(id)), existsSync(join(folder, "done", id))], [false, true]);
+  const view = load(files.conversationFile("room:team"));
+  assert.deepEqual([view.items.map(({ kind, text }) => [kind, text]), view.outgoing], [[["mine", "look at this @bia"]], []]);
+});
+
+test("a room message without a name goes to the last bot that spoke, or to the first one", async () => {
+  await turnedOn();
+  await roomWith("ana", "bia");
+  const page = pageNow();
+  receiveInRoom("first");
+  await advance(page);
+  assert.deepEqual(await deliveriesOf(), [["ana", "waiting"]]);
+  await query`insert into room_messages (room, sender, text, depth) values ('team', 'bia', 'hi', '1')`;
+  receiveInRoom("second");
+  await advance(page);
+  assert.deepEqual(await deliveriesOf(), [["ana", "waiting"], ["bia", "waiting"]]);
+});
+
+test("a room message that was going out when Herdr closed is not posted again", async () => {
+  await turnedOn();
+  await roomWith("ana", "bia");
+  const id = receiveInRoom("hello", { state: "sending", sentAt: Date.now() - 61_000 });
+  await advance(pageNow());
+  assert.deepEqual([stateOf(id), await rooms.readMessages("team")], ["failed", []]);
+});
+
+test("a message to a room that is gone is marked as not sent", async () => {
+  await turnedOn();
+  const id = receiveInRoom("hello");
+  await advance(pageNow());
+  assert.equal(stateOf(id), "unsent");
+});
+
+test("a bot that starts to ask right before the send doesn't get the message", async () => {
+  await turnedOn();
+  const page = pageNow();
+  const id = receive();
+  const write = world.writeTextFile;
+  world.writeTextFile = (path, text, expected) => {
+    write(path, text, expected);
+    if (text.includes('"sending"')) world.bots.ana = "blocked";
+  };
+  await advance(page);
+  assert.deepEqual([sends().length, stateOf(id)], [0, "waiting"]);
+  world.bots.ana = "idle";
+  world.writeTextFile = write;
+  await advance(page);
+  assert.deepEqual([sends().length, stateOf(id)], [1, "sent"]);
+});
+
+test("a message is not sent when the page is turned off right before it", async () => {
+  await turnedOn();
+  await roomWith("ana", "bia");
+  const page = pageNow();
+  const ids = [receive(), receiveInRoom("hello")];
+  const write = world.writeTextFile;
+  world.writeTextFile = (path, text, expected) => {
+    write(path, text, expected);
+    if (text.includes('"sending"')) writeFileSync(join(folder, "config.json"), JSON.stringify({ ...load("config.json"), enabled: false }));
+  };
+  await advance(page);
+  world.writeTextFile = write;
+  await advance(page);
+  assert.deepEqual([sends().length, await rooms.readMessages("team"), ids.map(stateOf)], [0, [], ["unsent", "unsent"]]);
+});
+
+test("an open room says who works, who is offline, who needs the user and who didn't answer", async () => {
+  await turnedOn();
+  await roomWith("ana", "bia");
+  await rooms.postMessage("team", "", "@everyone hi", 0, ["ana", "bia"]);
+  world.bots = { ana: "blocked", bia: "offline" };
+  openView("room:team");
+  await advance(pageNow());
+  assert.deepEqual(load(files.conversationFile("room:team")).activity.map(({ text }) => text), ["ana needs you. Answer it on the Mac", "bia is offline. Start it on the Mac"]);
+  assert.equal(load("state.json").rooms[0].needs, "ana needs you");
+  await query`update room_deliveries set state = 'failed' where bot = 'bia'`;
+  await advance(pageNow());
+  assert.match(load(files.conversationFile("room:team")).activity.at(-1).text, /bia didn't answer/);
+});
+
+test("the board has the columns, the order and the notices of the app, and nothing else about a card", async () => {
+  await turnedOn();
+  await tasks.createTask({ title: "First", details: "secret details", bot: "ana" });
+  await tasks.createTask({ title: "Second", details: "", bot: "bia" });
+  await tasks.createTask({ title: "Big one", details: "", bot: "bia", is_epic: true });
+  world.bots.bia = "blocked";
+  await tasks.startTask((await tasks.readTasks()).find(({ title }) => title === "Second").id, "todo");
+  openView("board:");
+  await advance(pageNow());
+  const { columns } = load(files.conversationFile("board:"));
+  const board = new Board();
+  board.tasks = await tasks.readTasks();
+  assert.deepEqual(columns.slice(0, 5).map(({ id, cards }) => [id, cards.map((card) => card.id)]), board.groups().map(({ column, found }) => [column.id, found.map(({ task }) => task.id)]));
+  assert.deepEqual(columns.map(({ label }) => label), ["Backlog", "To do", "Doing", "Needs you", "Done", "Epics"]);
+  assert.deepEqual(columns[3].cards.map(({ title, bot, note, alert }) => [title, bot, note, alert]), [["Second", "bia", "bia needs you", true]]);
+  assert.ok(!JSON.stringify(columns).includes("secret details"));
+});
+
+test("the order that the user gave to the cards is the order of the page", () => {
+  const card = (id, position) => ({ id, position, title: String(id), bot: "ana", state: "todo", run_state: null, waits_for: [], time: "2026-01-01", is_epic: false });
+  assert.deepEqual(boardFor([card(1, 3), card(2, 1), card(3, 2)]).columns[1].cards.map(({ id }) => id), [2, 3, 1]);
+  assert.equal(groupsOf([]).length, 5);
+});
+
+test("an open card shows its details, Done when and answer, and one that is gone says so", async () => {
+  await turnedOn();
+  await tasks.createTask({ title: "First", details: "the details", bot: "ana", done_when: "it works" });
+  const [{ id }] = await tasks.readTasks();
+  await query`insert into task_runs (task, bot, state, comment, reply) values (${String(id)}, 'ana', 'answered', '', 'the reply')`;
+  openView(`card:${id}`);
+  await advance(pageNow());
+  const card = load(files.conversationFile(`card:${id}`));
+  assert.deepEqual([card.title, card.details, card.done_when, card.answer, card.column], ["First", "the details", "it works", "the reply", "To do"]);
+  openView("card:999");
+  await advance(pageNow());
+  assert.deepEqual(load(files.conversationFile("card:999")), { missing: true });
+});
+
+test("a room message that the database refused is never tried again by itself", async () => {
+  await turnedOn();
+  await roomWith("ana", "bia");
+  const page = pageNow();
+  await query`create trigger refuse before insert on room_messages begin select raise(abort, 'refused'); end`;
+  const id = receiveInRoom("hello");
+  await advance(page);
+  await query`drop trigger refuse`;
+  await advance(page);
+  assert.deepEqual([stateOf(id), await rooms.readMessages("team"), world.notified.length], ["failed", [], 1]);
+});
+
+test("a room that is not in the list is not copied", async () => {
+  await turnedOn();
+  await roomWith("ana", "bia");
+  openView("room:other");
+  await advance(pageNow());
+  assert.equal(existsSync(join(folder, files.conversationFile("room:other"))), false);
+});
+
+test("the rooms and the board of the page follow the changes made in the app", async () => {
+  await turnedOn();
+  await roomWith("ana", "bia");
+  const page = pageNow();
+  openView("board:");
+  await advance(page);
+  await rooms.createRoom("second", ["ana", "bia"]);
+  await tasks.createTask({ title: "New card", details: "", bot: "ana" });
+  page.done = {};
+  await advance(page);
+  assert.deepEqual(load("state.json").rooms.map(({ name }) => name).sort(), ["second", "team"]);
+  assert.deepEqual(load(files.conversationFile("board:")).columns[1].cards.map(({ title }) => title), ["New card"]);
+});
+
+test("a room that can't be read before the send keeps the message waiting", async () => {
+  await turnedOn();
+  await roomWith("ana", "bia");
+  const page = pageNow();
+  await advance(page);
+  await query`alter table room_messages rename column text to hidden`;
+  const id = receiveInRoom("hello");
+  await advance(page);
+  assert.deepEqual([stateOf(id), load(`messages/${id}.json`).sentAt, world.notified], ["waiting", undefined, []]);
+  await query`alter table room_messages rename column hidden to text`;
+  await advance(page);
+  assert.deepEqual([stateOf(id), (await rooms.readMessages("team")).length], ["sent", 1]);
+});
+
+test("a message waits in a room without bots and is not touched", async () => {
+  await turnedOn();
+  await roomWith("ana", "bia");
+  const page = pageNow();
+  await query`delete from room_members`;
+  const id = receiveInRoom("hello");
+  const before = statSync(messagePath(id)).mtimeMs;
+  await advance(page);
+  assert.deepEqual([stateOf(id), statSync(messagePath(id)).mtimeMs], ["waiting", before]);
+});
+
+test("turning the page off and on again right before a send keeps the message from going", async () => {
+  await turnedOn();
+  await roomWith("ana", "bia");
+  const page = pageNow();
+  const ids = [receive(), receiveInRoom("hello")];
+  const write = world.writeTextFile;
+  world.writeTextFile = (path, text, expected) => {
+    write(path, text, expected);
+    if (text.includes('"sending"')) writeFileSync(join(folder, "config.json"), JSON.stringify({ ...load("config.json"), since: Date.now() + 1000 }));
+  };
+  await advance(page);
+  world.writeTextFile = write;
+  assert.deepEqual([sends().length, await rooms.readMessages("team"), ids.map((id) => load(`messages/${id}.json`).sentAt)], [0, [], [undefined, undefined]]);
 });

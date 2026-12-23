@@ -27,8 +27,8 @@ beforeEach(() => {
   ["", "conversations", "messages", "phones", "done"].forEach((name) => mkdirSync(join(folder, name), { mode: 0o700 }));
   save("config.json", { enabled: true, since: 0, port: 4820, router: network.router });
   save("alive.json", String(Date.now()));
-  save("state.json", { paused: false, bots: [{ name: "ana", status: "idle", can_write: true }, { name: "bia", status: "blocked", can_write: false }] });
-  save(`conversations/${hashOf("ana")}.json`, { older: false, items: [{ kind: "reply", id: "1", text: "<img src=x onerror=alert(1)>" }], outgoing: [] });
+  save("state.json", { paused: false, bots: [{ name: "ana", status: "idle", can_write: true }, { name: "bia", status: "blocked", can_write: false }], rooms: [{ name: "team", can_write: true }, { name: "empty", can_write: false }] });
+  save(`conversations/${hashOf("bot:ana")}.json`, { older: false, items: [{ kind: "reply", id: "1", text: "<img src=x onerror=alert(1)>" }], outgoing: [] });
   save(`phones/${phone}.json`, { id: phone, name: "iPhone", hash: hashOf(secret), paired: 1, expires: Date.now() + 60_000 });
 });
 
@@ -55,18 +55,18 @@ const saveCode = (code, expires = Date.now() + 60_000) => save("pairing.json", {
 const nothingWritten = () => assert.deepEqual([readdirSync(join(folder, "messages")), existsSync(join(folder, "open.json"))], [[], false]);
 
 test("a paired phone reads the bots and the conversation it opened", () => {
-  const [{ status, body }] = ask(paired({ path: "/api/state?bot=ana" }));
+  const [{ status, body }] = ask(paired({ path: "/api/state?open=bot:ana" }));
   assert.equal(status, 200);
   const found = JSON.parse(body);
   assert.equal(found.stopped, false);
   assert.equal(found.state.bots[0].name, "ana");
-  assert.equal(found.conversation.items.length, 1);
-  assert.ok(load("open.json").ana > 0);
+  assert.equal(found.view.items.length, 1);
+  assert.ok(load("open.json")["bot:ana"] > 0);
 });
 
 test("without a paired phone nothing leaves and nothing is written", () => {
   const { headers: _headers, ...open } = message();
-  const requests = [{}, { path: "/api/state?bot=ana" }, open, { ...open, path: "/api/messages/remove" }];
+  const requests = [{}, { path: "/api/state?open=bot:ana" }, open, { ...open, path: "/api/messages/remove" }];
   assert.deepEqual(statuses(...requests), [401, 401, 401, 401]);
   assert.ok(ask(...requests).every(({ body }) => body === '{"problem":"not_paired"}'));
   nothingWritten();
@@ -81,8 +81,8 @@ test("a wrong secret, an expired session and a removed phone are refused", () =>
 });
 
 test("the page of the code tells nothing about the bots, the user or the Mac", () => {
-  const pages = ask({ path: "/" }, { path: "/page.js" }, { path: "/manifest.json" });
-  assert.deepEqual(pages.map(({ status }) => status), [200, 200, 200]);
+  const pages = ask({ path: "/" }, { path: "/page.js" }, { path: "/mentions.js" }, { path: "/manifest.json" });
+  assert.deepEqual(pages.map(({ status }) => status), [200, 200, 200, 200]);
   assert.ok(pages.every(({ head, body }) => !/ana|bia|home\.local|192\.168/.test(`${head}${body}`.replace(/manage|canal/g, ""))));
 });
 
@@ -134,6 +134,29 @@ test("the page turned off refuses everything", () => {
   nothingWritten();
 });
 
+test("rooms, board and cards need a paired phone too", () => {
+  const views = ["room:team", "board:", "card:1"].map((key) => ({ path: `/api/state?open=${encodeURIComponent(key)}` }));
+  const { headers: _headers, ...post } = message({ bot: undefined, room: "team" });
+  assert.deepEqual(statuses(...views, post), [401, 401, 401, 401]);
+  nothingWritten();
+  assert.deepEqual(statuses(...views.map(paired)), [200, 200, 200]);
+  assert.deepEqual(Object.keys(load("open.json")).sort(), ["board:", "card:1", "room:team"]);
+});
+
+test("only what is in the lists can be opened", () => {
+  const keys = ["bot:zed", "room:zed", "room:ana", "bot:team", "card:0", "card:1x", "card:../1", "board:x", "other:1", ""];
+  assert.deepEqual(statuses(...keys.map((key) => paired({ path: `/api/state?open=${encodeURIComponent(key)}` }))), keys.map(() => 200));
+  assert.equal(existsSync(join(folder, "open.json")), false);
+});
+
+test("a room message is saved once, and only for a room that exists", () => {
+  const sent = message({ bot: undefined, room: "team", text: "hi @ana" });
+  const problems = ask(sent, sent, message({ bot: undefined, room: "zed" }), message({ bot: undefined, room: "empty" }), message({ room: "team" }), message({ bot: undefined }), message({ bot: undefined, room: ["team"] })).map(({ status, body }) => JSON.parse(body).problem ?? status);
+  assert.deepEqual(problems, [200, 200, "no_room", "cannot_write", "invalid", "invalid", "invalid"]);
+  const [name, ...others] = readdirSync(join(folder, "messages"));
+  assert.deepEqual([others.length, load(`messages/${name}`).room, load(`messages/${name}`).bot], [0, "team", undefined]);
+});
+
 const crowd = fileURLToPath(new URL("support/phone-crowd.pl", import.meta.url));
 const closedAmong = (peers) => JSON.parse(execFileSync("perl", [crowd, program, JSON.stringify({ network, peers })], { encoding: "utf8" }));
 
@@ -143,6 +166,11 @@ test("eight devices that hold every connection don't keep the phone out", () => 
   assert.deepEqual(closedAmong([...holders, "192.168.1.50", "192.168.1.51"]).length, 2);
   assert.ok(closedAmong([...holders, "192.168.1.50"]).every((index) => index < 64));
   assert.deepEqual(closedAmong([...holders.slice(0, 9), "192.168.1.50"].map((_, index) => (index < 9 ? "192.168.1.20" : "192.168.1.50"))), [8]);
+});
+
+test("nothing that the page can ask changes a card", () => {
+  const paths = ["/api/tasks", "/api/cards", "/api/cards/1", "/api/board"];
+  assert.deepEqual(statuses(...paths.map((path) => paired({ method: "POST", path, body: {} }))), [404, 404, 404, 404]);
 });
 
 test("when everything is full, the oldest unfinished connection gives its place", () => {
@@ -164,7 +192,7 @@ test("a message is saved once, only for its owner to read, even when the phone r
 
 test("messages that can't be delivered are refused with the reason", () => {
   const problems = (...requests) => ask(...requests).map(({ body }) => JSON.parse(body).problem);
-  assert.deepEqual(problems(message({ bot: "bia" }), message({ bot: "../ana" }), message({ bot: ["ana"] }), message({ text: " " }), message({ id: "../../x" }), message({ text: "a".repeat(10_001) })), ["cannot_write", "no_bot", "no_bot", "invalid", "invalid", "too_long"]);
+  assert.deepEqual(problems(message({ bot: "bia" }), message({ bot: "../ana" }), message({ bot: "" }), message({ text: " " }), message({ id: "../../x" }), message({ text: "a".repeat(10_001) })), ["cannot_write", "no_bot", "no_bot", "invalid", "invalid", "too_long"]);
   save("alive.json", String(Date.now() - 60_000));
   assert.deepEqual(problems(message()), ["stopped"]);
   nothingWritten();
@@ -206,11 +234,11 @@ test("an id with anything after it is refused", () => {
 });
 
 test("the text of a bot is data, and the page only runs its own script", () => {
-  const [{ head, body }] = ask(paired({ path: "/api/state?bot=ana" }));
+  const [{ head, body }] = ask(paired({ path: "/api/state?open=bot:ana" }));
   assert.match(head, /Content-Type: application\/json/);
   assert.match(head, /X-Content-Type-Options: nosniff/);
   assert.match(head, /Content-Security-Policy: default-src 'none'; script-src 'self'/);
-  assert.equal(JSON.parse(body).conversation.items[0].text, "<img src=x onerror=alert(1)>");
+  assert.equal(JSON.parse(body).view.items[0].text, "<img src=x onerror=alert(1)>");
   const page = readFileSync(new URL("../mods/bots/phone/page.js", import.meta.url), "utf8");
   assert.doesNotMatch(page, /innerHTML|outerHTML|insertAdjacentHTML|document\.write|eval\(/);
   assert.doesNotMatch(page, /randomUUID|crypto\.subtle|navigator\.clipboard|serviceWorker/);

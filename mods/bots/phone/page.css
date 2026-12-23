@@ -51,3 +51,28 @@ textarea { flex: 1; min-width: 0; max-height: 40dvh; padding: 9px 0; border: 0; 
 #pairing input { width: 100%; padding: 14px; border: 1px solid var(--border); border-radius: 12px; background: none; color: inherit; font: 600 24px/1.2 ui-monospace, Menlo, monospace; text-align: center; letter-spacing: 2px; text-transform: uppercase; }
 #pairing button { min-height: 48px; border-radius: 12px; background: var(--solid); color: var(--on-solid); font-weight: 600; }
 #problem { color: var(--alert); }
+#tabs { flex: none; display: flex; padding: 4px 8px calc(4px + env(safe-area-inset-bottom)); border-top: 1px solid var(--border); }
+#tabs .tab { flex: 1; min-height: 48px; font-size: 15px; }
+.tab { color: var(--muted); border-radius: 10px; }
+.tab.selected { color: var(--text); font-weight: 600; background: var(--raised); }
+.count { margin-left: 6px; font-size: 13px; font-weight: 400; color: var(--muted); }
+.one-line { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.columns { display: flex; flex-wrap: wrap; gap: 4px; padding: 10px 12px 6px; }
+.columns .tab { min-height: 44px; padding: 0 12px; font-size: 14px; }
+.cards { display: flex; flex-direction: column; gap: 10px; padding: 8px 16px 16px; }
+.card { display: flex; flex-direction: column; gap: 6px; width: 100%; padding: 12px 14px; text-align: left; border: 1px solid var(--border); border-radius: 14px; }
+.card > * { min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
+.card-title { font-weight: 600; font-size: 15px; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.owner { flex: 1; min-width: 0; font-size: 13px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.card .line { width: 100%; }
+.parent { font-size: 12px; color: var(--muted); }
+.note { font-size: 13px; color: var(--muted); }
+.note.needs { color: var(--alert); }
+.details { display: flex; flex-direction: column; gap: 10px; padding: 18px 16px; overflow-wrap: anywhere; }
+.card-name { font-size: 20px; line-height: 1.3; }
+.part { display: flex; flex-direction: column; gap: 6px; padding-top: 12px; border-top: 1px solid var(--border); }
+.part h2 { font-size: 13px; color: var(--muted); font-weight: 600; }
+.from { display: flex; flex-direction: column; gap: 2px; }
+.sender { font-size: 13px; font-weight: 600; color: var(--muted); }
+#mentions { max-height: 200px; margin-bottom: 8px; overflow-y: auto; border: 1px solid var(--border); border-radius: 14px; }
+.mention { display: block; width: 100%; min-height: 44px; padding: 0 14px; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
