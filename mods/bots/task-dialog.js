@@ -465,7 +465,7 @@ export class TaskDialog {
     const note = column !== "attention" && noteFor(card, bot);
     const running = card.state === "doing" && runningNote(card, bot);
     const line = [stateLabel(card, bot), card.bot, note, running].filter(Boolean).join(" · ");
-    return [div().id("task-state").flex_none().text_size(12).text_color(theme().muted).child(line)];
+    return [div().id("task-state").flex_none().text_size(12).text_color(card.skill_problem ? theme().blocked : theme().muted).child(line)];
   }
 
   cardButtons() {
@@ -492,7 +492,7 @@ export class TaskDialog {
   windowAction(action) {
     const { overlay } = props();
     if (["choose-bot", "choose-skill"].includes(action.id)) return { ...action, press: (cx) => this.edit(cx) };
-    if (!["review-plan", "open"].includes(action.id)) return action;
+    if (!["review-plan", "open", "open-terminal"].includes(action.id)) return action;
     return {
       ...action,
       press: async () => {

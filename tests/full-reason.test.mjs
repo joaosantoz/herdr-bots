@@ -180,3 +180,14 @@ test("a card in progress opens with Stop", async () => {
   world.bots.writer = "working";
   assert.ok(find(await openCard(1), "stop"));
 });
+
+test("a button of the card window that leaves for a terminal closes the window", async () => {
+  await begin();
+  world.props = { botsRoot: "~/botz", overlay: "o", task: 1 };
+  const dialog = new TaskDialog();
+  dialog.init(cx);
+  await settle();
+  let pressed = false;
+  await dialog.windowAction({ id: "open-terminal", press: () => (pressed = true) }).press(cx);
+  assert.deepEqual([pressed, world.closed], [true, ["o"]]);
+});
