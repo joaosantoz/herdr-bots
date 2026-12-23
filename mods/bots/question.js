@@ -2,7 +2,7 @@ import { exec, hc } from "herdr";
 
 const cursorMark = /^(\s*)[❯›❱❭](?=\s+\S)/;
 const divider = /^\s*[─╌]{5,}\s*$/;
-const keyHint = /^\s*(esc|enter|tab|↑)\S*\s.*\b(to|cancel|select|confirm)\b/i;
+const keyHint = /^\s*(Esc|Enter|Tab|↑\/↓) to [a-z]+( · .*)?$/;
 const withoutCursor = (line) => line.replace(cursorMark, "$1 ");
 const indentation = (line) => withoutCursor(line).search(/\S/);
 const optionNumber = (line) => Number(withoutCursor(line).match(/^\s*(\d+)\. /)?.[1] ?? 0);
@@ -55,11 +55,9 @@ function questionLines(all) {
 }
 
 function endOfOptions(lines, row) {
-  const end = lines.findIndex((line, index) => index > row && (divider.test(line) || keyHint.test(line)));
+  const end = lines.findIndex((line, index) => index > row && (divider.test(line) || (!lines[index - 1].trim() && keyHint.test(line))));
   return end < 0 ? lines.length : end;
 }
-
-const comparable = (line) => withoutCursor(line).replace(/^(\s*(?:\d+\. )?)\[[^\]]\]/, "$1[ ]").trim();
 
 export function parseQuestion(screen) {
   const lines = questionLines(screen.split("\n"));
@@ -70,11 +68,12 @@ export function parseQuestion(screen) {
   if (rows.length < 2) return null;
   const end = endOfOptions(lines, rows.at(-1));
   const filled = lines.slice(0, rows[0]).filter((line) => line.trim() && !/^\s*╌+\s*$/.test(line)).map((line) => line.trimEnd());
-  const body = /^\s*Ask(\s{2,}| · )/.test(filled[0] ?? "") ? filled.slice(1) : filled;
+  const header = filled.slice(0, 1).filter((line) => /^\s*Ask(\s{2,}| · )/.test(line));
+  const body = filled.slice(header.length);
   const margin = Math.min(...body.map(indentation));
   const options = rows.map((row, index) => readOption(lines, row, rows[index + 1] ?? end));
   const text = body.map((line) => line.slice(margin)).join("\n");
-  return { text, options, signature: JSON.stringify([lines.slice(0, end).filter((line) => line.trim() && !divider.test(line)).map(comparable), options.map(({ checked }) => checked)]) };
+  return { text, options, signature: JSON.stringify([header, text, options.map(({ label, description, checked }) => [label, description, checked])]) };
 }
 
 const observeScreen = 'hc attach --observe "$1" & observer=$!; sleep 0.4; kill $observer';

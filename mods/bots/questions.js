@@ -36,8 +36,8 @@ export class Questions {
   }
 
   leave(bot) {
-    const question = this.entries.get(bot.name)?.question;
-    if (question) left.set(bot.address, { time: Date.now(), question: isAnswering(bot) ? null : question });
+    const { question, notice } = this.entries.get(bot.name) ?? {};
+    if (question) left.set(bot.address, { time: Date.now(), question: isAnswering(bot) ? null : question, notice });
     this.entries.delete(bot.name);
   }
 
@@ -86,7 +86,7 @@ export class Questions {
     cx.spawn(async (cx) => {
       try {
         entry.question = await waitForQuestion(bot);
-        if (wasShown && before.question && !isSame(before.question, entry.question)) entry.notice = "changed";
+        if (wasShown && before.question && (before.notice === "changed" || !isSame(before.question, entry.question))) entry.notice = "changed";
       } finally {
         entry.read = true;
       }

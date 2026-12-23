@@ -135,7 +135,7 @@ test("a line that changes all the time inside the request is never answered, and
   assert.equal(terminals.pop(), "editor");
 });
 
-for (const [name, before, after] of [["command", ["rm a1"], ["rm a2"]], ["file", ["Edit file", "a.txt"], ["Edit file", "b.txt"]], ["second line of the command", ["ls"], ["ls", "rm -rf work"]], ["line that starts with Ask", ["Ask  one"], ["Ask  two"]]]) {
+for (const [name, before, after] of [["command", ["rm a1"], ["rm a2"]], ["file", ["Edit file", "a.txt"], ["Edit file", "b.txt"]], ["second line of the command", ["ls"], ["ls", "rm -rf work"]], ["line that starts with Ask", ["Ask  one"], ["Ask  two"]], ["indentation", ["if False:", "    remove()"], ["if False:", "remove()"]], ["letter in brackets", ["[a] files"], ["[b] files"]]]) {
   test(`another ${name} with the same options is not answered`, async () => {
     screen = () => request(before);
     const { draw } = await openCard();
@@ -301,6 +301,8 @@ for (const [name, before, after] of [
   ["description", ["❯ 1. One", "     Delete the cache", "  2. Two"], ["❯ 1. One", "     Delete the database", "  2. Two"]],
   ["second line", ["❯ 1. Yes", "  2. Yes, in", "     /tmp/work", "  3. No"], ["❯ 1. Yes", "  2. Yes, in", "     /Users/me", "  3. No"]],
   ["second line at the start of the screen", ["❯ 1. Yes, in", "/tmp/work", "  2. No"], ["❯ 1. Yes, in", "/Users/me", "  2. No"]],
+  ["line that starts like a key", ["❯ 1. No", "  2. Yes", "Escalate to user"], ["❯ 1. No", "  2. Yes", "Escalate to root"]],
+  ["sentence that starts with a key", ["❯ 1. No", "  2. Yes", "", "Enter to select the folder a"], ["❯ 1. No", "  2. Yes", "", "Enter to select the folder b"]],
   ["text after an empty line", ["❯ 1. No", "  2. Yes", "", "  in /tmp"], ["❯ 1. No", "  2. Yes", "", "  in /Users"]],
   ["option after a wrapped one", ["❯ Yes, in", "  Yes, and in", "    /tmp", "  No"], ["❯ Yes, in", "  Yes, and in", "    /tmp", "  Never"]],
   ["second line of the last option", ["❯ 1. No", "  2. Yes, in", "     /tmp/work"], ["❯ 1. No", "  2. Yes, in", "     /Users/me"]],
@@ -469,4 +471,25 @@ test("a request that comes just after the app stops waiting has no Try again and
   click(draw());
   await settle();
   assert.deepEqual([enters, says(draw(), "rm late"), canClick(draw()), Boolean(find(draw(), "question-again"))], [1, true, false, false]);
+});
+
+test("the notice stays when the new turn arrives after the card changed", async () => {
+  const { draw } = await openCard();
+  screen = () => request(["rm a2"]);
+  await readShown();
+  assert.deepEqual(noticeOf(draw()), [changed]);
+  world.since = { editor: 6 };
+  draw();
+  await settle();
+  assert.deepEqual([noticeOf(draw()), canClick(draw())], [[changed], false]);
+  delete world.since;
+});
+
+test("the keys at the end and a line that changes below them are outside the request", async () => {
+  screen = (count) => `${request(["ls"]).replace("Esc to cancel", "Esc to cancel · Tab to amend · ctrl+e to explain")}\nagent ${count}s`;
+  const { draw } = await openCard();
+  assert.equal(says(draw(), "cancel"), false);
+  click(draw());
+  await settle();
+  assert.equal(enters, 1);
 });
