@@ -2,7 +2,7 @@ import { readTextFile, exec, home, terminals, watchFolder } from "herdr";
 import { exists } from "fs/promises";
 import { birthOf, isFrom, since } from "./birth.js";
 import { compactionEvent } from "./conversations.js";
-import { query } from "./database.js";
+import { query, queryTogether } from "./database.js";
 import { devinDatabase, devinFolder, readDevin, readDevinSessions } from "./devin.js";
 import { droidEntries, droidFolder, droidProject, readDroidLines } from "./droid.js";
 import { splitQuote } from "./quotes.js";
@@ -290,8 +290,8 @@ export async function hasConversation(agent, bot) {
   return (await readAgent(agent, bot, 60)).some((item) => !start || isFrom(item.time, start));
 }
 
-async function readPeriods(name, birth) {
-  const [{ agent, switches }] = await query`
+async function readPeriods(name, birth, read) {
+  const [{ agent, switches }] = await read`
     select coalesce((select agent from bots where name = ${name}), 'claude') as agent,
       (select json_group_array(json_object('id', id, 'previous', previous, 'agent', agent, 'time', created_at))
         from (select * from bot_switches where bot = ${name} order by id)) as switches`;
@@ -366,12 +366,12 @@ export async function foldedItems(name, items) {
 
 export async function readTranscript(bot, lines, read = readConversations) {
   const birth = await birthOf(bot.folder);
-  const periods = await readPeriods(bot.name, birth);
+  const together = queryTogether();
+  const [periods, runs] = await Promise.all([readPeriods(bot.name, birth, together), readRuns(bot.name, together)]);
   const agents = [...new Set(periods.map((period) => period.agent))];
   const items = Object.fromEntries(await Promise.all(agents.map(async (agent) => [agent, (await read(agent, bot, lines)).filter(since(birth))])));
   const isCut = Object.values(items).some((found) => found.length && found[0].kind !== "mine");
-  const runs = isCut ? await readRuns(bot.name) : [];
-  return periods.flatMap((period) => periodItems(period, items[period.agent], runs));
+  return periods.flatMap((period) => periodItems(period, items[period.agent], isCut ? runs : []));
 }
 
 async function existingFolders() {

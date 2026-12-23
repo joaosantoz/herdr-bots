@@ -6,6 +6,7 @@ import { AgentChanges } from "./agent-changes.js";
 import { Alerts } from "./alerts.js";
 import { avatar } from "./avatar.js";
 import { loadChoices } from "./choices.js";
+import { queryTogether } from "./database.js";
 import { compareConversations, conversationKey, isUnread, needsUser, togglePinned, updatedRead } from "./conversations.js";
 import { RoomCourier } from "./courier.js";
 import { addRecruiter } from "./create.js";
@@ -226,18 +227,19 @@ export class BotsList {
     }
   }
 
-  async loadTeam() {
+  async loadTeam(read) {
     const { names } = this;
-    await loadAgents(names);
-    if (this.names !== names) return this.loadTeam();
+    await loadAgents(names, read);
+    if (this.names !== names) return this.loadTeam(read);
     if (this.listed && shared("bots.unlisted")) setShared("bots.unlisted", false);
   }
 
   async loadMessages(cx) {
-    await Promise.all([this.loadTeam(), loadProfiles(), loadPermissions(), loadChoices()]);
+    const together = queryTogether();
+    await Promise.all([this.loadTeam(together), loadProfiles(together), loadPermissions(together), loadChoices(together), this.readRooms(together)]);
     this.last = await this.latest.read(this.names.map(readBot));
     if (this.listed) this.usage.follow(this.names);
-    await this.loadRooms(cx);
+    this.results.refresh(cx);
     this.settleGroups();
     const [first] = this.names.map((name) => this.bot(name)).sort(compareConversations);
     const known = selectedRoom() ? this.rooms.some((room) => room.name === selectedRoom()) : this.names.includes(selectedBot());
@@ -254,8 +256,12 @@ export class BotsList {
     if (kept.length < closedGroups().length) setShared("bots.closedGroups", kept);
   }
 
+  async readRooms(read) {
+    this.rooms = await readRooms(read);
+  }
+
   async loadRooms(cx) {
-    this.rooms = await readRooms();
+    await this.readRooms();
     this.results.refresh(cx);
     cx.notify();
   }
