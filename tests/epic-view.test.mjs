@@ -317,6 +317,139 @@ test("the final answer that was stopped can still be asked for", async () => {
   assert.deepEqual([(await task(1)).purpose, (await task(1)).run_state], ["final", "waiting"]);
 });
 
+const slowCx = { ...cx, timer: { every() {}, after() {} } };
+const pressOnce = async (draw, more) => {
+  press(draw(), "stop", slowCx, more);
+  await settle();
+};
+const drawInbox = async () => {
+  const view = new Inbox();
+  view.init(cx, { follow: () => null });
+  view.render(cx);
+  await settle();
+  return () => view.render(cx);
+};
+const later = async (milliseconds, work) => {
+  const now = Date.now;
+  Date.now = () => now() + milliseconds;
+  try {
+    await work();
+  } finally {
+    Date.now = now;
+  }
+};
+
+test("discarding a plan asks for a second press, in the inbox and in the open epic", async () => {
+  await planned();
+  for (const draw of [await drawInbox(), (await open({ task: 1 })).draw]) {
+    assert.ok(texts(draw()).includes("Discard"));
+    await pressOnce(draw);
+    assert.equal((await task(1)).run_state, "planned");
+    assert.ok(texts(draw()).includes("Press again to discard"));
+    await pressOnce(draw, { click_count: 2 });
+    assert.equal((await task(1)).run_state, "planned");
+    await later(5001, async () => {
+      assert.ok(texts(draw()).includes("Discard"));
+      await pressOnce(draw);
+      assert.equal((await task(1)).run_state, "planned");
+    });
+    await later(20000, async () => pressOnce(draw));
+    assert.equal((await task(1)).run_state, "planned");
+    await later(40000, async () => {
+      await pressOnce(draw);
+      await pressOnce(draw);
+    });
+    assert.deepEqual([(await task(1)).state, (await task(1)).run_state], ["todo", "stopped"]);
+    await d.delegateTask(1);
+    await answer("planner", plan);
+  }
+});
+
+test("stopping an epic asks for a second press, and one of its tasks stops at the first", async () => {
+  await approved();
+  const epic = await open({ task: 1 });
+  await pressOnce(epic.draw);
+  assert.ok(epic.shown().includes("Press again to stop"));
+  assert.deepEqual([(await task(1)).state, (await task(2)).run_state], ["doing", "sent"]);
+  const view = await board();
+  press(find(view.draw(), "task-2"), "stop", cx);
+  await settle();
+  assert.equal((await task(2)).run_state, "stopping");
+  assert.equal((await task(3)).run_state, "sent");
+  await pressOnce(epic.draw);
+  await pressOnce(epic.draw);
+  assert.equal((await task(3)).run_state, "stopping");
+});
+
+test("a press on one epic never confirms another", async () => {
+  await planned();
+  await t.createTask({ title: "Second", details: "", bot: "designer", is_epic: true });
+  await d.delegateTask(2);
+  await answer("designer", "PLAN\nBOT: designer\nTASK: Draw\nDETAILS: x\nEND");
+  assert.equal((await task(2)).run_state, "planned");
+  const [first, other] = [await open({ task: 1 }), await open({ task: 2 })];
+  await pressOnce(first.draw);
+  assert.ok(!other.shown().includes("Press again to discard"));
+  await pressOnce(other.draw);
+  assert.deepEqual([(await task(1)).run_state, (await task(2)).run_state], ["planned", "planned"]);
+});
+
+test("an asked Stop on one epic never stops another", async () => {
+  await t.createTask({ title: "First", details: "", bot: "planner", is_epic: true });
+  await t.createTask({ title: "Second", details: "", bot: "designer", is_epic: true });
+  await d.delegateTask(1);
+  await d.delegateTask(2);
+  await courier.advance();
+  const before = [(await task(1)).run_state, (await task(2)).run_state];
+  assert.ok(before.every((state) => ["waiting", "sent"].includes(state)));
+  await pressOnce((await open({ task: 1 })).draw);
+  await pressOnce((await open({ task: 2 })).draw);
+  assert.deepEqual([(await task(1)).run_state, (await task(2)).run_state], before);
+});
+
+test("the label changes at the first press and goes back when the 5 seconds end", async () => {
+  await planned();
+  const { draw } = await open({ task: 1 });
+  const timers = [];
+  let draws = 0;
+  const counted = { ...cx, notify: () => (draws += 1), timer: { after: (time, work) => timers.push([time, () => work(counted)]) } };
+  press(draw(), "stop", counted);
+  assert.deepEqual([draws, timers.map(([time]) => time)], [1, [5000]]);
+  timers[0][1]();
+  assert.equal(draws, 2);
+});
+
+test("an asked Stop doesn't confirm the Discard of a plan that arrives meanwhile", async () => {
+  await t.createTask({ title: "Login", details: "", bot: "planner", is_epic: true });
+  await d.delegateTask(1);
+  await courier.advance();
+  await pressOnce((await open({ task: 1 })).draw);
+  await answer("planner", plan);
+  const { draw } = await open({ task: 1 });
+  assert.ok(texts(draw()).includes("Discard"));
+  await pressOnce(draw);
+  assert.equal((await task(1)).run_state, "planned");
+});
+
+test("under a question, an epic asks for a second press and a common task doesn't", async () => {
+  await t.createTask({ title: "Plan it", details: "", bot: "planner", is_epic: true });
+  await d.delegateTask(1);
+  await courier.advance();
+  world.bots.planner = "blocked";
+  const draw = await drawInbox();
+  assert.ok(find(draw(), "held-1"));
+  await pressOnce(draw);
+  assert.equal((await task(1)).run_state, "sent");
+  await pressOnce(draw);
+  assert.equal((await task(1)).run_state, "stopping");
+  await t.createTask({ title: "Fix it", details: "", bot: "builder" });
+  await t.startTask(2, "todo");
+  await courier.advance();
+  world.bots = { ...world.bots, planner: "idle", builder: "blocked" };
+  await pressOnce(await drawInbox());
+  assert.equal((await task(2)).run_state, "stopping");
+});
+
 test("a held task is in To do and says for what", async () => {
   await planned();
   const card = await task(1);

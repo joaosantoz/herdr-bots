@@ -2,13 +2,12 @@ import { div, svg } from "gpui-kit";
 import { TextareaState, h_flex, v_flex } from "gpui-base";
 import { notify, theme } from "herdr";
 import { avatar } from "./avatar.js";
-import { actionButton, actionsFor, ageOf, noteFor, openTask, shortened } from "./board.js";
+import { actionButton, actionsFor, ageOf, noteFor, openTask, shortened, stopAction } from "./board.js";
 import { plainPreview } from "./list.js";
 import { centered, choiceButton, messageField, notice, roundButton, solidButton, submittedText } from "./pieces.js";
 import { openPlan } from "./plan-dialog.js";
 import { questionCard } from "./question-card.js";
 import { changeDelivery } from "./rooms.js";
-import { stopTask } from "./tasks.js";
 import { selectBot, selectRoom, startBot } from "./team.js";
 import { openView } from "./views.js";
 import { Waiting } from "./waiting.js";
@@ -88,7 +87,7 @@ function heldTask(task) {
       .hover((style) => style.text_color(colors.foreground))
       .on_click(() => openTask(task.id))
       .child(task.title))
-    .child(actionButton({ id: "stop", label: "Stop", press: () => stopTask(task.id) }));
+    .child(actionButton(stopAction(task)));
 }
 
 export class Inbox {

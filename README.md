@@ -390,7 +390,7 @@ An epic is a goal with one lead bot. The lead plans it as up to 6 tasks, you app
 - **Corrections.** When all tasks are done, the lead receives the results. It can answer with the final result or, if something was rejected or is missing, with a plan of correction tasks for you to approve. The results of earlier rounds go along, cut to 2000 characters each. After 3 rounds, counting the first plan, the app accepts no other plan and the lead has to say what is missing.
 - If you discard a plan of corrections, **Start** asks the lead for the final result again, with all the results.
 - If a task isn't done or is stopped, the epic moves to **Needs you** and says which one. Try it again, mark it done or delete it to continue. An offline bot waits until you start it.
-- **Stop** on the epic stops all its tasks.
+- **Stop** on the epic stops all its tasks. This and **Discard**, on a plan, ask you to press again within 5 seconds, because they can't be undone. **Stop** on a card that isn't an epic acts at once.
 
 ## Inbox
 
