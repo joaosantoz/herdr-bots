@@ -34,7 +34,7 @@ test("an error notice shows the start of all the lines of the reason, with an el
   assert.deepEqual(texts(noticeOf({ body: undefined })), ["Couldn't start writer"]);
 });
 
-const realWidths = { 0: 8.2, n: 6.93, _: 6.93, x: 6.93, W: 11.23, i: 2.7 };
+const realWidths = { 0: 8.2, n: 6.93, _: 6.93, x: 6.93, W: 11.23, i: 2.7, "/": 5.12, "Ã": 8.02 };
 for (const [letter, width] of Object.entries(realWidths)) {
   test(`a huge word of ${letter} fits in the two lines of the notice, with its ellipsis`, () => {
     const [, reason] = texts(noticeOf({ body: letter.repeat(500) }));

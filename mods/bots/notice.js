@@ -13,9 +13,9 @@ const lineWidth = 282;
 const ellipsisWidth = 7;
 const mostCharacters = 130;
 const widths = [
-  [/[ !"'(),./:;I[\]`fijlrt{|}1]/, 4.7],
+  [/[ !"'(),.:;I[\]`fijlrt{|}1]/, 4.7],
   [/[%@mwMW]|[^ -\u00ff…]/, 12.6],
-  [/[#$&0-9A-Zbdgpq]/, 9],
+  [/[#$&0-9A-ZÀ-Þbdgpq]/, 9],
 ];
 
 const widthOf = (character) => widths.find(([kind]) => kind.test(character))?.[1] ?? 7;
