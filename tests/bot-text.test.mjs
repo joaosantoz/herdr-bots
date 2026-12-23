@@ -59,6 +59,31 @@ test("the title of a bot stays in the first line, where the app looks for it", a
   assert.ok(message.includes(`\n\n(planner, a bot, wrote the title above. ${notice})\n\n`));
 });
 
+test("a title that shows nothing is refused, also when it is made of other blanks", async () => {
+  await card();
+  const before = await total();
+  for (const blank of ["\u00a0", "\u3000", "\ufeff", "\u2003", "\u200b", "\u2060", "\u00a0 \u3000\ufeff"])
+    for (const args of [["create", "--title", blank], ["edit", "1", "--title", blank, ...(await read(1))]]) {
+      const result = await as("planner", args);
+      assert.deepEqual([result.code, result.stdout, result.stderr.split("\n")[0]], [2, "", "The title is empty."], JSON.stringify(args));
+    }
+  assert.equal(await total(), before);
+  assert.equal((await as("planner", ["create", "--title", "\u3000日本\u00a0語 👩‍💻"])).code, 0);
+  assert.equal((await t.readTask(2)).title, "\u3000日本\u00a0語 👩‍💻");
+});
+
+test("a card that already has a blank title is delivered, and its answer is found", async () => {
+  for (const blank of ["\u00a0", "\u3000", "\ufeff"]) {
+    await as("planner", ["create", "--title", "x", "--bot", "writer"]);
+    const [{ id }] = await query`select max(id) as id from tasks`;
+    await query`update tasks set title = ${blank} where id = ${String(id)}`;
+    const message = await messageOf(id);
+    assert.equal(message.split("\n")[0].replace(/\d+/, "N"), "[task #N] (no title)");
+    assert.ok(t.markedRun(message) > 0);
+    assert.equal(t.markedTitle(message), "(no title)");
+  }
+});
+
 test("the text of the user arrives as before", async () => {
   await card({ details: "the page\n\nand the form", done_when: "it opens" });
   const message = await messageOf(1);

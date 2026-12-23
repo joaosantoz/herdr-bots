@@ -271,5 +271,5 @@ test("a database from before opens and works", async () => {
   assert.deepEqual([card.title, card.skill, card.skill_problem], ["Old", "", null]);
   await t.startTask(1, "todo");
   await deliverNext();
-  assert.doesNotMatch(sent()[0], /skill/);
+  assert.doesNotMatch(sent()[0], /load the skill/);
 });
