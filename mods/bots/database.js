@@ -58,6 +58,13 @@ const schema = `
     select tasks.id as task, texts.field, (select case author_kind when 'bot' then author end from task_changes
       where task_changes.task = tasks.id and task_changes.field in (texts.field, 'created') order by id desc limit 1) as bot
     from tasks, (select 'title' as field union all select 'details' union all select 'done_when') as texts;
+  create table if not exists bot_starts (run integer primary key, bot text not null, created_at text not null default (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')));
+  create view if not exists bot_cards as
+    select start.task, start.author as bot, latest.id as change, latest.value as place, latest.run
+    from task_changes as start join task_changes as latest on latest.id = (select max(id) from task_changes where task = start.task and field = 'column')
+    where start.field = 'column' and start.value = 'doing' and start.author_kind = 'bot'
+      and not exists (select 1 from task_changes as later where later.task = start.task and later.field = 'column' and later.id > start.id
+        and (later.value in ('backlog', 'todo') or (later.value = 'doing' and later.author_kind = 'bot') or (later.value = 'done' and later.id < latest.id)));
   create table if not exists delivery_pauses (id integer primary key check (id = 1), created_at text not null default (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')));
   create table if not exists read_instructions (bot text primary key, reader text not null, text text not null, previous text, delivery text);
   create table if not exists team_notes (id integer primary key autoincrement, text text not null, fingerprint text not null, first_fingerprint text not null,

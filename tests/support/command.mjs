@@ -50,6 +50,9 @@ export async function as(caller, args, more) {
   return run(["board", ...args], more);
 }
 
+export const showLayout = (layout) => writeFileSync(`${folder()}/status.json`, layout ? JSON.stringify({ layout, errors: [] }, null, 2) : "");
+export const start = async (caller, id, given) => as(caller, ["start", String(id), ...(given ?? (await read(id)))]);
+
 export const version = async (id) => (await query`select coalesce(max(id), 0) as version from task_changes where task = ${String(id)}`)[0].version;
 export const total = async () => (await query`select (select count(*) from task_changes) || ' ' || (select count(*) from tasks) || ' ' || (select count(*) from task_checks) as total`)[0].total;
 export const read = async (id) => ["--version", String(await version(id))];
@@ -78,6 +81,7 @@ export async function prepare() {
     notified: [],
     props: { botsRoot: "~/botz", overlay: "o" },
   });
+  showLayout("bots");
   await allow("planner", "board");
 }
 

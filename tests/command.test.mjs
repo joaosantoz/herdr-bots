@@ -224,7 +224,8 @@ test("epics are only read, and what is left to the user is refused by name", asy
   for (const args of [["edit", "1", "--title", "x", ...(await read(1))], ["move", "1", "done", ...(await read(1))], ["assign", "1", "writer", ...(await read(1))], ["comment", "1", "x"]])
     await refused(await as("planner", args), "Card 1 is an epic. A bot can only read it.", await total());
   assert.match((await as("planner", ["list"])).stdout, /Fix it \(epic\)$/m);
-  for (const action of ["start", "stop", "delete", "epic"]) await refused(await as("planner", [action, "1"]), `A bot can't use ${action}. Only the user can do that, in the app. Nothing was changed.`, await total());
+  await refused(await as("planner", ["start", "1", ...(await read(1))]), "Card 1 is an epic. A bot can only read it.", await total());
+  for (const action of ["stop", "delete", "epic"]) await refused(await as("planner", [action, "1"]), `A bot can't use ${action}. Only the user can do that, in the app. Nothing was changed.`, await total());
   await refused(await as("planner", ["move", "1", "doing", ...(await read(1))]), "The app moves cards to Doing and Needs you by itself. Choose backlog, todo or done. Nothing was changed.", await total());
   await refused(await as("planner", ["create", "--title", "x", "--skill", "rigor"]), "Only the user can choose a skill, in the app. Nothing was changed.", await total());
 });
