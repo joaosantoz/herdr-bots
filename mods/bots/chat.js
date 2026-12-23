@@ -9,7 +9,7 @@ import { BotMessages } from "./bot-messages.js";
 import { descriptionRequest } from "./description.js";
 import { canWrite, groupEvents, groupTitle, isCommand, isHeldByFailed, reserveBot, sendUnlessTextWaits } from "./direct-messages.js";
 import { chatDraft, giveBack, keepDraft, readDraft, saveDraft } from "./drafts.js";
-import { FoundMessage } from "./found.js";
+import { FoundMessage, chooseFound } from "./found.js";
 import { MemoryView } from "./memory.js";
 import { messageCard } from "./message-card.js";
 import { endDoubts, forgetArrived, forgetOldBot, forgetOldSent, freeAbandoned, identify, identityOf, namesInDoubt, namesWithSent, outgoingQueues, overdueDoubts, saveOutgoing } from "./outgoing.js";
@@ -17,9 +17,11 @@ import { bubble, centered, heightOfDay, heightOfTime, messageField, notice, quie
 import { ProfileView, describeButton } from "./profile.js";
 import { readDescribed, readProfile } from "./profiles.js";
 import { RowWindow, heightOfText } from "./row-window.js";
+import { heightOfQuote, quoteInField, quoteInMessage, replyAction } from "./quote-view.js";
+import { quoteOf, readQuote, saveQuote, sentText } from "./quotes.js";
 import { questionCard } from "./question-card.js";
 import { messageRequest } from "./requests.js";
-import { readNear } from "./saved.js";
+import { placeOf, readNear } from "./saved.js";
 import { botsRoot, interruptBot, memoryPath, readBot, selectedBot, startBot, statusLabels, writesSilently } from "./team.js";
 import { readTranscript, transcriptsChanged } from "./transcript.js";
 import { isHeldByText } from "./unsent-text.js";
@@ -34,7 +36,7 @@ const foldersToFollow = (name) => [...new Set([name, ...Object.keys(shared("bots
 const spaceAbove = 12;
 const heightOfEvents = 34;
 
-const heightOfRow = (item, previous) => heightOfDay(item, previous) + (item.kind === "events" ? heightOfEvents : heightOfText(item.text ?? "") + heightOfTime);
+const heightOfRow = (item, previous) => heightOfDay(item, previous) + (item.kind === "events" ? heightOfEvents : heightOfText(item.text ?? "") + heightOfQuote(item) + heightOfTime);
 
 const textReason = "Waits for text not sent in the terminal";
 
@@ -67,8 +69,10 @@ export class BotsChat {
     this.rows = new RowWindow(this.scroll, heightOfRow, { top: spaceAbove });
     this.messages = new BotMessages();
     this.found = new FoundMessage(this.rows, async (target) => {
-      const items = await readNear(readBot(target.key), target.source);
-      return this.withMessages(target.key, items, items.at(-1)?.time);
+      const source = target.source ?? (await placeOf(readBot(target.key).folder, target));
+      if (!source) return [];
+      const items = await readNear(readBot(target.key), source);
+      return this.withMessages(target.key, items, [items.at(-1)?.time ?? "", target.time].sort().at(-1));
     });
     this.message = TextareaState.new({ placeholder: "Message", rows: 1 });
     this.message.set_auto_grow(1, 8);
@@ -184,7 +188,7 @@ export class BotsChat {
     this.showMemory = false;
     this.showProfile = false;
     this.clearMessage();
-    this.enqueue(bot.name, text, null);
+    this.enqueue(bot.name, text, null, this.takeQuote(text));
     this.found.leave();
     this.rows.goToEnd();
     cx.notify();
@@ -195,8 +199,32 @@ export class BotsChat {
     saveDraft(chatDraft(this.name), null);
   }
 
-  enqueue(name, text, source) {
-    const message = { kind: "pending", id: `message-${Date.now()}`, time: new Date().toISOString(), text, source, state: "waiting", sentAt: 0, folder: null };
+  takeQuote(text) {
+    const quote = isCommand(text) ? null : readQuote(chatDraft(this.name));
+    if (quote) saveQuote(chatDraft(this.name), null);
+    return quote;
+  }
+
+  reply(bot, item, cx) {
+    saveQuote(chatDraft(bot.name), quoteOf(item, item.kind === "mine" ? "User" : item.from ?? bot.name));
+    this.message.focus();
+    cx.notify();
+  }
+
+  cancelQuote(cx) {
+    saveQuote(chatDraft(this.name), null);
+    cx.notify();
+  }
+
+  bubble(item) {
+    return bubble(item, item.quote && quoteInMessage(item.id, item.quote, (quote, cx) => {
+      chooseFound(this.name, quote);
+      cx.notify();
+    }));
+  }
+
+  enqueue(name, text, source, quote = null) {
+    const message = { kind: "pending", id: `message-${Date.now()}`, time: new Date().toISOString(), text, source, state: "waiting", sentAt: 0, folder: null, ...(quote && { quote }) };
     this.outgoing[name] = [...this.outgoingOf(name), message];
     saveOutgoing();
     identify(message, readBot(name).folder);
@@ -317,7 +345,7 @@ export class BotsChat {
       message.sentAt = Date.now();
       saveOutgoing();
     };
-    const result = await sendUnlessTextWaits(bot, message.text, begin).catch((error) => ({ code: 1, stderr: error.message }));
+    const result = await sendUnlessTextWaits(bot, sentText(message), begin).catch((error) => ({ code: 1, stderr: error.message }));
     release(bot.turn);
     if (!isCurrent() || (!message.sentAt && !isInLine())) return;
     if (!result) {
@@ -439,7 +467,7 @@ export class BotsChat {
     const labels = { waiting, checking: "Checking if it arrived before Herdr closed", failed: "May not have arrived", ...(waitsForTerminal && { waiting: textReason, sending: textReason }) };
     return v_flex()
       .gap(4)
-      .child(bubble(item))
+      .child(this.bubble(item))
       .when(Boolean(labels[item.state]), (element) => element.child(h_flex()
         .justify_end()
         .items_center()
@@ -467,8 +495,8 @@ export class BotsChat {
 
   row(bot, item, previous) {
     if (item.kind === "events") return timed(item, previous, this.events(item)).pb(14);
-    const views = { mine: () => bubble(item), pending: () => this.pending(bot, item), reply: () => timedReply(item), message: () => messageCard(item, this.expanded.has(item.id), (cx) => this.toggle(item.id, cx)) };
-    const actions = item.kind === "pending" ? [this.copyAction(item)] : [this.copyAction(item), this.rememberAction(bot, item)];
+    const views = { mine: () => this.bubble(item), pending: () => this.pending(bot, item), reply: () => timedReply(item), message: () => messageCard(item, this.expanded.has(item.id), (cx) => this.toggle(item.id, cx)) };
+    const actions = item.kind === "pending" ? [this.copyAction(item)] : [replyAction(item, this.canWrite(bot), (cx) => this.reply(bot, item, cx)), this.copyAction(item), this.rememberAction(bot, item)];
     return this.found.mark(item, timed(item, previous, withActions(views[item.kind](), this.hovered === item.id, actions)))
       .id(`row-${item.id}`)
       .pb(14)
@@ -541,7 +569,11 @@ export class BotsChat {
     const ready = enabled && written;
     const stoppable = bot.status === "working" && !written;
     const button = stoppable ? roundButton("stop", "Stop", true, (cx) => cx.spawn(() => this.interrupt(bot))) : roundButton("send", "Send", ready, (cx) => this.send(this.message.value().trim(), cx));
-    return messageField(this.message, enabled, button);
+    const quote = readQuote(chatDraft(bot.name));
+    return v_flex()
+      .gap(8)
+      .children(quote ? [quoteInField(quote, (cx) => this.cancelQuote(cx))] : [])
+      .child(messageField(this.message, enabled, button));
   }
 
   footer(bot, question) {

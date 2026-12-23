@@ -28,6 +28,16 @@ test("the board stays in the column that the user reads when a bot asks for some
   assert.deepEqual(titles(), ["card 1", "card 2"]);
 });
 
+test("a message of the user shows who it quotes, above its text", async () => {
+  mac.views["room:team"] = { older: false, items: [{ kind: "mine", id: 1, time: "2026-12-23T10:00:00Z", text: "do it", quote: { author: "ana", text: "<b>the</b> plan" } }, { kind: "mine", id: 2, time: "2026-12-23T10:01:00Z", text: "plain" }], outgoing: [], activity: [] };
+  await open("room/team");
+  await poll();
+  const [first, second] = content.all("bubble");
+  assert.equal(first.textContent, "ana|<b>the</b> plan|do it");
+  assert.equal(second.textContent, "plain");
+  assert.equal(content.all("quote").length, 1);
+});
+
 test("going back from a card returns to the same place of the board", async () => {
   await open("board");
   content.scrollTop = 900;

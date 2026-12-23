@@ -2,6 +2,7 @@ import { home } from "herdr";
 import { exists } from "fs/promises";
 import { compactionEvent } from "./conversations.js";
 import { readFrom } from "./database.js";
+import { splitQuote } from "./quotes.js";
 
 export const devinFolder = () => `${home()}/.local/share/devin/cli`;
 export const devinDatabase = () => `${devinFolder()}/sessions.db`;
@@ -31,7 +32,7 @@ function messageItems(row) {
   const id = `devin-${row.session}-${row.id}`;
   const text = (row.text ?? "").trim();
   if (row.compacted) return [compactionEvent(id, time)];
-  if (row.role === "user") return row.typed && text ? [{ kind: "mine", id, time, text, queued: row.queued === true }] : [];
+  if (row.role === "user") return row.typed && text ? [{ kind: "mine", id, time, ...splitQuote(text), queued: row.queued === true }] : [];
   if (row.role !== "assistant") return [];
   const mark = row.calls > 0 ? { unfinished: true } : {};
   const events = JSON.parse(row.tools).map((tool) => ({ ...toolEvent(tool, row.session, time), ...mark }));
@@ -156,9 +157,10 @@ export async function findInDevin(folder, [first, second, third], hiddenPrompts,
     opened as (
       select *, first_value(text) over (partition by session_id, turn order by node_id) as opening from turns
     )
-    select session_id as session, node_id as id, time, role, typed, text, '[]' as tools from opened
+    select * from (select session_id as session, node_id as id, time, role, typed, text, '[]' as tools,
+      sum(role = 'assistant' or text not like '[reply to %') over (order by time desc, node_id desc) as place from opened
     where text regexp ${first} and text regexp ${second} and text regexp ${third}
-      and (role = 'assistant' or typed) and not (turn > 0 and substr(opening, 1, 400) regexp ${hiddenPrompts})
-    order by time desc limit cast(${String(limit)} as integer)`;
+      and (role = 'assistant' or typed) and not (turn > 0 and substr(opening, 1, 400) regexp ${hiddenPrompts}))
+    where place <= cast(${String(limit)} as integer) order by time desc`;
   return rows.flatMap((row) => messageItems(row).map((item) => ({ ...item, source: { agent: "devin", session: row.session, entry: row.id } })));
 }

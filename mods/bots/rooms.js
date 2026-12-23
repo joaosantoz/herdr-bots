@@ -1,5 +1,6 @@
 import { setShared, shared } from "herdr";
 import { query } from "./database.js";
+import { quoteOf } from "./quotes.js";
 import { movedKey } from "./conversations.js";
 import { everyone } from "./mentions.js";
 import { selectBot, selectRoom, selectedRoom } from "./team.js";
@@ -107,17 +108,20 @@ export function mentionedBots(text, members) {
   return members.filter((member) => names.includes(member.toLowerCase()));
 }
 
-export function recipientsOf(text, members, messages) {
+export function recipientsOf(text, members, messages, quote = null) {
   const mentioned = mentionedBots(text, members);
   if (mentioned.length) return mentioned;
+  if (members.includes(quote?.author)) return [quote.author];
   const last = messages.findLast((message) => members.includes(message.sender));
   return [last?.sender ?? members[0]];
 }
 
-export async function postMessage(room, sender, text, depth, bots) {
+export async function postMessage(room, sender, text, depth, bots, quote = null) {
   const [posted] = await query`
     begin immediate;
     insert into room_messages (room, sender, text, depth) select name, ${sender}, ${text}, ${String(depth)} from rooms where name = ${room} returning id;
+    insert into room_quotes (message_id, quoted_id)
+      select (select max(id) from room_messages where room = ${room}), id from room_messages where room = ${room} and id = ${quote?.id ?? ""};
     insert into room_deliveries (room, bot, message_id, state)
       select room, bot, (select max(id) from room_messages where room = ${room}), 'waiting' from room_members
       where room = ${room} and bot in (select value from json_each(${JSON.stringify(bots)}));
@@ -141,15 +145,21 @@ export async function postAnswer(delivery, text, bots) {
   announce();
 }
 
-export const readMessages = (room) => query`
-  select * from (select id, sender, text, created_at as time from room_messages where room = ${room} order by id desc limit 200) order by id`;
+const withQuotes = (rows) => rows.map(({ quoted_id: id, quoted_sender: sender, quoted_text: text, quoted_time: time, quoted_is_cut: isCut, ...message }) => (id ? { ...message, quote: quoteOf({ id, time, text, isCut: Boolean(isCut) }, sender || "User") } : message));
 
-export const readMessagesNear = (room, id) => query`
-  select id, sender, text, created_at as time from room_messages
-  where room = ${room} and id between
+export const readMessages = async (room) => withQuotes(await query`
+  select shown.*, quoted.id as quoted_id, quoted.sender as quoted_sender, substr(quoted.text, 1, 6100) as quoted_text, length(quoted.text) > 6100 as quoted_is_cut, quoted.created_at as quoted_time
+  from (select id, sender, text, created_at as time from room_messages where room = ${room} order by id desc limit 200) as shown
+  left join room_quotes on message_id = shown.id left join room_messages as quoted on quoted.id = quoted_id order by shown.id`);
+
+export const readMessagesNear = async (room, id) => withQuotes(await query`
+  select room_messages.id, room_messages.sender, room_messages.text, room_messages.created_at as time,
+    quoted.id as quoted_id, quoted.sender as quoted_sender, substr(quoted.text, 1, 6100) as quoted_text, length(quoted.text) > 6100 as quoted_is_cut, quoted.created_at as quoted_time
+  from room_messages left join room_quotes on message_id = room_messages.id left join room_messages as quoted on quoted.id = quoted_id
+  where room_messages.room = ${room} and room_messages.id between
     (select min(id) from (select id from room_messages where room = ${room} and id <= ${String(id)} + 0 order by id desc limit 100))
     and (select max(id) from (select id from room_messages where room = ${room} and id >= ${String(id)} + 0 order by id limit 100))
-  order by id`;
+  order by room_messages.id`);
 
 export const readDeliveries = (room) => query`
   select id, bot, state from room_deliveries
@@ -164,7 +174,7 @@ export const readOpenDeliveries = () => query`
   where state in ('waiting', 'sending', 'sent', 'stopping') and (state <> 'waiting' or (bot not in (select bot from restarting_bots) and not exists (select 1 from delivery_pauses)))
   order by state <> 'stopping', state = 'waiting', room_deliveries.id`;
 
-export const readUnseen = (id) => query`
+export const readUnseen = async (id) => withQuotes(await query`
   with current as materialized (
     select *, coalesce((select max(message_id) from room_deliveries as earlier
         where earlier.room = delivery.room and earlier.bot = delivery.bot and earlier.state in ('answered', 'passed') and earlier.id < delivery.id), 0) as seen,
@@ -182,8 +192,10 @@ export const readUnseen = (id) => query`
     from current join room_messages on room_messages.room = current.room
     where room_messages.id <= current.message_id and (is_new or (sender <> current.bot and room_messages.id > seen))
   )
-  select * from (select *, row_number() over (partition by known order by id desc) as place_in_part from found)
-  where (place <= 30 and (not known or place_in_part <= 10)) or is_users_last order by id`;
+  select shown.*, quoted.id as quoted_id, quoted.sender as quoted_sender, substr(quoted.text, 1, 6100) as quoted_text, length(quoted.text) > 6100 as quoted_is_cut, quoted.created_at as quoted_time
+  from (select *, row_number() over (partition by known order by id desc) as place_in_part from found) as shown
+  left join room_quotes on message_id = shown.id left join room_messages as quoted on quoted.id = quoted_id
+  where (place <= 30 and (not known or place_in_part <= 10)) or is_users_last order by shown.id`);
 
 export async function claimDelivery(delivery) {
   const [claimed] = await query`
