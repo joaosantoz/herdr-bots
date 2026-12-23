@@ -7,6 +7,8 @@ import { projectFolder } from "./transcript.js";
 
 const openStates = ["pending", "in_progress"];
 
+export const tooLong = "a request too long to read";
+
 const openLines = String.raw`
 use strict;
 my ($folder, $tail, $longest) = (shift, 4_000_000, 1_000_000);
@@ -27,7 +29,8 @@ for my $path (@sessions, $newest->(50, @helpers)) {
   <$file> if $size > $tail;
   while (my $line = <$file>) {
     $answered{$_} = 1 for $line =~ /"tool_use_id":"([^"]+)"/g;
-    push @asked, $line if index($line, '"type":"tool_use"') >= 0 && length $line <= $longest;
+    next if index($line, '"type":"tool_use"') < 0;
+    push @asked, length $line <= $longest ? $line : map { qq({"message":{"content":[{"type":"tool_use","id":"$_","name":"${tooLong}"}]}}) } $line =~ /"type":"tool_use","id":"([^"]+)"/g;
   }
 }
 for my $line (@asked) {

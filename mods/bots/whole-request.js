@@ -1,17 +1,18 @@
 import { exec, home } from "herdr";
-import { readOpenTools } from "./open-tools.js";
+import { readOpenTools, tooLong } from "./open-tools.js";
 
 const attempts = 6;
 const largestFile = 400000;
 const invisible = /[^\P{C}\n\t]|[\p{Zl}\p{Zp}\u00a0\u034f\u115f\u1160\u17b4\u17b5\u180b-\u180f\u2000-\u200a\u202f\u205f\u2800\u3000\u3164\ufe00-\ufe0f\uffa0\u{e0100}-\u{e01ef}]/u;
-const hiddenInFile = /[\u034f\u115f\u1160\u2800\u3164\uffa0\u200b\u200e\u200f\u202a-\u202e\u2060\u2066-\u2069\ufeff\u{e0000}-\u{e01ef}]/u;
+const hiddenInFile = /[\u00ad\u061c\u200c\u2063\u034f\u115f\u1160\u2800\u3164\uffa0\u200b\u200e\u200f\u202a-\u202e\u2060\u2066-\u2069\ufeff\u{e0000}-\u{e01ef}]/u;
 const partsOfEmoji = /(?<=\p{Extended_Pictographic}\p{Emoji_Modifier}?\ufe0f?)[\ufe0f\u200d]/gu;
 const asksToApprove = /^\s*(Do you want|Would you like) to\b/;
-const approvesNoCommand = /^(Trust this folder|Do you trust the files in this folder|Allow external CLAUDE\.md file imports|Detected a custom API key)/;
+const approvesNoCommand = /^(Trust this folder|Enter plan mode|Make auto mode your default permission mode|Do you trust the files in this folder|Allow external CLAUDE\.md file imports|Detected a custom API key)/;
 const asksThePerson = ["AskUserQuestion", "AskUser"];
 const approvesNothing = ["Agent", "Task", "EnterPlanMode"];
 const kinds = [
   [/^Bash command/, (name) => name === "Bash"],
+  [/^Monitor$/, (name) => name === "Monitor"],
   [/^(Edit|Create|Overwrite) file/, (name) => ["Edit", "Write"].includes(name)],
   [/^Edit notebook/, (name) => name === "NotebookEdit"],
   [/^Read file/, (name) => name === "Read"],
@@ -37,6 +38,16 @@ function isMadeOf(text, parts) {
 }
 
 const writers = ["Edit", "Write", "NotebookEdit"];
+const commandFields = ["command", "description", "timeout", "run_in_background", "dangerouslyDisableSandbox"];
+const fields = {
+  Edit: ["file_path", "old_string", "new_string", "replace_all"],
+  Write: ["file_path", "content"],
+  NotebookEdit: ["notebook_path", "cell_id", "new_source", "cell_type", "edit_mode"],
+  Monitor: ["command", "description", "timeout_ms", "persistent"],
+  Read: ["file_path", "offset", "limit", "pages", "allow_large"],
+  WebSearch: ["query"],
+};
+const cellChanges = { replace: "Replace cell contents for cell", insert: "Insert new cell for cell", delete: "Delete cell for cell" };
 const withoutEmojiParts = (text) => text.replace(partsOfEmoji, "");
 const isHidden = (value) => invisible.test(withoutEmojiParts(value));
 
@@ -45,9 +56,23 @@ function textsOf(value) {
   return Object.entries(value ?? {}).flatMap(([key, inner]) => [key, ...textsOf(inner)]);
 }
 
+const isCommand = ({ name, input }) => typeof input.command === "string" && !name.startsWith("mcp__");
+
+function hasUnknownField({ name, input }) {
+  const known = fields[name] ?? (isCommand({ name, input }) ? commandFields : Object.keys(input));
+  return Object.keys(input).some((field) => !known.includes(field));
+}
+
+function notesOf({ title, text }, { name, input }) {
+  if (title.startsWith("Tool use") && filled(text)[1]?.includes("…")) return [`Tool: ${name}`];
+  if (!isCommand({ name, input })) return [];
+  const time = Number(input.timeout ?? input.timeout_ms);
+  const limit = time > 0 && input.persistent !== true ? [`Stops after ${time / 1000} s`] : [];
+  return [...(input.run_in_background === true ? ["Runs in the background"] : []), ...(input.persistent === true ? ["Runs until it is stopped"] : []), ...limit];
+}
+
 function hidesPart({ title }, { name, input }) {
   if (writers.includes(name)) return invisible.test(input.file_path ?? input.notebook_path ?? "") || textsOf(input).some((text) => hiddenInFile.test(text));
-  if (name === "WebSearch" && Object.keys(input).length > 1) return true;
   return textsOf(input).some(isHidden) || (input.dangerouslyDisableSandbox === true && !/sandbox/i.test(title));
 }
 
@@ -94,15 +119,23 @@ async function hasSameChanges(inside, { file_path: path }, content) {
   return Boolean(wanted) && wanted === seen && !changed.some(({ text }) => hiddenInFile.test(text));
 }
 
+function hasCell(row, inside, { cell_id: id = "", new_source: written = "", cell_type: type, edit_mode: mode = "replace" }) {
+  if (packed(row) !== packed(`${cellChanges[mode]} ${id} ${type ? `(${type})` : ""}`)) return false;
+  if (mode === "delete") return true;
+  const lines = mode === "insert" ? linesOfCard(inside, 0) : linesOfCard(inside, 1).filter(({ sign }) => sign !== "-");
+  return joined(lines) === packed(written);
+}
+
 async function hasChange(bot, { title, text, inside, dashes }, name, input) {
   const path = input.file_path ?? input.notebook_path;
   const rows = filled(text);
   if (!dashes || typeof path !== "string" || invisible.test(path)) return false;
-  if (![2, 3, 4].some((end) => pathsOf(path, bot.folder).includes(packed(rows.slice(1, end).join(""))))) return false;
-  const written = input.content ?? input.new_source ?? input.new_string;
+  const end = [2, 3, 4].find((row) => pathsOf(path, bot.folder).includes(packed(rows.slice(1, row).join(""))));
+  if (!end) return false;
+  if (name === "NotebookEdit") return hasCell(rows[end] ?? "", inside, input);
+  const written = input.content ?? input.new_string;
   const isNew = title.startsWith("Create file") && !input.old_string;
   if (isNew) return !hiddenInFile.test(written) && joined(linesOfCard(inside, 0)) === packed(written);
-  if (name === "NotebookEdit") return input.edit_mode !== "delete" && !hiddenInFile.test(written) && joined(linesOfCard(inside, 1).filter(({ sign }) => sign !== "-")) === packed(written);
   return hasSameChanges(inside, input, name === "Edit" ? await editedFile(input) : input.content);
 }
 
@@ -123,9 +156,17 @@ function hasSearch({ inside }, { query }) {
   return packed(inside) === packed(`WebSearch(${JSON.stringify(query)})`);
 }
 
-function hasPath({ inside }, { file_path: path, ...more }) {
-  const shown = packed(inside);
-  return !invisible.test(path) && (Object.keys(more).length ? shown.startsWith(packed(`Read(${path}·`)) : shown === packed(`Read(${path})`));
+function linesToRead({ offset, limit, pages }) {
+  if (pages !== undefined) return ` · pages ${pages}`;
+  if (limit === undefined) return offset === undefined ? "" : ` · from line ${offset}`;
+  const first = offset ?? 1;
+  return ` · lines ${first}-${first + limit - 1}`;
+}
+
+function hasPath({ inside }, input) {
+  const isLong = input.allow_large !== undefined || (input.pages !== undefined && (input.offset ?? input.limit) !== undefined);
+  const asked = isLong ? formatted(input).slice(1, -1) : `${input.file_path}${linesToRead(input)}`;
+  return packed(inside) === packed(`Read(${asked})`);
 }
 
 function withWholeCells(text) {
@@ -158,35 +199,46 @@ function isShown(bot, request, { name, input }) {
   if (name === "ExitPlanMode") return hasPlan(request, input);
   if (name === "WebSearch") return hasSearch(request, input);
   if (name === "Read") return hasPath(request, input);
-  if (typeof input.command === "string" && !name.startsWith("mcp__")) return hasCommand(request, input);
+  if (isCommand({ name, input })) return hasCommand(request, input);
   return hasValues(request, name, input);
 }
 
 const isAsked = ({ text }, { questions }) => [questions].flat().some((asked) => Boolean(asked?.question) && packed(text).includes(packed(asked.question)));
 
-async function isWhole(bot, request, attempt) {
+function hasName({ title, text }, { name }) {
+  const [shown, ...cut] = (filled(text)[1] ?? "").split("…");
+  const row = wordsOf(shown).toLowerCase();
+  const [, server, tool] = name.match(/^mcp__(.+?)__(.+)$/) ?? [];
+  if (!title.startsWith("Tool use") || !tool) return true;
+  const whole = wordsOf(`${server}${tool}tool`).toLowerCase();
+  return cut.length ? row.length > wordsOf(server).length && whole.startsWith(row) : row.startsWith(whole);
+}
+
+async function matching(bot, request) {
   const isApproval = request.dashes > 0 || Boolean(kindOf(request.title)) || asksToApprove.test(linesOf(request.text).at(-1));
-  if (bot.agent === "claude" && approvesNoCommand.test(request.title)) return true;
-  if (!isApproval && request.isQuestion) return true;
+  if (!isApproval && (request.isQuestion || (bot.agent === "claude" && approvesNoCommand.test(request.title)))) return [];
   const open = (await readOpenTools(bot)).filter(({ name }) => !approvesNothing.includes(name));
   const asking = open.filter(({ name }) => asksThePerson.includes(name));
-  if (request.isQuestion && asking.some(({ input }) => isAsked(request, input))) return true;
+  if (request.isQuestion && asking.some(({ input }) => isAsked(request, input))) return [];
+  if (open.some(({ name }) => name === tooLong)) return null;
   const isKind = kindOf(request.title) ?? (() => true);
   const tools = open.filter((tool) => !asking.includes(tool) && isKind(tool.name));
-  if (tools.some((tool) => hidesPart(request, tool))) return false;
-  const shown = await Promise.all(tools.map((tool) => isShown(bot, request, tool)));
-  if (!tools.length) return !isApproval && (asking.length > 0 || (bot.agent === "claude" && attempt === attempts - 1));
-  const isAnyEnough = request.dashes > 0 || !tools.some(({ input }) => typeof input.command === "string");
-  return isAnyEnough ? shown.includes(true) : shown.every(Boolean);
+  if (!tools.length) return !isApproval && asking.length ? [] : null;
+  if (tools.some((tool) => hasUnknownField(tool) || hidesPart(request, tool))) return null;
+  const shown = await Promise.all(tools.map((tool) => hasName(request, tool) && isShown(bot, request, tool)));
+  const found = tools.filter((_tool, index) => shown[index]);
+  const isAnyEnough = request.dashes > 0 || !tools.some(isCommand);
+  return found.length && (isAnyEnough || found.length === tools.length) ? found : null;
 }
 
-export const proofNow = (bot, question) => proofOf(bot, question, attempts - 1);
-
-export async function proofOf(bot, { request }, first = 0) {
-  if (request.isCut || request.dashes % 2) return "partial";
+export async function prove(bot, { request }, first = 0) {
+  if (request.isCut || request.dashes % 2) return { proof: "partial", notes: [] };
   for (let attempt = first; attempt < attempts; attempt += 1) {
-    if (await isWhole(bot, request, attempt).catch(() => false)) return "whole";
+    const found = await matching(bot, request).catch(() => null);
+    if (found) return { proof: "whole", notes: [...new Set(found.flatMap((tool) => notesOf(request, tool)))] };
     await exec("sleep", ["0.4"]);
   }
-  return "partial";
+  return { proof: "partial", notes: [] };
 }
+
+export const proveNow = (bot, question) => prove(bot, question, attempts - 1);

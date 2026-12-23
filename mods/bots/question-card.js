@@ -53,7 +53,7 @@ function noticeOf(bot, { notice: told, tried, isPartial }, enabled, openTerminal
 }
 
 export function questionCard(bot, question, link, openTerminal, answer) {
-  const { text, isReady, isPartial } = question;
+  const { text, isReady, isPartial, notes = [] } = question;
   const options = isPartial ? [] : question.options;
   const colors = theme();
   const enabled = isReady && !isAnswering(bot);
@@ -84,6 +84,7 @@ export function questionCard(bot, question, link, openTerminal, answer) {
       .text_size(13)
       .text_color(colors.foreground)
       .child(text))
+    .when(notes.length > 0, (element) => element.child(div().id("question-notes").text_size(12).text_color(colors.muted).child(notes.join(" · "))))
     .children(noticeOf(bot, question, enabled, openTerminal, answer))
     .child(v_flex().gap(6).children(options.map((option, index) => option.free || option.hidden ? null : optionButton(option, index, enabled, answer)).filter(Boolean)))
     .when(options.some((option) => option.free), (element) => element.child(div().text_size(12).text_color(colors.muted).child("Or type another answer below.")));
