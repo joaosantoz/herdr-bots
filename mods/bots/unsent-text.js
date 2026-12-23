@@ -1,49 +1,58 @@
-import { exec, setShared, shared } from "herdr";
+import { setShared, shared } from "herdr";
 import { readDraft } from "./draft.js";
 
-const mostLooks = 3;
+const timeToRepeat = 1000;
 const timeToLookAgain = 5000;
-const timeToRefresh = 3000;
-const pause = 0.3;
+const timeToForget = 8000;
+const looksToShow = 2;
 
-const texts = () => shared("bots.texts") ?? {};
+const terminals = () => shared("bots.texts") ?? {};
 
-const nextLook = (name) => texts()[name]?.nextLook ?? 0;
+const mayHaveText = (seen) => Boolean(seen) && seen.hasText !== false;
 
-export const isHeldByText = (name) => Date.now() < nextLook(name);
+const isFresh = (seen) => Date.now() < (seen.until ?? 0);
 
-export const hasUnsentText = (name) => Date.now() < nextLook(name) + timeToRefresh;
+const allows = (trust, purpose) => trust === "restart" || trust === purpose;
 
-function show({ name, address }, hasText) {
-  const { [name]: shown, ...others } = texts();
-  if (!hasText && !shown) return;
-  setShared("bots.texts", hasText ? { ...others, [name]: { address, nextLook: Date.now() + timeToLookAgain } } : others);
+export const isHeldByText = (name) => Date.now() < (terminals()[name]?.nextLook ?? 0);
+
+function keep(name, seen) {
+  const { [name]: previous, ...others } = terminals();
+  if (!seen && !previous) return;
+  setShared("bots.texts", seen ? { ...others, [name]: { ...seen, until: Date.now() + timeToForget } } : others);
 }
 
-const hasSeenText = (bot) => texts()[bot.name]?.address === bot.address;
-
-const isRead = (draft) => ["text", "none"].includes(draft);
-
-export async function hasDraft(bot) {
-  const draft = await readDraft(bot);
-  if (draft === "unclear" && !hasSeenText(bot)) return false;
-  if (!isRead(draft)) return null;
-  show(bot, draft === "text");
-  return draft === "text";
+function keepUnknown({ name, address }, previous) {
+  const { looks, since } = previous?.looks && isFresh(previous) ? previous : { looks: 0, since: Date.now() };
+  const isShown = looks + 1 >= looksToShow;
+  keep(name, { address, hasText: mayHaveText(previous), looks: looks + 1, since, nextLook: Date.now() + (isShown ? timeToLookAgain : timeToRepeat) });
 }
 
-async function lookAt(bot, looks = 1) {
-  const draft = await readDraft(bot);
-  if (isRead(draft)) return draft === "text";
-  if (hasSeenText(bot)) return true;
-  if (looks >= mostLooks) return false;
-  await exec("sleep", [String(pause)]);
-  return lookAt(bot, looks + 1);
+export function recordReading(bot, draft, purpose = "send") {
+  const last = terminals()[bot.name];
+  const previous = last?.address === bot.address ? last : null;
+  if (draft === "none") keep(bot.name, null);
+  if (draft === "text") keep(bot.name, { address: bot.address, hasText: true, looks: 0, nextLook: Date.now() + timeToLookAgain });
+  if (draft !== "unknown") return draft === "none";
+  if (previous?.trust && allows(previous.trust, purpose)) return true;
+  keepUnknown(bot, previous);
+  return false;
 }
 
-export async function canSendTo(bot) {
-  if (isHeldByText(bot.name)) return false;
-  const hasText = await lookAt(bot);
-  show(bot, hasText);
-  return !hasText;
+export const isClear = async (bot, purpose) => recordReading(bot, await readDraft(bot), purpose);
+
+export const canSendTo = async (bot) => !isHeldByText(bot.name) && isClear(bot, "send");
+
+export function terminalWait(name) {
+  const seen = terminals()[name];
+  if (!seen || seen.trust || !isFresh(seen)) return null;
+  if (mayHaveText(seen)) return "text";
+  return seen.looks >= looksToShow ? "unread" : null;
 }
+
+export function continueAnyway(name, purpose) {
+  if (terminalWait(name) !== "unread") return;
+  keep(name, { address: terminals()[name].address, hasText: false, trust: purpose, nextLook: 0 });
+}
+
+export const unreadTerminals = () => Object.entries(terminals()).filter(([name]) => terminalWait(name) === "unread").map(([name, { since }]) => ({ name, since }));

@@ -18,7 +18,7 @@ import { labelOfColumn } from "./task-history.js";
 import { columnOf, mostCheckReturns, isHeld, moveTask, opensBot, readTasks, startTask, stopTask, tasksVersion } from "./tasks.js";
 import { isFree, openTerminalOf, readBot, selectBot, startBot } from "./team.js";
 import { openView } from "./views.js";
-import { waitOf, waitsForText } from "./waits.js";
+import { waitOf, waitsForText, wayToContinue } from "./waits.js";
 
 const widthForColumns = 940;
 const cardsShown = 40;
@@ -126,6 +126,8 @@ function waysToBegin(task, start) {
 
 export const stopAction = (task) => ({ id: "stop", label: "Stop", confirms: task.is_epic ? `stop-${task.id}` : null, press: () => stopTask(task.id) });
 
+const waysToContinue = (bot) => [wayToContinue(bot.name)].filter(Boolean).map((way) => ({ ...way, id: "continue-anyway" }));
+
 export function actionsFor(task, bot) {
   const start = (label) => ({ id: "start", label, main: true, press: () => startTask(task.id, task.state) });
   const stop = stopAction(task);
@@ -147,7 +149,7 @@ export function actionsFor(task, bot) {
   if (task.run_state === "planned" || isHeld(task)) return [stop];
   if (bot.status === "blocked") return [{ id: "open", label: "Open", main: true, press: () => selectBot(bot.name) }, stop];
   if (bot.status === "offline" && !opensBot(task)) return [{ id: "start-bot", label: `Start ${bot.name}`, main: true, press: () => startBot(bot) }, stop];
-  if (isFree(bot) && !isChecking(task.id) && waitsForText(bot.name)) return [{ id: "open-terminal", label: "Open terminal", main: true, press: () => openTerminalOf(bot.name) }, stop];
+  if (isFree(bot) && !isChecking(task.id) && waitsForText(bot.name)) return [{ id: "open-terminal", label: "Open terminal", main: true, press: () => openTerminalOf(bot.name) }, ...waysToContinue(bot), stop];
   return [stop];
 }
 

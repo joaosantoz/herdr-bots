@@ -67,7 +67,9 @@ If the terminal of a bot has text that you typed and did not send, a message wou
 
 - The room, the card and the direct message say why they wait, with **Open terminal**. The phone page says why too.
 - The app reads the terminal just before it sends, and every 5 seconds while there is text. What you start to type in the last moment can still go out together with the message.
-- If the terminal can't be read 3 times in a row, the message is sent, unless the app had already seen text there.
+- **A menu can hide the box where you type,** such as the ones of `/model`, `/cost` and `/status`. A message sent there is lost, and Enter can confirm the menu. So the app also waits when it can't see the box, and says so. Open the terminal and close the menu with Esc: the queue goes on in a few seconds.
+- **Continue anyway** sends without seeing the box, until the app can read that terminal again. When the bot has to restart, the button is **Restart anyway and lose any text there**. Neither is there if the app had already seen text in that terminal.
+- After 1 minute without seeing the box, the Mac tells you, once in each wait, if the alerts are on.
 - **Stop** never erases that text. If the terminal can't be read at that moment, the message that you stopped can stay in it, and the next ones wait for it.
 - If a card ended without saying its result and you send the text, instead of erasing it, the card goes to **Needs you**: the bot moved on to your message.
 - Only in Claude Code: in Devin and Droid the app can't see that text.
@@ -168,7 +170,7 @@ bots model change iris default --reason "The simple work is back"
 - Without a level, the command uses `default`. In Devin the level is part of the model, so it has to be said.
 - The command only asks. The app makes the change, while Herdr shows the `bots` layout.
 - **It never stops work.** The change waits while the bot works, waits for your answer, has a subagent running or has a task or a room message in progress. Then the bot restarts and continues the same conversation. A command left in the background holds the change until it ends, for at most 30 minutes after the last answer of the bot.
-- **It looks for text that you did not send.** If there is any in the terminal of the bot, the change waits until you send or erase it. The app looks just before the restart, so what you start to type in that last second is lost. Only in Claude Code: in Devin the app can't see that text, and the restart loses it. When you change the model yourself, the bot restarts at once, and that text is lost too.
+- **It looks for text that you did not send.** If there is any in the terminal of the bot, the change waits until you send or erase it. It also waits, and the profile says why, when the app [can't see the box where you type](#text-left-in-a-terminal). The app looks just before the restart, so what you start to type in that last second is lost. Only in Claude Code: in Devin the app can't see that text, and the restart loses it. When you change the model yourself, the bot restarts at once, and that text is lost too.
 - While the change waits, the bot receives no new task or room message. They go out after it. Your own messages still go to the bot. One that you send during the restart, from the app or from the phone, waits and arrives after it.
 - A bot that is off is not turned on. It uses the new model when it starts.
 - While everything is paused, the change waits too.

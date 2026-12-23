@@ -1,12 +1,25 @@
 import { setShared, shared } from "herdr";
-import { hasUnsentText } from "./unsent-text.js";
+import { continueAnyway, terminalWait } from "./unsent-text.js";
 
 const reasons = {
-  draft: (name) => `Waiting: text not sent in the terminal of ${name}`,
+  text: (name) => `Waiting: text not sent in the terminal of ${name}`,
+  unread: (name) => `Waiting: can't see the text box in the terminal of ${name}. A menu may be open there`,
   background: (name) => `Waiting: ${name} has work in the background`,
 };
 
+const roomReasons = {
+  text: "Waiting: text not sent in its terminal",
+  unread: "Waiting: can't see the text box in its terminal",
+};
+
+const notices = {
+  text: (name) => `${name} has text not sent in its terminal`,
+  unread: (name) => `Can't see the text box in the terminal of ${name}. A menu may be open there`,
+};
+
 const waits = () => shared("bots.waits") ?? {};
+
+const isRestarting = (name) => waits()[name] === "terminal";
 
 export function showWait(name, wait) {
   const { [name]: shown = null, ...others } = waits();
@@ -16,8 +29,16 @@ export function showWait(name, wait) {
 
 export const forgetWaits = () => setShared("bots.waits", {});
 
-export const waitsForText = (name) => waits()[name] === "draft" || hasUnsentText(name);
+export const waitsForText = (name) => Boolean(terminalWait(name));
 
-export const roomWaitOf = (name) => (waitsForText(name) ? "Waiting: text not sent in its terminal" : null);
+export const roomWaitOf = (name) => roomReasons[terminalWait(name)] ?? null;
 
-export const waitOf = (name) => reasons[waitsForText(name) ? "draft" : waits()[name]]?.(name) ?? null;
+export const terminalNotice = (name) => notices[terminalWait(name)]?.(name) ?? null;
+
+export const waitOf = (name) => reasons[terminalWait(name) ?? waits()[name]]?.(name) ?? null;
+
+export function wayToContinue(name) {
+  if (terminalWait(name) !== "unread") return null;
+  const purpose = isRestarting(name) ? "restart" : "send";
+  return { label: purpose === "restart" ? "Restart anyway and lose any text there" : "Continue anyway", press: () => continueAnyway(name, purpose) };
+}

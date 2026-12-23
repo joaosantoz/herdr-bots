@@ -1,22 +1,27 @@
 import { exec, notify, shared, window } from "herdr";
 import { beginningOf, cleaned } from "./requests.js";
 import { roomMembers } from "./rooms.js";
-import { selectedBot, selectedRoom } from "./team.js";
+import { readBot, selectedBot, selectedRoom } from "./team.js";
+import { unreadTerminals } from "./unsent-text.js";
 import { openView } from "./views.js";
 
+const timeToTell = 60000;
 const longestName = 40;
 const mostLines = 4;
 const script = ["on run argv", "display notification (item 2 of argv) with title (item 1 of argv)", "end run"].flatMap((line) => ["-e", line]);
 
 const keyOf = (item) => `${item.id} ${item.since}`;
 
-const hasExactStart = (item) => item.kind === "question" || item.kind === "finished";
+const hasExactStart = (item) => ["question", "finished", "terminal"].includes(item.kind);
+
+const longUnread = () => unreadTerminals().filter(({ since }) => Date.now() - since >= timeToTell).map(({ name, since }) => ({ kind: "terminal", id: `terminal-${name}`, bot: readBot(name), since }));
 
 export const alertsAreOn = () => shared("bots.alerts") !== false;
 
 export function reasonFor({ kind, bot, task }) {
   if (kind === "question") return "needs a permission or an answer";
   if (kind === "finished") return "finished a task";
+  if (kind === "terminal") return "has a menu open, and its messages wait";
   if (kind === "answer") return "didn't answer in a room";
   if (task.plan) return "has a plan to review";
   if (task.unfinished_answer) return "has a task that needs you";
@@ -32,7 +37,7 @@ function isOnScreen({ kind, bot, answer }) {
   if (view === "board") return kind === "task" || kind === "finished";
   if (view !== "chat") return false;
   if (kind === "answer") return selectedRoom() === answer.room;
-  if (selectedRoom()) return kind === "question" && roomMembers(selectedRoom()).includes(bot.name);
+  if (selectedRoom()) return ["question", "terminal"].includes(kind) && roomMembers(selectedRoom()).includes(bot.name);
   return selectedBot() === bot.name;
 }
 
@@ -67,7 +72,7 @@ export class Alerts {
   follow(cx) {
     this.waiting.follow(cx);
     if (!this.waiting.loaded) return;
-    const items = [...this.waiting.items(), ...this.waiting.finished];
+    const items = [...this.waiting.items(), ...this.waiting.finished, ...longUnread()];
     this.known ??= new Set(items.filter((item) => !hasExactStart(item)).map(keyOf));
     const fresh = items.filter((item) => this.isNew(item));
     const missed = fresh.filter((item) => alertsAreOn() && !isOnScreen(item));

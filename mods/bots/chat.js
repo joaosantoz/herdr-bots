@@ -19,14 +19,14 @@ import { messageRequest } from "./requests.js";
 import { readNear } from "./saved.js";
 import { botsRoot, interruptBot, memoryPath, readBot, selectedBot, startBot, statusLabels, writesSilently } from "./team.js";
 import { readTranscript, transcriptsChanged } from "./transcript.js";
-import { isHeldByText } from "./unsent-text.js";
-import { waitsForText } from "./waits.js";
+import { isHeldByText, terminalWait } from "./unsent-text.js";
+import { wayToContinue } from "./waits.js";
 
 const transcriptLines = 400;
 
 const foldersToFollow = (name) => [...new Set([name, ...Object.keys(shared("bots.agents") ?? {})])].map((bot) => `${botsRoot()}/${bot}`);
 
-const textReason = "Waits for text not sent in the terminal";
+const terminalReasons = { text: "Waits for text not sent in the terminal", unread: "Waits: can't see the text box in the terminal. A menu may be open there" };
 
 function openTerminal(bot) {
   run("layout.show", { id: "panel" });
@@ -357,8 +357,10 @@ export class BotsChat {
     const colors = theme();
     const waiting = isHeldByFailed(this.outgoingOf(bot.name), item) ? "Waits for the message above, which may not have arrived" : "Will be delivered when the bot is ready";
     const isNext = this.outgoingOf(bot.name).find((candidate) => candidate.state !== "sent") === item;
-    const waitsForTerminal = isNext && item.state !== "failed" && waitsForText(bot.name);
-    const labels = { waiting, failed: "May not have arrived", ...(waitsForTerminal && { waiting: textReason, sending: textReason }) };
+    const terminalReason = terminalReasons[terminalWait(bot.name)];
+    const waitsForTerminal = isNext && item.state !== "failed" && Boolean(terminalReason);
+    const way = waitsForTerminal ? wayToContinue(bot.name) : null;
+    const labels = { waiting, failed: "May not have arrived", ...(waitsForTerminal && { waiting: terminalReason, sending: terminalReason }) };
     return v_flex()
       .gap(4)
       .child(bubble(item.text))
@@ -367,6 +369,7 @@ export class BotsChat {
         .items_center()
         .gap(12)
         .child(div().text_size(11).text_color(item.state === "failed" ? colors.blocked : colors.dim).child(labels[item.state] ?? ""))
+        .when(Boolean(way), (line) => line.child(quietButton(`continue-${item.id}`, way?.label ?? "", () => way.press())))
         .when(waitsForTerminal, (line) => line.child(quietButton(`terminal-${item.id}`, "Open terminal", () => openTerminal(bot))))
         .when(item.state === "failed", (line) => line
           .child(quietButton(`retry-${item.id}`, "Try again", (cx) => this.tryAgain(item, cx)))

@@ -7,6 +7,7 @@ import { runningNote } from "./subagents-view.js";
 import { labelOfColumn } from "./task-history.js";
 import { columnOf } from "./tasks.js";
 import { isFree, readBot } from "./team.js";
+import { terminalWait } from "./unsent-text.js";
 import { roomWaitOf, waitsForText } from "./waits.js";
 
 const mostCharacters = 200000;
@@ -67,7 +68,7 @@ function newest(items) {
 
 const outgoingFor = (messages) => messages.map((message) => {
   const { id, bot, room, text, time, state } = message;
-  return { id, bot, room, text, time, state, held: isHeldByFailed(messages, message), ...(bot && state === "waiting" && waitsForText(bot) && { wait: "text" }) };
+  return { id, bot, room, text, time, state, held: isHeldByFailed(messages, message), ...(bot && state === "waiting" && waitsForText(bot) && { wait: terminalWait(bot) }) };
 });
 
 export function conversationFor(items, outgoing) {

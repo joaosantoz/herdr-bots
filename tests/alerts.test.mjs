@@ -279,3 +279,29 @@ test("the list drives the alerts from its own timer, without a render", async ()
   await tick();
   assert.equal(sent.length, 1);
 });
+
+test("a terminal that can't be read for a minute is told once in each wait, only with the alerts on", async () => {
+  const alerts = await start();
+  const wait = (since) => {
+    world.shared["bots.texts"] = { editor: { address: "t-editor", hasText: false, looks: 9, since, nextLook: Date.now() + 5000, until: Date.now() + 8000 } };
+  };
+  alerts.startedAt = Date.now() - 200000;
+  wait(Date.now() - 30000);
+  await ticks(alerts);
+  assert.deepEqual(sent, []);
+  const first = Date.now() - 61000;
+  wait(first);
+  await ticks(alerts);
+  wait(first);
+  await ticks(alerts);
+  assert.deepEqual(sent, [["Herdr bots", "editor has a menu open, and its messages wait"]]);
+  world.shared["bots.texts"] = {};
+  await ticks(alerts);
+  wait(Date.now() - 62000);
+  await ticks(alerts);
+  assert.equal(sent.length, 2);
+  world.shared["bots.alerts"] = false;
+  wait(Date.now() - 63000);
+  await ticks(alerts);
+  assert.equal(sent.length, 2);
+});

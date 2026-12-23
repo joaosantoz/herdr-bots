@@ -2,8 +2,7 @@ import { hc } from "herdr";
 import { hold, release } from "./bot-lock.js";
 import { awaitsHandoff } from "./handoff.js";
 import { readBot } from "./team.js";
-import { canSendTo } from "./unsent-text.js";
-import { waitsForText } from "./waits.js";
+import { canSendTo, terminalWait } from "./unsent-text.js";
 
 const timeToStart = 5000;
 
@@ -39,7 +38,8 @@ export const isHeldByFailed = (messages, message) => message.state === "waiting"
 
 export function shownState(name, messages, message) {
   if (isHeldByFailed(messages, message)) return "held";
-  return ["waiting", "sending"].includes(message.state) && waitsForText(name) ? "text" : message.state;
+  const wait = ["waiting", "sending"].includes(message.state) ? terminalWait(name) : null;
+  return wait ?? message.state;
 }
 
 export const canWrite = (bot) => ["starting", "idle", "working", "done"].includes(bot.status);

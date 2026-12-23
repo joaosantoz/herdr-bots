@@ -15,8 +15,9 @@ const { deliverHandoff } = await import(base + "handoff.js");
 const { roomFor } = await import(base + "phone-views.js");
 const { createRoom, postMessage, readDeliveries, stopRoom } = await import(base + "rooms.js");
 const tasks = await import(base + "tasks.js");
-const { canSendTo, hasDraft } = await import(base + "unsent-text.js");
+const { canSendTo, continueAnyway, isClear } = await import(base + "unsent-text.js");
 const { readBot, selectRoom } = await import(base + "team.js");
+const { wayToContinue } = await import(base + "waits.js");
 const { RoomChat } = await import(base + "room.js");
 const { press, texts } = await import("gpui-kit");
 
@@ -209,19 +210,6 @@ test("the terminal is read every 5 seconds while it has text, not each second", 
   assert.ok(looks >= 2 && looks <= 3, String(looks));
 });
 
-for (const [failures, result] of [[2, []], [3, ["[room team #1]"]]]) {
-  test(`a screen that can't be read ${failures} times ${result.length ? "sends the message" : "and then shows text holds it"}`, async () => {
-    world.paint = () => {
-      looks += 1;
-      return looks <= failures ? { stdout: "" } : painted("half a text");
-    };
-    await createRoom("team", ["writer", "planner"]);
-    await postMessage("team", "", "Hi", 0, ["writer"]);
-    await advance();
-    assert.deepEqual([looks, firstLines()], [3, result]);
-  });
-}
-
 const unreadable = {
   "an empty screen": { code: 1 },
   "an error": { code: 1, stderr: "timed out" },
@@ -238,19 +226,56 @@ for (const [what, screen] of Object.entries(unreadable)) {
     world.paint = () => screen;
     for (let look = 0; look < 15; look += 1) await advance(6);
     assert.deepEqual([sent(), roomFor([], await readDeliveries("team"), []).activity[0].text], [[], "writer · Waiting: text not sent in its terminal"]);
+    assert.equal(wayToContinue("writer"), null);
     world.addresses = { writer: "t9" };
+    type("");
     await advance(6);
     assert.deepEqual(firstLines(), ["[room team #1]"]);
   });
 
   test(`text seen before a restart also holds the messages after ${what}`, async () => {
     type("half a text");
-    assert.equal(await hasDraft(readBot("writer")), true);
+    assert.equal(await isClear(readBot("writer"), "restart"), false);
     world.paint = () => screen;
     ahead += 6000;
-    assert.deepEqual([await hasDraft(readBot("writer")), await canSendTo(readBot("writer"))], [null, false]);
+    assert.deepEqual([await isClear(readBot("writer"), "restart"), await canSendTo(readBot("writer"))], [false, false]);
+    continueAnyway("writer", "restart");
+    ahead += 6000;
+    assert.equal(await canSendTo(readBot("writer")), false);
+  });
+
+  test(`${what} holds a room message, says why from the second reading, and Continue anyway sends it once`, async () => {
+    world.paint = () => screen;
+    await createRoom("team", ["writer", "planner"]);
+    await postMessage("team", "", "Hi", 0, ["writer"]);
+    await advance();
+    assert.equal(roomFor([], await readDeliveries("team"), []).activity[0].text, "writer · Waiting");
+    await advance(2);
+    for (let look = 0; look < 15; look += 1) await advance(6);
+    assert.deepEqual([sent(), roomFor([], await readDeliveries("team"), []).activity[0].text], [[], "writer · Waiting: can't see the text box in its terminal"]);
+    const way = wayToContinue("writer");
+    assert.equal(way.label, "Continue anyway");
+    way.press();
+    await advance(1);
+    assert.deepEqual(firstLines(), ["[room team #1]"]);
+    await answer("Yes");
+    assert.equal(await isClear(readBot("writer"), "restart"), false);
   });
 }
+
+test("Continue anyway lasts until the next good reading", async () => {
+  world.paint = () => ({ stdout: "Hello" });
+  await canSendTo(readBot("writer"));
+  ahead += 2000;
+  await canSendTo(readBot("writer"));
+  continueAnyway("writer", "send");
+  assert.deepEqual([await canSendTo(readBot("writer")), await canSendTo(readBot("writer"))], [true, true]);
+  type("half a text");
+  assert.equal(await canSendTo(readBot("writer")), false);
+  world.paint = () => ({ stdout: "Hello" });
+  ahead += 6000;
+  assert.equal(await canSendTo(readBot("writer")), false);
+});
 
 test("a room message and a direct message never go out at the same time", async () => {
   const chat = new BotsChat();

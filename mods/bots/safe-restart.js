@@ -3,13 +3,12 @@ import { hold, isHeld, isResting, release } from "./bot-lock.js";
 import { awaitsHandoff } from "./handoff.js";
 import { runsInBackground } from "./subagents.js";
 import { commandFor, isFree, openTerminal, readBot } from "./team.js";
-import { hasDraft } from "./unsent-text.js";
+import { isClear, recordReading } from "./unsent-text.js";
 import { showWait } from "./waits.js";
 
 const timeToSettle = 5000;
 const timeToLookAgain = 5000;
 const mostLooks = 25;
-const mostBlindLooks = 12;
 
 async function listTerminals(options) {
   const result = await hc(["ls", "--json", ...options]);
@@ -52,18 +51,14 @@ export class SafeRestart {
   constructor() {
     this.free = new Map();
     this.looks = new Map();
-    this.blind = new Map();
     this.held = new Map();
   }
 
   follow(changes) {
     const names = changes.map((change) => change.bot);
     const ids = changes.map((change) => change.id);
-    const gone = [...this.free.keys(), ...this.blind.keys()].filter((name) => !names.includes(name) || (this.held.has(name) && !ids.includes(this.held.get(name).id)));
-    gone.forEach((name) => {
-      this.forget(name);
-      this.blind.delete(name);
-    });
+    const gone = [...this.free.keys()].filter((name) => !names.includes(name) || (this.held.has(name) && !ids.includes(this.held.get(name).id)));
+    gone.forEach((name) => this.forget(name));
   }
 
   waits(name) {
@@ -105,30 +100,18 @@ export class SafeRestart {
     if (known?.address !== bot.address) this.free.set(bot.name, { address: bot.address, since: Date.now() });
     if (Date.now() - this.free.get(bot.name).since < timeToSettle || Date.now() < (this.looks.get(bot.name) ?? 0)) return false;
     this.looks.set(bot.name, Date.now() + timeToLookAgain);
-    const { isRead, wait: found } = await this.look(bot);
-    const before = this.held.get(bot.name);
-    const wait = !isRead && before?.id === change.id && before.wait === "draft" ? "draft" : found;
-    this.held.set(bot.name, { id: change.id, wait, letsRoomsPass: wait !== "draft" && (!isRead || wait === "background") });
+    const wait = await this.look(bot);
+    this.held.set(bot.name, { id: change.id, letsRoomsPass: wait === "background" });
     showWait(bot.name, wait);
-    if (isRead) {
-      this.blind.delete(bot.name);
-      return !wait;
-    }
-    const looks = (this.blind.get(bot.name) ?? 0) + 1;
-    this.blind.set(bot.name, looks);
-    if (looks >= mostBlindLooks) {
-      this.blind.delete(bot.name);
-      await this.giveUp(change, bot, "The app couldn't read its terminal");
-    }
-    return false;
+    return !wait;
   }
 
   async look(bot) {
     const opened = await openedAt(bot.address);
-    if (opened === null) return { isRead: false, wait: null };
-    const [isWorking, draft] = await Promise.all([runsInBackground(bot, opened), hasDraft(bot)]);
-    if (draft) return { isRead: true, wait: "draft" };
-    return { isRead: isWorking || draft !== null, wait: isWorking ? "background" : null };
+    if (opened === null) return recordReading(bot, "unknown", "restart") ? null : "terminal";
+    const [isWorking, isFreeOfText] = await Promise.all([runsInBackground(bot, opened), isClear(bot, "restart")]);
+    if (!isFreeOfText) return "terminal";
+    return isWorking ? "background" : null;
   }
 
   async begin(change, bot, terminal) {
