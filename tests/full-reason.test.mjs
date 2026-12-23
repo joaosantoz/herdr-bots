@@ -243,3 +243,37 @@ test("Edit fills the form with what is saved now, and keeps what was typed", asy
   assert.deepEqual([dialog.title.value(), dialog.details.value()], ["mine", "new details"]);
   assert.deepEqual(Object.keys(dialog.changed(dialog.values())), ["title"]);
 });
+
+async function epic() {
+  await card();
+  await query`insert into epics (task) values (1)`;
+}
+
+test("an epic keeps a comment that wasn't sent in sight after it moves", async () => {
+  saveDraft("card 1", null);
+  await epic();
+  await query`update tasks set state = 'done' where id = 1`;
+  const dialog = await reading();
+  dialog.comment.set_value("change the end");
+  dialog.edited(cx);
+  await query`update tasks set state = 'todo' where id = 1`;
+  const next = await reading();
+  assert.equal(next.comment.value(), "change the end");
+  assert.ok(find(next.render(cx), "send"));
+});
+
+test("an epic tells that an edit that wasn't saved is back when the bot has it", async () => {
+  saveDraft("card 1", null);
+  await epic();
+  const dialog = await reading();
+  press(dialog.render(cx), "edit-task", cx);
+  dialog.details.set_value("mine");
+  dialog.edited(cx);
+  await startTask(1, "todo");
+  const [run] = await query`select id, bot from task_runs`;
+  await claimRun(run);
+  await markSent(run.id);
+  const next = await reading();
+  assert.equal(next.editing, false);
+  assert.ok(texts(next.render(cx)).includes("The text you didn't save is back. Press Edit to see it."));
+});

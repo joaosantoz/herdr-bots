@@ -535,7 +535,8 @@ export class TaskDialog {
         subagents: [...(this.hasSubagents() ? [subagentsSection(this.subagents)] : []), ...this.historySections()],
       }))
       .when(Boolean(this.error), (element) => element.child(div().flex_none().text_size(12).text_color(theme().blocked).child(this.error ?? "")))
-      .when(this.hasAnswer(), (element) => element.child(this.answerField()));
+      .children(this.unsavedNotice())
+      .when(this.hasAnswer() || Boolean(this.comment.value()), (element) => element.child(this.answerField()));
   }
 
   label() {
