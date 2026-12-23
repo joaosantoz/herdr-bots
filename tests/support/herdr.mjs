@@ -46,7 +46,7 @@ export const openOverlay = (spec) => world.opened.push(spec);
 export const closeOverlay = (id) => world.closed.push(id);
 export const writeTextFile = async (path, text, expected) => world.writeTextFile?.(path, text, expected) ?? null;
 export const readTextFile = async (path) => readFileSync(path, "utf8");
-export const watchFolder = () => new Promise(() => {});
+export const watchFolder = () => world.watchFolder?.() ?? new Promise(() => {});
 export async function hc(args) {
   world.hc.push(args);
   await world.onHc?.(args);

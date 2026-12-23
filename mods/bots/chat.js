@@ -24,9 +24,10 @@ import { quoteOf, readQuote, saveQuote, sentText } from "./quotes.js";
 import { questionCard } from "./question-card.js";
 import { messageRequest } from "./requests.js";
 import { placeOf, readNear } from "./saved.js";
-import { botsRoot, interruptBot, isFree, memoryPath, readBot, selectedBot, startBot, statusLabels, writesSilently } from "./team.js";
+import { botsRoot, interruptBot, isFree, memoryPath, readBot, selectedBot, selectedRoom, startBot, statusLabels, writesSilently } from "./team.js";
 import { readTranscript, transcriptsChanged } from "./transcript.js";
 import { isHeldByText, terminalWait } from "./unsent-text.js";
+import { isShown } from "./views.js";
 import { terminalNotice, wayToContinue } from "./waits.js";
 
 const transcriptLines = 400;
@@ -34,6 +35,8 @@ const transcriptLines = 400;
 const timeToCheckSent = 30000;
 
 const foldersToFollow = (name) => [...new Set([name, ...Object.keys(shared("bots.agents") ?? {})])].map((bot) => `${botsRoot()}/${bot}`);
+
+const isOnScreen = () => isShown("chat") && !selectedRoom();
 
 const spaceAbove = 12;
 const heightOfEvents = 34;
@@ -53,6 +56,7 @@ export class BotsChat {
   init(cx, questions) {
     this.questions = questions;
     this.name = null;
+    this.isBehind = false;
     this.forgotten = {};
     this.items = [];
     this.loaded = false;
@@ -87,7 +91,7 @@ export class BotsChat {
       this.checkArrivals(cx);
       this.deliverWaiting(cx);
       this.clearOldNotice(cx);
-      if (this.loaded && writesSilently(readBot(this.name))) cx.spawn((cx) => this.reload(this.name, cx));
+      if (this.loaded && writesSilently(readBot(this.name))) cx.spawn((cx) => this.followChange(this.name, cx));
       if (this.showProfile) cx.spawn((cx) => this.profile.models.refresh(cx));
     });
   }
@@ -145,6 +149,17 @@ export class BotsChat {
     }
   }
 
+  async followChange(name, cx) {
+    this.isBehind = !isOnScreen() && !this.outgoingOf(name).some((message) => message.sentAt);
+    if (!this.isBehind) await this.reload(name, cx);
+  }
+
+  catchUp(name, cx) {
+    if (!this.isBehind) return;
+    this.isBehind = false;
+    cx.spawn((cx) => this.reload(name, cx));
+  }
+
   followStatus(bot, cx) {
     if (this.status === bot.status) return;
     this.status = bot.status;
@@ -171,7 +186,7 @@ export class BotsChat {
       this.filled = name;
       while (this.opening === opening) {
         const changed = transcriptsChanged(foldersToFollow(name));
-        await this.reload(name, cx);
+        await this.followChange(name, cx);
         await changed;
       }
     });
@@ -709,6 +724,7 @@ export class BotsChat {
     if (name && this.filled === name) keepDraft(chatDraft(name), this.message.value() || null);
     if (name && this.name !== name) this.open(name, cx);
     if (!name) return root;
+    this.catchUp(name, cx);
     this.followFound(name, cx);
     this.deliverWaiting(cx);
     this.memory.followRequests();

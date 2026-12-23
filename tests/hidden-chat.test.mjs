@@ -1,0 +1,126 @@
+import "./support/register.mjs";
+import test, { after, afterEach, beforeEach } from "node:test";
+import assert from "node:assert/strict";
+import { appendFileSync, mkdirSync, rmSync } from "node:fs";
+const { world } = await import("herdr");
+const { BotsChat } = await import("../mods/bots/chat.js");
+const { Questions } = await import("../mods/bots/questions.js");
+
+const cx = {
+  notify() {},
+  spawn: (work) => work(cx),
+  timer: { every(_time, work) { tick = () => work(cx); }, after() {} },
+};
+const transcript = () => `${world.home}/.claude/projects/${`${world.home}/botz/editor`.replace(/[^a-zA-Z0-9]/g, "-")}`;
+const sent = () => world.hc.filter(([name]) => name === "send").map((args) => args.at(-1));
+const shown = () => chat.items.filter((item) => item.kind === "mine").map((item) => item.text);
+const waiting = () => chat.outgoingOf("editor").map(({ text, state }) => [text, state]);
+const hiddenBy = {
+  "the board": { "bots.view": "board" },
+  "a room": { "bots.selected": "#launch" },
+  "the Inbox over it": { "bots.inbox": true, "bots.inboxCovers": true },
+};
+let chat;
+let tick;
+let changes;
+let records = 0;
+
+function record(text) {
+  records += 1;
+  appendFileSync(`${transcript()}/s.jsonl`, `${JSON.stringify({ type: "user", uuid: `record-${records}`, timestamp: new Date().toISOString(), message: { content: text } })}\n`);
+}
+
+async function until(isDone, what) {
+  for (let look = 0; look < 400; look += 1) {
+    if (isDone()) return;
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+  assert.fail(what);
+}
+
+async function fileChanges() {
+  await until(() => changes.length > 0, "the chat follows the files");
+  const watched = changes.splice(0);
+  watched.forEach((resolve) => resolve([transcript()]));
+  await until(() => changes.length > 0, "the chat follows the files again");
+}
+
+beforeEach(async () => {
+  rmSync(world.home, { recursive: true, force: true, maxRetries: 5 });
+  mkdirSync(`${world.home}/botz/editor`, { recursive: true });
+  mkdirSync(transcript(), { recursive: true });
+  changes = [];
+  Object.assign(world, {
+    shared: { "bots.agents": { editor: "claude" }, "bots.selected": "editor" },
+    bots: { editor: "idle" },
+    hc: [],
+    onHc: null,
+    failedHc: null,
+    screen: null,
+    notified: [],
+    props: { botsRoot: "~/botz" },
+    watchFolder: () => Object.assign(new Promise((resolve) => changes.push(resolve)), { cancel() {} }),
+  });
+  record("first");
+  chat = new BotsChat();
+  chat.init(cx, new Questions());
+  chat.render(cx);
+  await until(() => shown().length === 1, "the chat opens");
+});
+afterEach(() => {
+  chat.opening = null;
+});
+after(() => {
+  world.watchFolder = null;
+  rmSync(world.home, { recursive: true, force: true });
+});
+
+for (const [what, shared] of Object.entries(hiddenBy)) {
+  test(`a chat hidden by ${what} doesn't read, and reads what it missed when it comes back`, async () => {
+    const before = { ...world.shared };
+    Object.assign(world.shared, shared);
+    record("second");
+    await fileChanges();
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    assert.deepEqual(shown(), ["first"]);
+    world.shared = before;
+    chat.render(cx);
+    await until(() => shown().length === 2, "the chat reads what it missed");
+    assert.deepEqual(shown(), ["first", "second"]);
+  });
+}
+
+test("a chat on the screen reads each change", async () => {
+  record("second");
+  await fileChanges();
+  await until(() => shown().length === 2, "the chat reads the change");
+});
+
+test("a chat that missed nothing doesn't read again when it comes back", async () => {
+  world.shared["bots.view"] = "board";
+  world.shared["bots.view"] = "chat";
+  const { items } = chat;
+  chat.render(cx);
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  assert.equal(chat.items, items);
+});
+
+test("with the board in front, sent messages are recognized, the next one goes and none goes twice", async () => {
+  world.shared["bots.view"] = "board";
+  chat.enqueue("editor", "one", null);
+  chat.enqueue("editor", "two", null);
+  tick();
+  await until(() => waiting()[0]?.[1] === "sent", "the first goes");
+  record("one");
+  await fileChanges();
+  await until(() => waiting().length === 1, "the first is recognized");
+  tick();
+  await until(() => waiting()[0]?.[1] === "sent", "the second goes");
+  tick();
+  record("two");
+  await fileChanges();
+  await until(() => waiting().length === 0, "the second is recognized");
+  tick();
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  assert.deepEqual(sent(), ["one", "two"]);
+});
