@@ -95,6 +95,94 @@ test("the message that calls the bot arrives whole, however long it is", async (
   assert.ok(!prompt.includes("left out"));
 });
 
+const longRequest = `${"a long line of the message\n".repeat(260)}Never touch the red file.`;
+
+async function answerFrom(bot, text) {
+  await courier.advance();
+  write(bot, "assistant", text);
+  world.bots[bot] = "idle";
+  await courier.advance();
+}
+
+test("a bot called by the answer of another receives the user's last message whole, and only once", async () => {
+  assert.ok(longRequest.length > 7000);
+  await rooms.postMessage("one", "", longRequest, 0, ["editor"]);
+  await answerFrom("editor", "@reviewer check it");
+  await answerFrom("reviewer", "@editor it is fine");
+  await answerFrom("editor", "@reviewer once more");
+  await courier.advance();
+  const prompts = sends().map((args) => args[4]);
+  assert.equal(prompts.length, 4);
+  assert.ok(prompts[1].includes(`User: ${longRequest}\n\neditor: @reviewer check it\n\n(You are reviewer`));
+  assert.ok(!prompts[1].includes("left out"));
+  assert.deepEqual(prompts.map((prompt) => prompt.includes("Never touch the red file.")), [true, true, false, false]);
+});
+
+test("only the last message of the user goes whole: earlier ones and those of bots are still cut", async () => {
+  await rooms.postMessage("one", "", `first ${longRequest}`, 0, []);
+  await rooms.postMessage("one", "", `second ${longRequest}`, 0, []);
+  await rooms.createRoom("two", ["editor", "reviewer"]);
+  await rooms.postMessage("two", "", "in another room", 0, []);
+  await rooms.postMessage("one", "editor", `third ${longRequest}`, 1, []);
+  await rooms.postMessage("one", "editor", "@reviewer go", 1, ["reviewer"]);
+  await courier.advance();
+  const prompt = sends()[0][4];
+  assert.ok(prompt.includes(`User: second ${longRequest}\n\neditor: third`));
+  assert.equal(prompt.match(/This message is longer/g).length, 2);
+  assert.equal(prompt.match(/Never touch the red file/g).length, 1);
+});
+
+test("the user's last message goes even with more than 30 newer messages, and a later one of the user doesn't count", async () => {
+  await rooms.postMessage("one", "", "older", 0, []);
+  await rooms.postMessage("one", "", longRequest, 0, []);
+  for (const number of Array(35).keys()) await rooms.postMessage("one", "editor", `answer ${number + 1}.`, 1, number === 34 ? ["reviewer"] : []);
+  await rooms.postMessage("one", "", "written after the call", 0, []);
+  await courier.advance();
+  const prompt = sends()[0][4];
+  assert.ok(prompt.includes(`(6 older messages of this room were left out. At least one of them came after the user's message below.)\n\nUser: ${longRequest}\n\neditor: answer 6.`));
+  assert.ok(!prompt.includes("written after the call"));
+});
+
+test("when nothing is missing after the user's message, the text doesn't say it", async () => {
+  await rooms.postMessage("one", "", "older", 0, []);
+  await rooms.postMessage("one", "", "the request", 0, []);
+  for (const number of Array(30).keys()) await rooms.postMessage("one", "editor", `answer ${number + 1}.`, 1, number === 29 ? ["reviewer"] : []);
+  await courier.advance();
+  assert.ok(sends()[0][4].includes("(1 older message of this room was left out.)\n\nUser: the request\n\neditor: answer 1."));
+});
+
+test("a room with thousands of unseen messages is read quickly", async () => {
+  await query`insert into room_messages (room, sender, text, depth) with recursive numbers(n) as (select 1 union all select n + 1 from numbers where n < 10000) select 'one', iif(n = 1, '', 'editor'), 'text', 1 from numbers`;
+  await query`insert into room_deliveries (room, bot, message_id, state) select 'one', 'reviewer', max(id), 'sending' from room_messages`;
+  const start = performance.now();
+  assert.equal((await rooms.readUnseen(1)).length, 31);
+  assert.ok(performance.now() - start < 2000);
+});
+
+test("in a new conversation the user's last message that the bot already received follows the rule of the record", async () => {
+  await rooms.postMessage("one", "", longRequest, 0, ["editor"]);
+  await answerFrom("editor", "done");
+  await rooms.postMessage("one", "reviewer", "@editor again", 1, ["editor"]);
+  await query`insert into bot_conversations (bot, agent, run, state, created_at) values ('editor', 'claude', 1, 'open', '2999-01-01T00:00:00.000Z')`;
+  await courier.advance();
+  const prompt = sends()[1][4];
+  assert.ok(prompt.includes("You are in a new conversation"));
+  assert.ok(prompt.includes("This message is longer"));
+  assert.ok(!prompt.includes("Never touch the red file."));
+});
+
+test("in a new conversation the record keeps its 10 messages, without an older one of the user that the bot already received", async () => {
+  await rooms.postMessage("one", "", "the old request", 0, []);
+  for (const number of Array(12).keys()) await rooms.postMessage("one", "reviewer", `note ${number + 1}.`, 1, number === 11 ? ["editor"] : []);
+  await answerFrom("editor", "done");
+  await rooms.postMessage("one", "reviewer", "@editor again", 1, ["editor"]);
+  await query`insert into bot_conversations (bot, agent, run, state, created_at) values ('editor', 'claude', 1, 'open', '2999-01-01T00:00:00.000Z')`;
+  await courier.advance();
+  const prompt = sends()[1][4];
+  assert.ok(prompt.includes("reviewer: note 4.") && !prompt.includes("reviewer: note 3."));
+  assert.ok(!prompt.includes("the old request"));
+});
+
 test("an older message that is long is cut, and the text says how much is missing", async () => {
   await rooms.postMessage("one", "", `${"x".repeat(5999)}\u{1f600}${"y".repeat(998)}`, 0, []);
   await rooms.postMessage("one", "", "z".repeat(6000), 0, []);

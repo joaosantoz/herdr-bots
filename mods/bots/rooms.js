@@ -165,9 +165,10 @@ export const readOpenDeliveries = () => query`
   order by state <> 'stopping', state = 'waiting', room_deliveries.id`;
 
 export const readUnseen = (id) => query`
-  with current as (
+  with current as materialized (
     select *, coalesce((select max(message_id) from room_deliveries as earlier
         where earlier.room = delivery.room and earlier.bot = delivery.bot and earlier.state in ('answered', 'passed') and earlier.id < delivery.id), 0) as seen,
+      (select max(id) from room_messages where room = delivery.room and sender = '' and id <= delivery.message_id) as users_last,
       exists (select 1 from bot_conversations as opening where opening.bot = delivery.bot and opening.state <> 'failed' and not exists (
         select 1 from room_deliveries as earlier where earlier.room = delivery.room and earlier.bot = delivery.bot and earlier.state in ('answered', 'passed')
           and earlier.id < delivery.id and earlier.sent_at >= opening.created_at)) as is_new
@@ -175,13 +176,14 @@ export const readUnseen = (id) => query`
   ),
   found as (
     select room_messages.id, sender, text, current.room, count(*) over () as total, sender = current.bot or room_messages.id <= seen as known,
+      room_messages.id = users_last as is_users_last,
       row_number() over (order by room_messages.id desc) as place,
       (select json_group_array(bot) from room_members where room_members.room = current.room) as members
     from current join room_messages on room_messages.room = current.room
     where room_messages.id <= current.message_id and (is_new or (sender <> current.bot and room_messages.id > seen))
   )
   select * from (select *, row_number() over (partition by known order by id desc) as place_in_part from found)
-  where place <= 30 and (not known or place_in_part <= 10) order by id`;
+  where (place <= 30 and (not known or place_in_part <= 10)) or (is_users_last and not known) order by id`;
 
 export async function claimDelivery(delivery) {
   const [claimed] = await query`

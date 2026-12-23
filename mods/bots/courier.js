@@ -24,6 +24,7 @@ import { waitsForText } from "./waits.js";
 const deepestAnswer = 3;
 const patience = 20000;
 const longestOlderMessage = 6000;
+const newestMessages = 30;
 const workVersion = () => `${roomsVersion()} ${tasksVersion()}`;
 const keyOf = (delivery) => `${delivery.kind}-${delivery.id}`;
 const placeInLine = (delivery) => ["restarting", "starting", "stopping", "sending", "sent", "waiting"].indexOf(delivery.state);
@@ -43,9 +44,9 @@ function callFor(bot, called) {
   return `(The last message asks something of ${others}, not of you. Do not do it, answer it or comment on it: only ${others} will. Answer only what it says to the whole room.)`;
 }
 
-function shownMessage({ sender, text }, isLast) {
+function shownMessage({ sender, text }, isWhole) {
   const author = sender || "User";
-  if (isLast || text.length <= longestOlderMessage) return `${author}: ${text}`;
+  if (isWhole || text.length <= longestOlderMessage) return `${author}: ${text}`;
   const kept = beginningOf(text, longestOlderMessage);
   return `${author}: ${kept}\n(This message is longer. Its last ${text.length - kept.length} characters were left out.)`;
 }
@@ -53,12 +54,14 @@ function shownMessage({ sender, text }, isLast) {
 function leftOut(messages) {
   const count = messages[0].total - messages.length;
   if (!count) return null;
-  return count === 1 ? "(1 older message of this room was left out.)" : `(${count} older messages of this room were left out.)`;
+  const hasGap = messages.some((message) => message.is_users_last && !message.known && message.place > newestMessages + 1);
+  const place = hasGap ? " At least one of them came after the user's message below." : "";
+  return `${count === 1 ? "(1 older message of this room was left out." : `(${count} older messages of this room were left out.`}${place})`;
 }
 
 function shownMessages(messages) {
   const [known, recent] = [messages.filter((message) => message.known), messages.filter((message) => !message.known)];
-  const shown = recent.map((message, index) => shownMessage(message, index === recent.length - 1));
+  const shown = recent.map((message, index) => shownMessage(message, message.is_users_last || index === recent.length - 1));
   if (!known.length) return shown;
   return [
     "(You are in a new conversation. These are the latest messages of this room that you already saw or wrote. They are a record: do not do or answer them again.)",
