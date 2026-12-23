@@ -54,6 +54,11 @@ export const readTotals = (today, week) => query`
   group by bot, period, agent, model
   order by input + output + cached desc, model`;
 
+export async function readFirstTime() {
+  const [first] = await query`select min(time) as time from usage_responses`;
+  return first?.time ?? null;
+}
+
 export const readLimits = () => query`
   select bot, agent, time, text from usage_limits
   where not exists (select 1 from usage_responses as later where later.bot = usage_limits.bot and later.agent = usage_limits.agent and later.time > usage_limits.time)`;

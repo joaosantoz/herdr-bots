@@ -1,6 +1,7 @@
+import { accentedLetters } from "./accented-letters.js";
+
 const markRange = "\\u0300-\\u036f";
 const marks = new RegExp(`[${markRange}]`, "g");
-const accentedRanges = [[0xc0, 0x24f], [0x370, 0x52f], [0x1e00, 0x1fff]];
 const excerptLength = 90;
 const wordsBefore = 24;
 
@@ -12,17 +13,12 @@ const bytesOf = (text) => encodeURIComponent(text).replace(/%([0-9A-F]{2})|(.)/g
 
 const jsonEscaped = (text) => JSON.stringify(text).slice(1, -1);
 
-function accentedLetters() {
-  const letters = accentedRanges.flatMap(([first, last]) => Array.from({ length: last - first + 1 }, (_item, index) => String.fromCodePoint(first + index)));
-  return Map.groupBy(letters, withoutAccents);
-}
-
-const accented = accentedLetters();
+const accentedFormsOf = (letter) => [...(accentedLetters.find((forms) => forms.startsWith(letter)) ?? "")];
 
 function formsOf(letter) {
   const upper = letter.toUpperCase();
   const cases = [...upper].length === 1 ? [letter, upper] : [letter];
-  return [...new Set([...cases, ...(accented.get(letter) ?? [])])];
+  return [...new Set([...cases, ...accentedFormsOf(letter)])];
 }
 
 const lettersOf = (word) => [...word].map(formsOf);

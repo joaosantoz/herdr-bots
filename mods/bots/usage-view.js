@@ -1,16 +1,16 @@
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { shared, theme } from "herdr";
-import { agentNames, shortTime } from "./team.js";
+import { agentNames, clockTime, dayOf, shortTime } from "./team.js";
 import { today } from "./usage.js";
 
 const oneDay = 24 * 60 * 60 * 1000;
 const periods = { today: "Today", week: "Last 7 days", total: "Total" };
 const kinds = { input: "Input", output: "Output", cached: "Cached" };
 
-const readUsage = () => shared("bots.usage") ?? null;
+export const readUsage = () => shared("bots.usage") ?? null;
 
-const agentName = (agent) => agentNames[agent] ?? agent;
+export const agentName = (agent) => agentNames[agent] ?? agent;
 
 export function shortNumber(count) {
   const [size, unit] = [[1e9, "B"], [1e6, "M"], [1e3, "k"]].find(([limit]) => count >= limit * 0.9995) ?? [1, ""];
@@ -18,16 +18,49 @@ export function shortNumber(count) {
   return `${value < 9.95 ? Number(value.toFixed(1)) : Math.round(value)}${unit}`;
 }
 
-function rowsOf(name, period) {
-  const usage = readUsage();
-  if (!usage || (period === "today" && usage.day !== today())) return [];
-  return usage.totals.filter((row) => row.bot === name && row.period === period);
+const isOld = (period, usage) => period === "today" && usage.day !== today();
+
+export function rowsIn(period, usage = readUsage()) {
+  if (!usage || isOld(period, usage)) return [];
+  return usage.totals.filter((row) => row.period === period);
+}
+
+const rowsOf = (name, period) => rowsIn(period).filter((row) => row.bot === name);
+
+export const dayAndTime = (time) => `${dayOf(time).replace("Today", "today").replace("Yesterday", "yesterday")} at ${clockTime(time)}`;
+
+const valueOf = (values, name) => (Object.hasOwn(values ?? {}, name) ? values[name] : null);
+
+const hasFailed = ({ error }) => typeof error === "string";
+
+const failureText = (what, message, read) => [`Couldn't read ${what}: ${message.split("\n", 1)[0] || "unknown error"}`, read && `Last good reading: ${dayAndTime(read)}`].filter(Boolean).join(" · ");
+
+function failureOf(name) {
+  const usage = readUsage() ?? {};
+  const read = valueOf(usage.reads, name);
+  if (hasFailed(usage)) return [failureText("the usage", usage.error, read)];
+  const message = valueOf(usage.failed, name);
+  return message === null ? [] : [failureText("all the usage", message, read)];
+}
+
+export function teamFailures(names, usage) {
+  if (hasFailed(usage)) return [failureText("the usage", usage.error, usage.read)];
+  const failed = names.filter((name) => valueOf(usage.failed, name) !== null);
+  const groups = Map.groupBy(failed, (name) => failureText("*", usage.failed[name], valueOf(usage.reads, name)));
+  return [...groups].map(([text, bots]) => text.replace("*", () => `all the usage of ${bots.join(", ")}`));
+}
+
+export function missingText(names, period, usage = readUsage()) {
+  if (hasFailed(usage) || names.some((name) => valueOf(usage.failed, name) !== null)) return "Not read";
+  if (isOld(period, usage) || names.some((name) => !valueOf(usage.reads, name))) return "Reading";
+  return "None";
 }
 
 export function todayText(name) {
   if (!readUsage()) return null;
   const rows = rowsOf(name, "today");
   if (rows.length && rows.every((row) => !row.saved)) return "Usage today not available";
+  if (!rows.length && missingText([name], "today") !== "None") return "Usage today not read";
   return `${shortNumber(rows.reduce((total, row) => total + row.input + row.output + row.cached, 0))} tokens today`;
 }
 
@@ -82,18 +115,16 @@ function periodRows(name, period) {
     .gap(6)
     .child(div().text_size(12).text_color(colors.muted).child(periods[period]))
     .children(rows.map(usageRow))
-    .when(!rows.length, (element) => element.child(div().text_size(13).text_color(colors.dim).child("None")));
+    .when(!rows.length, (element) => element.child(div().text_size(13).text_color(colors.dim).child(missingText([name], period))));
 }
 
-function notes(name) {
-  const rows = rowsOf(name, "total");
+export function notes(rows, everyRow, total) {
   const namesOf = (found) => [...new Set(found.map((row) => agentName(row.agent)))].join(" and ");
-  const undated = namesOf(rows.filter((row) => row.undated && row.saved));
-  const incomplete = namesOf(rows.filter((row) => row.unsaved && row.saved));
+  const undated = namesOf(everyRow.filter((row) => row.undated && row.saved));
+  const incomplete = namesOf([...rows, ...everyRow.filter((row) => row.undated)].filter((row) => row.unsaved));
   return [
-    undated && `${undated} saved no date for part of this. It counts only in the total.`,
+    undated && `${undated} saved no date for part of this. It counts only in ${total}.`,
     incomplete && `${incomplete} did not save the numbers of some answers.`,
-    readUsage()?.error && `Couldn't read all the usage: ${readUsage().error}`,
   ].filter(Boolean);
 }
 
@@ -108,5 +139,5 @@ export function usageSection(name) {
       .children(Object.values(kinds).map((label) => cell(label, colors.muted))))
     .when(!readUsage(), (element) => element.child(div().text_size(13).text_color(colors.muted).child("Reading")))
     .when(Boolean(readUsage()), (element) => element.children(Object.keys(periods).map((period) => periodRows(name, period))))
-    .children(notes(name).map((note) => div().text_size(12).text_color(colors.muted).child(note)));
+    .children([...failureOf(name), ...notes(rowsOf(name, "total"), rowsOf(name, "total"), "the total")].map((note) => div().text_size(12).text_color(colors.muted).child(note)));
 }

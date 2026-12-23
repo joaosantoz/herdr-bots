@@ -3,6 +3,7 @@ import { Input, InputState, Textarea, TextareaState, h_flex, v_flex } from "gpui
 import { home, theme } from "herdr";
 import { openAgent } from "./agent.js";
 import { avatar, drawing } from "./avatar.js";
+import { categoriesOfOthers, categoryFrom } from "./categories.js";
 import { descriptionRequest, descriptionTurn, longestDescription } from "./description.js";
 import { lookChoices, lookOf, surprisingLook, unchosenLook } from "./look.js";
 import { ModelHistory } from "./model-history.js";
@@ -70,10 +71,13 @@ export class ProfileView {
     this.models = new ModelHistory();
     this.models.init();
     this.role = InputState.new({ placeholder: "Role" });
+    this.category = InputState.new({ placeholder: "Write a new category" });
     this.description = TextareaState.new({ placeholder: "What this bot does and when to call it", rows: 2 });
     this.description.set_auto_grow(2, 8);
     this.role.on("change", (_event, cx) => this.change({ role: this.role.value() }, cx));
     this.role.on("submit", (_event, cx) => this.save(cx));
+    this.category.on("change", (_event, cx) => this.change({ category: this.category.value() }, cx));
+    this.category.on("submit", (_event, cx) => this.save(cx));
     this.description.on("change", (_event, cx) => this.change({ description: this.description.value() }, cx));
   }
 
@@ -85,12 +89,17 @@ export class ProfileView {
     cx.spawn((cx) => this.models.refresh(cx));
   }
 
+  forget(name) {
+    delete this.drafts[name];
+  }
+
   fill(draft, cx) {
     this.error = null;
     this.drafts[this.name] = draft;
-    const { role, description } = { ...readProfile(this.name), ...draft };
+    const { role, description, category } = { ...readProfile(this.name), ...draft };
     this.role.set_value(role ?? "");
     this.description.set_value(description ?? "");
+    this.category.set_value(category ?? "");
     cx.notify();
   }
 
@@ -104,10 +113,29 @@ export class ProfileView {
     return unsavedFields(this.name, this.drafts[this.name] ?? {});
   }
 
+  chooseCategory(category, cx) {
+    this.category.set_value(category);
+    this.change({ category }, cx);
+  }
+
+  settleCategory(cx) {
+    const { category } = this.unsaved();
+    if (category === undefined) return true;
+    try {
+      this.chooseCategory(categoryFrom(category, categoriesOfOthers(this.name)), cx);
+      return true;
+    } catch (error) {
+      this.error = `Couldn't save the profile: ${error.message}`;
+      cx.notify();
+      return false;
+    }
+  }
+
   save(cx) {
+    if (this.saving || !this.settleCategory(cx)) return;
     const name = this.name;
     const draft = this.unsaved();
-    if (this.saving || !Object.keys(draft).length) return;
+    if (!Object.keys(draft).length) return;
     this.saving = true;
     cx.notify();
     cx.spawn(async (cx) => {
@@ -224,6 +252,19 @@ export class ProfileView {
       .child(detail("Reuse", reuse));
   }
 
+  categories(name) {
+    const colors = theme();
+    const current = this.category.value().trim();
+    const choices = categoriesOfOthers(name).map((category) => choiceButton(`category-${category}`, category, category === current, (cx) => this.chooseCategory(category, cx)));
+    const none = current ? [choiceButton("no-category", "None", false, (cx) => this.chooseCategory("", cx))] : [];
+    return v_flex()
+      .id("categories")
+      .gap(8)
+      .child(div().text_size(12).text_color(colors.muted).child("Category, to group the bots in the list"))
+      .child(inputBox(Input.new(this.category)))
+      .child(h_flex().flex_wrap().gap(6).children([...choices, ...none]));
+  }
+
   unsavedNotice() {
     const buttons = h_flex()
       .flex_none()
@@ -270,6 +311,7 @@ export class ProfileView {
             .child(div().text_size(13).text_color(colors.foreground).child(introduction)))
           .child(div().text_size(12).text_color(colors.muted).child(`Other bots read the first ${longestDescription} characters. ${bot.name}'s own instructions live in AGENTS.md.`))
           .when(Boolean(describing), (element) => element.child(describing))))
+        .child(centered(this.categories(bot.name)))
         .child(centered(this.details(bot)))
         .child(centered(this.models.render(bot)))
         .child(centered(this.permissions(bot.name)))

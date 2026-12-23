@@ -5,11 +5,14 @@ import { checking, exec, layouts, notify, openOverlay, props, run, setShared, se
 import { AgentChanges } from "./agent-changes.js";
 import { Alerts } from "./alerts.js";
 import { avatar } from "./avatar.js";
+import { birthOf, since } from "./birth.js";
 import { loadChoices } from "./choices.js";
 import { compareConversations, conversationKey, isUnread, togglePinned, updatedRead } from "./conversations.js";
 import { RoomCourier } from "./courier.js";
 import { addRecruiter } from "./create.js";
 import { writeDrafts } from "./drafts.js";
+import { categoryTag, groupTitle } from "./group-view.js";
+import { Groups, groupOf } from "./groups.js";
 import { KeepAwake } from "./keep-awake.js";
 import { forgetMissingQueues } from "./outgoing.js";
 import { OutsideChanges } from "./outside-changes.js";
@@ -17,7 +20,7 @@ import { pauseButton, pausedNotice } from "./pause-view.js";
 import { loadPause } from "./pause.js";
 import { forgetMissingBots, loadPermissions } from "./permissions.js";
 import { PhonePage } from "./phone-page.js";
-import { loadProfiles } from "./profiles.js";
+import { loadProfiles, readProfile } from "./profiles.js";
 import { readRooms, roomsVersion } from "./rooms.js";
 import { SearchResults } from "./search-results.js";
 import { botsRoot, followStarts, loadAgents, readBot, selectBot, selectRoom, selectedBot, selectedRoom, shortTime, statusLabels, writesSilently } from "./team.js";
@@ -26,6 +29,7 @@ import { UsageReader } from "./usage.js";
 import { viewButtons } from "./views.js";
 import { Waiting } from "./waiting.js";
 
+const loadedAt = new Date().toISOString();
 const widthForLayoutName = 250;
 
 const stopWindowDrag = (_event, cx) => cx.stop_propagation();
@@ -33,6 +37,8 @@ const stopWindowDrag = (_event, cx) => cx.stop_propagation();
 export const plainPreview = (text) => text.replace(/[*_`#>]/g, "").replace(/\s+/g, " ").trim().slice(0, 120);
 
 const pinnedKeys = () => shared("bots.pinned") ?? [];
+
+const closedGroups = () => shared("bots.closedGroups") ?? [];
 
 const mainLayout = () => (layouts().includes("main-uso") ? "main-uso" : "main");
 
@@ -67,7 +73,14 @@ export function openCreate(names) {
 }
 
 export class BotsList {
+  constructor() {
+    this.groups = new Groups();
+    this.pointed = false;
+    this.ready = false;
+  }
+
   init(cx) {
+    if (!checking()) setShared("bots.loadedAt", loadedAt);
     this.names = [];
     this.listed = false;
     this.last = {};
@@ -167,16 +180,28 @@ export class BotsList {
   async loadMessages(cx) {
     await Promise.all([loadAgents(this.names), loadProfiles(), loadPermissions(), loadChoices()]);
     const found = await Promise.all(this.names.map(async (name) => {
-      const items = await readTranscript(this.bot(name), 60);
-      return [name, items.filter((item) => item.kind !== "event").at(-1) ?? this.last[name]];
+      const bot = this.bot(name);
+      const [items, birth] = await Promise.all([readTranscript(bot, 60), birthOf(bot.folder)]);
+      const shown = [this.last[name], ...items.filter((item) => item.kind !== "event")].filter(Boolean);
+      return [name, shown.findLast(since(birth))];
     }));
     this.last = Object.fromEntries(found);
     this.usage.follow(this.names);
     await this.loadRooms(cx);
+    this.settleGroups();
     const [first] = this.names.map((name) => this.bot(name)).sort(compareConversations);
     const known = selectedRoom() ? this.rooms.some((room) => room.name === selectedRoom()) : this.names.includes(selectedBot());
     if (!known) setShared("bots.selected", first?.name ?? null);
     cx.notify();
+  }
+
+  settleGroups() {
+    if (!this.listed) return;
+    if (!this.ready) this.groups = new Groups();
+    this.ready = true;
+    const known = new Set(this.names.map((name) => groupOf(readProfile(name).category)));
+    const kept = closedGroups().filter((id) => !id.startsWith(groupOf("")) || known.has(id));
+    if (kept.length < closedGroups().length) setShared("bots.closedGroups", kept);
   }
 
   async loadRooms(cx) {
@@ -208,7 +233,7 @@ export class BotsList {
 
   bot(name) {
     const last = this.last[name];
-    return { ...readBot(name), pinned: pinnedKeys().includes(conversationKey({ name })), last: last && { ...last, received: last.kind === "reply" } };
+    return { ...readBot(name), category: readProfile(name).category, pinned: pinnedKeys().includes(conversationKey({ name })), last: last && { ...last, received: last.kind === "reply" } };
   }
 
   readTimes(conversations) {
@@ -229,6 +254,40 @@ export class BotsList {
     this.hovered = null;
     setShared("bots.pinned", togglePinned(pinnedKeys(), key));
     cx.notify();
+  }
+
+  point(pointed, cx) {
+    this.pointed = pointed;
+    cx.notify();
+  }
+
+  toggleGroup(id, cx) {
+    setShared("bots.closedGroups", togglePinned(closedGroups(), id));
+    cx.notify();
+  }
+
+  group({ id, title, keys }, conversations, read) {
+    const rows = keys.map((key) => conversations.get(key)).filter(Boolean);
+    const places = keys.map((key) => (conversations.has(key) ? this.row(conversations.get(key), read) : div().h(60).flex_none()));
+    const closed = closedGroups().includes(id);
+    if (!title) return places;
+    const state = {
+      id,
+      title,
+      closed,
+      count: rows.length,
+      open: keys.includes(shared("bots.selected")),
+      unread: rows.some((row) => isUnread(row, read)),
+      blocked: rows.some((row) => row.status === "blocked"),
+    };
+    return [groupTitle(state, (cx) => this.toggleGroup(id, cx)).on_mouse_down("left", stopWindowDrag), ...(closed ? [] : places)];
+  }
+
+  rows(conversations, query, read) {
+    if (query) return conversations.filter(({ name }) => name.toLowerCase().includes(query)).toSorted(compareConversations).map((conversation) => this.row(conversation, read));
+    const known = new Map(conversations.map((conversation) => [conversationKey(conversation), conversation]));
+    const pointed = this.pointed && Boolean(window()?.visible);
+    return this.groups.follow(conversations, pointed).flatMap((group) => this.group(group, known, read));
   }
 
   pinButton(conversation) {
@@ -286,13 +345,14 @@ export class BotsList {
           .child(div().flex_1().min_w(0).truncate().text_size(14).font_medium().when(unread, (element) => element.font_bold()).text_color(colors.foreground).child(bot.name))
           .when(!bot.last && showPin, (element) => element.child(this.pinButton(bot)))
           .when(Boolean(bot.last), (element) => element.child(div().flex_none().text_size(11).text_color(colors.dim).child(shortTime(bot.last.time)))))
-        .when(Boolean(bot.last), (element) => element.child(h_flex()
+        .when(Boolean(bot.last || bot.category), (element) => element.child(h_flex()
           .h(20)
           .gap(6)
           .items_center()
-          .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(colors.muted).child(plainPreview(bot.last.text)))
+          .when(Boolean(bot.category), (line) => line.child(categoryTag(bot.name, bot.category)))
+          .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(colors.muted).child(plainPreview(bot.last?.text ?? "")))
           .when(unread, (line) => line.child(div().id(`unread-${key}`).role("image").accessibility_label("Unread").size(8).flex_none().rounded(4).bg(colors.accent)))
-          .when(showPin, (line) => line.child(this.pinButton(bot))))));
+          .when(Boolean(bot.last) && showPin, (line) => line.child(this.pinButton(bot))))));
   }
 
   emptyMessage(found) {
@@ -309,9 +369,9 @@ export class BotsList {
     this.followRooms(cx);
     this.changes.follow(cx);
     this.waiting.follow(cx);
-    const bots = [...this.names.map((name) => this.bot(name)), ...this.rooms.map((room) => this.room(room))].sort(compareConversations);
+    const bots = [...this.names.map((name) => this.bot(name)), ...this.rooms.map((room) => this.room(room))];
     const read = this.readTimes(bots);
-    const found = bots.filter((bot) => bot.name.toLowerCase().includes(query));
+    const found = this.rows(bots, query, read);
     const message = this.emptyMessage(found);
     if (spaces().some((space) => space.id === "bots" && !space.named)) run("space.rename", { id: "bots", name: "Bots" });
     return v_flex()
@@ -361,7 +421,8 @@ export class BotsList {
         .min_h(0)
         .gap(2)
         .overflow_y_scroll()
-        .children(found.map((bot) => this.row(bot, read)))
+        .on_hover((pointed, cx) => this.point(pointed, cx))
+        .children(found)
         .children(this.results.render())
         .when(Boolean(message), (element) => element.child(div().p(12).text_size(13).text_color(colors.muted).child(message ?? ""))))
       .children(pausedNotice())

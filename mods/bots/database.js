@@ -10,9 +10,15 @@ const schema = `
     depth integer not null, created_at text not null default (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')));
   create table if not exists room_deliveries (id integer primary key, room text not null, bot text not null, message_id integer not null,
     state text not null, sent_at text);
+  create table if not exists room_quotes (message_id integer primary key, quoted_id integer not null);
+  create index if not exists quoted_messages on room_quotes (quoted_id);
+  create trigger if not exists room_quotes_end after delete on room_messages begin delete from room_quotes where message_id = old.id or quoted_id = old.id; end;
   create table if not exists bot_switches (id integer primary key, bot text not null, previous text not null, agent text not null,
     created_at text not null default (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')));
   create table if not exists bot_profiles (bot text primary key, role text, description text, reports_to text, color text, body text, extra text);
+  create table if not exists bot_categories (bot text primary key, category text not null);
+  create table if not exists former_bots (id integer primary key autoincrement, bot text not null, data text not null,
+    created_at text not null default (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')));
   create table if not exists bot_permissions (bot text not null, permission text not null, primary key (bot, permission));
   create table if not exists bot_models (bot text not null, agent text not null, model text not null, effort text not null, label text not null, primary key (bot, agent));
   create table if not exists agent_models (agent text not null, position integer not null, model text not null, effort text not null, label text not null, primary key (agent, model, effort));

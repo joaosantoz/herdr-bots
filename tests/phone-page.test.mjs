@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { beforeEach, test } from "node:test";
 import { appHome, world } from "./support/herdr.mjs";
 
+const beforeHerdrOpened = Date.now() - 1000;
 await import("../mods/bots/board.js");
 const { PhonePage } = await import("../mods/bots/phone-page.js");
 const { boardFor, conversationFor, stateFor } = await import("../mods/bots/phone-views.js");
@@ -786,7 +787,7 @@ test("a page that closes during a send doesn't leave the message going out for e
 test("another page leaves a send that is still going out alone, and checks at once one from before Herdr opened", async () => {
   await turnedOn();
   const going = receive({ state: "sending", sentAt: Date.now() });
-  const before = receive({ bot: "bia", state: "sending", sentAt: Date.now() - 30_000 });
+  const before = receive({ bot: "bia", state: "sending", sentAt: beforeHerdrOpened });
   record("hello");
   const path = projectFolder(`${world.home}/botz/bia`);
   mkdirSync(path, { recursive: true });

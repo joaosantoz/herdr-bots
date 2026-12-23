@@ -250,9 +250,17 @@ function smallButton(label, press) {
   return button;
 }
 
+function bubbleWithQuote({ text, quote }) {
+  const bubble = made("div", "bubble");
+  const quoted = made("div", "quote");
+  quoted.append(made("strong", "", quote.author), made("span", "", quote.text));
+  bubble.append(quoted, made("span", "", text));
+  return bubble;
+}
+
 function myMessage(item) {
   const own = made("div", "mine");
-  own.append(made("div", "bubble", item.text), timeOf(item));
+  own.append(item.quote ? bubbleWithQuote(item) : made("div", "bubble", item.text), timeOf(item));
   if (!["pending", "lost"].includes(item.kind)) return own;
   const failed = ["failed", "unsent"].includes(item.state) || Boolean(item.problem);
   own.append(made("span", `sending${failed ? " failed" : ""}`, sendingLabel(item)));
