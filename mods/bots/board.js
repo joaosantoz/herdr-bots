@@ -32,7 +32,11 @@ const epicOrder = ["attention", "doing", "todo", "done"];
 
 export const stateLabel = (task, bot) => labelOfColumn(columnOf(task, bot));
 
-const isNotStarted = (task) => ["backlog", "todo"].includes(task.state);
+const hasOrder = (column) => ["backlog", "todo"].includes(column);
+
+const inPlace = (column, found) => (hasOrder(column) ? found.toSorted((first, second) => first.task.position - second.task.position) : found);
+
+const isNotStarted = (task) => hasOrder(task.state);
 
 export function ageOf(time) {
   const minutes = Math.max(0, Math.floor((Date.now() - new Date(time)) / 60000));
@@ -380,7 +384,7 @@ export class Board {
   tasksOf(found) {
     if (!found.tasks.length) return div().flex_1().px(18).pt(20).text_center().text_size(13).text_color(theme().muted).child(emptyMessage(found));
     const placed = found.tasks.map((task) => ({ task, bot: readBot(task.bot) }));
-    const groups = columns.map((column) => ({ column, found: placed.filter(({ task, bot }) => columnOf(task, bot) === column.id) }));
+    const groups = columns.map((column) => ({ column, found: inPlace(column.id, placed.filter(({ task, bot }) => columnOf(task, bot) === column.id)) }));
     return this.width >= widthForColumns ? this.allColumns(groups) : this.oneColumn(groups);
   }
 

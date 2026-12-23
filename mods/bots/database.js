@@ -58,6 +58,21 @@ const schema = `
     select tasks.id as task, texts.field, (select case author_kind when 'bot' then author end from task_changes
       where task_changes.task = tasks.id and task_changes.field in (texts.field, 'created') order by id desc limit 1) as bot
     from tasks, (select 'title' as field union all select 'details' union all select 'done_when') as texts;
+  create table if not exists task_places (task integer not null, place text not null, position integer not null, chosen_by_user integer not null, primary key (task, place));
+  create view if not exists waiting_cards as
+    select tasks.id as task, coalesce(last.ended_at, tasks.created_at) as time,
+      case when tasks.state in ('backlog', 'todo') then tasks.state when last.state = 'waiting' and tasks.id in (select task from held_tasks) then 'todo' end as place
+    from tasks left join task_runs as last on last.id = (select max(id) from task_runs where task = tasks.id)
+    where tasks.id not in (select task from epics) and tasks.id not in (select task from delegations);
+  create view if not exists card_lines as
+    select cards.task, cards.place, is_here, coalesce(chosen_by_user, 0) as chosen_by_user,
+      row_number() over (partition by cards.place order by position is null, position,
+        case when cards.place in (select place from task_places) then (select max(id) from task_changes where task_changes.task = cards.task and field in ('created', 'column') and coalesce(value, '') <> 'doing') end, time desc, cards.task desc) as line
+    from (select task, place, time, 1 as is_here from waiting_cards where place is not null
+        union all select task, place, null, 0 from task_places where not exists (select 1 from waiting_cards where waiting_cards.task = task_places.task and waiting_cards.place = task_places.place)) as cards
+      left join task_places on task_places.task = cards.task and task_places.place = cards.place;
+  create view if not exists card_places as
+    select task, place, chosen_by_user, line, row_number() over (partition by place order by line) as position from card_lines where is_here;
   create table if not exists bot_starts (run integer primary key, bot text not null, created_at text not null default (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')));
   create view if not exists bot_cards as
     select start.task, start.author as bot, latest.id as change, latest.value as place, latest.run

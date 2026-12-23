@@ -39,6 +39,7 @@ const sentences = {
   column: ([change]) => columnChange(change),
   sent: ([change]) => `${nameOf(change)} sent it to ${change.value}`,
   stop: ([change]) => `${nameOf(change)} asked ${change.value} to stop`,
+  order: ([change]) => `${nameOf(change)} changed its place in ${labelOfColumn(change.value)}`,
   hold: ([change]) => withNote(`${nameOf(change)} put it on hold`, change),
   comment: ([change]) => withNote(`${nameOf(change)} commented`, change),
   needs: ([change]) => `${nameOf(change)} deleted a task it waited for`,

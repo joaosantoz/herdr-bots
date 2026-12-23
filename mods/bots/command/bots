@@ -38,12 +38,15 @@ bots board create --title TEXT [--details TEXT] [--done-when TEXT] [--bot BOT] [
 bots board edit CARD --version VERSION [--title TEXT] [--details TEXT] [--done-when TEXT]
 bots board assign CARD BOT --version VERSION
 bots board move CARD backlog|todo|done --version VERSION
+bots board order CARD first|last --version VERSION
+bots board order CARD before|after OTHER --version VERSION
 bots board start CARD --version VERSION
 bots board comment CARD TEXT
 bots board confirm TASK
 
 A new card enters the backlog and belongs to the bot that creates it, unless you say otherwise.
 VERSION is the one that "show" prints. If the card changed after that, the change is refused: read the card again.
+"order" changes the place of a card in the backlog or in To do. "list" prints the cards in their order. What the user put in a place stays there.
 A board owner changes any card. Another bot changes only its own.
 "start" sends a card of the backlog or To do to its bot, or tries again one that failed. You receive a message when it is done, fails or needs someone.
 You can have 8 cards that you started and are still open, and start 20 cards in a day. After 3 failures in a row, only the user can try again.
@@ -110,7 +113,7 @@ open_database() {
       ('tasks', 'id'), ('tasks', 'title'), ('tasks', 'details'), ('tasks', 'bot'), ('tasks', 'state'), ('tasks', 'created_at'),
       ('task_runs', 'id'), ('task_runs', 'task'), ('task_runs', 'bot'), ('task_runs', 'state'), ('task_runs', 'comment'), ('task_conditions', 'done_when'), ('task_skills', 'skill'), ('task_checks', 'command'),
       ('task_needs', 'needs'), ('held_tasks', 'task'), ('kept_answers', 'reply'), ('epics', 'task'), ('delegations', 'state'), ('delegation_runs', 'run'), ('delegation_runs', 'purpose'), ('task_checks', 'folder'),
-      ('task_changes', 'author_kind'), ('task_changes', 'author'), ('task_changes', 'field'), ('task_changes', 'previous'), ('task_changes', 'value'), ('task_changes', 'note'), ('task_changes', 'run'), ('card_writers', 'bot'), ('bot_starts', 'bot'), ('bot_cards', 'place'), ('delivery_pauses', 'id'),
+      ('task_changes', 'author_kind'), ('task_changes', 'author'), ('task_changes', 'field'), ('task_changes', 'previous'), ('task_changes', 'value'), ('task_changes', 'note'), ('task_changes', 'run'), ('card_writers', 'bot'), ('bot_starts', 'bot'), ('card_lines', 'line'), ('card_places', 'position'), ('task_places', 'chosen_by_user'), ('bot_cards', 'place'), ('delivery_pauses', 'id'),
       ('bot_permissions', 'bot'), ('bot_permissions', 'permission'))
     select count(*) from needed where not exists (select 1 from pragma_table_info(place) where name = field)") || refuse "Couldn't read $database: $missing"
   [ "$missing" = 0 ] || refuse "This command and $database are from different versions. Open Herdr in the bots layout to update the database. If this continues, install herdr-bots again. Nothing was changed."
@@ -219,9 +222,10 @@ list_cards() {
     *) misuse "$column is not a column. Use backlog, todo, doing, needs-you or done." ;;
   esac
   open_database
-  cards=$(ask -readonly "$database" "select printf('%-5d %-9s %-16s %s', id, $label_of, bot, title) || iif(is_epic, ' (epic)', '') from ($placed_tasks)
+  cards=$(ask -readonly "$database" "select printf('%-5d %-9s %-16s %s', id, $label_of, bot, title) || iif(is_epic, ' (epic)', '') from ($placed_tasks) as placed
+    left join (select task, position from card_places) on task = id
     where $(text_value "$column") in ('', place) and $(text_value "$bot") in ('', bot)
-    order by instr('backlog todo doing attention done', place), id desc") || refuse "Couldn't read the cards: $cards"
+    order by instr('backlog todo doing attention done', place), position is null, position, id desc") || refuse "Couldn't read the cards: $cards"
   [ -n "$cards" ] || cards="No cards."
   say "$cards"
 }
@@ -245,7 +249,7 @@ show_card() {
     "select iif(row_number() over (order by id) = 1, char(10) || 'History:' || char(10), '') || strftime('%Y-%m-%d %H:%M', created_at, 'localtime') || '  '
       || case author_kind when 'user' then 'the user' when 'app' then 'the app' else author || ', a bot,' end || ' '
       || case field when 'created' then 'created it' when 'column' then 'moved it to ' || $label_of when 'sent' then 'sent it to ' || value when 'stop' then 'asked ' || value || ' to stop'
-        when 'comment' then 'commented' when 'hold' then 'put it on hold' when 'needs' then 'deleted a task it waited for' when 'plan' then value || ' the plan'
+        when 'comment' then 'commented' when 'order' then 'changed its place in ' || $label_of when 'hold' then 'put it on hold' when 'needs' then 'deleted a task it waited for' when 'plan' then value || ' the plan'
         when 'bot' then 'changed the bot from ' || previous || ' to ' || value else 'changed the ' || replace(replace(field, 'check_', 'check '), 'done_when', 'Done when') end
       || iif(coalesce(note, '') = '', '', ': ' || replace(note, char(10), char(10) || '    '))
       from (select *, value as place from task_changes where task = $card) order by id" \
@@ -429,11 +433,58 @@ move_card() {
       when state = '$target' then null
       when state = 'doing' then 'Card $card was already started. Only the user can move it now.'
       when moved_by = 'user' then 'The user put card $card in ' || $label_of || '. Only the user can take it from there. Comment on the card to ask.'
+      when (select chosen_by_user from card_places where task = card.id) then 'The user chose the place of card $card in ' || $label_of || '. Only the user can take it from there. Comment on the card to ask.'
       when '$target' = 'done' and has_check then 'Card $card has a Check, so a bot can''t mark it as done.'" \
     "(state = '$target')" \
     "insert into task_changes (task, author_kind, author, field, previous, value) select id, 'bot', name, 'column', state, '$target' from decision, caller where reason is null and not is_same" \
     "update tasks set state = '$target' where id in (select id from decision where reason is null and not is_same)" \
     "select case when reason is not null then '-' || reason when is_same then '+Card $card is already in ' || $label_of || '. Nothing was changed.' else '+Card $card is now in ' || (select $label_of from (select '$target' as place)) || '. Its version is now ' || $new_version || '.' end from decision"
+}
+
+order_card() {
+  [ $# -gt 0 ] || misuse "Say the place: first, last, before OTHER or after OTHER."
+  target=$1
+  shift
+  neighbor=0
+  case "$target" in
+    first | last) ;;
+    before | after)
+      [ $# -gt 0 ] || misuse "Say the number of the other card, as in: bots board order $card $target 9 --version 40"
+      need_number "$1" "Say the number of the other card, as in: bots board order $card $target 9 --version 40"
+      neighbor=$1
+      shift
+      ;;
+    *) misuse "$target is not a place. Choose first, last, before OTHER or after OTHER." ;;
+  esac
+  read_options "--version" "$@"
+  need_version
+  open_database
+  need_caller
+  here="(select line from card_places where task = id)"
+  beside="(select line from card_places where task = $neighbor and place = state)"
+  case "$target" in
+    first) there="(select min(line) - 0.5 from card_places where place = state)" ;;
+    last) there="(select max(line) + 0.5 from card_places where place = state)" ;;
+    before) there="($beside - 0.5)" ;;
+    after) there="($beside + 0.5)" ;;
+  esac
+  passed="from card_lines where place = state and task <> id and line > min($here, $there) and line < max($here, $there)"
+  passed_of_user="$passed and chosen_by_user and (is_here or (state = 'todo' and task in (select id from tasks where state = 'doing')))"
+  change_card "$is_with_bot $(is_old_version)
+      when state = 'doing' and place = 'todo' then 'Card $card was started and waits for other cards, so its place can''t be changed now.'
+      when state not in ('backlog', 'todo') then 'Card $card is not waiting in the backlog or in To do, so its place can''t be changed.'
+      when $neighbor = id then 'Choose another card to compare with card $card.'
+      when $there is null then 'Card $neighbor is not in ' || $label_of || ' with card $card.'
+      when not exists (select 1 $passed and is_here) then null
+      when (select chosen_by_user from card_places where task = id) then 'The user chose the place of card $card. Only the user can change it. Comment on the card to ask.'
+      when exists (select 1 $passed_of_user) then 'Card $card would pass card ' || (select task $passed_of_user order by abs(line - $here) limit 1) || ', and the user chose the place of that one. Only the user can do that. Comment on the card to ask.'" \
+    "(not exists (select 1 $passed and is_here))" \
+    "create temp table moved as select id, state, $there as line from decision where reason is null and not is_same" \
+    "insert or replace into task_places (task, place, position, chosen_by_user)
+      select task, (select state from moved), row_number() over (order by line), chosen_by_user
+      from (select task, line, chosen_by_user from card_lines where place in (select state from moved) and task not in (select id from moved) union all select id, line, 0 from moved)" \
+    "insert into task_changes (task, author_kind, author, field, value) select id, 'bot', name, 'order', state from moved, caller" \
+    "select case when reason is not null then '-' || reason when is_same then '+Card $card is already in that place. Nothing was changed.' else '+Card $card is now number ' || (select position from card_places where task = id) || ' in ' || $label_of || '. Its version is now ' || $new_version || '.' end from decision"
 }
 
 layout_notice() {
@@ -518,6 +569,7 @@ case "$subcommand" in
   edit) on_card edit_card "$@" ;;
   assign) on_card assign_card "$@" ;;
   move) on_card move_card "$@" ;;
+  order) on_card order_card "$@" ;;
   start) on_card start_card "$@" ;;
   confirm) confirm_task "$@" ;;
   comment) on_card comment_card "$@" ;;
