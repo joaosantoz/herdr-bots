@@ -353,6 +353,12 @@ test("a room message that couldn't be saved comes back to its room, before what 
   await draw(room);
   assert.equal(world.notified.length, 1);
   assert.deepEqual([room.message.value(), readDraft("room team")], ["", "important\nnewer"]);
+  selectRoom("team");
+  await draw(room);
+  room.send("again", cx);
+  await rest();
+  assert.equal(room.message.value(), "again");
+  atEnd(room.message);
 });
 
 test("an answer that failed comes back to its conversation", async () => {
@@ -374,6 +380,10 @@ test("an answer that failed comes back to its conversation", async () => {
   chat.answer({ name: "ana" }, 0, null, cx);
   fail();
   assert.equal(chat.message.value(), "my answer");
+  chat.answer({ name: "ana" }, 0, "again", cx);
+  fail();
+  assert.equal(chat.message.value(), "again\nmy answer");
+  atEnd(chat.message);
 });
 
 test("opening another room never copies the text of the one before, even if it draws first", async () => {
@@ -511,4 +521,22 @@ test("text that comes back to the windows of a card and of a plan has the cursor
   dialog.subtasks[0].details.type("mine", cx);
   const again = openPlanOf(7);
   again.subtasks.forEach(({ title, details, condition }) => [title, details, condition].forEach(atEnd));
+});
+
+test("opening a chat or a room fills the field only after the drawing", async () => {
+  await rooms.createRoom("crew", ["ana", "bia"]);
+  saveDraft("chat ana", "for ana");
+  saveDraft("room crew", "for the room");
+  selectBot("ana");
+  const chat = openChat();
+  chat.render(cx);
+  assert.equal(chat.message.value(), "");
+  selectRoom("crew");
+  const room = new RoomChat();
+  room.init(cx);
+  room.render(cx);
+  await rest();
+  room.render(cx);
+  await rest();
+  assert.equal(room.message.value(), "for the room");
 });
