@@ -240,7 +240,7 @@ test("the end of a long answer, where the check is, still reaches the bot", asyn
   await courier.advance();
   assert.match(sent()[1], /THE_REASON/);
   assert.match(sent()[1], /long long/);
-  assert.ok(sent()[1].length < 9000);
+  assert.ok(sent()[1].length < 9500);
 });
 test("a folder of another repository is refused", async () => {
   const folder = repository();

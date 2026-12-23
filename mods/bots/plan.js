@@ -122,13 +122,15 @@ function introductionOf({ bot, title, title_writer }, about) {
   return `Result from ${bot}${about}, for the task with this title, written by ${title_writer}, a bot:\n${quoted(shown)}\n\n`;
 }
 
+const answerIn = ({ bot, title_writer }, text) => `${title_writer ? `The result, written by ${bot}, a bot:\n` : ""}${quoted(text)}`;
+
 function shownResult(result, limit, round = "") {
   const { reply, is_marked, moved_by } = result;
   const text = cleaned(reply ?? "");
   const shown = text.length > limit ? `${text.slice(0, limit).toWellFormed()}…` : text;
   const marked = moved_by === "user" ? "the user marked it as done" : "it was marked as done";
   const origin = is_marked && shown ? ` (the bot did not say it is done, ${marked})` : "";
-  return `${introductionOf(result, `${round}${origin}`)}${shown || `No answer: ${marked}.`}`;
+  return `${introductionOf(result, `${round}${origin}`)}${shown ? answerIn(result, shown) : `No answer: ${marked}.`}`;
 }
 
 export function neededResults(results) {
