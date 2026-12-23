@@ -92,12 +92,16 @@ export class SafeRestart {
 
   async isReady(change, bot) {
     if (bot.status === "offline") return true;
-    if (!isFree(bot) || isHeld(bot.name) || isResting(bot.name) || awaitsHandoff(bot.name)) {
+    if (isHeld(bot.name)) return false;
+    if (!isFree(bot) || isResting(bot.name) || awaitsHandoff(bot.name)) {
       this.forget(bot.name);
       return false;
     }
     const known = this.free.get(bot.name);
-    if (known?.address !== bot.address) this.free.set(bot.name, { address: bot.address, since: Date.now() });
+    if (known?.address !== bot.address) {
+      this.free.set(bot.name, { address: bot.address, since: Date.now() });
+      showWait(bot.name, "terminal");
+    }
     if (Date.now() - this.free.get(bot.name).since < timeToSettle || Date.now() < (this.looks.get(bot.name) ?? 0)) return false;
     this.looks.set(bot.name, Date.now() + timeToLookAgain);
     this.asked.set(bot.name, change.id);

@@ -18,6 +18,7 @@ const { RoomCourier } = await import(base + "courier.js");
 const unread = "Waiting: can't see the text box in the terminal of writer. A menu may be open there";
 const { watch } = await import(base + "draft.js");
 const { ModelHistory } = await import(base + "model-history.js");
+const { canSendTo } = await import(base + "unsent-text.js");
 const { wayToContinue } = await import(base + "waits.js");
 const { changeBot, deliverHandoff } = await import(base + "handoff.js");
 const { PhonePage } = await import(base + "phone-page.js");
@@ -745,7 +746,7 @@ const chatLoop = async () => {
 };
 
 for (const [queue, open] of [["direct message", chatLoop], ["message from the phone", phoneLoop]]) {
-  for (const first of ["message", "restart"]) {
+  for (const first of ["message", "restart", "message, still reading,"]) {
     test(`Restart and lose any text keeps a ${queue} for the new terminal, when the ${first} looks first`, async (context) => {
       const { writeTextFile } = world;
       context.after(() => (world.writeTextFile = writeTextFile));
@@ -753,8 +754,9 @@ for (const [queue, open] of [["direct message", chatLoop], ["message from the ph
       world.paint = (shown) => (shown === address ? { stdout: "Select model" } : painted(""));
       const deliver = await open();
       await request();
-      const steps = [async () => (await deliver(), await settle()), () => advance()];
-      const ordered = first === "message" ? steps : steps.toReversed();
+      const read = async () => (await deliver(), await settle());
+      const orders = { message: [read, () => advance()], restart: [() => advance(), read], "message, still reading,": [async () => void (await deliver()), () => courier.advance(), settle] };
+      const ordered = orders[first];
       const pass = async (seconds) => {
         for (let step = 0; step < seconds / 1.5; step += 1) {
           ahead += 1500;
@@ -763,7 +765,9 @@ for (const [queue, open] of [["direct message", chatLoop], ["message from the ph
       };
       await pass(20);
       assert.deepEqual([calls("kill").length, sent()], [0, []]);
-      wayToContinue("writer").press();
+      const way = wayToContinue("writer");
+      assert.equal(way.label, "Restart and lose any text");
+      way.press();
       await pass(30);
       assert.deepEqual([calls("kill").length, sent().map(([to, text]) => [to === address, text])], [1, [[false, "Are you there?"]]]);
     });
@@ -791,6 +795,28 @@ test("Restart and lose any text also counts when it is pressed while a direct me
   assert.deepEqual([calls("kill").length, sent()], [0, []]);
   for (let look = 0; look < 4; look += 1) await advance(6);
   assert.equal(calls("kill").length, 1);
+});
+
+test("messages that are read again and again don't keep a restart from saying that it waits", async () => {
+  world.paint = () => ({ stdout: "Select model" });
+  await request();
+  for (let step = 0; step < 14; step += 1) {
+    const turn = step % 2 ? hold("writer") : null;
+    await advance(1.5);
+    if (turn) release(turn);
+  }
+  assert.equal(wayToContinue("writer")?.label, "Restart and lose any text");
+});
+
+test("the button is the one of the restart since the change starts to wait", async () => {
+  world.paint = () => ({ stdout: "Select model" });
+  await canSendTo(readBot("writer"));
+  ahead += 2000;
+  await canSendTo(readBot("writer"));
+  assert.equal(wayToContinue("writer").label, "Continue anyway");
+  await request();
+  await advance();
+  assert.equal(wayToContinue("writer").label, "Restart and lose any text");
 });
 
 test("a cut screen is read again before the restart, so the text that it hid stays", async () => {
