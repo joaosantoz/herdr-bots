@@ -37,3 +37,9 @@ test("a newer text without a quote doesn't take the quote of the failed one", ()
   giveMessageBack("room crew", "old", first);
   assert.deepEqual([readDraft("room crew"), readQuote("room crew")], ["> writer: the plan\n\nold\nnew", null]);
 });
+
+test("a name in the quote that joins the text calls nobody", () => {
+  saveDraft("room crew", "new");
+  giveMessageBack("room crew", "old", { ...first, text: "@scout check, mail a@b.com" });
+  assert.equal(readDraft("room crew"), "> writer: scout check, mail a@b.com\n\nold\nnew");
+});
