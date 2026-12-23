@@ -153,7 +153,7 @@ test("try again continues: answer, reason and every comment go along", async () 
   await answer("writer", "Half.\nRESULT: not finished");
   assert.match(
     sent()[1],
-    /Earlier result, from writer, a bot:\n> Blue or red\?\n\nThe last attempt did not end as done\. The board says: writer needs something from you\n[^\n]*continue from there[^\n]*\n\nThe user sent this task back with a comment:\nblue\n\n/,
+    /Earlier result, from writer, a bot:\n> Blue or red\?\n\nThe last attempt did not end as done\. The board says:\n> writer needs something from you\n[^\n]*continue from there[^\n]*\n\nThe user sent this task back with a comment:\nblue\n\n/,
   );
   assert.equal(await t.startTask(1, "doing", "dark blue"), true);
   await answer("writer", "Ready.\nRESULT: done");
@@ -182,7 +182,7 @@ test("an attempt without an answer says why, and keeps the older answer", async 
   );
   await act(1, "start");
   await courier.advance();
-  assert.match(sent()[2], /from writer, a bot:\n> Half\.\n\n[^\n]*board says: Made up limit/);
+  assert.match(sent()[2], /from writer, a bot:\n> Half\.\n\n[^\n]*board says:\n> Made up limit\n/);
 });
 test("after three attempts the card says so and nothing starts alone", async () => {
   await begin();
@@ -436,5 +436,5 @@ test("a database from before opens, and its done and failed tasks stay as they w
   await act(2, "start");
   await courier.advance();
   assert.doesNotMatch(sent()[0], /Done when:\n/);
-  assert.match(sent()[0], /board says: Gone/);
+  assert.match(sent()[0], /board says:\n> Gone\n/);
 });
