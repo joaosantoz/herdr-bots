@@ -108,6 +108,8 @@ Press the name of a bot at the top of its conversation.
 
 ## Your messages to a bot
 
+Every message shows its time, in conversations, rooms and on the phone. A line divides the days, such as "Yesterday" or "Dec 20". On the Mac, keep the pointer on the time to see the full date.
+
 A message that you write while the bot can't receive it waits, and goes out when the bot is ready. It also waits for [text left in the terminal](#text-left-in-a-terminal).
 
 - If a message may not have arrived, it is never sent again by itself, and the next ones to that bot wait for it and say so. The [phone](#phone) has its own line.

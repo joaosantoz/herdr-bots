@@ -63,9 +63,9 @@ export class RowWindow {
     this.heights.set(id, size.height / (settings().zoom || 1));
   }
 
-  heightOf(row) {
+  heightOf(row, previous) {
     if (this.heights.has(row.id)) return this.heights.get(row.id);
-    if (!this.guesses.has(row.id)) this.guesses.set(row.id, this.estimate(row));
+    if (!this.guesses.has(row.id)) this.guesses.set(row.id, this.estimate(row, previous));
     return this.guesses.get(row.id);
   }
 
@@ -73,11 +73,11 @@ export class RowWindow {
     return this.scroll.viewport_size().height || usualViewport;
   }
 
-  place(rows, heightOf = (row) => this.heightOf(row)) {
+  place(rows, heightOf = (row, previous) => this.heightOf(row, previous)) {
     let end = this.top;
-    return rows.map((row) => {
+    return rows.map((row, index) => {
       const start = end;
-      const height = heightOf(row);
+      const height = heightOf(row, rows[index - 1]);
       end += height + this.gap;
       return { id: row.id, start, end: start + height, height };
     });

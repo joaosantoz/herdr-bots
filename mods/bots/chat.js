@@ -13,7 +13,7 @@ import { FoundMessage } from "./found.js";
 import { MemoryView } from "./memory.js";
 import { messageCard } from "./message-card.js";
 import { endDoubts, forgetArrived, forgetOldBot, forgetOldSent, freeAbandoned, identify, identityOf, namesInDoubt, namesWithSent, outgoingQueues, overdueDoubts, saveOutgoing } from "./outgoing.js";
-import { bubble, centered, markdown, messageField, notice, quietButton, roundButton, solidButton, submittedText, timed } from "./pieces.js";
+import { bubble, centered, heightOfDay, heightOfTime, messageField, notice, quietButton, roundButton, solidButton, submittedText, timed, timedReply } from "./pieces.js";
 import { ProfileView, describeButton } from "./profile.js";
 import { readDescribed, readProfile } from "./profiles.js";
 import { RowWindow, heightOfText } from "./row-window.js";
@@ -34,7 +34,7 @@ const foldersToFollow = (name) => [...new Set([name, ...Object.keys(shared("bots
 const spaceAbove = 12;
 const heightOfEvents = 34;
 
-const heightOfRow = (item) => (item.kind === "events" ? heightOfEvents : heightOfText(item.text ?? ""));
+const heightOfRow = (item, previous) => heightOfDay(item, previous) + (item.kind === "events" ? heightOfEvents : heightOfText(item.text ?? "") + heightOfTime);
 
 const textReason = "Waits for text not sent in the terminal";
 
@@ -439,7 +439,7 @@ export class BotsChat {
     const labels = { waiting, checking: "Checking if it arrived before Herdr closed", failed: "May not have arrived", ...(waitsForTerminal && { waiting: textReason, sending: textReason }) };
     return v_flex()
       .gap(4)
-      .child(bubble(item.text))
+      .child(bubble(item))
       .when(Boolean(labels[item.state]), (element) => element.child(h_flex()
         .justify_end()
         .items_center()
@@ -467,7 +467,7 @@ export class BotsChat {
 
   row(bot, item, previous) {
     if (item.kind === "events") return timed(item, previous, this.events(item)).pb(14);
-    const views = { mine: () => bubble(item.text), pending: () => this.pending(bot, item), reply: () => markdown(item.id, item.text), message: () => messageCard(item, this.expanded.has(item.id), (cx) => this.toggle(item.id, cx)) };
+    const views = { mine: () => bubble(item), pending: () => this.pending(bot, item), reply: () => timedReply(item), message: () => messageCard(item, this.expanded.has(item.id), (cx) => this.toggle(item.id, cx)) };
     const actions = item.kind === "pending" ? [this.copyAction(item)] : [this.copyAction(item), this.rememberAction(bot, item)];
     return this.found.mark(item, timed(item, previous, withActions(views[item.kind](), this.hovered === item.id, actions)))
       .id(`row-${item.id}`)

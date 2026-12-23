@@ -6,7 +6,7 @@ import { giveBack, keepDraft, readDraft, roomDraft, saveDraft } from "./drafts.j
 import { FoundMessage } from "./found.js";
 import { MentionMenu } from "./mention-menu.js";
 import { isPaused } from "./pause.js";
-import { bubble, centered, markdown, messageField, notice, roundButton, solidButton, submittedText, timed } from "./pieces.js";
+import { bubble, centered, heightOfDay, heightOfTime, markdown, messageField, notice, roundButton, solidButton, submittedText, timed, timeOf } from "./pieces.js";
 import { RowWindow, heightOfText } from "./row-window.js";
 import { changeDelivery, postMessage, readDeliveries, readMessages, readMessagesNear, recipientsOf, roomChange, roomMembers, roomsVersion, stopRoom } from "./rooms.js";
 import { settingsButton } from "./settings.js";
@@ -15,6 +15,8 @@ import { roomWaitOf, waitsForText } from "./waits.js";
 
 const rowGap = 18;
 const spaceAbove = 12;
+
+const heightOfRow = (message, previous) => heightOfText(message.text) + heightOfDay(message, previous) + (message.sender ? 0 : heightOfTime);
 
 const endings = { failed: "didn't answer", interrupted: "was stopped before it answered" };
 
@@ -27,7 +29,7 @@ export class RoomChat {
     this.sending = false;
     this.noticeCount = 0;
     this.scroll = ScrollHandle.new();
-    this.rows = new RowWindow(this.scroll, (message) => heightOfText(message.text), { gap: rowGap, top: spaceAbove });
+    this.rows = new RowWindow(this.scroll, heightOfRow, { gap: rowGap, top: spaceAbove });
     this.found = new FoundMessage(this.rows, (target) => readMessagesNear(this.name, target.id));
     this.message = TextareaState.new({ placeholder: "Message, or @name to choose who answers", rows: 1 });
     this.message.set_auto_grow(1, 8);
@@ -157,7 +159,7 @@ export class RoomChat {
   }
 
   row(message, previous) {
-    if (!message.sender) return timed(message, previous, bubble(message.text));
+    if (!message.sender) return timed(message, previous, bubble(message));
     return timed(message, previous, h_flex()
       .id(`message-${message.id}`)
       .min_w(0)
@@ -168,7 +170,11 @@ export class RoomChat {
         .flex_1()
         .min_w(0)
         .gap(4)
-        .child(div().text_size(12).font_semibold().text_color(theme().muted).child(message.sender))
+        .child(h_flex()
+          .gap(8)
+          .items_center()
+          .child(div().min_w(0).truncate().text_size(12).font_semibold().text_color(theme().muted).child(message.sender))
+          .child(timeOf(message)))
         .child(markdown(`room-message-${message.id}`, message.text))));
   }
 

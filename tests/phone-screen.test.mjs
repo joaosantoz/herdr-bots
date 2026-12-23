@@ -106,7 +106,7 @@ test("a held message says why, and only the failed one can be sent again or remo
   mac.views["bot:ana"] = { older: false, items: [], outgoing: [message("one", "first", { state: "failed", held: false }), message("two", "second", { state: "waiting", held: true })] };
   await open("bot/ana");
   await poll();
-  assert.match(content.textContent, /second\|Waits for the message above, which may not have arrived/);
+  assert.match(content.textContent, /second\|[^|]+\|Waits for the message above, which may not have arrived/);
   assert.deepEqual(content.all("again").map((button) => button.textContent), ["Send again", "Remove"]);
 });
 
@@ -141,4 +141,20 @@ test("a failed message sent again keeps its place, also after the Mac refuses it
 test("an address that can't be read opens the bots", async () => {
   await open("room/%E0%A4%A");
   assert.equal(element("title").textContent, "Bots");
+});
+
+test("every message shows its time, and a line divides the days", async () => {
+  const at = (daysAgo, minutes) => {
+    const date = new Date();
+    date.setDate(date.getDate() - daysAgo);
+    date.setHours(9, minutes, 0, 0);
+    return date.toISOString();
+  };
+  const hour = (time) => new Date(time).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  const items = [{ kind: "mine", id: "1", time: at(1, 5), text: "one" }, { kind: "reply", id: "2", time: at(1, 6), text: "two", sender: "ana" }, { kind: "reply", id: "3", time: at(0, 7), text: "three" }];
+  mac.views["room:team"] = { older: false, items, outgoing: [], activity: [] };
+  await open("room/team");
+  assert.deepEqual(content.all("when").map(({ textContent }) => textContent), ["Yesterday", "Today"]);
+  assert.deepEqual(content.all("time").map(({ textContent }) => textContent), items.map(({ time }) => hour(time)));
+  assert.ok(content.all("time").every(({ title }) => title.includes(String(new Date().getFullYear())) || new Date().getMonth() === 0));
 });
