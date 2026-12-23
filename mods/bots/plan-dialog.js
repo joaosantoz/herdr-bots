@@ -2,6 +2,7 @@ import { div } from "gpui-kit";
 import { Input, InputState, Textarea, TextareaState, h_flex, v_flex } from "gpui-base";
 import { checking, closeOverlay, openOverlay, props, theme } from "herdr";
 import { approvePlan, savePlan, teamOf } from "./delegations.js";
+import { fittingHeight } from "./dialog-height.js";
 import { keepDraft, readDraft, saveDraft } from "./drafts.js";
 import { choiceButton, solidButton } from "./pieces.js";
 import { mostRounds, problemWithPlan } from "./plan.js";
@@ -14,7 +15,7 @@ const longestChoice = 40;
 
 export function openPlan(task) {
   const { id, title, bot, delegation, plan, skill, round } = task;
-  openOverlay({ mod: "bots", kind: "dialog", width: 520, height: 560, props: { part: "plan", task: { id, title, bot, delegation, plan, skill, round }, botsRoot: props()?.botsRoot } });
+  openOverlay({ mod: "bots", kind: "dialog", width: 520, height: fittingHeight(560), props: { part: "plan", task: { id, title, bot, delegation, plan, skill, round }, botsRoot: props()?.botsRoot } });
 }
 
 export class PlanDialog {

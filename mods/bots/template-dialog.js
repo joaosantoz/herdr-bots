@@ -3,11 +3,12 @@ import { Input, InputState, Textarea, TextareaState, h_flex, v_flex } from "gpui
 import { closeOverlay, openOverlay, props, theme } from "herdr";
 import { AgentPicker } from "./agent-picker.js";
 import { createBot, folderName } from "./create.js";
+import { fittingHeight } from "./dialog-height.js";
 import { openCreate } from "./list.js";
 import { choiceButton, solidButton } from "./pieces.js";
 import { deleteTemplate, readSource, readTemplate, renameTemplate, saveTemplate } from "./templates.js";
 
-const open = (values) => openOverlay({ mod: "bots", kind: "dialog", width: 480, height: 520, props: { ...values, botsRoot: props()?.botsRoot } });
+const open = (values) => openOverlay({ mod: "bots", kind: "dialog", width: 480, height: fittingHeight(520), props: { ...values, botsRoot: props()?.botsRoot } });
 
 export const openSaveTemplate = (bot) => open({ part: "save-template", bot });
 

@@ -6,6 +6,7 @@ import { chooseBot, chooseEpic, emptyMessage, filtered, showEverything } from ".
 import { CardDrag, dropLine } from "./board-drag.js";
 import { BoardWindow } from "./board-window.js";
 import { delegateTask } from "./delegations.js";
+import { fittingHeight } from "./dialog-height.js";
 import { epicsRow } from "./epics-row.js";
 import { isPaused } from "./pause.js";
 import { choiceButton, quietButton, solidButton } from "./pieces.js";
@@ -112,7 +113,7 @@ function epicState(epic) {
 
 export const epicsInOrder = (epics) => epics.map(epicState).sort((first, second) => epicOrder.indexOf(first.column) - epicOrder.indexOf(second.column));
 
-const openDialog = (values) => openOverlay({ mod: "bots", kind: "dialog", width: 520, height: 600, props: { part: "task", ...values, botsRoot: props()?.botsRoot } });
+const openDialog = (values) => openOverlay({ mod: "bots", kind: "dialog", width: 520, height: fittingHeight(600), props: { part: "task", ...values, botsRoot: props()?.botsRoot } });
 
 export const openTask = (id, showRequest = false) => openDialog({ task: id, showRequest });
 

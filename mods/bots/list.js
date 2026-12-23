@@ -168,6 +168,7 @@ export class BotsList {
       this.names = [];
       this.error = String(error);
     }
+    if (!this.listed) setShared("bots.unlisted", true);
     if (!this.error) await this.recognize();
     if (!this.error) await this.forgetMissing();
     await this.loadMessages(cx);
@@ -207,8 +208,15 @@ export class BotsList {
     }
   }
 
+  async loadTeam() {
+    const { names } = this;
+    await loadAgents(names);
+    if (this.names !== names) return this.loadTeam();
+    if (this.listed && shared("bots.unlisted")) setShared("bots.unlisted", false);
+  }
+
   async loadMessages(cx) {
-    await Promise.all([loadAgents(this.names), loadProfiles(), loadPermissions(), loadChoices()]);
+    await Promise.all([this.loadTeam(), loadProfiles(), loadPermissions(), loadChoices()]);
     const found = await Promise.all(this.names.map(async (name) => {
       const bot = this.bot(name);
       const [items, birth] = await Promise.all([readTranscript(bot, 60), birthOf(bot.folder)]);
@@ -216,7 +224,7 @@ export class BotsList {
       return [name, shown.findLast(since(birth))];
     }));
     this.last = Object.fromEntries(found);
-    this.usage.follow(this.names);
+    if (this.listed) this.usage.follow(this.names);
     await this.loadRooms(cx);
     this.settleGroups();
     const [first] = this.names.map((name) => this.bot(name)).sort(compareConversations);
