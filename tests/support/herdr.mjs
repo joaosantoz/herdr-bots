@@ -41,8 +41,12 @@ export const window = () => world.window ?? { visible: true };
 export const notify = (message) => world.notified.push(message);
 export const theme = () => new Proxy({}, { get: (_target, key) => String(key) });
 export const settings = () => world.settings ?? {};
-export const run = () => null;
-export const spaces = () => [];
+export const run = (name, args) => {
+  world.ran?.push([name, args]);
+  return null;
+};
+export const spaces = () => world.spaces ?? [];
+export const focused = () => world.focused ?? null;
 export const layout = () => ({});
 export const knownAgents = async () => world.knownAgents ?? [];
 export const openOverlay = (spec) => world.opened.push(spec);
