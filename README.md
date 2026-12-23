@@ -165,7 +165,7 @@ The pause button beside **+**, at the top of the list, holds every new task and 
 - You can go on starting cards and writing in rooms. They are sent, in order, when you continue.
 - What you type in the conversation of a bot is always sent. When you change the agent of a bot, the message with the end of the conversation is sent too.
 - The pause is saved in `bots.db`, so it stays after Herdr closes and opens again.
-- Bots can't pause or continue with the command. A card that a bot starts waits too.
+- Bots can't pause or continue with the command. A card that a bot starts waits too, and the app turns no bot on.
 
 ### History
 
@@ -212,6 +212,7 @@ bots board confirm 57
 - A bot can have 8 cards that it started and are still open, in Doing or **Needs you**.
 - A bot starts at most 20 cards in a day, by the calendar of the Mac. New attempts that it asks for count, also after the card ends or is deleted. The ones that the app makes after a **Check** that failed don't.
 - The app checks all of this and starts the card in one step, so two starts at the same time can't pass a limit.
+- If the bot of a card that a bot started is offline, the app turns it on and sends the task. If it doesn't start, the card moves to **Needs you** with the reason. The app never does this for a card that you started: there, **Start** turns the bot on.
 - The command says when the task has to wait, because everything is paused, another card comes first or Herdr shows another layout.
 
 **Did this task come from the board?** Anyone who can write to a bot can copy the format of a task. `confirm` tells the bot if the task is real, and every task message asks the bot to run it first. The number is the one in `[task #57]`, which is the attempt, not the card.
