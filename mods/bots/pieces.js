@@ -1,11 +1,12 @@
 import { div, svg } from "gpui-kit";
 import { TextView, Textarea, h_flex, v_flex } from "gpui-base";
 import { theme } from "herdr";
+import { showImagesAsText } from "./image-text.js";
 import { clockTime, dayOf, fullTime, isSameDay } from "./team.js";
 
 export const centered = (element) => h_flex().w_full().flex_none().justify_center().px(24).child(element.w_full().max_w(720));
 
-export const markdown = (id, text) => div().min_w(0).text_size(14).text_color(theme().foreground).child(TextView.markdown(id, text).raw_html(false).selectable(true));
+export const markdown = (id, text) => div().min_w(0).text_size(14).text_color(theme().foreground).child(TextView.markdown(id, showImagesAsText(text)).raw_html(false).selectable(true));
 
 export function solidButton(id, label) {
   const colors = theme();
