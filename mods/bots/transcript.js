@@ -82,6 +82,7 @@ for my $path (@paths) {
 print map { "$_\n" } reverse @kept;`;
 const mostConversations = 5;
 const pastedMarks = /^<\/?pasted_content(?: id="[^"]*")?>\n?/gm;
+const joinedMessage = /^([\s\S]*?\S)\s*<hc from="([^"]*)"[^>]*>((?:(?!<hc from=")[\s\S])*)<\/hc>$/;
 const roomMarker = /^\[room (\S+) #\d+\]/;
 const handoffMarker = /^\[handoff (.+) to (.+)\]/;
 export const hiddenPrompts = [roomMarker, taskMarker, handoffMarker, noticeMarker].map((marker) => marker.source).join("|");
@@ -178,9 +179,11 @@ function assistantItems(entry, results) {
   });
 }
 
-function receivedEvent(entry, sender, detail, received = true) {
-  return [{ kind: "event", id: entry.uuid, time: entry.timestamp, title: `Message from ${sender}`, changes: null, failed: false, detail, received, ...(received && { message: { from: sender, text: detail.trim() } }) }];
+function receivedEvent(entry, sender, detail, received = true, id = entry.uuid) {
+  return [{ kind: "event", id, time: entry.timestamp, title: `Message from ${sender}`, changes: null, failed: false, detail, received, ...(received && { message: { from: sender, text: detail.trim() } }) }];
 }
+
+const mineEvent = (entry, text) => ({ kind: "mine", id: entry.uuid, time: entry.timestamp, ...splitQuote(text), queued: entry.queued === true });
 
 function userItems(entry) {
   const text = plainText(entry.message.content).replace(pastedMarks, "").trim();
@@ -191,7 +194,9 @@ function userItems(entry) {
   if (terminalMessage) return receivedEvent(entry, terminalMessage[1], terminalMessage[2]);
   if (entry.isMeta || !text || /^<[a-z-]+>/.test(text)) return [];
   if (text.startsWith("[Request interrupted")) return [{ kind: "event", id: entry.uuid, time: entry.timestamp, title: "Interrupted by you", changes: null, failed: false, detail: "", interrupted: true }];
-  return [{ kind: "mine", id: entry.uuid, time: entry.timestamp, ...splitQuote(text), queued: entry.queued === true }];
+  const joined = text.match(joinedMessage);
+  if (joined) return [mineEvent(entry, joined[1]), ...receivedEvent(entry, joined[2], joined[3], true, `${entry.uuid}-received`)];
+  return [mineEvent(entry, text)];
 }
 
 function toolResults(entries) {
