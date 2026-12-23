@@ -270,7 +270,7 @@ test("the list drives the alerts from its own timer, without a render", async ()
   list.init({ ...cx, spawn() {}, timer: { every: (ms, run) => timers.push([ms, run]) } });
   const tick = async () => {
     timers.find(([ms]) => ms === 1500)[1](cx);
-    await new Promise((done) => setTimeout(done, 60));
+    await settle();
   };
   await tick();
   await tick();
