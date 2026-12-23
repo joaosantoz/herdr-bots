@@ -1,6 +1,8 @@
 import "./support/register.mjs";
 import test, { after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { dirname } from "node:path";
 import { appendFileSync, chmodSync, mkdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 const { world } = await import("herdr");
 const base = "../mods/bots/";
@@ -8,6 +10,7 @@ const { query } = await import(base + "database.js");
 const { UsageReader } = await import(base + "usage.js");
 const { projectFolder } = await import(base + "transcript.js");
 const { droidProject } = await import(base + "droid.js");
+const { devinDatabase } = await import(base + "devin.js");
 
 const names = ["editor", "scout", "writer"];
 const home = (bot) => `${world.home}/botz/${bot}`;
@@ -135,6 +138,19 @@ test("a Droid session is read again when only its settings changed", async () =>
   settings(2000);
   await read();
   assert.deepEqual(await totals(), { editor: 2001, scout: 10, writer: 100 });
+});
+
+test("the new messages of Devin are counted, each for the bot of its folder", async () => {
+  mkdirSync(dirname(devinDatabase()), { recursive: true });
+  const inDevin = (sql) => execFileSync("sqlite3", [devinDatabase(), sql]);
+  const message = (session, input) => `insert into message_nodes (session_id, node_id, chat_message, created_at) values ('${session}', '${session}-${input}', json('{"role":"assistant","metadata":{"metrics":{"input_tokens":${input},"output_tokens":1}}}'), unixepoch())`;
+  inDevin(`create table sessions (id text, working_directory text, model text); create table message_nodes (row_id integer primary key, session_id text, node_id text, chat_message text, created_at integer);
+    insert into sessions values ('one', '${home("editor")}', 'm'), ('two', '${home("scout")}', 'm'); ${message("one", 1000)}; ${message("two", 2000)};`);
+  await read();
+  assert.deepEqual(await totals(), { editor: 1001, scout: 2010, writer: 100 });
+  inDevin(message("two", 3000));
+  await read();
+  assert.deepEqual(await totals(), { editor: 1001, scout: 5010, writer: 100 });
 });
 
 test("a bot created during a reading is read in the next one", async () => {

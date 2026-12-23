@@ -102,6 +102,7 @@ If the terminal of a bot has text that you typed and did not send, a message wou
 Click **+**, then **New room**.
 
 - `@name` calls one bot, and `@everyone` calls them all.
+- While you write, the line above the field says who will receive the message. If you write the name of a member without `@`, **Mention** next to it adds the `@` for you, and only that bot and the ones you named with `@` receive it.
 - Without a mention, only one bot answers: the last one that spoke, or the first member.
 - A bot can call another with `@name`. The chain stops after a few answers.
 - The button at the top of a room renames it, changes its bots or deletes it. Deleting a room keeps the bots.
