@@ -14,7 +14,7 @@ import { writeDrafts } from "./drafts.js";
 import { categoryTag, groupTitle } from "./group-view.js";
 import { Groups, groupOf } from "./groups.js";
 import { KeepAwake } from "./keep-awake.js";
-import { checkFolders } from "./known-folders.js";
+import { checkFolders, hasCutCreation } from "./known-folders.js";
 import { forgetMissingQueues } from "./outgoing.js";
 import { OutsideChanges } from "./outside-changes.js";
 import { pauseButton, pausedNotice } from "./pause-view.js";
@@ -112,9 +112,11 @@ export class BotsList {
     cx.spawn((cx) => this.followFolders(cx));
     cx.spawn((cx) => this.followMessages(cx));
     this.silentWrites = false;
+    this.mustRecognize = false;
     cx.timer.every(500, writeDrafts);
     cx.timer.every(1500, (cx) => {
       followStarts(this.names);
+      this.followCutCreations(cx);
       this.changes.follow(cx);
       this.alerts.follow(cx);
       const pending = this.silentWrites;
@@ -175,6 +177,22 @@ export class BotsList {
       await checkFolders(this.names);
     } catch (error) {
       notify({ title: "Couldn't check the folders of the bots", body: error.message, level: "error" });
+    }
+  }
+
+  followCutCreations(cx) {
+    this.mustRecognize ||= hasCutCreation();
+    if (!this.mustRecognize) return;
+    this.mustRecognize = false;
+    cx.spawn((cx) => this.recognizeAgain(cx));
+  }
+
+  async recognizeAgain(cx) {
+    try {
+      await checkFolders(this.names);
+      cx.notify();
+    } catch {
+      this.mustRecognize = true;
     }
   }
 

@@ -2,6 +2,7 @@ import { notify } from "herdr";
 import { undoableBirth } from "./birth.js";
 import { query } from "./database.js";
 import { loadKept, moveAside } from "./former-bots.js";
+import { HeldNames } from "./held-names.js";
 import { acceptFolders, identityOf } from "./known-folders.js";
 import { forgetChanges } from "./model-changes.js";
 import { adoptMessages, keepOutgoing, outgoingQueues } from "./outgoing.js";
@@ -12,7 +13,9 @@ import { forgetConversations } from "./task-conversations.js";
 import { failRunsOf, failUnsentRun } from "./tasks.js";
 import { botsRoot, forgetAgent, hasTerminal, savedAgentOf } from "./team.js";
 
-const answering = new Set();
+const longestAnswer = 30000;
+
+const answering = new HeldNames(longestAnswer);
 
 export async function sameBots(names) {
   await Promise.all(names.map(async (name) => adoptMessages(name, await identityOf(`${botsRoot()}/${name}`))));
@@ -60,13 +63,13 @@ export async function newBot(name) {
 
 async function answer(names, work) {
   if (names.some((name) => answering.has(name))) return;
-  names.forEach((name) => answering.add(name));
+  const release = answering.hold(names);
   try {
     await work();
   } catch (error) {
     notify({ title: `Couldn't save your answer about ${names.join(", ")}`, body: error.message, level: "error" });
   } finally {
-    names.forEach((name) => answering.delete(name));
+    release();
   }
 }
 

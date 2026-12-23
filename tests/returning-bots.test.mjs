@@ -1,15 +1,19 @@
 import "./support/register.mjs";
 import test, { after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { once } from "node:events";
 import { chmodSync, cpSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 const { world } = await import("herdr");
 const base = "../mods/bots/";
 const { createBot } = await import(base + "create.js");
+const { BotsChat } = await import(base + "chat.js");
 const { BotOpener } = await import(base + "bot-opener.js");
 const { ConversationOpener } = await import(base + "conversation-opener.js");
 const { RoomCourier } = await import(base + "courier.js");
 const { query } = await import(base + "database.js");
 const { chatDraft, readDraft, saveDraft } = await import(base + "drafts.js");
+const { HeldNames } = await import(base + "held-names.js");
 const { changeBot } = await import(base + "handoff.js");
 const { checkFolders, identityOf, isUnknown, unknownBots } = await import(base + "known-folders.js");
 const { BotsList } = await import(base + "list.js");
@@ -477,6 +481,156 @@ test("while the folder can't be checked, nothing starts or is sent, and nobody i
     process.env.PATH = PATH;
   }
   assert.equal(await canSendTo(readBot("eva")), true);
+});
+
+function lockWhileChecking(context) {
+  let release = null;
+  context.after(() => release?.());
+  world.beforeExec = async (sql) => {
+    if (release || !sql.includes("select bot, place, birth from bot_folders")) return;
+    const locker = spawn("sqlite3", [`${world.home}/botz/bots.db`]);
+    release = async () => {
+      if (locker.exitCode !== null) return;
+      locker.stdin.end("rollback;\n");
+      await once(locker, "close");
+    };
+    locker.stdin.write("begin exclusive;\nselect 'locked';\n");
+    await once(locker.stdout, "data");
+  };
+  return () => release();
+}
+
+async function sendersOf() {
+  const pending = [];
+  const view = { ...cx, spawn: (work) => pending.push(work(view)) };
+  const chat = new BotsChat();
+  chat.init(view);
+  await Promise.all(pending.splice(0));
+  const courier = new RoomCourier();
+  courier.init(cx);
+  return {
+    async chat() {
+      chat.deliverWaiting(view);
+      await Promise.all(pending.splice(0));
+    },
+    room: () => courier.advance(),
+    card: () => courier.advance(),
+  };
+}
+
+const waitingWork = {
+  async chat() {
+    outgoingQueues().eva = [{ kind: "pending", id: "message-1", text: "only once", state: "waiting", sentAt: 0, folder: await identityOf(folder("eva")) }];
+    saveOutgoing();
+    return () => outgoingQueues().eva[0].state;
+  },
+  async room() {
+    await rooms.createRoom("one", ["ana", "eva"]);
+    await rooms.readRooms();
+    await rooms.postMessage("one", "", "only once", 0, ["eva"]);
+    return async () => (await query`select state from room_deliveries`)[0].state;
+  },
+  async card() {
+    await query`insert into tasks (id, title, details, bot, state) values (1, 'only once', '', 'eva', 'doing')`;
+    await query`insert into task_runs (task, bot, state, comment) values (1, 'eva', 'waiting', '')`;
+    return async () => (await query`select state from task_runs`)[0].state;
+  },
+};
+
+for (const [place, prepare] of Object.entries(waitingWork)) {
+  test(`with a database that stays busy, a message of the ${place} waits, isn't told as failed, and goes out once`, async (context) => {
+    await checkFolders(team);
+    const stateNow = await prepare();
+    world.bots.eva = "idle";
+    const senders = await sendersOf();
+    world.hc.length = 0;
+    const free = lockWhileChecking(context);
+    await senders[place]();
+    await free();
+    assert.deepEqual([await stateNow(), called("send").length, world.notified, held()], ["waiting", 0, [], []]);
+    await senders[place]();
+    await senders[place]();
+    assert.equal(called("send").filter((args) => args.at(-1).includes("only once")).length, 1);
+    assert.deepEqual([await stateNow(), world.notified], ["sent", []]);
+  });
+}
+
+function listView() {
+  const ticks = [];
+  const pending = [];
+  const isOfFolders = (work) => String(work).includes("recognizeAgain");
+  const view = { ...cx, spawn: (work) => isOfFolders(work) && pending.push(work(view)), timer: { every: (time, tick) => time === 1500 && ticks.push(tick) } };
+  return { ticks, view, settled: () => Promise.all(pending.splice(0)) };
+}
+
+async function whileStuck(isStuckAt, work) {
+  const { promise: isStuck, resolve: stick } = Promise.withResolvers();
+  world.beforeExec = (sql) => {
+    if (!isStuckAt(sql)) return null;
+    world.beforeExec = null;
+    stick();
+    return new Promise(() => {});
+  };
+  work();
+  await isStuck;
+}
+
+test("an answer that was cut in the middle doesn't hold the buttons for ever", async (context) => {
+  await checkFolders(team);
+  replaceByHand("eva");
+  await checkFolders(team);
+  context.mock.timers.enable({ apis: ["Date"], now: Date.now() });
+  await whileStuck((sql) => sql.includes("insert or replace into bot_folders"), () => answerSame(["eva"]));
+  await answerSame(["eva"]);
+  assert.deepEqual(held(), ["eva"]);
+  context.mock.timers.tick(30000);
+  await answerSame(["eva"]);
+  assert.deepEqual([held(), world.notified], [[], []]);
+});
+
+test("a creation that was cut in the middle doesn't leave the name without the question", async (context) => {
+  const names = [...team, "leo"];
+  mkdirSync(folder("leo"));
+  await checkFolders(names);
+  rmSync(folder("leo"), { recursive: true });
+  context.mock.timers.enable({ apis: ["Date"], now: Date.now() });
+  await whileStuck((sql) => sql.includes("former_bots"), () => createBot("leo", { agent: "claude" }));
+  await checkFolders(names);
+  assert.deepEqual([held(), await canSendTo(readBot("leo"))], [[], true]);
+  const { ticks, view, settled } = listView();
+  const list = new BotsList();
+  list.init(view);
+  list.names = names;
+  ticks.at(-1)(view);
+  await settled();
+  assert.deepEqual(held(), []);
+  context.mock.timers.tick(30000);
+  let checks = 0;
+  world.beforeExec = (sql) => {
+    if (!sql.includes("select bot, place, birth from bot_folders")) return;
+    checks += 1;
+    if (checks === 1) throw new Error("database is locked");
+  };
+  for (let count = 0; count < 4; count += 1) {
+    ticks.at(-1)(view);
+    await settled();
+  }
+  world.beforeExec = null;
+  assert.deepEqual([checks, world.notified], [2, []]);
+  assert.deepEqual([held(), await canSendTo(readBot("leo"))], [["leo"], false]);
+});
+
+test("the end of an old hold doesn't free a newer one", (context) => {
+  context.mock.timers.enable({ apis: ["Date"], now: 1000 });
+  const names = new HeldNames(500);
+  const releaseOld = names.hold(["eva"]);
+  context.mock.timers.tick(500);
+  assert.equal(names.has("eva"), false);
+  const releaseNew = names.hold(["eva"]);
+  releaseOld();
+  assert.equal(names.has("eva"), true);
+  releaseNew();
+  assert.equal(names.has("eva"), false);
 });
 
 test("the first reading keeps the missing names even if the app created a bot before it", async () => {

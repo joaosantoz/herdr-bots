@@ -1,6 +1,7 @@
 import { exec, setShared, shared } from "herdr";
 import { birthIdOf } from "./birth.js";
 import { query } from "./database.js";
+import { HeldNames } from "./held-names.js";
 import { botsRoot } from "./team.js";
 
 const readPlaces = String.raw`
@@ -13,7 +14,9 @@ const readPlaces = String.raw`
 
 const firstReading = "";
 
-const creating = new Set();
+const longestCreation = 30000;
+
+const creating = new HeldNames(longestCreation);
 
 const versions = new Map();
 
@@ -91,9 +94,9 @@ export async function checkFolders(names) {
 export async function isRecognized(name) {
   if (creating.has(name)) return true;
   const before = versionOf(name);
-  const [saved, places, birth] = await Promise.all([readSaved(), placesOf([folderOf(name)]), birthIdOf(folderOf(name))]);
+  const [saved, places, birth] = await Promise.all([readSaved().catch(() => null), placesOf([folderOf(name)]), birthIdOf(folderOf(name))]);
   if (versionOf(name) !== before) return isRecognized(name);
-  if (!places) return false;
+  if (!saved || !places) return false;
   if (!places[0]) return !isUnknown(name);
   if (isSame(saved.get(name), { place: places[0], birth })) return true;
   markUnknown(name);
@@ -113,11 +116,13 @@ export async function acceptFolders(names) {
   showUnknown(Object.fromEntries(Object.entries(unknownBots()).filter(([name]) => !names.includes(name))));
 }
 
+export const hasCutCreation = () => creating.takeExpired().length > 0;
+
 export async function whileCreating(name, work) {
-  creating.add(name);
+  const release = creating.hold([name]);
   try {
     return await work();
   } finally {
-    creating.delete(name);
+    release();
   }
 }
