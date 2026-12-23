@@ -7,6 +7,7 @@ const { world } = await import("herdr");
 const { find, press, texts } = await import("gpui-kit");
 const base = "../mods/bots/";
 const { query } = await import(base + "database.js");
+const { keepConversation } = await import("./support/conversations.mjs");
 const { splitResult } = await import(base + "task-result.js");
 const { readNotes } = await import(base + "team-notes.js");
 const { readPlan, problemWithPlan } = await import(base + "plan.js");
@@ -99,6 +100,7 @@ beforeEach(async () => {
   courier = new RoomCourier();
   courier.init(cx);
 });
+beforeEach(keepConversation);
 after(() => rmSync(world.home, { recursive: true, force: true }));
 
 const { readCheck, checkedFolder, isChecking } = await import(base + "task-check.js");

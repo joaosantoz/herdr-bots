@@ -21,6 +21,7 @@ const { readBot } = await import(base + "team.js");
 const { searchMessages } = await import(base + "search.js");
 const { planInstructions, resultInstructions, mostRounds } = await import(base + "plan.js");
 const { taskSteps } = await import(base + "task-courier.js");
+const { keepConversation } = await import("./support/conversations.mjs");
 const bots = ["planner", "builder", "designer", "reviewer"];
 const pending = [];
 const cx = {
@@ -96,6 +97,7 @@ beforeEach(async () => {
   courier = new RoomCourier();
   courier.init(cx);
 });
+beforeEach(keepConversation);
 after(() => rmSync(world.home, { recursive: true, force: true }));
 
 const part = (bot, title, waits = "") => `BOT: ${bot}\nTASK: ${title}\n${waits && `WAITS FOR: ${waits}\n`}DETAILS: ${title} it`;

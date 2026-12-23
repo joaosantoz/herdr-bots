@@ -1,7 +1,7 @@
 import "./support/register.mjs";
 import test, { afterEach, beforeEach } from "node:test";
 import assert from "node:assert/strict";
-import { appendFileSync, mkdirSync, utimesSync } from "node:fs";
+import { appendFileSync, mkdirSync, rmSync, utimesSync } from "node:fs";
 import { bots, card, cleanUp, cx, prepare, settle } from "./support/command.mjs";
 const { world } = await import("herdr");
 const base = "../mods/bots/";
@@ -155,6 +155,169 @@ test("a busy bot finishes its task first, receives nothing new, and gets the nex
   assert.deepEqual([calls("kill").length, calls("run").length, await states()], [1, 1, ["applied"]]);
   await rest();
   assert.equal(sent().filter(([address]) => address === "t4").length, 1);
+});
+
+async function start(more) {
+  await card(more);
+  const [{ id }] = await query`select max(id) as id from tasks`;
+  await t.startTask(id, "todo");
+}
+const resumes = () => calls("run").map((args) => args.includes("--continue"));
+const attempts = async () => (await query`select task, state, problem from task_runs order by id`).map(({ task, state, problem }) => [task, state, problem]);
+async function answerTask(text = "All good.\nRESULT: done") {
+  write("writer", "assistant", text);
+  world.bots.writer = "idle";
+  await advance(30);
+  await rest();
+}
+async function doFirst() {
+  await start({ title: "First" });
+  await rest();
+  await rest();
+}
+
+test("each card starts in a new conversation, and a bot restarts once for each", async () => {
+  await doFirst();
+  assert.deepEqual([calls("kill").length, resumes(), sent().map(([address]) => address)], [1, [false], ["t4"]]);
+  await answerTask();
+  await start({ title: "Second" });
+  await rest();
+  await rest();
+  assert.deepEqual([calls("kill").length, resumes(), sent().map(([address]) => address)], [2, [false, false], ["t4", "t5"]]);
+  assert.doesNotMatch(sent()[1][1], /First|All good/);
+  assert.equal(world.notified.length, 0);
+});
+
+test("Send back and Try again stay in the conversation of the card", async () => {
+  await doFirst();
+  await answerTask();
+  await t.startTask(1, "done", "Do more");
+  await rest();
+  assert.deepEqual([calls("kill").length, sent().length], [1, 2]);
+  assert.match(sent()[1][1], /Do more/);
+  await answerTask("Which one?\nRESULT: needs you");
+  await t.startTask(1, "attention");
+  await rest();
+  assert.deepEqual([calls("kill").length, sent().length], [1, 3]);
+});
+
+test("a card sent back after another one starts a new conversation, with its earlier result and the comment", async () => {
+  await doFirst();
+  await answerTask("The page is blue.\nRESULT: done");
+  await start({ title: "Second" });
+  await rest();
+  await rest();
+  await answerTask();
+  await t.startTask(1, "done", "Do more");
+  await rest();
+  await rest();
+  assert.deepEqual([calls("kill").length, resumes()], [3, [false, false, false]]);
+  assert.match(sent()[2][1], /The page is blue[^]*Do more/);
+});
+
+for (const [when, minutes, kills] of [["less than an hour", 55, 0], ["more than an hour", 65, 1]]) {
+  test(`a message of the user from ${when} ago decides the conversation of a task`, async () => {
+    record("writer", { type: "user", timestamp: at(minutes), message: { content: "Look at the page" } });
+    write("writer", "assistant", "Seen");
+    await doFirst();
+    assert.deepEqual([calls("kill").length, sent().length], [kills, 1]);
+  });
+}
+
+test("a room message or a message of another bot is not a message of the user", async () => {
+  record("writer", { type: "user", timestamp: at(5), message: { content: "[room team #1]\n\nUser: hi" } });
+  record("writer", { type: "user", timestamp: at(4), message: { content: '<hc from="t9 planner">hi</hc>' } });
+  await doFirst();
+  assert.equal(calls("kill").length, 1);
+});
+
+test("an empty conversation doesn't restart, and neither does a room message", async () => {
+  rmSync(`${transcript("reviewer")}/s.jsonl`);
+  await start({ bot: "reviewer" });
+  await createRoom("team", ["writer", "planner"]);
+  await postMessage("team", "", "Hi @writer", 0, ["writer"]);
+  await rest();
+  assert.deepEqual([calls("kill").length, sent().map(([address]) => address).sort()], [0, ["t2", "t3"]]);
+});
+
+test("the new conversation waits for a background command, and for a text not sent", async () => {
+  command(3);
+  answered(0);
+  await start();
+  await rest();
+  await rest();
+  assert.deepEqual([calls("kill").length, sent().length], [0, 0]);
+  record("writer", { type: "user", timestamp: at(0), origin: { kind: "task-notification" }, message: { content: "<task-notification>\n<task-id>b1</task-id>\n<status>completed</status>" } });
+  world.paint = () => painted("half a text");
+  await rest();
+  await rest();
+  assert.deepEqual([calls("kill").length, sent().length], [0, 0]);
+  world.paint = () => painted("\x1b[0m\x1b[7m \x1b[0m");
+  await rest();
+  await rest();
+  assert.deepEqual([calls("kill").length, sent().length], [1, 1]);
+});
+
+test("a waiting change of model and a new conversation use one restart", async () => {
+  await start();
+  await request();
+  await rest();
+  await rest();
+  assert.deepEqual([calls("kill").length, resumes(), sent().length, await states()], [1, [false], 1, ["applied"]]);
+  assert.deepEqual(await saved(), { model: "opus", effort: "high" });
+});
+
+test("a conversation that doesn't open sends the card to Needs you with the reason", async () => {
+  world.answerHc = (args) => (args[0] === "run" ? { code: 1, stderr: "no space left" } : programs[args[0]]?.(args));
+  await doFirst();
+  assert.deepEqual(await attempts(), [[1, "failed", "Couldn't open a new conversation for writer. no space left"]]);
+  assert.equal((await t.readTask(1)).state, "attention");
+  world.answerHc = (args) => programs[args[0]]?.(args);
+  world.bots.writer = "offline";
+  await startBot(readBot("writer"));
+  assert.deepEqual(resumes().at(-1), true);
+});
+
+test("an agent that is gone or a screen that never arrives leaves the bot as it is", async () => {
+  world.knownAgents = [];
+  await doFirst();
+  assert.deepEqual([calls("kill").length, (await attempts())[0][2]], [0, "Couldn't open a new conversation for writer. The agent claude is not installed on this computer"]);
+  world.knownAgents = [{ key: "claude", installed: true, run: ["claude"] }];
+  world.paint = () => ({ code: 1 });
+  await start({ title: "Second" });
+  for (let look = 0; look < 14; look += 1) await advance(6);
+  assert.deepEqual([calls("kill").length, (await attempts())[1][2]], [0, "Couldn't open a new conversation for writer. The app couldn't read its terminal"]);
+});
+
+for (const state of ["restarting", "starting"]) {
+  test(`Herdr closed while a new conversation was ${state}: it opens once and the task goes to it`, async () => {
+    await start();
+    live("writer").state = "finished";
+    world.bots.writer = "offline";
+    await query`insert into bot_conversations (bot, run, state, terminal) values ('writer', 1, ${state}, 't2')`;
+    await advance();
+    await rest();
+    assert.deepEqual([calls("run").length, resumes(), sent().length], [1, [false], 1]);
+  });
+}
+
+test("Herdr closed before the bot stopped: the restart starts over, once", async () => {
+  await start();
+  await query`insert into bot_conversations (bot, run, state, terminal) values ('writer', 1, 'restarting', 't2')`;
+  await advance();
+  assert.equal(calls("kill").length, 0);
+  await rest();
+  await rest();
+  assert.deepEqual([calls("kill").length, calls("run").length, sent().length], [1, 1, 1]);
+});
+
+test("a bot that restarts before it writes in the new conversation doesn't go back to the old one", async () => {
+  await start();
+  await query`insert into bot_conversations (bot, run, state) values ('writer', 1, 'open')`;
+  live("writer").state = "finished";
+  world.bots.writer = "offline";
+  await startBot(readBot("writer"));
+  assert.deepEqual(resumes(), [false]);
 });
 
 test("the change waits for an answer of the user, a subagent, a handoff, a rest and the pause", async () => {

@@ -7,6 +7,7 @@ import { query } from "./database.js";
 import { recruiter, recruiterName } from "./hiring.js";
 import { forgetChanges } from "./model-changes.js";
 import { forgetPermissions } from "./permissions.js";
+import { forgetConversations } from "./task-conversations.js";
 import { choiceButton } from "./pieces.js";
 import { saveProfile } from "./profiles.js";
 import { createRoom } from "./rooms.js";
@@ -91,6 +92,7 @@ async function saveBot(name, { agent, instructions = instructionsFor(name), prof
   try {
     await forgetPermissions(name);
     await forgetChanges(name);
+    await forgetConversations(name);
     await writeTextFile(`${folder}/AGENTS.md`, instructions, null);
     await writeTextFile(`${folder}/CLAUDE.md`, "@AGENTS.md\n@MEMORY.md\n", null);
     await writeTextFile(`${folder}/MEMORY.md`, "", null);

@@ -19,6 +19,7 @@ const { Board, actionsFor, noteFor } = await import(base + "board.js");
 const { gather } = await import(base + "waiting.js");
 const { readBot } = await import(base + "team.js");
 const { searchMessages } = await import(base + "search.js");
+const { keepConversation } = await import("./support/conversations.mjs");
 
 const bots = ["planner", "writer", "reviewer"];
 const pending = [];
@@ -99,6 +100,7 @@ beforeEach(async () => {
   courier = new RoomCourier();
   courier.init(cx);
 });
+beforeEach(keepConversation);
 after(() => rmSync(world.home, { recursive: true, force: true }));
 
 test("only one exact line at the end counts", () => {

@@ -69,6 +69,11 @@ function startsAnotherTurn(item, previous, subagents) {
   return !item.queued || isFromMod;
 }
 
+export async function userWroteSince(agent, bot, since) {
+  const items = (await readers[agent]?.(bot, since)) ?? [];
+  return items.some((item) => item.kind === "mine" && Date.parse(item.time) >= since.getTime() && !sentByMod.test(item.text));
+}
+
 export async function readTurn(agent, bot, sentAt, isPrompt, subagents = []) {
   const since = new Date(Math.floor(Date.parse(sentAt) / 1000) * 1000);
   const items = (await readers[agent]?.(bot, since)) ?? [];

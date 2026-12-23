@@ -1,4 +1,5 @@
 import { beginningOf, cleaned } from "./requests.js";
+import { failConversationOf, openForRun } from "./task-conversations.js";
 import { canBeSent, failUnsentRun } from "./tasks.js";
 import { problemWithStart, readBot } from "./team.js";
 
@@ -16,7 +17,7 @@ function errorOfHc(problem) {
 
 const isNameTaken = (problem) => errorOfHc(problem).kind === "name_taken";
 
-function reasonIn(problem) {
+export function reasonIn(problem) {
   if (!problem) return "It closed before it received the task";
   if (isNameTaken(problem)) return "Another terminal already has this name";
   return beginningOf(cleaned(errorOfHc(problem).message ?? problem), longestReason);
@@ -47,6 +48,7 @@ export class BotOpener {
       this.starts.delete(run.id);
       return;
     }
+    await openForRun(run, bot);
     const problem = await problemWithStart(bot);
     this.starts.set(run.id, { time: Date.now(), problem });
     if (problem && !isNameTaken(problem)) await this.giveUp(run, bot, problem);
@@ -54,6 +56,7 @@ export class BotOpener {
 
   async giveUp(run, bot, problem) {
     this.starts.delete(run.id);
+    await failConversationOf(run.id);
     await failUnsentRun(run.id, `Couldn't start ${bot.name}. ${reasonIn(problem)}`, "waiting");
   }
 }

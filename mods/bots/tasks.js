@@ -258,7 +258,7 @@ export const readOpenRuns = () => query`
     (select previous from bot_switches where bot_switches.bot = task_runs.bot and bot_switches.created_at >= task_runs.sent_at order by bot_switches.id limit 1) as switched_from,
     task in (select task from bot_cards) as is_from_bot, delegation, purpose, run_reminders.created_at as reminded_at, answer as reminded_answer
   from task_runs left join delegation_runs on delegation_runs.run = task_runs.id left join run_reminders on run_reminders.run = task_runs.id where state in ('waiting', 'sending', 'sent', 'stopping')
-    and (state <> 'waiting' or (task not in (select task from held_tasks) and task_runs.bot not in (select bot from changing_bots) and not exists (select 1 from delivery_pauses))) order by id`;
+    and (state <> 'waiting' or (task not in (select task from held_tasks) and task_runs.bot not in (select bot from restarting_bots) and not exists (select 1 from delivery_pauses))) order by id`;
 
 export async function readRuns(bot) {
   if (checking()) return [];
@@ -268,14 +268,14 @@ export async function readRuns(bot) {
 }
 
 export async function canBeSent(id) {
-  const [ready] = await query`select 1 from task_runs where id = ${String(id)} and state = 'waiting' and task not in (select task from held_tasks) and bot not in (select bot from changing_bots) and not exists (select 1 from delivery_pauses)`;
+  const [ready] = await query`select 1 from task_runs where id = ${String(id)} and state = 'waiting' and task not in (select task from held_tasks) and bot not in (select bot from restarting_bots) and not exists (select 1 from delivery_pauses)`;
   return Boolean(ready);
 }
 
 export async function claimRun(run) {
   const [claimed] = await query`
     update task_runs set state = 'sending', sent_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
-    where id = ${String(run.id)} and bot = ${run.bot} and state = 'waiting' and bot not in (select bot from busy_bots) and bot not in (select bot from changing_bots) and task not in (select task from held_tasks)
+    where id = ${String(run.id)} and bot = ${run.bot} and state = 'waiting' and bot not in (select bot from busy_bots) and bot not in (select bot from restarting_bots) and task not in (select task from held_tasks)
       and not exists (select 1 from delivery_pauses) returning id`;
   if (!claimed) return null;
   announce();

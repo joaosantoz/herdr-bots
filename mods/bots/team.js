@@ -2,7 +2,7 @@ import { agents, hc, home, knownAgents, notify, props, setShared, shared, termin
 import { whileHeld } from "./bot-lock.js";
 import { choiceOptions } from "./choices.js";
 import { query } from "./database.js";
-import { readAgent } from "./transcript.js";
+import { hasConversation } from "./transcript.js";
 import { openView, showView } from "./views.js";
 
 export const statusLabels = {
@@ -97,11 +97,11 @@ export async function commandFor(bot) {
   if (!agent) throw new Error(`The agent ${wanted} is not installed on this computer`);
   const flags = continueFlags[agent.key];
   const fresh = shared("bots.handoffs")?.[bot.name]?.fresh;
-  const continues = flags && !fresh && (await readAgent(agent.key, bot, 60)).length > 0;
+  const continues = flags && !fresh && (await hasConversation(agent.key, bot));
   return [...agent.run, ...(continues ? flags : []), ...(await choiceOptions(bot.name, agent.key))];
 }
 
-async function earlyExit(address) {
+export async function earlyExit(address) {
   await hc(["wait", "--json", "--timeout", "10", "--", address]);
   const state = await hc(["get", "--json", "--", address]);
   if (state.code !== 0 || !JSON.parse(state.stdout).exit_code) return null;

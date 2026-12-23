@@ -2,6 +2,7 @@ import { checking, hc, shared } from "herdr";
 import { forgetDelivered, keepDelivered, keepFirstReading, readChange } from "./agents-file.js";
 import { releaseEveryone } from "./bot-lock.js";
 import { BotOpener } from "./bot-opener.js";
+import { ConversationOpener } from "./conversation-opener.js";
 import { settleDelegations } from "./delegations.js";
 import { describedBot } from "./description.js";
 import { awaitsHandoff, deliverHandoff } from "./handoff.js";
@@ -10,6 +11,7 @@ import { readOpenChanges } from "./model-changes.js";
 import { loadProfiles, readDescribed } from "./profiles.js";
 import { changeDelivery, claimDelivery, markedDelivery, markerFor, mentionedBots, postAnswer, readOpenDeliveries, readUnseen, roomsVersion } from "./rooms.js";
 import { StartNotices } from "./start-notices.js";
+import { needsConversation, readOpenConversations } from "./task-conversations.js";
 import { taskSteps } from "./task-courier.js";
 import { readOpenRuns, tasksVersion } from "./tasks.js";
 import { acceptNotes, currentNotes, savingInstruction } from "./team-notes.js";
@@ -131,6 +133,7 @@ export class RoomCourier {
     this.opener = new BotOpener();
     this.notices = new StartNotices();
     this.models = new ModelChanger();
+    this.conversations = new ConversationOpener();
     if (checking()) return;
     releaseEveryone();
     this.models.init(cx);
@@ -177,11 +180,12 @@ export class RoomCourier {
       const version = workVersion();
       if (this.version !== version) await settleDelegations();
       this.version = version;
-      const [deliveries, runs, changes] = await Promise.all([readOpenDeliveries(), readOpenRuns(), readOpenChanges()]);
+      const [deliveries, runs, changes, conversations] = await Promise.all([readOpenDeliveries(), readOpenRuns(), readOpenChanges(), readOpenConversations()]);
       this.models.follow(changes);
+      this.conversations.follow(runs.filter((run) => run.state === "waiting"));
       this.opener.follow(runs);
       const notices = await this.notices.read(runs);
-      const open = inOrder([...changes, ...deliveries, ...runs, ...notices.filter((notice) => isFree(readBot(notice.bot)))]);
+      const open = inOrder([...changes, ...conversations, ...deliveries, ...runs, ...notices.filter((notice) => isFree(readBot(notice.bot)))]);
       this.pending = open.length > 0;
       const stopping = open.filter((delivery) => delivery.state === "stopping" && !busy.includes(delivery.bot));
       this.stops = new Map(stopping.map((delivery) => [keyOf(delivery), this.stops.get(keyOf(delivery)) ?? Date.now()]));
@@ -203,6 +207,14 @@ export class RoomCourier {
     return Date.now() - this.settled.get(key) < patience;
   }
 
+  async send(delivery, bot, deliver) {
+    if (delivery.kind === "task" && (await needsConversation(delivery, bot))) {
+      await this.conversations.advance(delivery);
+      return;
+    }
+    await deliver(delivery, bot);
+  }
+
   async step(delivery) {
     const bot = readBot(delivery.bot);
     const { deliver, collect, stop } = steps[delivery.kind] ?? { deliver: () => this.notices.deliver(bot) };
@@ -212,9 +224,14 @@ export class RoomCourier {
         await this.models.advance(delivery);
         return;
       }
+      if (delivery.kind === "conversation") {
+        await this.conversations.advance(delivery);
+        return;
+      }
       if (delivery.state === "stopping") await stop(delivery, bot, Date.now() - this.stops.get(keyOf(delivery)) < patience);
       if (delivery.state === "sending" || delivery.state === "sent") await collect(delivery, bot, this.isSettling(delivery, bot));
-      if (delivery.state === "waiting" && isFree(bot) && !awaitsHandoff(bot.name)) await deliver(delivery, bot);
+      if (delivery.state === "waiting" && !isFree(bot)) this.conversations.forget(bot.name);
+      if (delivery.state === "waiting" && isFree(bot) && !awaitsHandoff(bot.name)) await this.send(delivery, bot, deliver);
       if (delivery.state === "waiting" && delivery.is_from_bot && bot.status === "offline") await this.opener.open(delivery, bot);
     } finally {
       this.busy.delete(delivery.bot);

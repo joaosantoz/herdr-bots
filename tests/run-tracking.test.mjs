@@ -11,6 +11,7 @@ const { query } = await import(source + "database.js");
 const { RoomCourier } = await import(source + "courier.js");
 const { readAgent } = await import(source + "transcript.js");
 const { findSaved } = await import(source + "saved.js");
+const { keepConversation } = await import("./support/conversations.mjs");
 
 const cx = { notify() {}, spawn: (task) => task(cx), timer: { every() {} } };
 const folder = () => `${world.home}/botz/editor`;
@@ -130,6 +131,7 @@ beforeEach(async () => {
   courier = new RoomCourier();
   courier.init(cx);
 });
+beforeEach(keepConversation);
 after(() => rmSync(world.home, { recursive: true, force: true }));
 
 async function startTask(name) {

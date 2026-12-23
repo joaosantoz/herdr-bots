@@ -239,6 +239,11 @@ const readers = {
 
 export const readAgent = async (agent, bot, lines) => (await readers[agent]?.(bot, lines)) ?? [];
 
+export async function hasConversation(agent, bot) {
+  const [{ opened }] = await query`select max(created_at) as opened from bot_conversations where bot = ${bot.name} and state <> 'failed'`;
+  return (await readAgent(agent, bot, 60)).some((item) => !opened || item.time >= opened);
+}
+
 async function readPeriods(name) {
   const [{ agent, switches }] = await query`
     select coalesce((select agent from bots where name = ${name}), 'claude') as agent,
