@@ -2,6 +2,7 @@ import { div } from "gpui-kit";
 import { Input, InputState, Textarea, TextareaState, h_flex, v_flex } from "gpui-base";
 import { checking, closeOverlay, openOverlay, props, theme } from "herdr";
 import { approvePlan, savePlan, teamOf } from "./delegations.js";
+import { keepDraft, readDraft, saveDraft } from "./drafts.js";
 import { choiceButton, solidButton } from "./pieces.js";
 import { mostRounds, problemWithPlan } from "./plan.js";
 import { beginningOf } from "./requests.js";
@@ -21,7 +22,24 @@ export class PlanDialog {
     this.error = null;
     this.skills = {};
     this.saving = false;
-    this.subtasks = props().task.plan.map((subtask, index) => {
+    this.discarding = false;
+    const { plan } = props().task;
+    this.subtasks = this.fieldsFor(plan);
+    this.original = JSON.stringify(this.values());
+    const draft = readDraft(this.draftKey());
+    this.isBack = draft?.original === this.original;
+    if (this.isBack) this.subtasks = this.fieldsFor(draft.subtasks);
+    if (!this.isBack) keepDraft(this.draftKey(), null);
+    if (checking()) return;
+    teamOf(props().task.bot).forEach((name) => cx.spawn(async (cx) => {
+      const skills = await readSkills(readBot(name));
+      this.skills = { ...this.skills, [name]: skills };
+      cx.notify();
+    }));
+  }
+
+  fieldsFor(plan) {
+    return plan.map((subtask, index) => {
       const title = InputState.new({ placeholder: "Task", value: subtask.title });
       const details = TextareaState.new({ placeholder: "Details (optional)", rows: 2 });
       details.set_auto_grow(2, 8);
@@ -32,16 +50,36 @@ export class PlanDialog {
       [title, details, condition].forEach((field) => field.on("change", (_event, cx) => this.edited(cx)));
       return { id: index, bot: subtask.bot, skill: subtask.skill, waitsFor: subtask.waits_for ?? [], title, details, condition };
     });
-    if (checking()) return;
-    teamOf(props().task.bot).forEach((name) => cx.spawn(async (cx) => {
-      const skills = await readSkills(readBot(name));
-      this.skills = { ...this.skills, [name]: skills };
+  }
+
+  draftKey() {
+    return `plan ${props().task.delegation}`;
+  }
+
+  hasChanged() {
+    return JSON.stringify(this.values()) !== this.original;
+  }
+
+  discard(cx) {
+    if (!this.discarding) {
+      this.discarding = true;
       cx.notify();
-    }));
+      return;
+    }
+    this.subtasks = this.fieldsFor(props().task.plan);
+    this.isBack = false;
+    saveDraft(this.draftKey(), null);
+    this.edited(cx);
+  }
+
+  unsaved() {
+    return this.hasChanged() ? { original: this.original, subtasks: this.values() } : null;
   }
 
   edited(cx) {
     this.error = null;
+    this.discarding = false;
+    keepDraft(this.draftKey(), this.unsaved());
     cx.notify();
   }
 
@@ -64,9 +102,12 @@ export class PlanDialog {
     cx.notify();
     cx.spawn(async (cx) => {
       try {
+        saveDraft(this.draftKey(), null);
         await change(task, subtasks);
+        saveDraft(this.draftKey(), null);
         closeOverlay(overlay);
       } catch (error) {
+        saveDraft(this.draftKey(), this.unsaved());
         this.error = error.message;
       }
       this.saving = false;
@@ -99,7 +140,9 @@ export class PlanDialog {
       .text_size(12)
       .text_color(colors.muted)
       .hover((style) => style.text_color(colors.foreground))
-      .on_click((_event, cx) => press(cx))
+      .on_click((event, cx) => {
+        if (event.click_count < 2) press(cx);
+      })
       .child(label);
   }
 
@@ -164,7 +207,8 @@ export class PlanDialog {
         .flex_none()
         .gap(14)
         .items_center()
-        .child(div().flex_1().min_w(0).text_size(12).text_color(colors.blocked).child(problem ?? ""))
+        .child(div().flex_1().min_w(0).text_size(12).text_color(problem ? colors.blocked : colors.muted).child(problem ?? (this.isBack ? "The text you didn't save is back." : "")))
+        .when(this.hasChanged(), (element) => element.child(this.quietButton("discard-draft", this.discarding ? "Press again to discard" : "Discard changes", (cx) => this.discard(cx))))
         .child(this.quietButton("save-plan", "Save", (cx) => this.finish(savePlan, cx)))
         .child(solidButton("approve-plan", "Approve").opacity(problem || this.saving ? 0.4 : 1).on_click((_event, cx) => this.finish(approvePlan, cx))));
   }

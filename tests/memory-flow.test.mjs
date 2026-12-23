@@ -8,6 +8,7 @@ registerHooks({
 });
 const { Questions } = await import("../mods/bots/questions.js");
 const { BotsChat } = await import("../mods/bots/chat.js");
+const { readDraft } = await import("../mods/bots/drafts.js");
 const { world } = await import(S + "herdr.mjs");
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -109,7 +110,7 @@ test("remember twice then switch: one bot, once, draft kept", async () => {
   assert.equal(world.sent.length, 1);
   assert.equal(world.sent[0][3], "t-editor");
   assert.match(world.sent[0][4], /^Save this .*\n\n> one\n>\n> `two`$/);
-  assert.equal(s.chat.drafts.editor, "half typed");
+  assert.equal(readDraft("chat editor"), "half typed");
 });
 test("switch before the next draw still uses the drawn bot", async () => {
   const s = setup();

@@ -8,6 +8,7 @@ import { loadChoices } from "./choices.js";
 import { compareConversations, conversationKey, isUnread, togglePinned, updatedRead } from "./conversations.js";
 import { RoomCourier } from "./courier.js";
 import { addRecruiter } from "./create.js";
+import { writeDrafts } from "./drafts.js";
 import { KeepAwake } from "./keep-awake.js";
 import { OutsideChanges } from "./outside-changes.js";
 import { pauseButton, pausedNotice } from "./pause-view.js";
@@ -94,6 +95,7 @@ export class BotsList {
     cx.spawn((cx) => this.followFolders(cx));
     cx.spawn((cx) => this.followMessages(cx));
     this.silentWrites = false;
+    cx.timer.every(500, writeDrafts);
     cx.timer.every(1500, (cx) => {
       followStarts(this.names);
       this.alerts.follow(cx);

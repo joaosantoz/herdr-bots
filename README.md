@@ -102,6 +102,17 @@ A message that you write while the bot can't receive it waits, and goes out when
 - If a message may not have arrived, it is never sent again by itself, and the next ones to that bot wait for it and say so. The [phone](#phone) has its own line.
 - **Try again** sends it again before the others. **Remove** takes it out of the line. Then the next ones go out, in order.
 
+### Text you didn't send
+
+What you write to a bot or in a room stays there until you send it, also after Herdr closes and opens. The windows of a card and of a plan keep it too, when you close them without saving, and say that the text is back.
+
+- **Discard changes**, in the window, throws the text away. It asks you to press again.
+- Sending or saving erases the draft. Deleting the room or the card erases it too.
+- The drafts stay on this computer, in `shared.json`, in the folder of the Herdr app. They are plain text, so don't leave a password there. If Herdr closes while you type, the last half second can be lost.
+- A message that you sent and that still waits for a bot to be free isn't a draft. If Herdr closes before it leaves, it is lost.
+- If a plan was made again, the draft of the old one doesn't come back.
+- Other windows, such as **New bot**, don't keep what you typed.
+
 ## Messages between bots
 
 When one bot writes to another, both conversations show a card with who wrote, who received it and when.

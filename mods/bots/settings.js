@@ -4,6 +4,7 @@ import { readdir } from "fs/promises";
 import { closeOverlay, openOverlay, props, theme } from "herdr";
 import { fewestMembers, folderName, form, mostMembers } from "./create.js";
 import { choiceButton } from "./pieces.js";
+import { moveDraft, roomDraft } from "./drafts.js";
 import { changeRoom, deleteRoom, roomMembers } from "./rooms.js";
 import { botsRoot } from "./team.js";
 
@@ -86,7 +87,10 @@ export class RoomSettings {
   save(cx) {
     if (!this.ready()) return;
     const name = folderName(this.name.value());
-    this.finish(() => changeRoom(this.room, name, this.members), cx);
+    this.finish(async () => {
+      await changeRoom(this.room, name, this.members);
+      moveDraft(roomDraft(this.room), roomDraft(name));
+    }, cx);
   }
 
   remove(cx) {
@@ -96,7 +100,10 @@ export class RoomSettings {
       cx.notify();
       return;
     }
-    this.finish(() => deleteRoom(this.room, this.bots[0] ?? null), cx);
+    this.finish(async () => {
+      await deleteRoom(this.room, this.bots[0] ?? null);
+      moveDraft(roomDraft(this.room), null);
+    }, cx);
   }
 
   removeButton() {

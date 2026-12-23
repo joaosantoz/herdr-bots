@@ -2,6 +2,7 @@ import { div } from "gpui-kit";
 import { ScrollHandle, TextareaState, h_flex, v_flex } from "gpui-base";
 import { notify, theme } from "herdr";
 import { avatar } from "./avatar.js";
+import { giveBack, keepDraft, readDraft, roomDraft, saveDraft } from "./drafts.js";
 import { FoundMessage } from "./found.js";
 import { MentionMenu } from "./mention-menu.js";
 import { isPaused } from "./pause.js";
@@ -18,7 +19,6 @@ const idleLabel = (bot) => (isPaused() ? "Paused" : (isFree(bot) && roomWaitOf(b
 export class RoomChat {
   init(cx) {
     this.name = null;
-    this.drafts = {};
     this.change = roomChange().version;
     this.sending = false;
     this.noticeCount = 0;
@@ -50,10 +50,11 @@ export class RoomChat {
     }
     this.name = name;
     this.version = version;
+    const draft = readDraft(roomDraft(name)) ?? "";
     cx.spawn(async (cx) => {
       if (opened) {
         this.mentions.forget();
-        this.message.set_value(this.drafts[name] ?? "");
+        this.message.set_value(draft);
         this.message.focus();
       }
       await this.load(name, cx);
@@ -64,9 +65,6 @@ export class RoomChat {
     const { version, from, to } = roomChange();
     if (version === this.change) return;
     this.change = version;
-    const draft = this.name === from ? this.message.value() : this.drafts[from];
-    delete this.drafts[from];
-    if (to) this.drafts[to] = draft;
     if (this.name === from) this.name = to;
   }
 
@@ -133,13 +131,15 @@ export class RoomChat {
     const name = this.name;
     this.mentions.forget();
     this.message.set_value("");
+    saveDraft(roomDraft(name), null);
     this.sending = true;
     this.found.leave();
     cx.spawn(async (cx) => {
       try {
         await postMessage(name, "", text, 0, recipientsOf(text, members, this.messages));
       } catch (error) {
-        if (this.name === name) this.message.set_value(text);
+        giveBack(roomDraft(name), text);
+        if (this.name === name) this.message.set_value(readDraft(roomDraft(name)));
         notify({ title: "Couldn't send the message", body: error.message, level: "error" });
       }
       cx.notify();
@@ -210,7 +210,7 @@ export class RoomChat {
     const colors = theme();
     const name = selectedRoom();
     this.followChange();
-    if (this.name && this.name === name) this.drafts[name] = this.message.value();
+    if (this.name && this.name === name) keepDraft(roomDraft(name), this.message.value() || null);
     this.follow(name, cx);
     this.followFound(name, cx);
     const members = roomMembers(name);
