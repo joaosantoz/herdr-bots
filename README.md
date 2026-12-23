@@ -156,6 +156,17 @@ Click the board icon at the foot of the list, then **+** to write a **Task** or 
 - While a card is open, something else can change it. **Save** writes only the fields you changed. The command and the folder of a **Check** count as one field.
 - If the bot of a card no longer exists, the card says so and lets you choose another.
 
+### Pause all
+
+The pause button beside **+**, at the top of the list, holds every new task and room message until you press **Continue**. While everything is paused, the list says so, and so does a card that is ready to be sent.
+
+- What a bot already received goes on to the end, and **Stop** still works on each card. A reminder about a task in progress is still sent.
+- A new attempt waits too, such as the one after a **Check** that failed. So do the next tasks of an epic.
+- You can go on starting cards and writing in rooms. They are sent, in order, when you continue.
+- What you type in the conversation of a bot is always sent.
+- The pause is saved in `bots.db`, so it stays after Herdr closes and opens again.
+- Bots can't pause or continue with the command.
+
 ### History
 
 The card shows its last change, who made it and when. Open it to see all of them, the newest first. An epic shows its history only when you open it.
@@ -361,7 +372,7 @@ If `jq` is not installed, add this to `~/.config/herdr-app/programs.json`:
 
 ## Data
 
-Each bot is a folder in `~/botz`. The agent, the model and the permissions chosen for each one, the rooms, the tasks, the team notes and the version of `AGENTS.md` that each running bot knows are stored in `~/botz/bots.db`. The model for Droid is also written to `~/botz/.droid`, because Droid reads it from a file. The mod reads the conversations that agents save on this computer and never changes them.
+Each bot is a folder in `~/botz`. The agent, the model and the permissions chosen for each one, the rooms, the tasks, the pause, the team notes and the version of `AGENTS.md` that each running bot knows are stored in `~/botz/bots.db`. The model for Droid is also written to `~/botz/.droid`, because Droid reads it from a file. The mod reads the conversations that agents save on this computer and never changes them.
 
 ## Tests
 

@@ -417,6 +417,6 @@ case "$subcommand" in
   move) on_card move_card "$@" ;;
   comment) on_card comment_card "$@" ;;
   check) refuse "Only the user can set a Check, in the app. Nothing was changed." ;;
-  start | stop | delete | epic) refuse "A bot can't use $subcommand. Only the user can do that, in the app. Nothing was changed." ;;
+  start | stop | delete | epic | pause | continue) refuse "A bot can't use $subcommand. Only the user can do that, in the app. Nothing was changed." ;;
   *) misuse "$subcommand is not a command of bots board." ;;
 esac

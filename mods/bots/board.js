@@ -6,6 +6,7 @@ import { chooseBot, chooseEpic, emptyMessage, filtered, showEverything } from ".
 import { delegateTask } from "./delegations.js";
 import { epicsRow } from "./epics-row.js";
 import { plainPreview } from "./list.js";
+import { isPaused } from "./pause.js";
 import { choiceButton, quietButton, solidButton } from "./pieces.js";
 import { openPlan } from "./plan-dialog.js";
 import { beginningOf } from "./requests.js";
@@ -75,6 +76,7 @@ export function noteFor(task, bot) {
   if (isHeld(task)) return waitsNote(task);
   if (bot.status === "offline") return `${bot.name} is offline`;
   if (bot.status === "blocked") return `${bot.name} needs you`;
+  if (task.run_state === "waiting" && isPaused()) return "Paused. It is sent when you continue";
   const fixing = task.check_return ? `The check failed, trying again (${task.check_return} of ${mostCheckReturns}). ` : "";
   if (task.run_state === "waiting") return `${fixing}Waiting for ${bot.name}`;
   return isChecking(task.id) ? "Running the check" : `${fixing}${bot.action ?? "Working"}`;
