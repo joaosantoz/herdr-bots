@@ -28,6 +28,7 @@ import { askInList } from "./returning-view.js";
 import { readRooms, roomsVersion } from "./rooms.js";
 import { SearchResults } from "./search-results.js";
 import { botsRoot, followStarts, loadAgents, readBot, selectBot, selectRoom, selectedBot, selectedRoom, shortTime, statusLabels, writesSilently } from "./team.js";
+import { showTabBefore } from "./terminal-guard.js";
 import { transcriptsChanged } from "./transcript.js";
 import { UsageReader } from "./usage.js";
 import { shareInboxCount, viewButtons } from "./views.js";
@@ -478,7 +479,10 @@ export class BotsList {
         .children(viewButtons())
         .child(footerButton("switch-layout")
           .tooltip("Back to the main layout")
-          .on_click(() => run("layout.switch", { name: mainLayout() }))
+          .on_click(() => {
+            showTabBefore();
+            run("layout.switch", { name: mainLayout() });
+          })
           .child(svg("mods/workspace-chrome/layers.svg").size(15).flex_none())
           .when(this.width >= widthForLayoutName, (element) => element.child("Herdr"))));
   }

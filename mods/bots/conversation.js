@@ -10,9 +10,11 @@ import { RoomChat } from "./room.js";
 import { Steady, retryInterval } from "./steady.js";
 import { selectedRoom } from "./team.js";
 import { TeamView } from "./team-view.js";
-import { followWidth, inboxCovers, isInboxOpen, openView } from "./views.js";
+import { TerminalGuard } from "./terminal-guard.js";
+import { followWidth, inboxCovers, isInboxOpen, isShown, openView } from "./views.js";
 
 const widthOfInbox = 360;
+const timeToChangeTab = 150;
 
 const placeOfInbox = () => `${isInboxOpen()} ${inboxCovers()}`;
 
@@ -29,7 +31,17 @@ export class Conversation extends Steady {
     Object.values(this.screens).forEach((screen) => screen.init(cx, questions));
     this.inbox = cx.new(inboxPanel(questions));
     this.place = placeOfInbox();
+    this.guard = new TerminalGuard();
     cx.timer.every(retryInterval, (cx) => this.keepDrawn(cx));
+    cx.timer.every(retryInterval, (cx) => this.guardTerminals(cx));
+  }
+
+  guardTerminals(cx) {
+    if (!this.guard.follow()) return;
+    cx.spawn(async (cx) => {
+      await cx.sleep(timeToChangeTab);
+      if (isShown("chat")) this.current().message.focus();
+    });
   }
 
   current() {

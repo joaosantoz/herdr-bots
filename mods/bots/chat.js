@@ -25,6 +25,7 @@ import { questionCard } from "./question-card.js";
 import { messageRequest } from "./requests.js";
 import { placeOf, readNear } from "./saved.js";
 import { botsRoot, interruptBot, isFree, memoryPath, readBot, selectedBot, startBot, statusLabels, writesSilently } from "./team.js";
+import { showTerminal } from "./terminal-guard.js";
 import { readTranscript, transcriptsChanged } from "./transcript.js";
 import { isHeldByText, terminalWait } from "./unsent-text.js";
 import { inboxButton } from "./views.js";
@@ -44,11 +45,6 @@ const heightOfRow = (item, previous) => heightOfDay(item, previous) + (item.kind
 const waitsToGo = (message) => ["waiting", "sending"].includes(message.state);
 
 const terminalReasons = { text: "Waits for text not sent in the terminal", unread: "Waits: can't see the text box in the terminal. A menu may be open there" };
-
-function openTerminal(bot) {
-  run("layout.show", { id: "panel" });
-  run("pane.focus", { terminal: bot.address });
-}
 
 export class BotsChat {
   init(cx, questions, isOnScreen = () => true) {
@@ -502,7 +498,7 @@ export class BotsChat {
         .gap(12)
         .child(div().text_size(11).text_color(item.state === "failed" ? colors.blocked : colors.dim).child(labels[item.state] ?? ""))
         .when(Boolean(way), (line) => line.child(quietButton(`continue-${item.id}`, way?.label ?? "", () => way.press())))
-        .when(waitsForTerminal, (line) => line.child(quietButton(`terminal-${item.id}`, "Open terminal", () => openTerminal(bot))))
+        .when(waitsForTerminal, (line) => line.child(quietButton(`terminal-${item.id}`, "Open terminal", () => showTerminal(bot.address))))
         .when(item.state === "failed", (line) => line
           .child(quietButton(`retry-${item.id}`, "Try again", (cx) => this.tryAgain(item, cx)))
           .child(quietButton(`remove-${item.id}`, "Remove", (cx) => this.removeOutgoing(bot.name, item, cx))))));
@@ -587,8 +583,8 @@ export class BotsChat {
   }
 
   blockedNotice(bot, question) {
-    if (question) return questionCard(bot, question, { label: "Open terminal", press: () => openTerminal(bot) }, (index, cx) => this.answer(bot, index, null, cx));
-    return notice(`${bot.name} needs you`, solidButton("open-terminal", "Open terminal").on_click(() => openTerminal(bot)));
+    if (question) return questionCard(bot, question, { label: "Open terminal", press: () => showTerminal(bot.address) }, (index, cx) => this.answer(bot, index, null, cx));
+    return notice(`${bot.name} needs you`, solidButton("open-terminal", "Open terminal").on_click(() => showTerminal(bot.address)));
   }
 
   saysWhyItWaits(name) {
@@ -616,7 +612,7 @@ export class BotsChat {
       .gap(12)
       .items_center()
       .when(Boolean(way), (element) => element.child(quietButton("continue-terminal", way?.label ?? "", () => way.press())))
-      .child(solidButton("open-waiting-terminal", "Open terminal").on_click(() => openTerminal(bot)));
+      .child(solidButton("open-waiting-terminal", "Open terminal").on_click(() => showTerminal(bot.address)));
     return [notice(text, buttons)];
   }
 

@@ -1,6 +1,6 @@
 import { div, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { layout, run, setShared, shared, theme } from "herdr";
+import { layout, props, run, setShared, shared, theme } from "herdr";
 import { readBot, selectedBot } from "./team.js";
 
 function findNode(node, id) {
@@ -67,6 +67,6 @@ export class BotsPanel {
 export class OfflineComputer {
   render() {
     const colors = theme();
-    return v_flex().size_full().bg(colors.background).items_center().justify_center().text_size(13).text_color(colors.dim).child("The computer is off");
+    return v_flex().size_full().bg(colors.background).items_center().justify_center().text_size(13).text_color(colors.dim).child(props()?.text ?? "The computer is off");
   }
 }

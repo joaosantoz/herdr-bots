@@ -2,6 +2,7 @@ import "./support/register.mjs";
 import test, { after, afterEach, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { cleanUp, cx, prepare } from "./support/command.mjs";
+import { rest } from "./support/rest.mjs";
 const { world } = await import("herdr");
 const { find, press, texts } = await import("gpui-kit");
 const base = "../mods/bots/";
@@ -49,14 +50,6 @@ const inboxOf = (conversation) => conversation.inbox.screen.inbox;
 async function until(isReady) {
   for (let tries = 0; tries < 400 && !isReady(); tries += 1) await new Promise((done) => setTimeout(done, 5));
   assert.ok(isReady());
-}
-
-async function rest() {
-  let quiet = 0;
-  while (quiet < 3) {
-    await new Promise((done) => setTimeout(done, 5));
-    quiet = world.running ? 0 : quiet + 1;
-  }
 }
 
 beforeEach(prepare);
