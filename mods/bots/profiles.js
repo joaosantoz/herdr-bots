@@ -21,7 +21,9 @@ async function readIntroductions() {
 }
 
 export async function loadProfiles() {
-  const [rows, introductions] = await Promise.all([query`select bot, role, description, reports_to, color, body, extra from bot_profiles`, readIntroductions()]);
+  const [rows, introductions] = await Promise.all([query`
+    select bot, role, description, reports_to, color, body, extra, category
+    from (select bot from bot_profiles union select bot from bot_categories) left join bot_profiles using (bot) left join bot_categories using (bot)`, readIntroductions()]);
   const saved = Object.fromEntries(rows.map(({ bot, ...profile }) => [bot, profile]));
   const introduced = Object.fromEntries(introductions.map(([name, introduction]) => [name, { ...saved[name], introduction }]));
   const profiles = { ...saved, ...introduced };
@@ -31,7 +33,11 @@ export async function loadProfiles() {
 export async function saveProfile(name, changes) {
   const { role, description, reports_to, color, body, extra } = { ...readProfile(name), ...changes };
   await query`
+    begin immediate;
     insert or replace into bot_profiles (bot, role, description, reports_to, color, body, extra)
-    values (${name}, nullif(${role ?? ""}, ''), nullif(${description ?? ""}, ''), nullif(${reports_to ?? ""}, ''), nullif(${color ?? ""}, ''), nullif(${body ?? ""}, ''), nullif(${extra ?? ""}, ''))`;
+    values (${name}, nullif(${role ?? ""}, ''), nullif(${description ?? ""}, ''), nullif(${reports_to ?? ""}, ''), nullif(${color ?? ""}, ''), nullif(${body ?? ""}, ''), nullif(${extra ?? ""}, ''));
+    delete from bot_categories where bot = ${name} and ${String("category" in changes)} = 'true';
+    insert into bot_categories (bot, category) select ${name}, ${changes.category ?? ""} where ${changes.category ?? ""} <> '';
+    commit;`;
   await loadProfiles();
 }

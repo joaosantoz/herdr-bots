@@ -97,6 +97,16 @@ Press the name of a bot at the top of its conversation.
 - The text in the profile is not sent to the bot itself. Its own instructions live in the `AGENTS.md` of its folder.
 - Without a role and without either text, the other bots see only the name.
 
+### Categories
+
+Write a category in the profile of a bot, or choose one that another bot has, then **Save**. The list then groups the bots, and each bot shows its category in a tag. **None** takes it away.
+
+- At the top come the bots that wait for a permission or an answer, then the pinned ones. They don't repeat in their group. After them come **Rooms**, the categories in alphabetical order, and the bots with **No category**.
+- Click the title of a group to close or open it. A closed group shows a dot when a bot in it has an unread message, and its title is marked when the open conversation is in it. Herdr remembers what you closed.
+- While the pointer is over the list, the order waits, so a click doesn't land on another bot. If a bot in a closed group needs you meanwhile, the title shows a red dot.
+- A category has up to 24 characters. It doesn't change the folder or the `@name` of the bot, and other bots don't receive it. Only you change it: the `bots` command can't.
+- If you rename the folder of a bot, it loses its category. While no bot has a category, the list has no groups.
+
 ### Permissions
 
 **Manage the board** makes the bot an owner of the board: with the [bots command](#the-bots-command), it can create cards for any bot, and change, assign and move any card. More than one bot can have it. Without it, a bot creates cards only for itself and changes only its own.
@@ -550,7 +560,7 @@ If `jq` is not installed, add this to `~/.config/herdr-app/programs.json`:
 
 ## Data
 
-Each bot is a folder in `~/botz`. The agent, the model and the permissions chosen for each one, the changes of model, the rooms, the tasks, the pause, the team notes and the version of `AGENTS.md` that each running bot knows are stored in `~/botz/bots.db`. The model for Droid is also written to `~/botz/.droid`, because Droid reads it from a file. The mod reads the conversations that agents save on this computer and never changes them.
+Each bot is a folder in `~/botz`. The agent, the model, the category and the permissions chosen for each one, the changes of model, the rooms, the tasks, the pause, the team notes and the version of `AGENTS.md` that each running bot knows are stored in `~/botz/bots.db`. The model for Droid is also written to `~/botz/.droid`, because Droid reads it from a file. The mod reads the conversations that agents save on this computer and never changes them.
 
 ## Tests
 

@@ -16,6 +16,7 @@ const schema = `
   create table if not exists bot_switches (id integer primary key, bot text not null, previous text not null, agent text not null,
     created_at text not null default (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')));
   create table if not exists bot_profiles (bot text primary key, role text, description text, reports_to text, color text, body text, extra text);
+  create table if not exists bot_categories (bot text primary key, category text not null);
   create table if not exists bot_permissions (bot text not null, permission text not null, primary key (bot, permission));
   create table if not exists bot_models (bot text not null, agent text not null, model text not null, effort text not null, label text not null, primary key (bot, agent));
   create table if not exists agent_models (agent text not null, position integer not null, model text not null, effort text not null, label text not null, primary key (agent, model, effort));
