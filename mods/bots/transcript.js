@@ -82,6 +82,7 @@ const pastedMarks = /^<\/?pasted_content(?: id="[^"]*")?>\n?/gm;
 const roomMarker = /^\[room (\S+) #\d+\]/;
 const handoffMarker = /^\[handoff (.+) to (.+)\]/;
 export const hiddenPrompts = [roomMarker, taskMarker, handoffMarker, noticeMarker].map((marker) => marker.source).join("|");
+export const isFromTerminal = (text) => /^<hc from="/.test(text.replace(pastedMarks, "").trim());
 const fileName = (path) => String(path ?? "").split("/").pop();
 const quietTools = ["ToolSearch", "ListAgents", "TodoWrite", "TaskCreate", "TaskUpdate"];
 

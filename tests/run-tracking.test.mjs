@@ -2,14 +2,14 @@ import "./support/register.mjs";
 import test, { after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { appendFileSync, mkdirSync, rmSync } from "node:fs";
+import { appendFileSync, mkdirSync, rmSync, utimesSync } from "node:fs";
 const { world } = await import("herdr");
 const source = "../mods/bots/";
 const rooms = await import(source + "rooms.js");
 const tasks = await import(source + "tasks.js");
 const { query } = await import(source + "database.js");
 const { RoomCourier } = await import(source + "courier.js");
-const { readAgent } = await import(source + "transcript.js");
+const { readAgent, readTranscript } = await import(source + "transcript.js");
 const { findSaved } = await import(source + "saved.js");
 const { keepConversation } = await import("./support/conversations.mjs");
 
@@ -415,4 +415,66 @@ test("devin: search finds messages from before a compaction, and not the summary
   const found = await findSaved(folder(), ["lighthouse"]);
   assert.deepEqual(found.map((item) => item.text).sort(), ["the lighthouse again", "the lighthouse is north", "where is the lighthouse?"]);
   assert.deepEqual(await findSaved(folder(), ["made", "up"]), []);
+});
+
+const bot = () => ({ name: "editor", folder: folder(), address: null });
+const words = (items) => items.map((item) => item.text ?? item.title);
+const at = (minute) => new Date(Date.UTC(2026, 11, 20, 10, minute)).toISOString();
+const oldConversations = {
+  claude(number, id = `old-${number}`) {
+    const path = `${claudeFile()}/${number}.jsonl`;
+    append(path, { type: "user", cwd: folder(), uuid: id, timestamp: at(number), message: { content: `Question ${number}` } });
+    append(path, { type: "assistant", uuid: `answer-${number}`, timestamp: at(number), message: { content: [{ type: "text", text: `Answer ${number}` }] } });
+    utimesSync(path, new Date(at(number)), new Date(at(number)));
+  },
+  devin(number) {
+    const seconds = Date.parse(at(number)) / 1000;
+    const question = JSON.stringify({ role: "user", content: `Question ${number}`, metadata: { is_user_input: true } });
+    const answer = JSON.stringify({ role: "assistant", content: `Answer ${number}`, tool_calls: [], metadata: {} });
+    sql(`insert into sessions values ('old-${number}', ${text(folder())}, ${number - 100}, 2, 0);
+      insert into message_nodes values ('old-${number}', 1, null, ${text(question)}, ${seconds}, '{}'), ('old-${number}', 2, 1, ${text(answer)}, ${seconds}, '{}');`);
+  },
+};
+
+for (const name of ["claude", "devin"]) {
+  const write = async () => {
+    await query`insert into bots (name, agent) values ('editor', ${name}) on conflict (name) do update set agent = excluded.agent`;
+    [1, 2].forEach((number) => oldConversations[name](number));
+    agents[name].prompt("Now");
+    agents[name].reply("Newest");
+  };
+
+  test(`${name}: the chat shows the old conversations above the current one`, async () => {
+    await write();
+    const items = await readTranscript(bot(), 400);
+    assert.deepEqual(words(items), ["Question 1", "Answer 1", "Question 2", "Answer 2", "Now", "Newest"]);
+    assert.equal(new Set(items.map((item) => item.id)).size, 6);
+    assert.deepEqual(words(await readAgent(name, bot(), 400)), ["Now", "Newest"]);
+  });
+
+  test(`${name}: old conversations fill only the space that the current one leaves`, async () => {
+    await write();
+    const shown = words(await readTranscript(bot(), 3));
+    assert.deepEqual(shown.slice(-3), ["Answer 2", "Now", "Newest"]);
+    assert.ok(!shown.includes("Answer 1"));
+  });
+
+  test(`${name}: at most five conversations are read`, async () => {
+    await write();
+    [3, 4, 5, 6].forEach((number) => oldConversations[name](number));
+    assert.deepEqual(words(await readTranscript(bot(), 400)).filter((word) => word.startsWith("Question")), ["Question 3", "Question 4", "Question 5", "Question 6"]);
+  });
+
+  test(`${name}: a message found by the search opens in the old conversation`, async () => {
+    await write();
+    const results = JSON.stringify(await findSaved(folder(), ["Answer", "1"]));
+    const [shown] = (await readTranscript(bot(), 400)).filter((item) => item.text === "Answer 1");
+    assert.ok(results.includes(shown.id), results);
+  });
+}
+
+test("claude: a message copied to the next conversation shows once", async () => {
+  oldConversations.claude(1, "same");
+  oldConversations.claude(2, "same");
+  assert.deepEqual(words(await readTranscript(bot(), 400)), ["Question 2", "Answer 1", "Answer 2"]);
 });

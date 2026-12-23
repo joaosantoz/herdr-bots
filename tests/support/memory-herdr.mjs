@@ -22,7 +22,7 @@ export const exec = async (c, a) => {
       stdout: a.some((part) => part.includes("json_group_array(json_object('id', id")) ? JSON.stringify([{ agent: "claude", switches: "[]" }]) : "[]",
     };
   if (c === "ls") return { stdout: "s.jsonl" };
-  if (c === "perl" && a.at(-2).endsWith("/s.jsonl")) return { stdout: world.transcript };
+  if (c === "perl" && a.at(-1).endsWith("/s.jsonl")) return { stdout: world.transcript };
   return { stdout: "" };
 };
 export const readTextFile = async () => "",

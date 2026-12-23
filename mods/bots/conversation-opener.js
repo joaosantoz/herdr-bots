@@ -1,7 +1,8 @@
+import { notify } from "herdr";
 import { isHeld } from "./bot-lock.js";
 import { reasonIn } from "./bot-opener.js";
 import { SafeRestart } from "./safe-restart.js";
-import { changeConversation, claimConversation, failConversationOf, forgetConversation } from "./task-conversations.js";
+import { changeConversation, claimConversation, failConversationOf, forgetConversation, hasFailed } from "./task-conversations.js";
 import { failUnsentRun } from "./tasks.js";
 import { earlyExit, readBot } from "./team.js";
 
@@ -24,9 +25,11 @@ export class ConversationOpener extends SafeRestart {
     return changeConversation(conversation, "restarting", "starting");
   }
 
-  async giveUp({ id, run = id }, bot, problem) {
+  async giveUp({ id, run = id, terminal }, bot, problem) {
+    const title = `Couldn't open a new conversation for ${bot.name}`;
     await failConversationOf(run);
-    await failUnsentRun(run, `Couldn't open a new conversation for ${bot.name}. ${reasonIn(problem)}`, "waiting");
+    await failUnsentRun(run, `${title}. ${reasonIn(problem)}`, "waiting");
+    if (terminal && !(await hasFailed(run))) notify({ title, body: reasonIn(problem), level: "error" });
   }
 
   async end(conversation, bot, problem) {
