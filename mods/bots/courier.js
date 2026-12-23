@@ -144,6 +144,7 @@ export class RoomCourier {
   init(cx) {
     this.version = null;
     this.pending = true;
+    this.waitingBots = [];
     this.running = false;
     this.busy = new Set();
     this.stops = new Map();
@@ -205,6 +206,7 @@ export class RoomCourier {
       const notices = await this.notices.read(runs);
       const open = inOrder([...changes, ...deliveries, ...runs, ...notices.filter((notice) => isFree(readBot(notice.bot)))]);
       this.pending = open.length > 0;
+      this.waitingBots = open.filter((delivery) => delivery.state === "waiting").map((delivery) => delivery.bot);
       const stopping = open.filter((delivery) => delivery.state === "stopping" && !busy.includes(delivery.bot));
       this.stops = new Map(stopping.map((delivery) => [keyOf(delivery), this.stops.get(keyOf(delivery)) ?? Date.now()]));
       this.settled = new Map(open.map(keyOf).filter((key) => this.settled.has(key)).map((key) => [key, this.settled.get(key)]));

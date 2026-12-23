@@ -8,6 +8,7 @@ import { loadChoices } from "./choices.js";
 import { compareConversations, conversationKey, isUnread, togglePinned, updatedRead } from "./conversations.js";
 import { RoomCourier } from "./courier.js";
 import { addRecruiter } from "./create.js";
+import { KeepAwake } from "./keep-awake.js";
 import { OutsideChanges } from "./outside-changes.js";
 import { pauseButton, pausedNotice } from "./pause-view.js";
 import { loadPause } from "./pause.js";
@@ -78,6 +79,8 @@ export class BotsList {
     this.outside.init(cx);
     this.phone = new PhonePage();
     this.phone.init(cx, () => this.listed && ({ bots: this.names.map((name) => this.bot(name)), roomRow: (room) => this.room(room), waiting: this.waiting.items() }));
+    this.awake = new KeepAwake();
+    this.awake.init(cx, () => ({ bots: this.names, waiting: this.courier.waitingBots }));
     this.usage = new UsageReader();
     this.usage.init(cx);
     this.error = null;
