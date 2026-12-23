@@ -167,9 +167,10 @@ async function press(bot, keys) {
   if (result.code !== 0) throw new Error(result.stderr.trim());
 }
 
-export async function answerQuestion(bot, question, index, text) {
+export async function answerQuestion(bot, question, index, text, isWhole = async () => true) {
   const current = await readQuestion(bot);
   if (!isSame(current, question)) return { outcome: "changed", question: await readSteady(bot) };
+  if (!(await isWhole())) return { outcome: "partial" };
   const distance = index - current.options.findIndex((option) => option.current);
   if (distance) await press(bot, Array(Math.abs(distance)).fill(distance > 0 ? "down" : "up"));
   const ready = await readUntil(bot, (latest) => !isSame(latest, question) || latest.options[index].current);

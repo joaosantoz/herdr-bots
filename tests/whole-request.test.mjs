@@ -408,3 +408,18 @@ test("a diff and a new file that start with an empty line keep their buttons", a
   assert.equal(await proof(request([" 1", " 2", " 3", " 4 -one", " 4 +two"], { title: "Edit file\n a.txt", question: "Do you want to make this edit to a.txt?" })), "whole");
   assert.equal(await proof(request([" 1", " 2 three"], { title: "Create file\n b.txt", question: "Do you want to create b.txt?" })), "whole");
 });
+
+test("a hidden command that waits beside a clean one takes the buttons away", async () => {
+  write(asks(...command("ls")), asks(...command("ls\u200b"), "two"));
+  assert.equal(await proof(request(["ls"])), "partial");
+});
+
+test("a command with an emoji keeps its buttons", async () => {
+  write(asks(...command('git commit -m "⚠️ care"')));
+  assert.equal(await proof(request(['git commit -m "⚠️ care"'])), "whole");
+});
+
+test("a permission that a plan asks for is not proven by the words of the plan", async () => {
+  write(asks("ExitPlanMode", { plan: "Never remove files", allowedPrompts: [{ tool: "Bash", prompt: "remove files" }] }));
+  assert.equal(await proof(planned(["Never remove files"])), "partial");
+});

@@ -36,10 +36,16 @@ function isMadeOf(text, parts) {
   return rests.includes("");
 }
 
+const isHidden = (value) => invisible.test(value.replace(partsOfEmoji, ""));
+
+function hidesPart({ title }, { input }) {
+  if (typeof input.command !== "string") return false;
+  return isHidden(input.command) || (input.dangerouslyDisableSandbox === true && !/sandbox/i.test(title));
+}
+
 const after = (forms) => (rest) => forms.filter((form) => rest.startsWith(form)).map((form) => rest.slice(form.length));
 
-function hasCommand({ title, text, inside, dashes }, { command, dangerouslyDisableSandbox }) {
-  if (invisible.test(command) || (dangerouslyDisableSandbox && !/sandbox/i.test(title))) return false;
+function hasCommand({ text, inside, dashes }, { command }) {
   const rows = filled(text).slice(1);
   const shown = dashes ? [inside] : [rows.join(""), rows.slice(0, -1).join("")];
   return Boolean(packed(command)) && shown.some((part) => packed(part) === packed(command));
@@ -134,10 +140,10 @@ function planLine(line) {
 }
 
 function hasPlan({ title, text, inside, dashes }, { plan, planFilePath, allowedPrompts = [], ...more }) {
-  if (Object.keys(more).length || !allowedPrompts.every(({ prompt }) => wordsOf(text).includes(wordsOf(prompt)))) return false;
+  if (Object.keys(more).length || !allowedPrompts.every(({ prompt }) => wordsOf(text).replace(wordsOf(inside), "").includes(wordsOf(prompt)))) return false;
   if (!plan) return !dashes && title.startsWith("Exit plan mode");
   const lines = linesOf(plan).filter((line) => !/^\s*(```|~~~)[\w+#.-]*\s*$/.test(line));
-  return dashes > 0 && !invisible.test(plan.replace(partsOfEmoji, "")) && isMadeOf(wordsOf(withWholeCells(inside)), lines.map(planLine));
+  return dashes > 0 && !isHidden(plan) && isMadeOf(wordsOf(withWholeCells(inside)), lines.map(planLine));
 }
 
 function isShown(bot, request, { name, input }) {
@@ -160,15 +166,18 @@ async function isWhole(bot, request, attempt) {
   if (request.isQuestion && asking.some(({ input }) => isAsked(request, input))) return true;
   const isKind = kindOf(request.title) ?? (() => true);
   const tools = open.filter((tool) => !asking.includes(tool) && isKind(tool.name));
+  if (tools.some((tool) => hidesPart(request, tool))) return false;
   const shown = await Promise.all(tools.map((tool) => isShown(bot, request, tool)));
   if (!tools.length) return !isApproval && (asking.length > 0 || (bot.agent === "claude" && attempt === attempts - 1));
   const isAnyEnough = request.dashes > 0 || !tools.some(({ input }) => typeof input.command === "string");
   return isAnyEnough ? shown.includes(true) : shown.every(Boolean);
 }
 
-export async function proofOf(bot, { request }) {
+export const proofNow = (bot, question) => proofOf(bot, question, attempts - 1);
+
+export async function proofOf(bot, { request }, first = 0) {
   if (request.isCut || request.dashes % 2) return "partial";
-  for (let attempt = 0; attempt < attempts; attempt += 1) {
+  for (let attempt = first; attempt < attempts; attempt += 1) {
     if (await isWhole(bot, request, attempt).catch(() => false)) return "whole";
     await exec("sleep", ["0.4"]);
   }

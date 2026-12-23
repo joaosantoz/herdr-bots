@@ -2,7 +2,7 @@ import { notify, shared, window } from "herdr";
 import { answerQuestion, isOwnMark, isSame, readQuestion, waitForQuestion } from "./question.js";
 import { readBot, selectedBot, selectedRoom } from "./team.js";
 import { isInboxOpen, isShown } from "./views.js";
-import { proofOf } from "./whole-request.js";
+import { proofNow, proofOf } from "./whole-request.js";
 
 const timeToRead = 1000;
 const timeToRedraw = timeToRead + 50;
@@ -164,8 +164,9 @@ export class Questions {
     this.redraw(cx);
     cx.spawn(async (cx) => {
       try {
-        const result = await answerQuestion(bot, entry.question, index, text);
-        this.finish(bot, entry, result, index, text, cx);
+        const result = await answerQuestion(bot, entry.question, index, text, async () => (await proofNow(bot, entry.question)) === "whole");
+        if (result.outcome === "partial") entry.proof = "partial";
+        if (result.outcome !== "partial") this.finish(bot, entry, result, index, text, cx);
         if (result.outcome !== "answered") onFailure?.();
       } catch (error) {
         onFailure?.();
