@@ -11,6 +11,7 @@ import { isPaused } from "./pause.js";
 import { choiceButton, quietButton, solidButton } from "./pieces.js";
 import { openPlan } from "./plan-dialog.js";
 import { beginningOf } from "./requests.js";
+import { askAgain, forgetAsked, isAsked } from "./second-press.js";
 import { runningNote } from "./subagents-view.js";
 import { isChecking } from "./task-check.js";
 import { labelOfColumn } from "./task-history.js";
@@ -122,9 +123,11 @@ function waysToBegin(task, start) {
   return [plan];
 }
 
+export const stopAction = (task) => ({ id: "stop", label: "Stop", confirms: task.is_epic ? `stop-${task.id}` : null, press: () => stopTask(task.id) });
+
 export function actionsFor(task, bot) {
   const start = (label) => ({ id: "start", label, main: true, press: () => startTask(task.id, task.state) });
-  const stop = { id: "stop", label: "Stop", press: () => stopTask(task.id) };
+  const stop = stopAction(task);
   const move = (label, to) => ({ id: `move-${to}`, label, press: () => moveTask(task.id, task.state, to) });
   const chooseOther = { id: "choose-bot", label: task.is_epic ? "Choose lead" : "Choose bot", main: true, press: () => editTask(task.id) };
   const chooseSkill = { id: "choose-skill", label: "Choose skill", main: true, press: () => editTask(task.id) };
@@ -139,7 +142,7 @@ export function actionsFor(task, bot) {
   if (task.state === "done") return [sendBack, move("Move to To do", "todo")];
   if (task.run_state === "failed") return [start("Try again"), ...(task.unfinished_answer ? [sendBack] : []), move("Mark done", "done"), move("Move to To do", "todo")];
   if (task.run_state === "stopping") return [];
-  if (task.plan) return [{ id: "review-plan", label: "Review", main: true, press: () => openPlan(task) }, { ...stop, label: "Discard" }];
+  if (task.plan) return [{ id: "review-plan", label: "Review", main: true, press: () => openPlan(task) }, { ...stop, label: "Discard", confirms: `discard-${task.id}-${task.round}` }];
   if (task.run_state === "planned" || isHeld(task)) return [stop];
   if (bot.status === "blocked") return [{ id: "open", label: "Open", main: true, press: () => selectBot(bot.name) }, stop];
   if (bot.status === "offline" && !opensBot(task)) return [{ id: "start-bot", label: `Start ${bot.name}`, main: true, press: () => startBot(bot) }, stop];
@@ -154,8 +157,19 @@ async function perform(action, cx) {
   }
 }
 
+function pressed(action, cx) {
+  if (action.confirms && !isAsked(action.confirms)) {
+    askAgain(action.confirms, cx);
+    return;
+  }
+  forgetAsked();
+  cx.spawn((cx) => perform(action, cx));
+}
+
 export function actionButton(action) {
   const colors = theme();
+  const asks = Boolean(action.confirms) && isAsked(action.confirms);
+  const color = action.main ? colors.foreground : colors.muted;
   return div()
     .id(action.id)
     .px(10)
@@ -165,16 +179,16 @@ export function actionButton(action) {
     .border(1)
     .border_color(action.main ? colors.foreground : colors.border)
     .text_size(12)
-    .text_color(action.main ? colors.foreground : colors.muted)
+    .text_color(asks ? colors.blocked : color)
     .role("button")
     .cursor_pointer()
-    .hover((style) => style.bg(colors.hover).text_color(colors.foreground))
+    .hover((style) => style.bg(colors.hover).text_color(asks ? colors.blocked : colors.foreground))
     .on_mouse_down("left", (_event, cx) => cx.stop_propagation())
     .on_click((event, cx) => {
       cx.stop_propagation();
-      if (event.click_count < 2) cx.spawn((cx) => perform(action, cx));
+      if (event.click_count < 2) pressed(action, cx);
     })
-    .child(action.label);
+    .child(asks ? `Press again to ${action.label.toLowerCase()}` : action.label);
 }
 
 export class Board {
