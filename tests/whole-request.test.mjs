@@ -368,3 +368,28 @@ test("a long command that is cut at its end is compared at once", async () => {
   assert.equal(await proof(request(rows)), "partial");
   assert.ok(performance.now() - start < 2000);
 });
+
+test("a question of the bot with one line of dashes alone is not whole", async () => {
+  write(asks("AskUserQuestion", { questions: [{ question: "Do you want to use tabs?" }] }));
+  const screen = [bar, " Ask · Style", " Do you want to use tabs?", " ❯ 1. Yes", "   2. No"].join("\n");
+  assert.equal(await proof(screen), "whole");
+  assert.equal(await proof(screen.replace(" Do you", `${"╌".repeat(40)}\n Do you`)), "partial");
+});
+
+test("a request that has only the first values of the card is not a proof", async () => {
+  write(asks("mcp__shop__order", { item: "green tea" }));
+  assert.equal(await proof(saved("outside-tool")), "partial");
+});
+
+test("the same values of a tool of another kind are not a proof", async () => {
+  write(asks("Open", { url: "http://127.0.0.1:1/page?a=1", prompt: "Tell me what the page says" }));
+  assert.equal(await proof(saved("fetch")), "partial");
+});
+
+test("a line that goes and one that comes are not the same", async () => {
+  writeFileSync(`${folder()}/a.txt`, "one\n");
+  write(asks("Edit", { file_path: `${folder()}/a.txt`, old_string: "one", new_string: "two" }));
+  const screen = (rows) => request(rows, { title: "Edit file\n a.txt", question: "Do you want to make this edit to a.txt?" });
+  assert.equal(await proof(screen(["1 -one", "1 +two"])), "whole");
+  assert.equal(await proof(screen(["1 -two", "1 +one"])), "partial");
+});
