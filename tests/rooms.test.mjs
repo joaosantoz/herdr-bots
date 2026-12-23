@@ -84,6 +84,60 @@ test("a normal answer is posted once and its mention creates a delivery", async 
   assert.deepEqual([message_id, depth], [2, 1]);
 });
 
+test("the message that calls the bot arrives whole, however long it is", async () => {
+  const text = `${"a long line of the message\n".repeat(740)}Never touch the red file.`;
+  assert.ok(text.length > 19000);
+  await rooms.postMessage("one", "", text, 0, ["editor"]);
+  await courier.advance();
+  const prompt = sends()[0][4];
+  assert.ok(prompt.includes(`User: ${text}\n\n(You are editor`));
+  assert.ok(!prompt.includes("left out"));
+});
+
+test("an older message that is long is cut, and the text says how much is missing", async () => {
+  await rooms.postMessage("one", "", `${"x".repeat(5999)}\u{1f600}${"y".repeat(998)}`, 0, []);
+  await rooms.postMessage("one", "", "z".repeat(6000), 0, []);
+  await rooms.postMessage("one", "", "now you", 0, ["editor"]);
+  await courier.advance();
+  const prompt = sends()[0][4];
+  assert.ok(prompt.isWellFormed());
+  assert.ok(prompt.includes(`User: ${"x".repeat(5999)}\n(This message is longer. Its last 1000 characters were left out.)\n\nUser: ${"z".repeat(6000)}\n\nUser: now you\n\n`));
+});
+
+test("with 40 unseen messages the bot receives the newest 30 and how many are missing", async () => {
+  for (const number of Array(40).keys()) await rooms.postMessage("one", "", `message ${number + 1}.`, 0, number === 39 ? ["editor"] : []);
+  await courier.advance();
+  const prompt = sends()[0][4];
+  assert.match(prompt, /\n\n\(10 older messages of this room were left out\.\)\n\nUser: message 11\.\n\n/);
+  assert.ok(prompt.includes("User: message 40."));
+  write("editor", "assistant", "done");
+  world.bots.editor = "idle";
+  await courier.advance();
+  for (const number of Array(31).keys()) await rooms.postMessage("one", "", `later ${number + 1}.`, 0, number === 30 ? ["editor"] : []);
+  await courier.advance();
+  assert.match(sends()[1][4], /\(1 older message of this room was left out\.\)\n\nUser: later 2\./);
+});
+
+test("messages that the bot answered with PASS are not counted as left out", async () => {
+  for (const number of Array(30).keys()) await rooms.postMessage("one", "", `message ${number + 1}.`, 0, number === 29 ? ["editor"] : []);
+  await courier.advance();
+  write("editor", "assistant", "PASS");
+  world.bots.editor = "idle";
+  await courier.advance();
+  await rooms.postMessage("one", "", "and now", 0, ["editor"]);
+  await courier.advance();
+  assert.ok(sends()[1][4].includes("User: and now"));
+  assert.ok(!sends()[1][4].includes("User: message 30."));
+  assert.ok(!sends()[1][4].includes("left out"));
+});
+
+test("with 30 unseen messages nothing is said to be missing", async () => {
+  for (const number of Array(30).keys()) await rooms.postMessage("one", "", `message ${number + 1}.`, 0, number === 29 ? ["editor"] : []);
+  await courier.advance();
+  assert.ok(sends()[0][4].includes("User: message 1."));
+  assert.ok(!sends()[0][4].includes("left out"));
+});
+
 test("rename keeps everything; an answer to the old marker lands in the new name", async () => {
   await rooms.postMessage("one", "", "hi", 0, ["editor"]);
   await courier.advance();
