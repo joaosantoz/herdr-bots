@@ -74,9 +74,12 @@ export function conversationFor(items, outgoing) {
 
 export const roomItems = (messages) => messages.map(({ id, sender, text, time }) => ({ kind: sender ? "reply" : "mine", id, sender, text, time }));
 
+const isOver = ({ state }) => ["failed", "interrupted"].includes(state);
+
 function activityOf({ bot: name, state }) {
   const bot = readBot(name);
   if (state === "failed") return { text: `${name} didn't answer. Try again on the Mac`, alert: true };
+  if (state === "interrupted") return { text: `${name} was stopped before it answered. Try again on the Mac`, alert: true };
   if (bot.status === "offline") return { text: `${name} is offline. Start it on the Mac`, alert: true };
   if (bot.status === "blocked") return { text: `${name} needs you. Answer it on the Mac`, alert: true };
   if (bot.status === "working") return { text: `${name} · ${bot.action ?? "Working"}`, alert: false };
@@ -85,7 +88,7 @@ function activityOf({ bot: name, state }) {
 
 export function roomFor(items, deliveries, outgoing) {
   const kept = newest(items);
-  const latest = deliveries.filter((delivery, index) => deliveries.findIndex((other) => other.bot === delivery.bot && (other.state === "failed") === (delivery.state === "failed")) === index);
+  const latest = deliveries.filter((delivery, index) => deliveries.findIndex((other) => other.bot === delivery.bot && isOver(other) === isOver(delivery)) === index);
   return { older: kept.length < items.length, items: kept, activity: latest.map(activityOf), outgoing: outgoingFor(outgoing) };
 }
 

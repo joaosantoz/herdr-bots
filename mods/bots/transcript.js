@@ -153,15 +153,18 @@ function toolEvent(block, entry, results) {
   };
 }
 
-function noticeEvent({ uuid, timestamp, problem = false }, text) {
-  return [{ kind: "event", id: uuid, time: timestamp, title: text.split("\n", 1)[0], changes: null, failed: problem, detail: text, aside: !problem, problem }];
+function noticeEvent({ uuid, timestamp, problem = false, interrupted = false }, text) {
+  return [{ kind: "event", id: uuid, time: timestamp, title: text.split("\n", 1)[0], changes: null, failed: problem, detail: text, aside: !problem, problem, ...(interrupted && { interrupted }) }];
 }
+
+const isUnfinished = ({ stop_reason: reason }) => reason === null || reason === "tool_use";
 
 function assistantItems(entry, results) {
   if (entry.isApiErrorMessage) return noticeEvent({ ...entry, problem: true }, plainText(entry.message.content).trim());
+  const mark = isUnfinished(entry.message) ? { unfinished: true } : {};
   return entry.message.content.flatMap((block, index) => {
-    if (block.type === "text" && block.text.trim()) return [{ kind: "reply", id: `${entry.uuid}-${index}`, time: entry.timestamp, text: block.text }];
-    if (block.type === "tool_use" && !quietTools.includes(block.name)) return [toolEvent(block, entry, results)];
+    if (block.type === "text" && block.text.trim()) return [{ kind: "reply", id: `${entry.uuid}-${index}`, time: entry.timestamp, text: block.text, ...mark }];
+    if (block.type === "tool_use" && !quietTools.includes(block.name)) return [{ ...toolEvent(block, entry, results), ...mark }];
     return [];
   });
 }
@@ -178,7 +181,7 @@ function userItems(entry) {
   const terminalMessage = text.match(/^<hc from="([^"]*)"[^>]*>([\s\S]*?)(?:<\/hc>)?$/);
   if (terminalMessage) return receivedEvent(entry, terminalMessage[1], terminalMessage[2]);
   if (entry.isMeta || !text || /^<[a-z-]+>/.test(text)) return [];
-  if (text.startsWith("[Request interrupted")) return [{ kind: "event", id: entry.uuid, time: entry.timestamp, title: "Interrupted by you", changes: null, failed: false, detail: "" }];
+  if (text.startsWith("[Request interrupted")) return [{ kind: "event", id: entry.uuid, time: entry.timestamp, title: "Interrupted by you", changes: null, failed: false, detail: "", interrupted: true }];
   return [{ kind: "mine", id: entry.uuid, time: entry.timestamp, text, queued: entry.queued === true }];
 }
 

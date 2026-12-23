@@ -30,6 +30,8 @@ function readableBlock(block) {
   return { ...block, content: block.model_content };
 }
 
+const callsTools = (entry) => entry.message.content.some((block) => block.type === "tool_use");
+
 function readableEntry(entry) {
   if (entry?.type !== "message" || entry.message.visibility === "llm_only") return null;
   const content = entry.message.content.filter((block) => !block.text?.startsWith("<system-reminder>"));
@@ -43,25 +45,29 @@ function readableEntry(entry) {
   };
 }
 
-const callsTools = (entry) => entry.message.content.some((block) => block.type === "tool_use");
-
 function brokenEnding({ reason, turnId }, last) {
   const text = interruptions[reason] ?? `Droid stopped: ${String(reason).replaceAll("_", " ")}`;
-  return { type: "user", uuid: `${turnId}-end`, timestamp: last.timestamp, notice: true, problem: true, queued: false, message: { content: [{ type: "text", text }] } };
+  return { type: "user", uuid: `${turnId}-end`, timestamp: last.timestamp, notice: true, problem: true, interrupted: reason === "cancelled", queued: false, message: { content: [{ type: "text", text }] } };
 }
 
 export function droidEntries(lines) {
   let working = false;
   let last = null;
+  let written = null;
   return lines.map(parsed).map((line) => {
     if (line?.type === "agent_turn_outcome" || line?.type === "session_start") working = false;
+    if (line?.type === "agent_turn_outcome" && written && cleanEndings.includes(line.reason)) written.message.stop_reason = "end_turn";
     const isBroken = line?.type === "agent_turn_outcome" && last && !cleanEndings.includes(line.reason);
-    if (isBroken && last.notice) last.problem = true;
+    if (isBroken && last.notice) Object.assign(last, { problem: true, interrupted: line.reason === "cancelled" });
     if (isBroken && !last.notice) return brokenEnding(line, last);
     const entry = readableEntry(line);
     if (!entry) return null;
     last = { ...entry, queued: working };
-    if (entry.type === "assistant") working = callsTools(entry);
+    if (entry.type === "assistant") {
+      written = last;
+      working = callsTools(entry);
+      last.message.stop_reason = working ? "tool_use" : "end_turn";
+    }
     if (entry.type === "user" && !entry.notice && entry.message.content.length) working = true;
     return last;
   });
