@@ -975,9 +975,32 @@ test("the conversation says why the messages for a new agent wait, with the ways
   assert.match(footer(), /Can't see the text box in the terminal of writer.*Continue anyway.*Open terminal/);
   chat.enqueue("writer", "Hi", null);
   assert.doesNotMatch(footer(), /text box/);
+  chat.outgoing.writer[0].state = "checking";
+  assert.match(footer(), /text box/);
+  const checking = texts(chat.pending(readBot("writer"), chat.outgoing.writer[0])).join(" | ");
+  assert.match(checking, /Checking if it arrived/);
+  assert.doesNotMatch(checking, /Continue anyway|Open terminal/);
   chat.outgoing.writer = [];
   world.bots.writer = "working";
   assert.doesNotMatch(footer(), /text box/);
+});
+
+test("the notice of the terminal leaves the conversation when nothing waits any more", async () => {
+  world.paint = () => ({ stdout: "Select model" });
+  const chat = await openChat("writer");
+  let drawings = 0;
+  const window = { notify: () => (drawings += 1) };
+  await canSendTo(readBot("writer"));
+  ahead += 2000;
+  await canSendTo(readBot("writer"));
+  assert.match(texts(chat.footer(readBot("writer"), null)).join(" | "), /text box/);
+  chat.clearOldNotice(window);
+  assert.equal(drawings, 0);
+  ahead += 60000;
+  chat.clearOldNotice(window);
+  chat.clearOldNotice(window);
+  assert.equal(drawings, 1);
+  assert.doesNotMatch(texts(chat.footer(readBot("writer"), null)).join(" | "), /text box/);
 });
 
 test("after a restart that was allowed, the new terminal receives at once", async () => {

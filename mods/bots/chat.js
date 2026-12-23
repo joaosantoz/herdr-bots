@@ -38,6 +38,8 @@ const heightOfEvents = 34;
 
 const heightOfRow = (item, previous) => heightOfDay(item, previous) + (item.kind === "events" ? heightOfEvents : heightOfText(item.text ?? "") + heightOfQuote(item) + heightOfTime);
 
+const waitsToGo = (message) => ["waiting", "sending"].includes(message.state);
+
 const terminalReasons = { text: "Waits for text not sent in the terminal", unread: "Waits: can't see the text box in the terminal. A menu may be open there" };
 
 function openTerminal(bot) {
@@ -82,6 +84,7 @@ export class BotsChat {
     cx.timer.every(1500, (cx) => {
       this.checkArrivals(cx);
       this.deliverWaiting(cx);
+      this.clearOldNotice(cx);
       if (this.loaded && writesSilently(readBot(this.name))) cx.spawn((cx) => this.reload(this.name, cx));
       if (this.showProfile) cx.spawn((cx) => this.profile.models.refresh(cx));
     });
@@ -466,7 +469,7 @@ export class BotsChat {
     const waiting = isHeldByFailed(this.outgoingOf(bot.name), item) ? "Waits for the message above, which may not have arrived" : "Will be delivered when the bot is ready";
     const isNext = this.outgoingOf(bot.name).find((candidate) => candidate.state !== "sent") === item;
     const terminalReason = terminalReasons[terminalWait(bot.name)];
-    const waitsForTerminal = isNext && item.state !== "failed" && Boolean(terminalReason);
+    const waitsForTerminal = isNext && waitsToGo(item) && Boolean(terminalReason);
     const way = waitsForTerminal ? wayToContinue(bot.name) : null;
     const labels = { waiting, checking: "Checking if it arrived before Herdr closed", failed: "May not have arrived", ...(waitsForTerminal && { waiting: terminalReason, sending: terminalReason }) };
     return v_flex()
@@ -569,11 +572,22 @@ export class BotsChat {
 
   saysWhyItWaits(name) {
     const next = this.outgoingOf(name).find((message) => message.state !== "sent");
-    return Boolean(next) && next.state !== "failed" && Boolean(terminalWait(name));
+    return Boolean(next) && waitsToGo(next) && Boolean(terminalWait(name));
+  }
+
+  noticeOf(bot) {
+    return isFree(bot) && !this.saysWhyItWaits(bot.name) ? terminalNotice(bot.name) : null;
+  }
+
+  clearOldNotice(cx) {
+    if (!this.noticed || this.noticeOf(readBot(this.noticed))) return;
+    this.noticed = null;
+    cx.notify();
   }
 
   terminalNotices(bot) {
-    const text = isFree(bot) && !this.saysWhyItWaits(bot.name) ? terminalNotice(bot.name) : null;
+    const text = this.noticeOf(bot);
+    this.noticed = text ? bot.name : null;
     if (!text) return [];
     const way = wayToContinue(bot.name);
     const buttons = h_flex()
