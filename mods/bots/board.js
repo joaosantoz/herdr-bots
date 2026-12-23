@@ -27,7 +27,7 @@ const boardPadding = 36;
 const cardPadding = 26;
 const columnGap = 14;
 const manyAttempts = 3;
-const columns = [
+export const columns = [
   { id: "backlog", empty: "Nothing in the backlog" },
   { id: "todo", empty: "Nothing to do" },
   { id: "doing", empty: "Nothing in progress" },
@@ -41,6 +41,11 @@ export const stateLabel = (task, bot) => labelOfColumn(columnOf(task, bot));
 export const hasOrder = (column) => ["backlog", "todo"].includes(column);
 
 const inPlace = (column, found) => (hasOrder(column) ? found.toSorted((first, second) => first.task.position - second.task.position) : found);
+
+export function groupsOf(tasks) {
+  const placed = tasks.map((task) => ({ task, bot: readBot(task.bot) }));
+  return columns.map((column) => ({ column, found: inPlace(column.id, placed.filter(({ task, bot }) => columnOf(task, bot) === column.id)) }));
+}
 
 const isNotStarted = (task) => hasOrder(task.state);
 
@@ -92,6 +97,14 @@ export function noteFor(task, bot) {
   if (task.run_state === "waiting") return `${fixing}Waiting for ${bot.name}`;
   return isChecking(task.id) ? "Running the check" : `${fixing}${bot.action ?? "Working"}`;
 }
+
+function epicState(epic) {
+  const lead = readBot(epic.bot);
+  const column = columnOf(epic, lead);
+  return { epic, lead, column, note: noteFor(epic, lead) ?? stateLabel(epic, lead), alert: column === "attention" || lacksBot(epic, lead) || Boolean(epic.skill_problem) };
+}
+
+export const epicsInOrder = (epics) => epics.map(epicState).sort((first, second) => epicOrder.indexOf(first.column) - epicOrder.indexOf(second.column));
 
 const openDialog = (values) => openOverlay({ mod: "bots", kind: "dialog", width: 520, height: 600, props: { part: "task", ...values, botsRoot: props()?.botsRoot } });
 
@@ -381,22 +394,15 @@ export class Board {
       .child(solidButton("first-task", "New task").on_click(() => openTask(null)));
   }
 
-  epicItem(epic) {
-    const lead = readBot(epic.bot);
+  epicItem(state) {
+    const { epic, lead } = state;
     const open = { id: "details", label: "Details", press: () => openTask(epic.id) };
-    return {
-      epic,
-      lead,
-      column: columnOf(epic, lead),
-      note: noteFor(epic, lead) ?? stateLabel(epic, lead),
-      alert: columnOf(epic, lead) === "attention" || lacksBot(epic, lead) || Boolean(epic.skill_problem),
-      buttons: [...actionsFor(epic, lead).filter((action) => action.main), open].map(actionButton),
-    };
+    return { ...state, buttons: [...actionsFor(epic, lead).filter((action) => action.main), open].map(actionButton) };
   }
 
   epics({ epics, epic }) {
     const limit = this.shown.epics ?? cardsShown;
-    const items = epics.map((found) => this.epicItem(found)).sort((first, second) => epicOrder.indexOf(first.column) - epicOrder.indexOf(second.column));
+    const items = epicsInOrder(epics).map((state) => this.epicItem(state));
     const more = quietButton("more-epics", "Show more", (cx) => {
       this.shown.epics = limit + cardsShown;
       cx.notify();
@@ -420,8 +426,7 @@ export class Board {
   }
 
   groups() {
-    const placed = filtered(this.tasks).tasks.map((task) => ({ task, bot: readBot(task.bot) }));
-    return columns.map((column) => ({ column, found: inPlace(column.id, placed.filter(({ task, bot }) => columnOf(task, bot) === column.id)) }));
+    return groupsOf(filtered(this.tasks).tasks);
   }
 
   tasksOf(found) {

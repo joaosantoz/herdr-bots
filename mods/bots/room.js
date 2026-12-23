@@ -6,7 +6,7 @@ import { FoundMessage } from "./found.js";
 import { MentionMenu } from "./mention-menu.js";
 import { isPaused } from "./pause.js";
 import { bubble, centered, markdown, messageField, notice, roundButton, solidButton, submittedText, timed } from "./pieces.js";
-import { changeDelivery, mentionedBots, postMessage, readDeliveries, readMessages, readMessagesNear, roomChange, roomMembers, roomsVersion, stopRoom } from "./rooms.js";
+import { changeDelivery, postMessage, readDeliveries, readMessages, readMessagesNear, recipientsOf, roomChange, roomMembers, roomsVersion, stopRoom } from "./rooms.js";
 import { settingsButton } from "./settings.js";
 import { readBot, selectBot, selectedRoom, startBot } from "./team.js";
 
@@ -124,13 +124,6 @@ export class RoomChat {
     this.noticeCount = notices.length;
   }
 
-  recipients(text, members) {
-    const mentioned = mentionedBots(text, members);
-    if (mentioned.length) return mentioned;
-    const last = this.messages.findLast((message) => members.includes(message.sender));
-    return [last?.sender ?? members[0]];
-  }
-
   send(text, cx) {
     const members = roomMembers(this.name);
     if (!text || !this.loaded || !members.length) return;
@@ -141,7 +134,7 @@ export class RoomChat {
     this.found.leave();
     cx.spawn(async (cx) => {
       try {
-        await postMessage(name, "", text, 0, this.recipients(text, members));
+        await postMessage(name, "", text, 0, recipientsOf(text, members, this.messages));
       } catch (error) {
         if (this.name === name) this.message.set_value(text);
         notify({ title: "Couldn't send the message", body: error.message, level: "error" });

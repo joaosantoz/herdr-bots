@@ -1,17 +1,21 @@
-"use strict";
+import { activeMention, mentionOptions, mentionReplacement } from "/mentions.js";
 
 const pollTime = 2000;
 const longestRequest = 10000;
 const pauseBetweenTimes = 30 * 60 * 1000;
 const storageKey = "messages";
+const cardsShown = 40;
+const tabs = { bots: "Bots", rooms: "Rooms", board: "Board" };
+const parents = { bot: "bots", room: "rooms", card: "board" };
 const element = (id) => document.getElementById(id);
-const page = { data: null, version: "", bot: null, connected: true, paired: true, drafts: {}, removed: new Set(), polling: false, posting: false };
+const page = { data: null, version: "", open: { kind: "bots", name: "" }, column: null, shown: {}, connected: true, paired: true, drafts: {}, removed: new Set(), polling: false, posting: false, positions: {}, restore: null, touching: false, late: false };
 
 const statusLabels = { working: "Working", blocked: "Needs you", idle: "Idle", done: "Done", starting: "Starting", offline: "Offline" };
 const problems = {
   stopped: "Not sent. Herdr is closed or shows another layout",
-  cannot_write: "Not sent. The bot can't receive messages now",
+  cannot_write: "Not sent. It can't receive messages now",
   no_bot: "Not sent. This bot no longer exists",
+  no_room: "Not sent. This room no longer exists",
   too_long: "Not sent. The message is too long",
   invalid: "Not sent. The Mac refused the message",
 };
@@ -82,31 +86,121 @@ function formatted(text) {
   return reply;
 }
 
-const statusOf = (bot) => (bot.needs ? `${bot.needs[0].toUpperCase()}${bot.needs.slice(1)}` : bot.status === "working" && bot.action ? bot.action : statusLabels[bot.status] ?? bot.status);
+const capitalized = (text) => `${text[0].toUpperCase()}${text.slice(1)}`;
+const keyOf = ({ kind, name }) => (kind === "board" ? "board:" : parents[kind] ? `${kind}:${name}` : "");
+const isTalk = () => ["bot", "room"].includes(page.open.kind);
+const target = () => ({ [page.open.kind]: page.open.name });
+const isMine = (message) => message[page.open.kind] === page.open.name;
+const openTalk = () => (page.data?.state?.[`${page.open.kind}s`] ?? []).find((candidate) => candidate.name === page.open.name);
+
+function go(kind, name = "") {
+  location.hash = name === "" ? kind : `${kind}/${encodeURIComponent(name)}`;
+}
+
+function readAddress() {
+  const [kind, ...rest] = location.hash.slice(1).split("/");
+  try {
+    const name = decodeURIComponent(rest.join("/"));
+    if (parents[kind] && name) return { kind, name };
+  } catch {
+    return { kind: "bots", name: "" };
+  }
+  return { kind: tabs[kind] ? kind : "bots", name: "" };
+}
+
+const statusOf = (bot) => (bot.needs ? capitalized(bot.needs) : bot.status === "working" && bot.action ? bot.action : statusLabels[bot.status] ?? bot.status);
 const statusClass = (bot) => `status ${bot.needs ? "needs" : bot.status}`;
 
-function botRow(bot) {
+function talkRow(kind, talk, status, last) {
   const row = made("button", "bot");
   row.type = "button";
   const about = made("div", "about");
   const line = made("div", "line");
-  line.append(made("span", "name", bot.name), made("span", "time", bot.last ? shortTime(bot.last.time) : ""));
-  about.append(line, made("div", statusClass(bot), statusOf(bot)));
-  if (bot.last) about.append(made("div", "preview", `${bot.last.received ? "" : "You: "}${bot.last.text}`));
-  row.append(made("span", "face", [...bot.name][0]?.toUpperCase() ?? ""), about);
-  row.addEventListener("click", () => {
-    location.hash = encodeURIComponent(bot.name);
-  });
+  line.append(made("span", "name", talk.name), made("span", "time", talk.last ? shortTime(talk.last.time) : ""));
+  about.append(line, status);
+  if (talk.last) about.append(made("div", "preview", last));
+  row.append(made("span", "face", kind === "room" ? "#" : [...talk.name][0]?.toUpperCase() ?? ""), about);
+  row.addEventListener("click", () => go(kind, talk.name));
   return row;
+}
+
+const botRow = (bot) => talkRow("bot", bot, made("div", statusClass(bot), statusOf(bot)), bot.last && `${bot.last.received ? "" : "You: "}${bot.last.text}`);
+
+const roomRow = (room) => talkRow("room", room, made("div", `status${room.needs ? " needs" : ""} one-line`, room.needs ? capitalized(room.needs) : room.members.join(", ")), room.last?.text);
+
+function tab(id, label, count, selected, press) {
+  const button = made("button", `tab${selected ? " selected" : ""}`, label);
+  button.type = "button";
+  button.id = id;
+  button.setAttribute("aria-pressed", String(selected));
+  if (count !== null) button.append(made("span", "count", String(count)));
+  button.addEventListener("click", press);
+  return button;
+}
+
+function cardRow(card) {
+  const row = made("button", "card");
+  row.type = "button";
+  if (card.parent) row.append(made("div", "parent", card.parent));
+  const line = made("div", "line");
+  line.append(made("span", "owner", card.bot), made("span", "time", card.age ?? ""));
+  row.append(made("div", "card-title", card.title), line);
+  if (card.note) row.append(made("div", `note${card.alert ? " needs" : ""}`, card.note));
+  if (card.running) row.append(made("div", "note", card.running));
+  row.addEventListener("click", () => go("card", String(card.id)));
+  return row;
+}
+
+function drawBoard() {
+  const view = page.data.view;
+  if (!view) return [made("p", "empty", page.data.stopped ? "The board can't be read now." : "Loading the board")];
+  const column = view.columns.find(({ id }) => id === page.column) ?? view.columns.find(({ id, cards }) => id === "attention" && cards.length) ?? view.columns.find(({ id }) => id === "todo");
+  page.column = column.id;
+  const limit = page.shown[column.id] ?? cardsShown;
+  const choices = made("div", "columns");
+  choices.append(...view.columns.map(({ id, label, cards }) => tab(`column-${id}`, label, cards.length, id === column.id, () => {
+    page.column = id;
+    element("content").scrollTop = 0;
+    draw();
+  })));
+  const cards = made("div", "cards");
+  cards.append(...column.cards.slice(0, limit).map(cardRow));
+  if (!column.cards.length) cards.append(made("p", "empty", column.empty));
+  if (column.cards.length > limit) cards.append(smallButton("Show more", () => {
+    page.shown[column.id] = limit + cardsShown;
+    draw();
+  }));
+  return [choices, cards];
+}
+
+function section(title, text) {
+  const part = made("section", "part");
+  part.append(made("h2", "", title), formatted(text));
+  return part;
+}
+
+function drawCard() {
+  const view = page.data.view;
+  if (!view) return [made("p", "empty", page.data.stopped ? "The card can't be read now." : "Loading the card")];
+  if (view.missing) return [made("p", "empty", "This card no longer exists")];
+  const card = made("div", "details");
+  if (view.parent) card.append(made("p", "parent", view.parent));
+  card.append(made("h2", "card-name", view.title), made("p", "status", `${view.bot} · ${view.column}`));
+  if (view.note) card.append(made("p", `note${view.alert ? " needs" : ""}`, view.note));
+  if (view.answer) card.append(section(view.unfinished ? "Answer, not finished" : "Answer", view.answer));
+  if (view.details) card.append(section("Details", view.details));
+  if (view.done_when) card.append(section("Done when", view.done_when));
+  if (view.skill) card.append(section("Skill", view.skill));
+  return [card];
 }
 
 function sendingLabel(message) {
   if (message.problem) return problems[message.problem] ?? problems.invalid;
-  if (message.state === "unsent") return "Not sent. The page was turned off or the bot is gone";
+  if (message.state === "unsent") return "Not sent. The page was turned off, or it no longer exists on the Mac";
   if (message.state === "failed") return "May not have arrived. Check the conversation";
   if (message.state === "sent") return "Sent";
   if (message.state === "sending") return "Sending";
-  if (message.state === "waiting") return "Waiting for the bot";
+  if (message.state === "waiting") return message.room ? "Waiting for the app" : "Waiting for the bot";
   if (message.received) return "Received by the Mac";
   return page.connected ? "Sending to the Mac" : "Waiting for the connection";
 }
@@ -114,7 +208,7 @@ function sendingLabel(message) {
 function sendAgain(message) {
   const kept = readKept().filter((candidate) => candidate.id !== message.id);
   const replaces = ["failed", "unsent"].includes(message.state) ? { replaces: message.id } : {};
-  keep([...kept, { id: newId(), bot: page.bot, text: message.text, time: new Date().toISOString(), ...replaces }]);
+  keep([...kept, { id: newId(), ...target(), text: message.text, time: new Date().toISOString(), ...replaces }]);
   draw();
   deliver();
 }
@@ -140,12 +234,13 @@ function smallButton(label, press) {
 function myMessage(item) {
   const own = made("div", "mine");
   own.append(made("div", "bubble", item.text));
-  if (item.kind !== "pending") return own;
+  if (!["pending", "lost"].includes(item.kind)) return own;
   const failed = ["failed", "unsent"].includes(item.state) || Boolean(item.problem);
   own.append(made("span", `sending${failed ? " failed" : ""}`, sendingLabel(item)));
   if (!failed) return own;
   const choices = made("div", "choices");
-  choices.append(smallButton("Send again", () => sendAgain(item)), smallButton("Remove", () => removeMessage(item)));
+  if (item.kind === "pending") choices.append(smallButton("Send again", () => sendAgain(item)));
+  choices.append(smallButton("Remove", () => removeMessage(item)));
   own.append(choices);
   return own;
 }
@@ -159,29 +254,54 @@ function itemsOf(conversation) {
   const outgoing = (conversation?.outgoing ?? []).filter((message) => !page.removed.has(message.id));
   const replaced = readKept().map((message) => message.replaces);
   const known = new Set(outgoing.map((message) => message.id));
-  const own = readKept().filter((message) => message.bot === page.bot && !known.has(message.id));
+  const own = readKept().filter((message) => isMine(message) && !known.has(message.id));
   return [...(conversation?.items ?? []), ...[...outgoing, ...own].filter((message) => !replaced.includes(message.id)).map((message) => ({ ...message, kind: "pending" }))];
 }
 
-function drawConversation(bot) {
-  const items = itemsOf(page.data.conversation);
+function namedReply(item) {
+  const reply = made("div", "from");
+  reply.append(made("span", "sender", item.sender), formatted(item.text));
+  return reply;
+}
+
+const isGone = (kind, name) => Boolean(page.data?.state) && !page.data.state[`${kind}s`].some((talk) => talk.name === name);
+
+function lostMessages(kind, name) {
+  return readKept().filter((message) => message[kind] === name).map((message) => ({ ...message, kind: "lost", ...(message.received ? { state: "failed" } : { problem: message.problem ?? `no_${kind}` }) }));
+}
+
+function lostRows(kind) {
+  const names = [...new Set(readKept().map((message) => message[kind]).filter((name) => name && isGone(kind, name)))];
+  return names.map((name) => talkRow(kind, { name, last: null }, made("div", "status needs", `This ${kind} no longer exists. It has a message of yours`)));
+}
+
+function drawGone(kind, name) {
   const list = made("div", "conversation");
-  if (!page.data.conversation) list.append(made("p", "empty", page.data.stopped ? "The conversation can't be read now." : "Loading the conversation"));
-  if (page.data.conversation && !items.length) list.append(made("p", "empty", "No conversation yet"));
-  if (page.data.conversation?.older) list.append(made("p", "when", "Older messages are on the Mac"));
+  list.append(made("p", "empty", `This ${kind} no longer exists`), ...lostMessages(kind, name).map(myMessage));
+  return [list];
+}
+
+function drawConversation(talk) {
+  const items = itemsOf(page.data.view);
+  const list = made("div", "conversation");
+  if (!page.data.view) list.append(made("p", "empty", page.data.stopped ? "The conversation can't be read now." : "Loading the conversation"));
+  if (page.data.view && !items.length) list.append(made("p", "empty", "No conversation yet"));
+  if (page.data.view?.older) list.append(made("p", "when", "Older messages are on the Mac"));
   items.forEach((item, index) => {
     const previous = items[index - 1];
     if (!previous || new Date(item.time) - new Date(previous.time) > pauseBetweenTimes) list.append(made("span", "when", shortTime(item.time)));
-    const views = { reply: () => formatted(item.text), steps: () => stepsLine(item) };
+    const views = { reply: () => (item.sender ? namedReply(item) : formatted(item.text)), steps: () => stepsLine(item) };
     list.append((views[item.kind] ?? (() => myMessage(item)))());
   });
-  if (bot.status === "working") list.append(made("div", "steps", bot.action ?? "Working"));
+  if (talk.status === "working") list.append(made("div", "steps", talk.action ?? "Working"));
+  (page.data.view?.activity ?? []).forEach(({ text, alert }) => list.append(made("div", `steps${alert ? " failed" : ""}`, text)));
   return list;
 }
 
 function unavailableReason(bot) {
   if (page.data.stopped) return "You can write again when Herdr shows the bots layout.";
   if (bot.can_write) return "";
+  if (page.open.kind === "room") return "This room has no bots.";
   if (bot.status === "offline") return `${bot.name} is offline. Start it on the Mac.`;
   return `${bot.name} is waiting for a permission or an answer. Give it on the Mac.`;
 }
@@ -214,56 +334,105 @@ function draw() {
     drawPairing();
     element("composer").hidden = true;
     element("back").hidden = true;
+    element("tabs").hidden = true;
     return;
   }
-  const bots = page.data?.state?.bots ?? [];
-  const bot = bots.find((candidate) => candidate.name === page.bot);
+  const { kind, name } = page.open;
+  const talk = openTalk();
   const content = element("content");
   const follows = content.scrollHeight - content.scrollTop - content.clientHeight < 80 || page.scrolls;
   const position = content.scrollTop;
   show("warning", warning());
-  element("back").hidden = !page.bot;
-  element("title").textContent = page.bot ?? "Bots";
-  show("subtitle", bot ? statusOf(bot) : "");
-  element("composer").hidden = !bot;
+  element("back").hidden = !parents[kind];
+  element("tabs").hidden = Boolean(parents[kind]);
+  element("tabs").replaceChildren(...Object.entries(tabs).map(([id, label]) => tab(`tab-${id}`, label, null, id === kind, () => go(id))));
+  element("title").textContent = tabs[kind] ?? (kind === "card" ? "Card" : name);
+  show("subtitle", talk ? (kind === "room" ? talk.members.join(", ") : statusOf(talk)) : "");
+  element("composer").hidden = !talk;
   if (!page.data) return;
-  if (!page.bot) {
-    content.replaceChildren(...(bots.length ? bots.map(botRow) : [made("p", "empty", "No bots yet")]));
+  if (isTalk() && talk) {
+    const reason = unavailableReason(talk);
+    show("unavailable", reason);
+    element("message").disabled = Boolean(reason);
+    element("message").placeholder = kind === "room" ? "Message, or @name" : "Message";
+    element("send").disabled = Boolean(reason) || !element("message").value.trim();
+    content.replaceChildren(drawConversation(talk));
+    content.scrollTop = follows ? content.scrollHeight : position;
+    page.scrolls = !page.data.view;
+    drawMentions();
     return;
   }
-  if (!bot) {
-    content.replaceChildren(made("p", "empty", "This bot no longer exists"));
-    return;
-  }
-  const reason = unavailableReason(bot);
-  show("unavailable", reason);
-  element("message").disabled = Boolean(reason);
-  element("send").disabled = Boolean(reason) || !element("message").value.trim();
-  content.replaceChildren(drawConversation(bot));
-  content.scrollTop = follows ? content.scrollHeight : position;
-  page.scrolls = !page.data.conversation;
+  const { bots, rooms } = page.data.state ?? { bots: [], rooms: [] };
+  const views = {
+    bots: () => (bots.length || lostRows("bot").length ? [...lostRows("bot"), ...bots.map(botRow)] : [made("p", "empty", "No bots yet")]),
+    rooms: () => (rooms.length || lostRows("room").length ? [...lostRows("room"), ...rooms.map(roomRow)] : [made("p", "empty", "No rooms yet. Make one on the Mac.")]),
+    board: drawBoard,
+    card: drawCard,
+    bot: () => drawGone("bot", name),
+    room: () => drawGone("room", name),
+  };
+  content.replaceChildren(...views[kind]());
+  content.scrollTop = page.restore ?? position;
+  if (kind !== "board" || page.data.view) page.restore = null;
+}
+
+function drawMentions() {
+  const field = element("message");
+  const mention = page.open.kind === "room" && document.activeElement === field ? activeMention(field.value, field.selectionStart) : null;
+  const options = mention ? mentionOptions(mention.query, openTalk()?.members ?? []) : [];
+  element("mentions").hidden = !options.length;
+  element("mentions").replaceChildren(...options.map((option) => {
+    const button = made("button", "mention", `@${option.name}`);
+    button.type = "button";
+    if (option.wholeRoom) button.append(made("span", "count", "everyone in the room"));
+    button.addEventListener("pointerdown", (event) => event.preventDefault());
+    button.addEventListener("click", () => choose(option.name));
+    return button;
+  }));
+}
+
+function choose(name) {
+  const field = element("message");
+  const mention = activeMention(field.value, field.selectionStart);
+  if (!mention) return;
+  const { range, text } = mentionReplacement(mention, field.selectionStart, name, field.value);
+  field.focus();
+  field.setRangeText(text, range.start, range.end, "end");
+  field.dispatchEvent(new Event("input"));
+}
+
+function drawWhenFree() {
+  page.late = page.touching;
+  if (!page.touching) draw();
+}
+
+function endTouch() {
+  setTimeout(() => {
+    page.touching = false;
+    if (page.late) drawWhenFree();
+  }, 100);
 }
 
 async function refresh() {
   if (page.polling || document.hidden || !page.paired) return;
   page.polling = true;
-  const bot = page.bot;
+  const key = keyOf(page.open);
   try {
     const kept = readKept().map((message) => message.id);
-    const query = new URLSearchParams({ bot: bot ?? "", version: page.version, pending: kept.join(",") });
+    const query = new URLSearchParams({ open: key, version: page.version, pending: kept.join(",") });
     const { status, body, version } = await ask(`/api/state?${query}`);
     const changed = !page.connected || status !== 204;
     page.connected = true;
     if (status === 401 || status === 403) page.paired = false;
-    if (status === 200 && bot === page.bot) {
+    if (status === 200 && key === keyOf(page.open)) {
       page.data = body;
       page.version = version;
       keep(readKept().filter((message) => !body.done.includes(message.id)));
     }
-    if (changed) draw();
+    if (changed) drawWhenFree();
   } catch {
     page.connected = false;
-    draw();
+    drawWhenFree();
   } finally {
     page.polling = false;
   }
@@ -276,7 +445,7 @@ async function deliver() {
   page.posting = true;
   let answered = false;
   try {
-    const { status, body } = await post("/api/messages", { id: message.id, bot: message.bot, text: message.text, replaces: message.replaces });
+    const { status, body } = await post("/api/messages", { id: message.id, bot: message.bot, room: message.room, text: message.text, replaces: message.replaces });
     answered = [200, 400, 409, 413].includes(status);
     if (status === 200) change(message.id, { received: true });
     if ([400, 409, 413].includes(status)) change(message.id, { problem: body.problem });
@@ -287,7 +456,7 @@ async function deliver() {
   } finally {
     page.posting = false;
   }
-  draw();
+  drawWhenFree();
   if (!answered) return;
   refresh();
   deliver();
@@ -300,12 +469,14 @@ function resize() {
 }
 
 function openFromAddress() {
-  if (page.bot) page.drafts[page.bot] = element("message").value;
-  page.bot = decodeURIComponent(location.hash.slice(1)) || null;
+  if (isTalk()) page.drafts[keyOf(page.open)] = element("message").value;
+  page.positions[keyOf(page.open) || page.open.kind] = element("content").scrollTop;
+  page.open = readAddress();
+  page.restore = parents[page.open.kind] ? null : page.positions[keyOf(page.open) || page.open.kind] ?? null;
   page.version = "";
-  page.scrolls = true;
-  if (page.data) page.data = { ...page.data, conversation: null };
-  element("message").value = page.drafts[page.bot] ?? "";
+  page.scrolls = isTalk();
+  if (page.data) page.data = { ...page.data, view: null };
+  element("message").value = page.drafts[keyOf(page.open)] ?? "";
   element("content").scrollTop = 0;
   draw();
   resize();
@@ -316,10 +487,11 @@ element("composer").addEventListener("submit", (event) => {
   event.preventDefault();
   const text = element("message").value.trim();
   if (!text || element("send").disabled) return;
-  keep([...readKept(), { id: newId(), bot: page.bot, text, time: new Date().toISOString() }]);
+  keep([...readKept(), { id: newId(), ...target(), text, time: new Date().toISOString() }]);
   element("message").value = "";
   page.scrolls = true;
   resize();
+  drawMentions();
   draw();
   deliver();
 });
@@ -327,10 +499,18 @@ element("composer").addEventListener("submit", (event) => {
 element("message").addEventListener("input", () => {
   element("send").disabled = !element("message").value.trim();
   resize();
+  drawMentions();
 });
 
+["click", "keyup"].forEach((name) => element("message").addEventListener(name, drawMentions));
+element("message").addEventListener("blur", () => setTimeout(drawMentions, 200));
+window.addEventListener("pointerdown", () => {
+  page.touching = true;
+});
+["pointerup", "pointercancel"].forEach((name) => window.addEventListener(name, endTouch));
+
 element("back").addEventListener("click", () => {
-  location.hash = "";
+  go(parents[page.open.kind] ?? "bots");
 });
 
 element("pairing").addEventListener("submit", async (event) => {

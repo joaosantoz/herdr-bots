@@ -1,10 +1,11 @@
 import { checking, notify } from "herdr";
-import { reasonFor } from "./alerts.js";
-import { release } from "./bot-lock.js";
-import { compareConversations } from "./conversations.js";
-import { canReceive, canWrite, groupEvents, groupTitle, isCommand, reserveBot, sendMessage, withoutRecorded } from "./direct-messages.js";
-import { isPaused } from "./pause.js";
+import { isHeld } from "./bot-lock.js";
+import { canReceive, isCommand, reserveBot, sendMessage, withoutRecorded } from "./direct-messages.js";
 import { abandonMessages, changeMessage, conversationFile, finishMessage, forgetCopies, hasFile, readFile, readMessages, readSettings, saveFile, startServer } from "./phone-files.js";
+import { boardFor, cardFor, conversationFor, roomFor, roomItems, stateFor } from "./phone-views.js";
+import { postMessage, readDeliveries, readMessages as readRoomMessages, readRooms, recipientsOf, roomsVersion } from "./rooms.js";
+import { readTask, readTasks, tasksVersion } from "./tasks.js";
+import { readBot } from "./team.js";
 import { readTranscript } from "./transcript.js";
 
 const interval = 1000;
@@ -15,49 +16,28 @@ const conversationInterval = 2000;
 const longestSending = 60000;
 const longestSent = 24 * 60 * 60 * 1000;
 const transcriptLines = 400;
-const mostCharacters = 200000;
-const longestPreview = 120;
 const failuresToTell = 3;
 
-const preview = (text) => text.replace(/[*_`#>]/g, "").replace(/\s+/g, " ").trim().slice(0, longestPreview);
+const keyOf = ({ bot, room }) => (room ? `room:${room}` : `bot:${bot}`);
 
-export function stateFor(bots, waiting) {
-  const reasons = Object.fromEntries(waiting.toReversed().map((item) => [item.bot.name, reasonFor(item)]));
-  const isCalm = (bot) => Number(!reasons[bot.name]);
-  return {
-    paused: isPaused(),
-    bots: bots.toSorted((first, second) => isCalm(first) - isCalm(second) || compareConversations(first, second)).map((bot) => ({
-      name: bot.name,
-      status: bot.status,
-      action: bot.action,
-      needs: reasons[bot.name] ?? null,
-      can_write: canWrite(bot),
-      last: bot.last ? { text: preview(bot.last.text), time: bot.last.time, received: bot.last.received } : null,
-    })),
-  };
-}
-
-function itemFor(item) {
-  if (item.kind !== "events") return { kind: item.kind, id: item.id, time: item.time, text: item.text };
-  return { kind: "steps", id: item.id, time: item.time, title: groupTitle(item), count: item.events.length, failed: item.events.some((event) => event.failed) };
-}
-
-export function conversationFor(items, outgoing) {
-  let space = mostCharacters;
-  const shown = groupEvents(items).map(itemFor);
-  const first = shown.findLastIndex((item) => {
-    space -= (item.text ?? item.title).length;
-    return space < 0;
-  });
-  const kept = shown.slice(Math.min(first + 1, shown.length - 1));
-  return { older: kept.length < shown.length, items: kept, outgoing: outgoing.map(({ id, bot, text, time, state }) => ({ id, bot, text, time, state })) };
-}
+const belongsTo = (settings, message) => Boolean(settings?.enabled) && message.time >= settings.since;
 
 async function claim(message) {
   try {
     return await changeMessage(message, { state: "sending", sentAt: Date.now() });
   } catch {
     return null;
+  }
+}
+
+async function recipientsFor(message) {
+  try {
+    const [rooms, messages] = await Promise.all([readRooms(), readRoomMessages(message.room)]);
+    const members = rooms.find((room) => room.name === message.room)?.members ?? [];
+    const canGo = belongsTo(await readSettings(), message) && members.length > 0;
+    return canGo ? recipientsOf(message.text, members, messages) : [];
+  } catch {
+    return [];
   }
 }
 
@@ -69,6 +49,7 @@ export class PhonePage {
     this.saved = {};
     this.done = {};
     this.failures = 0;
+    this.cache = {};
     if (checking()) return;
     cx.timer.every(interval, (cx) => {
       if (this.running) return;
@@ -108,6 +89,7 @@ export class PhonePage {
     if (!settings.enabled) {
       this.saved = {};
       this.done = {};
+      this.cache = {};
       await abandonMessages(await readMessages());
       await forgetCopies();
       return;
@@ -115,17 +97,28 @@ export class PhonePage {
     if (this.isDue("server", serverInterval)) await startServer();
     const shown = this.read();
     if (!shown) return;
-    const { bots, waiting } = shown;
-    await this.save("state.json", stateFor(bots, waiting));
+    const rooms = (await this.unlessSame("rooms", roomsVersion(), readRooms)).map(shown.roomRow);
+    await this.save("state.json", stateFor({ ...shown, rooms }));
     if (this.isDue("alive", beatInterval)) await saveFile("alive.json", Date.now());
-    await this.settle(settings, bots);
-    this.deliverWaiting(await readMessages(), bots, cx);
-    await this.showOpened(bots);
+    const targets = [...shown.bots.map((bot) => keyOf({ bot: bot.name })), ...rooms.map((room) => keyOf({ room: room.name }))];
+    await this.settle(settings, targets);
+    const emptyRooms = rooms.filter((room) => !room.bots.length).map((room) => keyOf({ room: room.name }));
+    this.deliverWaiting(await readMessages(), targets.filter((target) => !emptyRooms.includes(target)), cx);
+    await this.showOpened(targets);
   }
 
-  async settle(settings, bots) {
+  async unlessSame(name, version, read) {
+    if (this.cache[name]?.version !== version) this.cache[name] = { version, found: await read() };
+    return this.cache[name].found;
+  }
+
+  readCurrentTasks() {
+    return this.unlessSame("tasks", tasksVersion(), readTasks);
+  }
+
+  async settle(settings, targets) {
     const messages = await readMessages();
-    const isLost = (message) => message.time < settings.since || !bots.some((bot) => bot.name === message.bot);
+    const isLost = (message) => message.time < settings.since || !targets.includes(keyOf(message));
     const isStuck = (message) => message.state === "sending" && !this.sending.has(message.id) && Date.now() - message.sentAt > longestSending;
     const isOld = (message) => message.state === "sent" && Date.now() - message.sentAt > longestSent;
     const replaced = messages.map((message) => message.replaces).filter(Boolean);
@@ -135,50 +128,90 @@ export class PhonePage {
     await Promise.all(messages.filter((message) => isOld(message) || isReplaced(message)).map(finishMessage));
   }
 
-  deliverWaiting(messages, bots, cx) {
-    bots.filter(canReceive).forEach((bot) => {
-      const message = messages.find((candidate) => candidate.bot === bot.name && ["waiting", "sending"].includes(candidate.state));
+  deliverWaiting(messages, targets, cx) {
+    targets.forEach((target) => {
+      const message = messages.find((candidate) => keyOf(candidate) === target && ["waiting", "sending"].includes(candidate.state));
       if (message?.state !== "waiting" || this.sending.has(message.id)) return;
+      if (message.bot && (isHeld(message.bot) || !canReceive(readBot(message.bot)))) return;
       this.sending.add(message.id);
-      cx.spawn(() => this.deliver(bot, message));
+      cx.spawn(() => this.deliver(message));
     });
   }
 
-  async deliver({ name }, message) {
+  async deliver(message) {
     try {
-      const bot = reserveBot(name);
-      if (!bot) return;
       const claimed = await claim(message);
-      if (!claimed) {
-        release(bot.turn);
-        return;
-      }
-      const result = await sendMessage(bot, message.text);
-      const sent = await changeMessage(claimed, { state: result.code === 0 ? "sent" : "failed" });
-      if (sent.state === "sent" && isCommand(sent.text)) await finishMessage(sent);
+      if (!claimed) return;
+      await (message.room ? this.deliverToRoom(claimed) : this.deliverToBot(claimed));
     } catch (error) {
-      notify({ title: `The message from your phone to ${name} may not have arrived`, body: error.message, level: "error" });
+      notify({ title: `The message from your phone to ${message.room ?? message.bot} may not have arrived`, body: error.message, level: "error" });
     } finally {
       this.sending.delete(message.id);
     }
   }
 
-  async showOpened(bots) {
-    const opened = (await readFile("open.json")) ?? {};
-    const isOpen = (bot) => Date.now() - (opened[bot.name] ?? 0) < openTime;
-    bots.filter((bot) => !isOpen(bot)).forEach((bot) => delete this.saved[conversationFile(bot.name)]);
-    if (!this.isDue("conversations", conversationInterval)) return;
-    await Promise.all(bots.filter(isOpen).map((bot) => this.showConversation(bot)));
+  async deliverToBot(message) {
+    const settings = await readSettings();
+    const bot = belongsTo(settings, message) ? reserveBot(message.bot) : null;
+    if (!bot) {
+      await changeMessage(message, { state: "waiting", sentAt: undefined });
+      return;
+    }
+    const result = await sendMessage(bot, message.text);
+    const sent = await changeMessage(message, { state: result.code === 0 ? "sent" : "failed" });
+    if (sent.state === "sent" && isCommand(sent.text)) await finishMessage(sent);
   }
 
-  async showConversation(bot) {
-    const items = await readTranscript(bot, transcriptLines);
-    const messages = (await readMessages()).filter((message) => message.bot === bot.name);
+  async deliverToRoom(message) {
+    const recipients = await recipientsFor(message);
+    if (!recipients.length) {
+      await changeMessage(message, { state: "waiting", sentAt: undefined });
+      return;
+    }
+    try {
+      await postMessage(message.room, "", message.text, 0, recipients);
+    } catch (error) {
+      await changeMessage(message, { state: "failed" });
+      throw error;
+    }
+    await changeMessage(message, { state: "sent" });
+  }
+
+  async showOpened(targets) {
+    if (!this.isDue("conversations", conversationInterval)) return;
+    const opened = Object.entries((await readFile("open.json")) ?? {}).filter(([, time]) => Date.now() - time < openTime).map(([key]) => key);
+    await Promise.all(opened.map((key) => this.showView(key, targets)));
+  }
+
+  async showView(key, targets) {
+    const [kind, name] = [key.slice(0, key.indexOf(":")), key.slice(key.indexOf(":") + 1)];
+    const views = { bot: () => this.showConversation(name), room: () => this.showRoom(name), board: async () => boardFor(await this.readCurrentTasks()), card: () => this.showCard(Number(name)) };
+    if (!views[kind] || (["bot", "room"].includes(kind) && !targets.includes(key))) return;
+    await this.save(conversationFile(key), await views[kind]());
+  }
+
+  async outgoingTo(target, items) {
+    const messages = (await readMessages()).filter((message) => keyOf(message) === target);
     const settled = messages.filter((message) => message.state !== "sending");
     const missing = withoutRecorded(settled, items);
     const recorded = settled.filter((message) => !missing.includes(message));
-    const outgoing = messages.filter((message) => !recorded.includes(message));
     await Promise.all(recorded.map(finishMessage));
-    await this.save(conversationFile(bot.name), conversationFor(items, outgoing));
+    return messages.filter((message) => !recorded.includes(message));
+  }
+
+  async showConversation(name) {
+    const items = await readTranscript(readBot(name), transcriptLines);
+    return conversationFor(items, await this.outgoingTo(keyOf({ bot: name }), items));
+  }
+
+  async showRoom(name) {
+    const [messages, deliveries] = await this.unlessSame(keyOf({ room: name }), roomsVersion(), () => Promise.all([readRoomMessages(name), readDeliveries(name)]));
+    const items = roomItems(messages);
+    return roomFor(items, deliveries, await this.outgoingTo(keyOf({ room: name }), items));
+  }
+
+  async showCard(id) {
+    const task = (await this.readCurrentTasks()).find((candidate) => candidate.id === id);
+    return task ? cardFor(task, await this.unlessSame(`card:${id}`, tasksVersion(), () => readTask(id))) : { missing: true };
   }
 }

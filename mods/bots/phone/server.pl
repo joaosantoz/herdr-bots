@@ -23,6 +23,7 @@ my $uuid = qr/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/;
 my %files = (
   '/' => ['page.html', 'text/html; charset=utf-8'],
   '/page.js' => ['page.js', 'text/javascript; charset=utf-8'],
+  '/mentions.js' => ['../mentions.js', 'text/javascript; charset=utf-8'],
   '/page.css' => ['page.css', 'text/css; charset=utf-8'],
   '/manifest.json' => ['manifest.json', 'application/manifest+json'],
   '/icon-180.png' => ['icon-180.png', 'image/png'],
@@ -226,12 +227,19 @@ sub is_stopped {
   return !defined $alive || $alive !~ /^\d+$/ || abs(time * 1000 - $alive) > $silence * 1000;
 }
 
-sub find_bot {
-  my $name = shift;
+sub find_in {
+  my ($list, $name) = @_;
   return undef if !defined $name || ref $name;
   my $state = json_in(contents("$folder/state.json"));
-  my ($bot) = grep { $_->{name} eq $name } @{ ref $state eq 'HASH' ? $state->{bots} // [] : [] };
-  return $bot;
+  my ($found) = grep { $_->{name} eq $name } @{ ref $state eq 'HASH' ? $state->{$list} // [] : [] };
+  return $found;
+}
+
+sub is_viewable {
+  my $key = shift;
+  return 1 if $key eq 'board:' || $key =~ /\Acard:[1-9][0-9]{0,14}\z/;
+  my ($kind, $name) = $key =~ /\A(bot|room):(.+)\z/s or return 0;
+  return defined find_in("${kind}s", $name);
 }
 
 sub was_received {
@@ -260,11 +268,12 @@ sub parameters {
 
 sub show_state {
   my %asked = parameters(shift->{query});
-  my $bot = length($asked{bot} // '') ? find_bot($asked{bot}) : undef;
-  remember_opened($bot->{name}) if $bot;
-  my $conversation = $bot && contents("$folder/conversations/" . sha256_hex(encode_utf8($bot->{name})) . '.json');
+  my $key = $asked{open} // '';
+  my $is_open = is_viewable($key);
+  remember_opened($key) if $is_open;
+  my $view = $is_open && contents("$folder/conversations/" . sha256_hex(encode_utf8($key)) . '.json');
   my @done = grep { /\A$uuid\z/ && -e "$folder/done/$_" } split /,/, $asked{pending} // '';
-  my $body = sprintf '{"stopped":%s,"state":%s,"conversation":%s,"done":%s}', is_stopped() ? 'true' : 'false', contents("$folder/state.json") || 'null', $conversation || 'null', encode_json(\@done);
+  my $body = sprintf '{"stopped":%s,"state":%s,"view":%s,"done":%s}', is_stopped() ? 'true' : 'false', contents("$folder/state.json") || 'null', $view || 'null', encode_json(\@done);
   my $version = sha256_hex($body);
   return answer(204) if ($asked{version} // '') eq $version;
   return answer(200, 'application/json', $body, "X-Version: $version");
@@ -272,15 +281,17 @@ sub show_state {
 
 sub receive_message {
   my $body = shift;
-  my ($id, $text, $replaces) = @$body{qw(id text replaces)};
-  return refuse(400, 'invalid') if grep { ref } $id, $text, $replaces;
+  my ($id, $text, $replaces, $bot, $room) = @$body{qw(id text replaces bot room)};
+  return refuse(400, 'invalid') if grep { ref } $id, $text, $replaces, $bot, $room;
+  return refuse(400, 'invalid') unless defined $bot xor defined $room;
   return refuse(400, 'invalid') unless ($id // '') =~ /\A$uuid\z/ && ($text // '') =~ /\S/ && (!defined $replaces || $replaces =~ /\A$uuid\z/);
   return answer_json(200, { received => JSON::PP::true }) if was_received($id);
   return refuse(413, 'too_long') if length $text > $longest_text;
-  my $bot = find_bot($body->{bot}) or return refuse(409, 'no_bot');
+  my ($kind, $name) = defined $room ? ('room', $room) : ('bot', $bot);
+  my $target = find_in("${kind}s", $name) or return refuse(409, "no_$kind");
   return refuse(409, 'stopped') if is_stopped();
-  return refuse(409, 'cannot_write') unless $bot->{can_write};
-  create_once("$folder/messages/$id.json", encode_json({ id => $id, bot => $bot->{name}, text => "$text", time => milliseconds(), state => 'waiting', ($replaces ? (replaces => $replaces) : ()) }));
+  return refuse(409, 'cannot_write') unless $target->{can_write};
+  create_once("$folder/messages/$id.json", encode_json({ id => $id, $kind => $target->{name}, text => "$text", time => milliseconds(), state => 'waiting', ($replaces ? (replaces => $replaces) : ()) }));
   return answer_json(200, { received => JSON::PP::true });
 }
 
@@ -367,12 +378,21 @@ sub deliver {
   finish($socket) unless length $connection->{output};
 }
 
+sub oldest_incomplete {
+  my ($oldest) = sort { $a->{limit} <=> $b->{limit} } grep { !defined $_->{output} } @_;
+  return $oldest;
+}
+
 sub welcome {
   my $listener = shift;
   my $accepted = $listener->accept or return;
   my $peer = $accepted->peerhost // return close $accepted;
   my $from_same = grep { $_->{peer} eq $peer } values %connections;
-  return close $accepted if keys %connections >= $most_connections || $from_same >= $most_from_one || !is_neighbor($peer, $network);
+  return close $accepted if $from_same >= $most_from_one || !is_neighbor($peer, $network);
+  if (keys %connections >= $most_connections) {
+    my $oldest = oldest_incomplete(values %connections) or return close $accepted;
+    finish($oldest->{socket});
+  }
   $accepted->blocking(0);
   $connections{$accepted} = { socket => $accepted, peer => $peer, input => '', limit => time + $request_time };
   $readable->add($accepted);

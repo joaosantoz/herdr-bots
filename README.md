@@ -379,9 +379,9 @@ The gear at the bottom of the list opens the settings. They belong to this compu
 
 ## Phone
 
-A page made for the phone, served by this Mac to your home Wi-Fi. It shows the bots, which of them need you, and your direct conversation with each one, to read and write. Nothing is installed on the phone or on the Mac.
+A page made for the phone, served by this Mac to your home Wi-Fi. It has three parts: **Bots**, with which of them need you and your direct conversation with each one, **Rooms**, with their messages, and **Board**, only to read. You write to a bot or to a room. Nothing is installed on the phone or on the Mac.
 
-> **The traffic is not encrypted.** Someone with access to your Wi-Fi and technical knowledge could read the conversations and copy the access of your phone. Use the page only on your home Wi-Fi, never on a public or shared one.
+> **The traffic is not encrypted.** Someone with access to your Wi-Fi and technical knowledge could read the conversations and copy the access of your phone. Use the page only on your home Wi-Fi, never on a public or shared one. Close the page before you leave home: on another Wi-Fi, an open page or icon keeps calling the same address with the access of your phone, and someone there could copy it.
 
 **Turn it on**
 
@@ -391,6 +391,11 @@ A page made for the phone, served by this Mac to your home Wi-Fi. It shows the b
 4. Open the page by the icon. On the Mac, press **Pair a phone**, and type the code on the phone.
 
 The code works once, for 5 minutes, and five wrong tries in total cancel it, no matter which device made them. Then only a new code, asked for on the Mac, pairs a phone. The access lasts 90 days.
+
+**Rooms and board**
+
+- In a room, type `@` to choose who answers. Without a name, the message goes to the last bot that spoke there, as in the app. It appears in the room on the Mac as yours, and the bots answer with the same rules.
+- The board has the columns, the cards and the order of the app, always with all the epics and bots, no matter what you filter on the Mac. A card shows its title, its bot and the notice that asks for something or explains a wait. Touch it to see the details, the **Done when** and the answer. Nothing on the phone changes a card.
 
 **What to expect**
 
@@ -406,9 +411,9 @@ The code works once, for 5 minutes, and five wrong tries in total cancel it, no 
 - **Remove**, next to a phone in the settings, takes its access away at once. Do it if you lose the phone.
 - It doesn't protect you from the bots themselves. They run as your user on this Mac, so a bot determined to do it could already write in your name, with or without the page. The `bots` command has no way to do it.
 
-**Turn it off:** press **Off**. The connections end, the copies of the conversations and the code are erased, and a message that was waiting is marked as not sent. The paired phones stay in the list for the next time.
+**Turn it off:** press **Off**. The connections end, the copies of the conversations, rooms and board and the code are erased, and a message that was waiting is marked as not sent. The paired phones stay in the list for the next time.
 
-The page keeps its files in `~/.config/herdr-app/bots-phone`, which only your user can read: the hash of the access of each phone, never the access or the code, the messages on their way, and a copy of the conversations open on a phone, erased 10 minutes after the last one closes.
+The page keeps its files in `~/.config/herdr-app/bots-phone`, which only your user can read: the hash of the access of each phone, never the access or the code, the messages on their way, and a list of the bots and rooms, and a copy of each conversation, room, board or card open on a phone, erased 10 minutes after it closes.
 
 ## Usage
 
