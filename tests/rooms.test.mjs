@@ -59,6 +59,7 @@ beforeEach(async () => {
     notified: [],
     closed: [],
     opened: [],
+    failedHc: null,
     beforeExec: null,
     afterExec: null,
     props: { botsRoot: "~/botz" },
@@ -262,6 +263,17 @@ test("with 30 unseen messages nothing is said to be missing", async () => {
   await courier.advance();
   assert.ok(sends()[0][4].includes("User: message 1."));
   assert.ok(!sends()[0][4].includes("left out"));
+});
+
+test("a message whose delivery failed is sent again with the next one", async () => {
+  Object.assign(world, { onHc: null, failedHc: "send" });
+  await rooms.postMessage("one", "", "the first", 0, ["editor"]);
+  await courier.advance();
+  assert.deepEqual(await states(), { 1: "failed" });
+  Object.assign(world, { onHc: arrive, failedHc: null });
+  await rooms.postMessage("one", "", "the second", 0, ["editor"]);
+  await courier.advance();
+  assert.match(sends()[1][4], /\n\nUser: the first\n\nUser: the second\n\n/);
 });
 
 test("rename keeps everything; an answer to the old marker lands in the new name", async () => {

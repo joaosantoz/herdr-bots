@@ -1,5 +1,4 @@
 import { shared } from "herdr";
-import { query } from "./database.js";
 
 export const longestCategory = 24;
 
@@ -21,5 +20,3 @@ export function categoriesOfOthers(name) {
   const others = Object.keys(shared("bots.agents") ?? {}).filter((other) => other !== name);
   return [...new Set(others.map((other) => profiles[other]?.category).filter(Boolean))].sort(inNameOrder);
 }
-
-export const forgetCategory = (name) => query`delete from bot_categories where bot = ${name}`;

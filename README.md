@@ -48,6 +48,8 @@ Click **+** and give it a name.
 - **What does it do?** is optional. The app writes it as the job in the bot's `AGENTS.md`, and as **How other bots see it** in its profile.
 - Every new bot is told its own name, so it doesn't introduce itself as the agent that runs it. Bots that already exist don't change: add that line to their `AGENTS.md` if you want it.
 - Some agents ask something before they start, such as whether you trust the folder. If a bot doesn't finish starting in 10 seconds, it shows **Needs you**, and you answer in the conversation or in the terminal.
+- A bot that you create in the app takes nothing from a deleted one that had its name: no role, description, look, manager, category, model, unsent text, pin or read mark. The app first keeps all that in the table `former_bots` of `bots.db`, with the name and the time, and if it can't, the bot isn't created. There is no screen to bring it back.
+- A folder that you move away and bring back is the same bot, and keeps all that. Only creating another bot with its name in the app clears it. A folder made in another way, by you or by Bot Resources, counts as one that came back, and gets what the old bot left. Its [permissions](#permissions) don't come back, and neither do the messages that were waiting to be sent.
 - To change the job later, edit `AGENTS.md`. A bot that is running receives [what changed](#changes-to-agentsmd). The profile is separate, and the bot itself doesn't receive it.
 
 ### Changes to AGENTS.md
