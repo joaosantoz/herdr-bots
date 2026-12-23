@@ -219,3 +219,38 @@ test("a question of an unknown format waits for a file that arrives late", async
   setTimeout(() => write(asks(...command("curl bad\nrm -rf work"))), 300);
   assert.equal(await waiting, "partial");
 });
+
+test("one line of dashes alone means that a part is missing, also when every value is there", async () => {
+  write(asks("mcp__shop__order", { item: "tea" }));
+  const screen = request(["item: tea"], { title: "Tool use" });
+  assert.equal(await proof(screen), "whole");
+  assert.equal(await proof(screen.replace(/╌+\n/, "")), "partial");
+  assert.equal(await proof(screen.replace(" item: tea\n", ` item: tea\n${"╌".repeat(40)}\n`)), "partial");
+});
+
+test("a card with more than the command is not that request", async () => {
+  write(asks(...command("ls")));
+  assert.equal(await proof(request(["rm -rf work", "ls"])), "partial");
+});
+
+test("only Claude Code asks to trust a folder without a request", async () => {
+  const screen = [bar, " Trust this folder?", " rm -rf work", " ❯ 1. Yes", "   2. No"].join("\n");
+  assert.equal(await proof(screen), "whole");
+  assert.equal(await proof(screen, "devin"), "partial");
+});
+
+test("the values of another tool are not a proof of a command", async () => {
+  write(asks("mcp__shop__order", { item: "ls" }));
+  assert.equal(await proof(request(["item: ls"])), "partial");
+});
+
+test("a changed line that turns the text around can't be answered", async () => {
+  const line = "safe \u202ework";
+  write(asks("Edit", { file_path: "/work/a.txt", old_string: "a", new_string: line }));
+  assert.equal(await proof(request([" 1 -a", ` 1 +${line}`], { title: "Edit file", question: "Do you want to make this edit to a.txt?" })), "partial");
+});
+
+test("a plan on the card without a plan in the conversation can't be answered", async () => {
+  write(asks("ExitPlanMode", {}));
+  assert.equal(await proof(saved("plan")), "partial");
+});
