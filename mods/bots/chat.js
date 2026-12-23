@@ -1,13 +1,13 @@
 import { div, svg } from "gpui-kit";
 import { ScrollHandle, TextareaState, h_flex, v_flex } from "gpui-base";
-import { hc, notify, run, settings, shared, theme } from "herdr";
+import { notify, run, settings, shared, theme } from "herdr";
 import { agentButton } from "./agent.js";
 import { withActions } from "./actions.js";
 import { avatar } from "./avatar.js";
 import { BotMessages } from "./bot-messages.js";
 import { descriptionRequest } from "./description.js";
+import { canReceive, canWrite, groupEvents, groupTitle, isCommand, sendMessage, withoutRecorded } from "./direct-messages.js";
 import { FoundMessage } from "./found.js";
-import { awaitsHandoff } from "./handoff.js";
 import { MemoryView } from "./memory.js";
 import { messageCard } from "./message-card.js";
 import { bubble, centered, markdown, messageField, notice, roundButton, solidButton, submittedText, timed } from "./pieces.js";
@@ -20,32 +20,6 @@ import { botsRoot, interruptBot, memoryPath, readBot, selectedBot, startBot, sta
 import { readTranscript, transcriptsChanged } from "./transcript.js";
 
 const transcriptLines = 400;
-
-function groupEvents(items) {
-  return items.reduce((groups, item) => {
-    const last = groups.at(-1);
-    if (item.kind !== "event") return [...groups, item];
-    if (last?.kind !== "events" || item.switched || last.events[0].switched) return [...groups, { kind: "events", id: `group-${item.id}`, time: item.time, events: [item] }];
-    return [...groups.slice(0, -1), { ...last, events: [...last.events, item] }];
-  }, []);
-}
-
-const endsWithName = /(?:^|\s)@\S+$/;
-
-const withClosedName = (text) => (endsWithName.test(text) ? `${text} ` : text);
-
-const singleSpaced = (text) => text.replace(/\s+/g, " ").trim();
-
-function withoutRecorded(messages, items) {
-  const recorded = items.filter((item) => item.kind === "mine");
-  return messages.filter((message) => {
-    if (!message.sentAt) return true;
-    const index = recorded.findIndex((item) => singleSpaced(item.text) === singleSpaced(message.text) && Date.parse(item.time) >= Math.floor(message.sentAt / 1000) * 1000);
-    if (index < 0) return true;
-    recorded.splice(index, 1);
-    return false;
-  });
-}
 
 const foldersToFollow = (name) => [...new Set([name, ...Object.keys(shared("bots.agents") ?? {})])].map((bot) => `${botsRoot()}/${bot}`);
 
@@ -250,7 +224,7 @@ export class BotsChat {
     Object.keys(this.outgoing).forEach((name) => {
       const bot = readBot(name);
       const message = this.outgoing[name].find((candidate) => candidate.state !== "sent");
-      if (message?.state !== "waiting" || bot.status === "starting" || awaitsHandoff(name) || !this.canWrite(bot)) return;
+      if (message?.state !== "waiting" || !canReceive(bot)) return;
       message.state = "sending";
       message.sentAt = Date.now();
       cx.spawn((cx) => this.deliver(bot, message, cx));
@@ -258,10 +232,10 @@ export class BotsChat {
   }
 
   async deliver(bot, message, cx) {
-    const result = await hc(["send", "--json", "--", bot.address, withClosedName(message.text)]);
+    const result = await sendMessage(bot, message.text);
     message.state = result.code === 0 ? "sent" : "failed";
     if (message.state === "failed") notify({ title: `Your message to ${bot.name} may not have arrived`, body: result.stderr.trim(), level: "error" });
-    if (message.state === "sent" && message.text.startsWith("/")) this.outgoing[bot.name] = this.outgoing[bot.name].filter((candidate) => candidate !== message);
+    if (message.state === "sent" && isCommand(message.text)) this.outgoing[bot.name] = this.outgoing[bot.name].filter((candidate) => candidate !== message);
     cx.notify();
   }
 
@@ -270,7 +244,7 @@ export class BotsChat {
   }
 
   canWrite(bot) {
-    return ["starting", "idle", "working", "done"].includes(bot.status);
+    return canWrite(bot);
   }
 
   scrollToEnd(name) {
@@ -338,7 +312,7 @@ export class BotsChat {
     const more = div().flex_none().text_color(colors.dim).child(`and ${hidden} more ${hidden === 1 ? "step" : "steps"}`);
     return v_flex()
       .min_w(0)
-      .child(this.eventLine(group.id, (group.events.findLast((item) => item.detail) ?? group.events[0]).title, [more], true))
+      .child(this.eventLine(group.id, groupTitle(group), [more], true))
       .when(this.expanded.has(group.id), (element) => element.child(v_flex()
         .min_w(0)
         .ml(4)
