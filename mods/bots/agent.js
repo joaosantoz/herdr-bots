@@ -3,6 +3,7 @@ import { Input, InputState, h_flex, v_flex } from "gpui-base";
 import { checking, closeOverlay, knownAgents, openOverlay, props, theme } from "herdr";
 import { requestChange } from "./agent-changes.js";
 import { readChoice, sameChoice } from "./choices.js";
+import { fittingHeight } from "./dialog-height.js";
 import { listModels } from "./models.js";
 import { choiceButton, solidButton } from "./pieces.js";
 import { agentNames, readBot } from "./team.js";
@@ -10,7 +11,7 @@ import { limitWarning } from "./usage-view.js";
 
 const searchableModels = 12;
 
-export const openAgent = (bot) => openOverlay({ mod: "bots", kind: "dialog", width: 480, height: 520, props: { part: "agent", bot: bot.name, botsRoot: props()?.botsRoot } });
+export const openAgent = (bot) => openOverlay({ mod: "bots", kind: "dialog", width: 480, height: fittingHeight(520), props: { part: "agent", bot: bot.name, botsRoot: props()?.botsRoot } });
 
 export function agentButton(bot) {
   const colors = theme();

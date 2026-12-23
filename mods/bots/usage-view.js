@@ -18,6 +18,8 @@ export function shortNumber(count) {
   return `${value < 9.95 ? Number(value.toFixed(1)) : Math.round(value)}${unit}`;
 }
 
+export const isUnlisted = () => Boolean(shared("bots.unlisted"));
+
 const isOld = (period, usage) => period === "today" && usage.day !== today();
 
 export function rowsIn(period, usage = readUsage()) {
@@ -56,12 +58,16 @@ export function missingText(names, period, usage = readUsage()) {
   return "None";
 }
 
+const mayBeOld = (name, usage) => isUnlisted() || hasFailed(usage) || valueOf(usage.failed, name) !== null;
+
 export function todayText(name) {
-  if (!readUsage()) return null;
+  const usage = readUsage();
+  if (!usage) return null;
   const rows = rowsOf(name, "today");
   if (rows.length && rows.every((row) => !row.saved)) return "Usage today not available";
   if (!rows.length && missingText([name], "today") !== "None") return "Usage today not read";
-  return `${shortNumber(rows.reduce((total, row) => total + row.input + row.output + row.cached, 0))} tokens today`;
+  const count = shortNumber(rows.reduce((total, row) => total + row.input + row.output + row.cached, 0));
+  return mayBeOld(name, usage) ? `${count} today · may be old` : `${count} tokens today`;
 }
 
 const openLimits = () => (readUsage()?.quota?.limits ?? []).filter((limit) => Date.parse(limit.resets) > Date.now());

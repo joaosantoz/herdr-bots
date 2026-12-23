@@ -230,6 +230,25 @@ test("the finished task alerts with the inbox open but not with the board open",
   await ticks(alerts);
   assert.equal(sent.length, 1);
 });
+test("the Inbox beside the chat adds what is on screen, and over the chat it hides the chat", async () => {
+  const alerts = await start();
+  world.window = { visible: true };
+  Object.assign(world.shared, { "bots.view": "board", "bots.inbox": true, "bots.inboxCovers": false });
+  block("editor");
+  const one = await begin(1, "reviewer");
+  await t.finishRun(one.id, "x");
+  await ticks(alerts);
+  assert.equal(sent.length, 0);
+  world.shared["bots.inboxCovers"] = true;
+  const two = await begin(2, "reviewer");
+  await t.finishRun(two.id, "x");
+  await ticks(alerts);
+  assert.equal(sent.length, 1);
+  world.shared["bots.expanded"] = true;
+  block("tester");
+  await ticks(alerts);
+  assert.equal(sent.length, 2);
+});
 test("switch: on by default, off is quiet, turning it on does not bring old ones", async () => {
   const settings = new Preferences();
   const view = settings.render(cx);
@@ -284,7 +303,7 @@ test("the Inbox on the screen doesn't hide the notice of a terminal that can't b
   const alerts = await start();
   alerts.startedAt = Date.now() - 200000;
   Object.assign(world, { window: { visible: true } });
-  world.shared["bots.view"] = "inbox";
+  Object.assign(world.shared, { "bots.view": "board", "bots.inbox": true, "bots.inboxCovers": false });
   world.shared["bots.texts"] = { editor: { address: "t-editor", hasText: false, looks: 9, since: Date.now() - 61000, nextLook: Date.now() + 5000, until: Date.now() + 8000 } };
   await ticks(alerts);
   assert.equal(sent.length, 1);

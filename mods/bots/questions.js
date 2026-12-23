@@ -8,7 +8,8 @@ const keyOf = (bot) => `${bot.address} ${bot.since} ${bot.action}`;
 export const isAnswering = (bot) => answering.has(bot.address);
 
 export class Questions {
-  constructor() {
+  constructor(refresh) {
+    this.refresh = refresh;
     this.entries = new Map();
   }
 
@@ -19,8 +20,11 @@ export class Questions {
     }
     const key = keyOf(bot);
     const known = this.entries.get(bot.name);
-    if (known?.key === key) return known.question;
-    const entry = { key, question: null, read: false };
+    if (known?.key === key) {
+      if (onRead && !known.read) known.onRead = onRead;
+      return known.question;
+    }
+    const entry = { key, question: null, read: false, onRead };
     this.entries.set(bot.name, entry);
     cx.spawn(async (cx) => {
       try {
@@ -29,8 +33,9 @@ export class Questions {
         entry.read = true;
       }
       if (this.entries.get(bot.name) !== entry) return;
-      onRead?.();
+      entry.onRead?.();
       cx.notify();
+      this.refresh?.();
     });
     return null;
   }
@@ -50,6 +55,7 @@ export class Questions {
     if (!entry?.question || isAnswering(bot)) return;
     answering.add(bot.address);
     cx.notify();
+    this.refresh?.();
     cx.spawn(async (cx) => {
       try {
         entry.question = await answerQuestion(bot, entry.question, index, text);
@@ -60,6 +66,7 @@ export class Questions {
         answering.delete(bot.address);
       }
       cx.notify();
+      this.refresh?.();
     });
   }
 }

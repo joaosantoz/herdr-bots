@@ -15,7 +15,8 @@ const { deliverHandoff } = await import(base + "handoff.js");
 const { roomFor } = await import(base + "phone-views.js");
 const { createRoom, postMessage, readDeliveries, stopRoom } = await import(base + "rooms.js");
 const tasks = await import(base + "tasks.js");
-const { canSendTo, continueAnyway, isClear } = await import(base + "unsent-text.js");
+const { SafeRestart } = await import(base + "safe-restart.js");
+const { canSendTo, continueAnyway, isClear, isRestartAllowed } = await import(base + "unsent-text.js");
 const { readBot, selectRoom } = await import(base + "team.js");
 const { requestStatus } = await import(base + "requests.js");
 const { unreadTerminals } = await import(base + "unsent-text.js");
@@ -344,6 +345,20 @@ test("a clock that goes back doesn't make a permission or a wait longer", async 
   ahead -= 300000;
   type("");
   assert.equal(await canSendTo(readBot("writer")), true);
+});
+
+test("a permission to restart is only for the change that asked, also when two changes wait", async () => {
+  world.paint = () => ({ stdout: "Select model" });
+  const restart = new SafeRestart();
+  restart.askFor("writer", { id: 1 });
+  await isClear(readBot("writer"), "restart");
+  ahead += 2000;
+  await isClear(readBot("writer"), "restart");
+  continueAnyway("writer", "restart");
+  restart.askFor("writer", { id: 1 });
+  assert.equal(isRestartAllowed("writer"), true);
+  restart.askFor("writer", { id: 2 });
+  assert.equal(isRestartAllowed("writer"), false);
 });
 
 test("allowing the restart takes back what Continue anyway allowed", async () => {

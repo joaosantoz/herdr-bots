@@ -10,9 +10,38 @@ export const views = [
   { id: "settings", label: "Settings", icon: "mods/bots/art/settings.svg" },
 ];
 
-export const openView = () => shared("bots.view") ?? "chat";
+const widthBeside = 840;
+const widthToReturn = 860;
 
-export const showView = (id) => setShared("bots.view", id);
+const savedView = () => shared("bots.view") ?? "chat";
+
+const isCovering = () => shared("bots.inboxCovers") === true;
+
+export const openView = () => (savedView() === "inbox" ? "chat" : savedView());
+
+export const isInboxOpen = () => shared("bots.inbox") ?? savedView() === "inbox";
+
+export const inboxCovers = () => isInboxOpen() && isCovering();
+
+export const isShown = (id) => openView() === id && !inboxCovers();
+
+export const closeInbox = () => setShared("bots.inbox", false);
+
+export const toggleInbox = () => setShared("bots.inbox", !isInboxOpen());
+
+export function followWidth(width) {
+  const covers = width < (isCovering() ? widthToReturn : widthBeside);
+  if (covers !== isCovering()) setShared("bots.inboxCovers", covers);
+}
+
+export function showView(id) {
+  setShared("bots.inbox", isInboxOpen() && !inboxCovers());
+  setShared("bots.view", id);
+}
+
+const isOpen = (id) => (id === "inbox" ? isInboxOpen() : openView() === id);
+
+const press = (id) => (id === "inbox" ? toggleInbox() : showView(id));
 
 function countMark(count) {
   const colors = theme();
@@ -45,10 +74,10 @@ export function viewButtons(counts) {
     .role("button")
     .accessibility_label(counts[view.id] ? `${view.label}, ${counts[view.id]} waiting` : view.label)
     .tooltip(view.label)
-    .bg(view.id === openView() ? colors.selected : colors.chrome)
+    .bg(isOpen(view.id) ? colors.selected : colors.chrome)
     .hover((style) => style.bg(colors.hover))
     .on_mouse_down("left", (_event, cx) => cx.stop_propagation())
-    .on_click(() => showView(view.id))
-    .child(svg(view.icon).size(15).text_color(view.id === openView() ? colors.foreground : colors.muted))
+    .on_click(() => press(view.id))
+    .child(svg(view.icon).size(15).text_color(isOpen(view.id) ? colors.foreground : colors.muted))
     .when(counts[view.id] > 0, (element) => element.child(countMark(counts[view.id])))))];
 }

@@ -4,7 +4,7 @@ import { checking, notify, theme } from "herdr";
 import { isPairing, newCode, readFile, readPhones, readSettings, removePhone, turnOff, turnOn } from "./phone-files.js";
 import { centered, choiceButton, quietButton } from "./pieces.js";
 import { shortTime } from "./team.js";
-import { openView } from "./views.js";
+import { isShown } from "./views.js";
 
 const problems = {
   no_wifi: "This Mac is not on Wi-Fi, so the page is closed.",
@@ -31,7 +31,7 @@ export class PhoneSettings {
     if (checking()) return;
     cx.spawn((cx) => this.refresh(cx));
     cx.timer.every(1000, (cx) => {
-      if (openView() === "settings") cx.spawn((cx) => this.refresh(cx));
+      if (isShown("settings")) cx.spawn((cx) => this.refresh(cx));
     });
   }
 

@@ -12,6 +12,12 @@ const { todayText, usageSection } = await import(base + "usage-view.js");
 const { projectFolder } = await import(base + "transcript.js");
 const { UsagePanel } = await import(base + "usage-panel.js");
 const { TeamView } = await import(base + "team-view.js");
+const { BotsList } = await import(base + "list.js");
+const { openUsage } = await import(base + "usage-panel.js");
+const { openTask } = await import(base + "board.js");
+const { openPlan } = await import(base + "plan-dialog.js");
+const { openAgent } = await import(base + "agent.js");
+const { openDuplicate } = await import(base + "template-dialog.js");
 
 const oneMinute = 60000;
 const oneDay = 24 * 60 * oneMinute;
@@ -257,4 +263,198 @@ test("the team view opens the panel", () => {
   team.init();
   press(team.render(), "open-usage", cx);
   assert.equal(world.opened.at(-1).props.part, "usage");
+});
+
+test("a clock that goes back doesn't stop the new try of a reading that failed", (context) => {
+  const now = Date.now();
+  useClock(context, now);
+  reader.failedAt = now;
+  context.mock.timers.setTime(now + oneMinute - 1);
+  assert.equal(reader.isDue(), false);
+  reader.failedAt = now + 60 * oneMinute;
+  assert.equal(reader.isDue(), true);
+});
+
+const removedBots = () => drawn().filter((text) => text === "removed").length;
+const unlistedText = () => `Couldn't open ${world.home}/botz. The numbers are not being updated, and the bots that have no usage in this period are missing.`;
+
+async function loseFolder() {
+  const root = `${world.home}/botz`;
+  const list = new BotsList();
+  list.init({ ...cx, spawn() {}, timer: { every() {} } });
+  chmodSync(root, 0o300);
+  try {
+    await list.load(cx).catch(() => {});
+    const limit = performance.now() + 10000;
+    while (Object.keys(world.shared["bots.agents"]).length > 0 && performance.now() < limit) await new Promise((resolve) => setTimeout(resolve, 5));
+  } finally {
+    chmodSync(root, 0o700);
+  }
+  assert.deepEqual(world.shared["bots.agents"], {});
+  return list;
+}
+
+test("the card of a bot says that its numbers of today may be old after a failed reading, and only its card", async () => {
+  await useTeam();
+  assert.deepEqual([todayText("writer"), todayText("planner")], ["115 tokens today", "208 tokens today"]);
+  const usage = world.shared["bots.usage"];
+  world.shared["bots.usage"] = { ...usage, failed: { writer: "database is locked" } };
+  assert.deepEqual([todayText("writer"), todayText("planner")], ["115 today · may be old", "208 tokens today"]);
+  world.shared["bots.usage"] = usage;
+  failWhen("with periods");
+  await reader.read();
+  world.beforeExec = null;
+  assert.deepEqual([todayText("writer"), todayText("planner")], ["115 today · may be old", "208 today · may be old"]);
+  world.shared["bots.usage"] = usage;
+  world.shared["bots.unlisted"] = true;
+  assert.equal(todayText("writer"), "115 today · may be old");
+  world.shared["bots.unlisted"] = false;
+  assert.equal(todayText("writer"), "115 tokens today");
+});
+
+test("the team view doesn't say that there are no bots when their folder can't be opened", async () => {
+  const team = new TeamView();
+  team.init(cx);
+  const list = await loseFolder();
+  assert.ok(texts(team.render()).includes(`Couldn't open ${world.home}/botz`));
+  assert.ok(!texts(team.render()).includes("No bots yet"));
+  await list.load(cx);
+  assert.ok(texts(team.render()).includes("writer"));
+});
+
+test("a bots folder that can't be opened marks no bot as removed, and the panel says so", async () => {
+  await useTeam();
+  const list = await loseFolder();
+  const shown = drawn();
+  assert.ok(shown.includes(unlistedText()));
+  assert.ok(!shown.includes("removed"));
+  assert.deepEqual(after(shown, "▸ writer"), ["115", "10", "5", "100"]);
+  clickOn("usage-writer");
+  assert.ok(drawn().includes("Claude Code · opus"));
+  assert.equal(drawn().filter((text) => text.startsWith("Claude Code limits")).length, 1);
+  world.shared["bots.usage"].totals = [];
+  assert.deepEqual(after(drawn(), "Team", 1), ["Not read"]);
+  delete world.shared["bots.usage"];
+  assert.ok(drawn().includes(unlistedText()));
+  assert.ok(!drawn().includes("Reading"));
+  await reader.read();
+  await list.load(cx);
+  assert.ok(!drawn().includes(unlistedText()));
+  assert.equal(removedBots(), 1);
+});
+
+test("the panel says that the bots folder can't be opened also when the database is locked", async () => {
+  await useTeam();
+  const list = new BotsList();
+  list.init({ ...cx, spawn() {}, timer: { every() {} } });
+  failWhen("select name, agent from bots");
+  chmodSync(`${world.home}/botz`, 0o300);
+  try {
+    await assert.rejects(list.load(cx));
+  } finally {
+    chmodSync(`${world.home}/botz`, 0o700);
+  }
+  assert.ok(drawn().includes(unlistedText()));
+});
+
+test("when the bots folder opens again, the team is loaded before a bot is marked as removed", async () => {
+  await useTeam();
+  const list = await loseFolder();
+  failWhen("select name, agent from bots");
+  await assert.rejects(list.load(cx), /database is locked/);
+  assert.equal(removedBots(), 0);
+  assert.ok(drawn().includes(unlistedText()));
+  const seen = [];
+  world.beforeExec = () => seen.push(removedBots());
+  await list.load(cx);
+  world.beforeExec = null;
+  assert.ok(seen.includes(0));
+  assert.ok(seen.every((count) => count <= 1), String(seen));
+  assert.equal(removedBots(), 1);
+});
+
+function holdAgents() {
+  const held = Promise.withResolvers();
+  const reached = Promise.withResolvers();
+  world.afterExec = async (sql) => {
+    if (!sql.includes("select name, agent from bots")) return;
+    world.afterExec = null;
+    reached.resolve();
+    await held.promise;
+  };
+  return { reached: reached.promise, release: held.resolve };
+}
+
+test("a loading that began before the bots folder failed doesn't hide the failure", async () => {
+  await useTeam();
+  const list = new BotsList();
+  list.init({ ...cx, spawn() {}, timer: { every() {} } });
+  await list.load(cx);
+  const held = holdAgents();
+  const older = list.loadTeam();
+  await held.reached;
+  chmodSync(`${world.home}/botz`, 0o300);
+  try {
+    await list.load(cx).catch(() => {});
+  } finally {
+    chmodSync(`${world.home}/botz`, 0o700);
+  }
+  held.release();
+  await older;
+  assert.ok(drawn().includes(unlistedText()));
+  assert.equal(removedBots(), 0);
+});
+
+test("a loading that began before the bots were listed doesn't empty the team", async () => {
+  await useTeam();
+  const list = new BotsList();
+  list.init({ ...cx, spawn() {}, timer: { every() {} } });
+  const held = holdAgents();
+  const older = list.loadTeam();
+  await held.reached;
+  await list.load(cx);
+  held.release();
+  await older;
+  assert.ok(!drawn().includes(unlistedText()));
+  assert.equal(removedBots(), 1);
+  assert.equal(list.usage.isDue(), true);
+});
+
+test("while the bots folder can't be opened, the usage is not read again and keeps its time", async () => {
+  await useTeam();
+  const list = await loseFolder();
+  await list.loadMessages(cx);
+  assert.equal(list.usage.pending, false);
+  assert.ok(drawn().includes(unlistedText()));
+  reader.follow(["writer"]);
+  reader.day = "2020-1-1";
+  assert.equal(reader.isDue(), false);
+  await list.load(cx);
+  assert.equal(list.usage.pending, true);
+  assert.equal(reader.isDue(), true);
+});
+
+test("a dialog that is taller than the window takes a share of it, with the zoom counted", () => {
+  const heights = (height, zoom) => {
+    world.opened = [];
+    world.settings = zoom ? { zoom } : {};
+    globalThis.window = { viewport_size: () => ({ width: 760, height }) };
+    openUsage();
+    openTask(1);
+    openPlan({ id: 1, title: "x", bot: "writer", plan: "[]" });
+    openAgent({ name: "writer" });
+    openDuplicate("writer");
+    return world.opened.map((opened) => opened.height);
+  };
+  try {
+    assert.deepEqual(heights(900), [600, 600, 560, 520, 520]);
+    assert.deepEqual(heights(900, 1.25), [600, 600, 560, 520, 520]);
+    assert.deepEqual(heights(600), [0.95, 0.95, 560, 520, 520]);
+    assert.deepEqual(heights(600, 1.25), [0.95, 0.95, 0.95, 0.95, 0.95]);
+  } finally {
+    delete globalThis.window;
+    world.settings = null;
+  }
+  openUsage();
+  assert.equal(world.opened.at(-1).height, 600);
 });
