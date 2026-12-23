@@ -79,6 +79,7 @@ export class BotsList {
   }
 
   init(cx) {
+    if (!checking()) setShared("bots.loadedAt", new Date().toISOString());
     this.names = [];
     this.listed = false;
     this.last = {};
