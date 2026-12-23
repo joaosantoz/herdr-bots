@@ -2,7 +2,7 @@
 
 A layout and mod for the Herdr app that show terminal agents as a list of bots, with one conversation for each.
 
-- List with last message and status on the avatar
+- List with last message and status on the avatar. In place of the last message, a bot that waits for you says **Needs you** with the reason, and a bot that is off says **Offline**
 - Search in names and in all messages, old conversations included
 - Conversation with the bot's replies and actions
 - Messages sent as you write them. One that ends with `@name` or `@file` gets a space at the end, because Claude Code can take Enter as choosing a suggestion
