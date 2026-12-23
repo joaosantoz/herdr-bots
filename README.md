@@ -114,6 +114,10 @@ A message that you write while the bot can't receive it waits, and goes out when
 
 - If a message may not have arrived, it is never sent again by itself, and the next ones to that bot wait for it and say so. The [phone](#phone) has its own line.
 - **Try again** sends it again before the others. **Remove** takes it out of the line. Then the next ones go out, in order.
+- The line stays when Herdr closes. When you open it again, the messages that had not left go out by themselves, once and in order.
+- If Herdr closes while a message goes out, the app looks for the same text in the conversation of the bot. If it isn't there 90 seconds after Herdr opens, the app says that it may not have arrived and leaves the choice to you. This can happen with a command such as `/compact`, which may not appear in the conversation. A message that arrived may also be asked about, when the bot is still busy or its text was joined to another one.
+- The line is in `shared.json`, in the folder of the Herdr app, as plain text, so don't send a password. Each message leaves the file when the conversation has it.
+- If you delete a bot, its line is erased without a notice, and a new bot with the same name doesn't receive it. The same happens when you rename its folder or put it back from a backup. This doesn't cover a message from the [phone](#phone) when the bot is deleted and made again while Herdr is closed.
 
 ### Text you didn't send
 
@@ -122,7 +126,7 @@ What you write to a bot or in a room stays there until you send it, also after H
 - **Discard changes**, in the window, throws the text away. It asks you to press again.
 - Sending or saving erases the draft. Deleting the room or the card erases it too.
 - The drafts stay on this computer, in `shared.json`, in the folder of the Herdr app. They are plain text, so don't leave a password there. If Herdr closes while you type, the last half second can be lost.
-- A message that you sent and that still waits for a bot to be free isn't a draft. If Herdr closes before it leaves, it is lost.
+- A message that you sent and that still waits for a bot isn't a draft. It has [its own line](#your-messages-to-a-bot).
 - If a plan was made again, the draft of the old one doesn't come back.
 - Other windows, such as **New bot**, don't keep what you typed.
 
@@ -454,7 +458,7 @@ The code works once, for 5 minutes, and five wrong tries in total cancel it, no 
 
 **What to expect**
 
-- A message from the phone goes to the bot as yours, with the same rules as in the app, and appears in the conversation on the Mac. It waits while the bot is starting, and the page shows if it is waiting, was sent or failed. If the connection drops, the phone sends it when it comes back, and only once. If Herdr closes while a message goes out, the page says that it may not have arrived, and never repeats it by itself. The next messages wait for it, as in the app, until you press **Send again**, which keeps its place in the line, or **Remove**.
+- A message from the phone goes to the bot as yours, with the same rules as in the app, and appears in the conversation on the Mac. It waits while the bot is starting, and the page shows if it is waiting, was sent or failed. If the connection drops, the phone sends it when it comes back, and only once. If Herdr closes while a message goes out, the app looks for it in the conversation, as it does with [yours](#your-messages-to-a-bot). If it isn't there after 90 seconds, the page says that it may not have arrived, and never repeats it by itself. The next messages wait for it, as in the app, until you press **Send again**, which keeps its place in the line, or **Remove**.
 - Permissions and questions are answered on the Mac. The page only says that the bot needs you.
 - The Mac must stay awake, with Herdr open in the `bots` layout. The window can be hidden and the screen can be off, but a Mac that sleeps delivers nothing: change it in **System Settings**, in the battery or energy options, or use an app that keeps it awake. When Herdr is closed or in another layout, the page says so and takes no messages.
 

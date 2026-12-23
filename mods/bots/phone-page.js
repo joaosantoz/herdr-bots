@@ -1,6 +1,7 @@
 import { checking, notify } from "herdr";
+import { isFromBefore, isOverdue, withoutArrived } from "./arrivals.js";
 import { isHeld } from "./bot-lock.js";
-import { canReceive, isCommand, reserveBot, sendUnlessTextWaits, withoutRecorded } from "./direct-messages.js";
+import { canReceive, isCommand, reserveBot, sendUnlessTextWaits } from "./direct-messages.js";
 import { abandonMessages, changeMessage, conversationFile, finishMessage, forgetCopies, hasFile, readFile, readMessages, readSettings, saveFile, startServer } from "./phone-files.js";
 import { boardFor, cardFor, conversationFor, roomFor, roomItems, stateFor } from "./phone-views.js";
 import { postMessage, readDeliveries, readMessages as readRoomMessages, readRooms, recipientsOf, roomsVersion } from "./rooms.js";
@@ -15,6 +16,7 @@ const beatInterval = 5000;
 const openTime = 15000;
 const conversationInterval = 2000;
 const longestSending = 60000;
+const arrivalInterval = 2000;
 const longestSent = 24 * 60 * 60 * 1000;
 const transcriptLines = 400;
 const failuresToTell = 3;
@@ -49,6 +51,7 @@ export class PhonePage {
     this.read = read;
     this.running = false;
     this.sending = new Set();
+    this.doubts = new Map();
     this.saved = {};
     this.done = {};
     this.failures = 0;
@@ -122,16 +125,36 @@ export class PhonePage {
   async settle(settings, targets) {
     const messages = await readMessages();
     const isLost = (message) => message.time < settings.since || !targets.includes(keyOf(message));
-    const isStuck = (message) => message.state === "sending" && !this.sending.has(message.id) && Date.now() - message.sentAt > longestSending;
     const isOld = (message) => message.state === "sent" && Date.now() - message.sentAt > longestSent;
     const replacementOf = (message) => ["failed", "unsent"].includes(message.state) && messages.find((candidate) => candidate.replaces === message.id);
     await abandonMessages(messages.filter(isLost));
-    await Promise.all(messages.filter(isStuck).map(async (message) => {
+    await this.checkArrivals(messages);
+    await Promise.all(messages.filter(isOld).map(finishMessage));
+    await Promise.all(messages.filter(replacementOf).map((message) => this.replace(message, replacementOf(message))));
+  }
+
+  async checkArrivals(messages) {
+    const isAbandoned = ({ sentAt }) => isFromBefore(sentAt) || Date.now() - sentAt > longestSending;
+    const isElsewhere = (message) => message.state === "sending" && (this.sending.has(message.id) || !isAbandoned(message));
+    const inDoubt = messages.filter((message) => message.state === "sending" && !isElsewhere(message));
+    const targets = [...new Set(inDoubt.map(keyOf))].filter((target) => this.isDue(`arrivals ${target}`, arrivalInterval));
+    await Promise.all(targets.map((target) => this.checkArrival(target, messages.filter((message) => keyOf(message) === target && !isElsewhere(message)))));
+  }
+
+  async checkArrival(target, messages) {
+    const inDoubt = messages.filter((message) => message.state === "sending");
+    inDoubt.filter(({ id }) => !this.doubts.has(id)).forEach(({ id }) => this.doubts.set(id, Date.now()));
+    const late = inDoubt.filter(({ id }) => isOverdue(this.doubts.get(id)));
+    const missing = withoutArrived(target, messages, await this.itemsOf(messages[0]).catch(() => []));
+    await Promise.all(messages.filter((message) => !missing.includes(message)).map(finishMessage));
+    await Promise.all(late.filter((message) => missing.includes(message)).map(async (message) => {
       await changeMessage(message, { state: "failed" });
       tellFailure(message, "Herdr closed while it was going out");
     }));
-    await Promise.all(messages.filter(isOld).map(finishMessage));
-    await Promise.all(messages.filter(replacementOf).map((message) => this.replace(message, replacementOf(message))));
+  }
+
+  async itemsOf({ bot, room }) {
+    return room ? roomItems(await readRoomMessages(room)) : readTranscript(readBot(bot), transcriptLines);
   }
 
   async replace(message, replacement) {
@@ -210,7 +233,7 @@ export class PhonePage {
   async outgoingTo(target, items) {
     const messages = (await readMessages()).filter((message) => keyOf(message) === target);
     const settled = messages.filter((message) => message.state !== "sending");
-    const missing = withoutRecorded(settled, items);
+    const missing = withoutArrived(target, settled, items);
     const recorded = settled.filter((message) => !missing.includes(message));
     await Promise.all(recorded.map(finishMessage));
     return messages.filter((message) => !recorded.includes(message));

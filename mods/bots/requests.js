@@ -30,6 +30,7 @@ export function requestStatus(name, messageState, botStatus) {
   if (messageState === "unread") return `Waits: can't see the text box in the terminal of ${name}. A menu may be open there`;
   if (messageState === "waiting") return `Will be sent when ${name} is ready`;
   if (messageState === "sending") return `Sending to ${name}`;
+  if (messageState === "checking") return "Checking if it arrived before Herdr closed";
   if (messageState === "failed") return "May not have arrived. Check the conversation";
   if (botStatus === "working") return `Sent. ${name} is working on it`;
   if (botStatus === "blocked") return `Sent. ${name} needs you`;

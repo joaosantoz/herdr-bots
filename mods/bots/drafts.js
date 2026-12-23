@@ -28,6 +28,10 @@ export function saveDraft(key, draft) {
   writeDrafts();
 }
 
+export function replaceDraft(key, old, draft) {
+  if (isSame(readDraft(key), old)) saveDraft(key, draft);
+}
+
 export function moveDraft(from, to) {
   if (from === to) return;
   const draft = readDraft(from);

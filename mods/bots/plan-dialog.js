@@ -96,18 +96,19 @@ export class PlanDialog {
 
   finish(change, cx) {
     const { task, overlay } = props();
+    const key = this.draftKey();
     const subtasks = this.values();
     if (this.saving || problemWithPlan(subtasks, task.bot, teamOf(task.bot))) return;
     this.saving = true;
     cx.notify();
     cx.spawn(async (cx) => {
       try {
-        saveDraft(this.draftKey(), null);
+        saveDraft(key, null);
         await change(task, subtasks);
-        saveDraft(this.draftKey(), null);
+        saveDraft(key, null);
         closeOverlay(overlay);
       } catch (error) {
-        saveDraft(this.draftKey(), this.unsaved());
+        saveDraft(key, this.unsaved());
         this.error = error.message;
       }
       this.saving = false;
