@@ -33,8 +33,9 @@ function messageItems(row) {
   if (row.compacted) return [compactionEvent(id, time)];
   if (row.role === "user") return row.typed && text ? [{ kind: "mine", id, time, text, queued: row.queued === true }] : [];
   if (row.role !== "assistant") return [];
-  const events = JSON.parse(row.tools).map((tool) => toolEvent(tool, time));
-  return text ? [{ kind: "reply", id, time, text }, ...events] : events;
+  const mark = row.calls > 0 ? { unfinished: true } : {};
+  const events = JSON.parse(row.tools).map((tool) => ({ ...toolEvent(tool, time), ...mark }));
+  return text ? [{ kind: "reply", id, time, text, ...mark }, ...events] : events;
 }
 
 export async function readDevin(folder, limit, session = "", node = "") {

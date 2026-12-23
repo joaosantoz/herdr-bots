@@ -5,9 +5,10 @@ import { everyone } from "./mentions.js";
 import { selectBot, selectRoom, selectedRoom } from "./team.js";
 
 const previousStates = {
-  waiting: ["failed"],
+  waiting: ["failed", "interrupted"],
   sent: ["sending"],
   failed: ["sending", "sent"],
+  interrupted: ["sending", "sent"],
   passed: ["sending", "sent"],
   stopped: ["stopping"],
 };
@@ -75,7 +76,7 @@ export async function changeRoom(name, newName, bots) {
     delete from room_members where room = ${newName} and bot not in (select value from json_each(${members}));
     insert or ignore into room_members (room, bot) select name, value from rooms, json_each(${members}) where name = ${newName};
     update room_deliveries set state = 'removed'
-      where room = ${newName} and state in ('waiting', 'sending', 'sent', 'failed') and bot not in (select value from json_each(${members}));
+      where room = ${newName} and state in ('waiting', 'sending', 'sent', 'failed', 'interrupted') and bot not in (select value from json_each(${members}));
     commit;`;
   announceChange(name, newName, bots);
   if (wasSelected) selectRoom(newName);
@@ -153,7 +154,7 @@ export const readMessagesNear = (room, id) => query`
 export const readDeliveries = (room) => query`
   select id, bot, state from room_deliveries
   where room = ${room} and (state in ('waiting', 'sending', 'sent')
-    or (state = 'failed' and message_id >= (select max(id) from room_messages where room = ${room} and sender = '')))
+    or (state in ('failed', 'interrupted') and message_id >= (select max(id) from room_messages where room = ${room} and sender = '')))
   order by id`;
 
 export const readOpenDeliveries = () => query`

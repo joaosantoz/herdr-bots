@@ -10,6 +10,8 @@ import { changeDelivery, postMessage, readDeliveries, readMessages, readMessages
 import { settingsButton } from "./settings.js";
 import { readBot, selectBot, selectedRoom, startBot } from "./team.js";
 
+const endings = { failed: "didn't answer", interrupted: "was stopped before it answered" };
+
 const idleLabel = () => (isPaused() ? "Paused" : "Waiting");
 
 export class RoomChat {
@@ -168,13 +170,13 @@ export class RoomChat {
       .child(div().flex_1().min_w(0).truncate().text_size(13).text_color(theme().muted).child(`${bot.name} · ${label}`)));
   }
 
-  notices(waiting, failed) {
+  notices(waiting, unanswered) {
     const offline = waiting.filter((bot) => bot.status === "offline");
     const blocked = waiting.filter((bot) => bot.status === "blocked");
     return [
       ...(offline.length ? [notice(`${offline.map((bot) => bot.name).join(", ")} ${offline.length === 1 ? "is" : "are"} offline`, solidButton("start-members", "Start").on_click((_event, cx) => cx.spawn(() => Promise.all(offline.map(startBot)))))] : []),
       ...blocked.map((bot) => notice(`${bot.name} needs you`, solidButton(`open-${bot.name}`, "Open").on_click(() => selectBot(bot.name)))),
-      ...failed.map((delivery) => notice(`${delivery.bot} didn't answer`, solidButton(`retry-${delivery.id}`, "Try again").on_click((_event, cx) => cx.spawn(() => changeDelivery(delivery.id, "waiting"))))),
+      ...unanswered.map((delivery) => notice(`${delivery.bot} ${endings[delivery.state]}`, solidButton(`retry-${delivery.id}`, "Try again").on_click((_event, cx) => cx.spawn(() => changeDelivery(delivery.id, "waiting"))))),
     ];
   }
 
@@ -211,11 +213,11 @@ export class RoomChat {
     this.follow(name, cx);
     this.followFound(name, cx);
     const members = roomMembers(name);
-    const open = this.deliveries.filter((delivery) => delivery.state !== "failed");
+    const open = this.deliveries.filter((delivery) => !endings[delivery.state]);
     const waiting = [...new Set(open.map((delivery) => delivery.bot))].map(readBot);
     const active = waiting.filter((bot) => !["offline", "blocked"].includes(bot.status));
-    const failed = this.deliveries.filter((delivery) => delivery.state === "failed");
-    const notices = this.notices(waiting, failed);
+    const unanswered = this.deliveries.filter((delivery) => endings[delivery.state]);
+    const notices = this.notices(waiting, unanswered);
     this.keepEndVisible(notices);
     return v_flex()
       .size_full()

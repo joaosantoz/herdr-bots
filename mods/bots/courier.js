@@ -91,11 +91,17 @@ async function deliver(delivery, bot) {
   if (result.code === 0) await keepDelivered(bot, change, keyOf(delivery));
 }
 
-async function collect(delivery, bot) {
+async function collect(delivery, bot, isSettling) {
   if (!isFree(bot) && bot.status !== "offline") return;
   const turn = await turnFor(delivery, bot);
+  if (turn?.items.some((item) => item.interrupted)) {
+    await changeDelivery(delivery.id, "interrupted");
+    return;
+  }
+  const isUnfinished = Boolean(turn?.items.findLast((item) => item.kind !== "mine" && !item.received)?.unfinished);
+  if (isUnfinished && isSettling) return;
   const answer = turn?.items.findLast((item) => item.kind === "reply")?.text.trim();
-  if (answer && !turn.problem) {
+  if (answer && !turn.problem && !isUnfinished) {
     await record(delivery, answer);
     return;
   }

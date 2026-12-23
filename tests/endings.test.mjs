@@ -304,6 +304,9 @@ test("droid: a turn that broke is told apart from an answer, with or without a n
   const limited = last(message("assistant", "Half"), outcome("model_rate_limited"));
   assert.deepEqual([limited.kind, limited.problem, limited.title], ["event", true, "Droid stopped: model rate limited"]);
   assert.equal(last(message("assistant", "Half"), outcome("cancelled")).title, "Interrupted before the end");
+  assert.equal(last(message("assistant", "Half"), outcome("cancelled")).interrupted, true);
+  assert.equal(last(message("user", "Stopped", { systemNotice: true }), outcome("cancelled")).interrupted, true);
+  assert.ok(!limited.interrupted);
   const told = last(message("user", "No plan", { systemNotice: true }), outcome("model_usage_exhausted"));
   assert.deepEqual([told.title, told.problem], ["No plan", true]);
   assert.equal(last(message("user", "Custom model", { systemNotice: true }), outcome("completed")).problem, false);

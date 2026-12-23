@@ -25,12 +25,12 @@ const now = () => new Date(Date.now() + (clock += 1)).toISOString();
 const append = (path, entry) => appendFileSync(path, `${JSON.stringify(entry)}\n`);
 
 const claude = {
-  entry: (type, content, more = {}) => append(`${claudeFile()}/s.jsonl`, { type, message: { content }, uuid: identity(), timestamp: now(), ...more }),
+  entry: (type, content, { stop_reason, ...more } = {}) => append(`${claudeFile()}/s.jsonl`, { type, message: { content, stop_reason }, uuid: identity(), timestamp: now(), ...more }),
   prompt: (text, more) => claude.entry("user", text, more),
   reply: (text) => claude.entry("assistant", [{ type: "text", text }]),
   work: (text) => {
     const id = identity();
-    claude.entry("assistant", [...(text ? [{ type: "text", text }] : []), { type: "tool_use", id, name: "Bash", input: { command: "ls" } }]);
+    claude.entry("assistant", [...(text ? [{ type: "text", text }] : []), { type: "tool_use", id, name: "Bash", input: { command: "ls" } }], { stop_reason: "tool_use" });
     claude.entry("user", [{ type: "tool_result", tool_use_id: id, content: "ok" }]);
   },
   compact: () => {
@@ -223,6 +223,14 @@ for (const name of ["claude", "devin"]) {
   });
 }
 
+test("droid: a turn that ended well with a tool is answered", async () => {
+  await startRoom("droid");
+  droid.work("The plan is ready");
+  droid.end("spec_handoff");
+  await finish();
+  assert.deepEqual(await answers(), ["The plan is ready"]);
+});
+
 test("claude: an error of the agent is never an answer and says why", async () => {
   await startTask("claude");
   claude.work("Let me look");
@@ -264,6 +272,23 @@ test("droid: a notice after the answer keeps it", async () => {
 });
 
 for (const name of ["claude", "droid", "devin"]) {
+  for (const [what, addition] of Object.entries({
+    nothing: () => {},
+    "a queued message": () => agents[name].steer("and this too"),
+    "a message from another bot": () => agents[name].steer('<hc from="t9 reviewer">look</hc>'),
+    "a compaction": () => agents[name].compact?.(),
+  }))
+    test(`${name}: text before a tool is never the answer of a room, followed by ${what}`, async () => {
+      await startRoom(name);
+      agents[name].work("Let me look, @reviewer");
+      addition();
+      await finish();
+      assert.equal(await delivery(), "sent");
+      assert.deepEqual(await answers(), []);
+      agents[name].reply("42");
+      await courier.advance();
+      assert.deepEqual([await delivery(), await answers()], ["answered", ["42"]]);
+    });
   const steps = name === "devin" ? 1100 : 2500;
   const longWork = () => {
     if (name === "devin") {

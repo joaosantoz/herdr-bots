@@ -321,6 +321,102 @@ test("stop clears the prompt left in the field when the turn had not begun", asy
   assert.equal(world.hc.filter(([name]) => name === "keys").length, 1);
 });
 
+const partial = (bot, text, reason) =>
+  appendFileSync(
+    `${transcript(bot)}/s.jsonl`,
+    `${JSON.stringify({ type: "assistant", uuid: String(Math.random()), timestamp: new Date().toISOString(), message: { stop_reason: reason, content: [{ type: "text", text }] } })}\n`,
+  );
+const roomView = async () => {
+  const view = new RoomChat();
+  view.init(cx);
+  view.render(cx);
+  await settle();
+  return view;
+};
+
+for (const note of ["[Request interrupted by user]", "[Request interrupted by user for tool use]"]) {
+  test(`an answer stopped outside the room is not posted, calls nobody and can be asked again: ${note}`, async () => {
+    await rooms.postMessage("one", "", "hi", 0, ["editor"]);
+    await courier.advance();
+    partial("editor", "Half of it, @reviewer should\nTEAM NOTE: half a fact", null);
+    write("editor", "user", note);
+    world.bots.editor = "idle";
+    await courier.advance();
+    assert.deepEqual(await states(), { 1: "interrupted" });
+    assert.equal((await messages()).length, 1);
+    assert.equal((await query`select * from team_notes`).length, 0);
+    await courier.advance();
+    assert.equal(sends().length, 1);
+    const view = await roomView();
+    const shown = view.render(cx);
+    assert.ok(texts(shown).includes("editor was stopped before it answered"));
+    assert.ok(!find(shown, "stop"));
+    press(shown, "retry-1", cx);
+    await settle();
+    assert.deepEqual(await states(), { 1: "waiting" });
+    await courier.advance();
+    assert.match(sends()[1][4], /User: hi/);
+    partial("editor", "The whole answer", "end_turn");
+    world.bots.editor = "idle";
+    await courier.advance();
+    assert.deepEqual((await messages()).at(-1), { room: "one", sender: "editor", text: "The whole answer" });
+  });
+}
+
+test("a stopped answer stays stopped when the bot goes on with something else", async () => {
+  for (const next of ["now something else", '<hc from="t9 reviewer">look at this</hc>']) {
+    await rooms.postMessage("one", "", "hi", 0, ["editor"]);
+    await courier.advance();
+    partial("editor", "Half of it", null);
+    write("editor", "user", "[Request interrupted by user]");
+    write("editor", "user", next);
+    partial("editor", "Another matter, @reviewer", "end_turn");
+    world.bots.editor = "idle";
+    await courier.advance();
+    assert.equal(Object.values(await states()).at(-1), "interrupted");
+  }
+  assert.ok((await messages()).every((message) => message.sender === ""));
+});
+
+for (const reason of [null, "tool_use"]) {
+  test(`an answer without its end waits for the record of the stop: ${reason}`, async () => {
+    await rooms.postMessage("one", "", "hi", 0, ["editor"]);
+    await courier.advance();
+    partial("editor", "Half of it, @reviewer", reason);
+    world.bots.editor = "idle";
+    await courier.advance();
+    assert.deepEqual(await states(), { 1: "sent" });
+    write("editor", "user", "[Request interrupted by user]");
+    await courier.advance();
+    assert.deepEqual(await states(), { 1: "interrupted" });
+    assert.equal((await messages()).length, 1);
+  });
+}
+
+test("an answer whose end never comes is a failed one", async () => {
+  await rooms.postMessage("one", "", "hi", 0, ["editor"]);
+  await courier.advance();
+  partial("editor", "Half of it, @reviewer", null);
+  world.bots.editor = "offline";
+  await courier.advance();
+  assert.deepEqual(await states(), { 1: "sent" });
+  await query`update room_deliveries set sent_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-1 second')`;
+  courier.settled.set("room-1", Date.now() - 21000);
+  await courier.advance();
+  assert.deepEqual(await states(), { 1: "failed" });
+  assert.equal((await messages()).length, 1);
+});
+
+test("a stopped answer leaves with its bot and is gone after your next message", async () => {
+  await rooms.postMessage("one", "", "hi", 0, ["editor"]);
+  await query`update room_deliveries set state = 'interrupted'`;
+  assert.equal((await rooms.readDeliveries("one")).length, 1);
+  await rooms.postMessage("one", "", "next", 0, []);
+  assert.equal((await rooms.readDeliveries("one")).length, 0);
+  await rooms.changeRoom("one", "one", ["reviewer", "tester"]);
+  assert.deepEqual(await states(), { 1: "removed" });
+});
+
 test("stop leaves a bot alone when it moved on to its own conversation", async () => {
   await rooms.postMessage("one", "", "hi", 0, ["editor"]);
   await courier.advance();
