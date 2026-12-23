@@ -356,6 +356,7 @@ test("a permission to restart is only for the change that asked, also when two c
   await isClear(readBot("writer"), "restart");
   continueAnyway("writer", "restart");
   restart.askFor("writer", { id: 1 });
+  await isClear(readBot("writer"), "restart");
   continueAnyway("writer", "send");
   assert.equal(isRestartAllowed("writer"), true);
   restart.askFor("writer", { id: 2 });
