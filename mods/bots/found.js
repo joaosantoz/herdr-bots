@@ -77,14 +77,14 @@ export class FoundMessage {
     });
   }
 
-  mark(item, element) {
+  mark(item, element, bottom = 6) {
     if (!this.isHighlighted(item)) return element;
     const background = div().w_full().max_w(744).h_full().rounded(12).bg(theme().selected);
     return v_flex()
       .relative()
       .w_full()
       .flex_none()
-      .child(h_flex().absolute().top(-8).bottom(6).left(0).right(0).justify_center().px(12).child(background))
+      .child(h_flex().absolute().top(-8).bottom(bottom).left(0).right(0).justify_center().px(12).child(background))
       .child(element);
   }
 

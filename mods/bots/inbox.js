@@ -4,7 +4,7 @@ import { notify, theme } from "herdr";
 import { answerDraft, keepDraft, readDraft, saveDraft, timesForgotten } from "./drafts.js";
 import { avatar } from "./avatar.js";
 import { actionButton, actionsFor, ageOf, noteFor, openTask, shortened, stopAction } from "./board.js";
-import { plainPreview } from "./list.js";
+import { plainPreview } from "./plain-text.js";
 import { centered, choiceButton, messageField, notice, roundButton, solidButton, submittedText, restoreText } from "./pieces.js";
 import { openPlan } from "./plan-dialog.js";
 import { questionCard, unknownNotice } from "./question-card.js";
