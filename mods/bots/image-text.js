@@ -3,11 +3,27 @@ const address = String.raw`(?:<((?:\\.|[^<>\\\n])*)>|((?:\\.|[^\s()\\<]|\((?:\\.
 const title = String.raw`(?:\s+(?:"(?:\\[\s\S]|[^"\\])*"|'(?:\\[\s\S]|[^'\\])*'|\((?:\\[\s\S]|[^()\\])*\)))?`;
 const name = String.raw`((?:\\[\s\S]|[^\[\]\\])*)`;
 
-const images = new RegExp(String.raw`(?<!${"`"})(${"`"}+)(?!${"`"})[\s\S]*?(?<!${"`"})\1(?!${"`"})|${"`"}+|\\[\s\S]|!\[${label}\](?:\(\s*${address}${title}\s*\)|\[${name}\])?`, "g");
+const images = new RegExp(String.raw`(?<!${"`"})(${"`"}+)(?!${"`"})[\s\S]*?(?<!${"`"})\1(?!${"`"})|${"`"}+|\\[\s\S]|(!*)!\[${label}\](?:\(\s*${address}${title}\s*\)|\[${name}\])?`, "g");
 const definition = new RegExp(String.raw`^ {0,3}\[${name}\]:\s*${address}`);
 const listItem = /^ *(?:[-*+]|\d{1,9}[.)])(?: +|$)/;
 const fence = /^ *(?:(?:[-*+]|\d{1,9}[.)]) +)*(`{3,}(?!.*`)|~{3,})/;
 const quoteMarks = /^ {0,3}(?:> ?)+/;
+
+const heading = /^ {0,3}#{1,6}(?: |$)/;
+const longestText = 1000000;
+const around = 500;
+const simpleImage = /!\[[^\[\]]*\]\([^()\s]*\)/g;
+
+const isRule = (line) => /^ {0,3}(?:(?:- *){3,}|(?:\* *){3,}|(?:_ *){3,})$/.test(line);
+
+const indentOf = (line) => line.search(/\S|$/);
+
+const quotesOf = (line) => (line.match(quoteMarks)?.[0].match(/>/g) ?? []).length;
+
+function withoutQuotes(line, count) {
+  const marks = line.match(new RegExp(`^(?: {0,3}> ?){${count}}`));
+  return marks && line.slice(marks[0].length).replace(/\t/g, "    ");
+}
 
 const isWeb = (path) => /^https?:\/\//i.test(path);
 
@@ -18,13 +34,23 @@ const unescaped = (path) => path.replace(/\\([!-/:-@[-`{-~])/g, "$1");
 const readable = (path) => (/^data:/i.test(path) ? path.split(",", 1)[0] : path);
 
 function code(text) {
-  const longest = Math.max(0, ...(text.match(/`+/g) ?? []).map((run) => run.length));
+  const longest = (text.match(/`+/g) ?? []).reduce((most, run) => Math.max(most, run.length), 0);
   const marks = "`".repeat(longest + 1);
   const space = /^`|`$/.test(text) ? " " : "";
   return `${marks}${space}${text}${space}${marks}`;
 }
 
-const isInLink = (before, after) => /(?<!\\)\[[^\[\]]*$/.test(before) && /^[^\[\]]*\][([]/.test(after);
+function isInLink(prose, start, end) {
+  const before = prose.slice(Math.max(0, start - around), start).replace(simpleImage, "");
+  const after = prose.slice(end, end + around).replace(simpleImage, "");
+  return /(?<!\\)\[[^\[\]]*$/.test(before) && /^[^\[\]]*\][([]/.test(after);
+}
+
+function apart(result, before, after) {
+  const start = result.startsWith("`") && /[`)\]]/.test(before) ? " " : "";
+  const end = result.endsWith("`") && after === "`" ? " " : "";
+  return `${start}${result}${end}`;
+}
 
 function shown(text, path, canLink) {
   if (isWeb(path) && canLink) return text ? `[${text}](<${path}>)` : `<${path}>`;
@@ -32,11 +58,14 @@ function shown(text, path, canLink) {
 }
 
 function withImagesAsText(prose, addresses) {
-  return prose.replace(images, (whole, _marks, text, bracketed, plain, reference, position) => {
+  return prose.replace(images, (whole, _marks, signs, text, bracketed, plain, reference, position) => {
     if (text === undefined) return whole;
     const path = bracketed ?? plain ?? addresses.get(keyOf(reference || text));
     if (!path) return whole;
-    return shown(text, unescaped(path), !isInLink(prose.slice(0, position), prose.slice(position + whole.length)));
+    const end = position + whole.length;
+    const result = shown(text, unescaped(path), !isInLink(prose, position, end));
+    const joins = signs && result.startsWith("[");
+    return `${joins ? `${signs.slice(1)}\\!` : signs}${apart(result, signs ? "" : prose[position - 1] ?? "", prose[end] ?? "")}`;
   });
 }
 
@@ -47,47 +76,64 @@ class Reader {
     this.wasText = false;
   }
 
-  isCode(line) {
-    const inside = line.replace(quoteMarks, "").replace(/\t/g, "    ");
-    if (this.fence) {
-      const end = inside.trim();
-      if (end.length >= this.fence.length && end === this.fence[0].repeat(end.length)) this.fence = null;
-      this.wasText = false;
-      return true;
-    }
-    this.fence = inside.match(fence)?.[1] ?? null;
-    if (this.fence) return true;
-    return this.isIndented(inside);
+  isInFence(line) {
+    if (!this.fence) return false;
+    const inside = withoutQuotes(line, this.fence.quotes);
+    if (inside === null) return false;
+    return !inside.trim() || indentOf(inside) >= this.fence.indent;
+  }
+
+  closeFence(line) {
+    const { quotes, indent, marks } = this.fence;
+    const inside = withoutQuotes(line, quotes);
+    const end = inside.trim();
+    if (end.length >= marks.length && end === marks[0].repeat(end.length) && indentOf(inside) < indent + 4) this.fence = null;
+  }
+
+  enter(line) {
+    const item = isRule(line) ? null : line.match(listItem);
+    this.indents = this.indents.filter((width) => width <= indentOf(line));
+    if (item) this.indents = [...this.indents, item[0].length];
   }
 
   kindOf(line) {
-    if (this.isCode(line)) return "code";
-    return line.trim() ? "text" : "blank";
-  }
-
-  isIndented(line) {
-    if (!line.trim()) {
-      this.wasText = false;
-      return false;
+    if (this.isInFence(line)) {
+      this.closeFence(line);
+      return "code";
     }
-    const indent = line.search(/\S/);
-    if (!this.wasText) this.indents = this.indents.filter((width) => width <= indent);
-    const isCode = !this.wasText && indent >= (this.indents.at(-1) ?? 0) + 4;
-    if (isCode) return true;
-    const item = line.match(listItem);
-    if (item) this.indents = [...this.indents.filter((width) => width <= indent), item[0].length];
-    this.wasText = true;
-    return false;
+    this.fence = null;
+    const quotes = quotesOf(line);
+    const inside = withoutQuotes(line, quotes);
+    if (!inside.trim()) {
+      this.wasText = false;
+      return "blank";
+    }
+    const marks = inside.match(fence)?.[1];
+    if (marks) {
+      this.enter(inside);
+      this.fence = { marks, quotes, indent: this.indents.at(-1) ?? 0 };
+      this.wasText = false;
+      return "code";
+    }
+    const isContinued = this.wasText && !listItem.test(inside);
+    if (!isContinued) this.indents = this.indents.filter((width) => width <= indentOf(inside));
+    if (!this.wasText && indentOf(inside) >= (this.indents.at(-1) ?? 0) + 4) return "code";
+    if (!isContinued) this.enter(inside);
+    this.wasText = !isRule(inside) && !heading.test(inside);
+    return "text";
   }
 }
+
+const startsBlock = (line) => listItem.test(line.replace(quoteMarks, "")) || /^ *\|/.test(line);
 
 function partsOf(text) {
   const reader = new Reader();
   return text.split("\n").reduce((parts, line) => {
     const kind = reader.kindOf(line);
     const last = parts.at(-1);
-    if (last?.kind === kind) last.lines.push(line);
-    if (last?.kind !== kind) parts.push({ kind, lines: [line] });
+    const isSame = last?.kind === kind && !(kind === "text" && startsBlock(line));
+    if (isSame) last.lines.push(line);
+    if (!isSame) parts.push({ kind, lines: [line] });
     return parts;
   }, []);
 }
@@ -98,7 +144,7 @@ function addressesIn(parts) {
 }
 
 export function showImagesAsText(text) {
-  if (!text.includes("![")) return text;
+  if (!text.includes("![") || text.length > longestText) return text;
   const parts = partsOf(text);
   const addresses = addressesIn(parts);
   return parts.map(({ kind, lines }) => (kind === "text" ? withImagesAsText(lines.join("\n"), addresses) : lines.join("\n"))).join("\n");
