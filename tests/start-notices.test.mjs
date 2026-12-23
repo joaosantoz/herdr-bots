@@ -75,6 +75,8 @@ test("a bot that could not be turned on is told too", async () => {
   world.bots.writer = "offline";
   await make(1);
   await courier.advance();
+  courier.opener.absences.set("writer", 0);
+  await courier.advance();
   await courier.advance();
   assert.match(received("planner")[0], /> Couldn't start writer\. The agent claude is not installed on this computer\n/);
 });
@@ -85,7 +87,7 @@ test("several results arrive as one message, and one that was already told is no
   await end(1);
   await fail(2);
   await courier.advance();
-  assert.deepEqual([received("planner").length, courier.pending], [0, true]);
+  assert.equal(received("planner").length, 0);
   world.bots.planner = "idle";
   await courier.advance();
   const [notice] = received("planner");
@@ -95,6 +97,33 @@ test("several results arrive as one message, and one that was already told is no
   await courier.advance();
   assert.equal(received("planner").length, 2);
   assert.doesNotMatch(received("planner")[1], /Card [12]\b/);
+});
+
+test("more than 10 results arrive in two messages", async () => {
+  for (let id = 1; id <= 11; id += 1) {
+    await make(id);
+    await end(id);
+  }
+  await courier.advance();
+  later(6);
+  await courier.advance();
+  assert.deepEqual(received("planner").map((text) => text.split("\n")[0]), ["[board notice] News of 10 cards that you started", "[board notice] News of a card that you started"]);
+  assert.match(received("planner")[1], /\n\nCard 11 is done/);
+});
+
+test("an answer says the bot that wrote it, also after the card passed to another bot", async () => {
+  await make(1);
+  await fail(1, "From writer");
+  await t.changeTask(1, { bot: "reviewer" });
+  await t.moveTask(1, "doing", "done");
+  await courier.advance();
+  assert.match(received("planner")[0], /\nLast answer, written by writer, a bot:\n> From writer\n/);
+  await as("planner", ["create", "--title", "Next", "--bot", "writer"]);
+  await query`insert into task_needs (task, needs) values (2, 1)`;
+  await t.startTask(2, "backlog");
+  later(6);
+  await courier.advance();
+  assert.match(received("writer")[0], /\n\nResult from writer \(the bot did not say[\s\S]*\nThe result, written by writer, a bot:\n> From writer\n/);
 });
 
 test("a failure that was tried again before the bot was free tells only the last result", async () => {
@@ -117,10 +146,15 @@ test("who started its own card, a card that the user started and a card that the
   await end(2);
   await make(3);
   await t.stopTask(3);
+  await courier.advance();
+  assert.deepEqual(received("planner"), []);
+  await t.startTask(3, "todo");
+  await end(3);
   await make(4);
   await end(4);
   await courier.advance();
   assert.equal(received("planner").length, 1);
+  assert.doesNotMatch(received("planner")[0], /Card [123]\b/);
   await t.startTask(4, "done", "more");
   await end(4);
   later(6);
@@ -157,10 +191,15 @@ test("an offline bot is not turned on by its news, and still receives its own ta
   await end(1);
   world.bots.planner = "offline";
   await courier.advance();
-  assert.deepEqual([world.hc.filter(([name]) => name === "run").length, courier.pending], [0, true]);
+  assert.deepEqual([world.hc.filter(([name]) => name === "run").length, courier.isIdle()], [0, true]);
+  world.bots.planner = "idle";
+  assert.equal(courier.isIdle(), false);
+  world.bots.planner = "offline";
   world.knownAgents = [{ key: "claude", installed: true, run: ["claude"] }];
   await as("planner", ["create", "--title", "Own", "--bot", "planner"]);
   await start("planner", 2);
+  await courier.advance();
+  courier.opener.absences.set("planner", 0);
   await courier.advance();
   assert.equal(world.hc.filter(([name]) => name === "run").length, 1);
   world.bots.planner = "idle";
@@ -186,6 +225,7 @@ test("news don't enter in the middle of a task, and a task waits until the bot s
   await end(3);
   later(60);
   await courier.advance();
+  await courier.step({ id: 1, kind: "notice", bot: "planner", state: "waiting" });
   assert.equal(received("planner").length, 2);
 });
 

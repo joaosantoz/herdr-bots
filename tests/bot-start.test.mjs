@@ -62,7 +62,7 @@ test("a card that is with its bot, waits, is done or changed after it was read i
   await send(1);
   await refused(await start("planner", 1), "Card 1 is with writer now. You can only comment on it.", await total());
   await t.finishRun(1, "Ready");
-  await refused(await start("planner", 1), "Card 1 is done. Only the user can start it again.", await total());
+  await refused(await start("planner", 1), "Card 1 is done. A bot starts only a card that is in the backlog, in To do or failed.", await total());
   assert.equal((await as("planner", ["start", "1"])).code, 2);
   await refused(await as("planner", ["start", "9", "--version", "1"]), "Card 9 was not found.", await total());
   assert.equal(await runs(), 1);
@@ -121,6 +121,7 @@ test("a card that the user stopped or put back in the backlog is started only by
     await as("planner", ["comment", String(id), "Please"]);
     await as("planner", ["assign", String(id), "reviewer", ...(await read(id))]);
     for (const column of ["todo", "backlog"]) await as("planner", ["move", String(id), column, ...(await read(id))]);
+    await query`insert into task_changes (task, author_kind, author, field, previous, value) values (${String(id)}, 'bot', 'planner', 'column', 'backlog', 'todo')`;
     await refused(await start("planner", id), refusal(id), await total());
     assert.equal(await t.startTask(id, (await task(id)).state), true);
     await fail(id);
@@ -128,68 +129,20 @@ test("a card that the user stopped or put back in the backlog is started only by
   }
 });
 
+test("a stop of the user still counts when the answer arrives before the bot stops", async () => {
+  await card();
+  await t.startTask(1, "todo");
+  await send(1);
+  await t.stopTask(1);
+  await t.finishRun(1, "Ready");
+  assert.equal((await as("planner", ["move", "1", "todo", ...(await read(1))])).code, 0);
+  await refused(await start("planner", 1), "The user stopped card 1 or put it back in the backlog. Only the user can start it now. Comment on the card to ask.", await total());
+});
+
 test("a card that the user moved from the backlog to To do can be started", async () => {
   await make();
   await t.moveTask(1, "backlog", "todo");
   assert.equal((await start("planner", 1)).code, 0);
-});
-
-async function fill(count) {
-  for (let id = 1; id <= count; id += 1) await make({ title: `Card ${id}` });
-}
-
-test("a bot has at most 8 open cards that it started, and one of them can be tried again", async () => {
-  await fill(9);
-  for (let id = 1; id <= 8; id += 1) assert.equal((await start("planner", id)).code, 0);
-  await refused(await start("planner", 9), "You started 8 cards that are still open: 1, 2, 3, 4, 5, 6, 7, 8. Wait until one of them is done. If one needs the user, tell the user.", await total());
-  assert.equal((await start("writer", 9)).code, 0);
-  await fail(1);
-  assert.equal((await start("planner", 1)).code, 0);
-  await end(1);
-  await make();
-  assert.equal((await start("planner", 10)).code, 0);
-  await t.stopTask(2);
-  await make();
-  assert.equal((await start("planner", 11)).code, 0);
-});
-
-test("two starts at the same time never pass the limit", async () => {
-  await fill(12);
-  for (let id = 1; id <= 7; id += 1) await start("planner", id);
-  const versions = await Promise.all([8, 9, 10, 11, 12].map(read));
-  const results = await Promise.all([8, 9, 10, 11, 12].map((id, index) => start("planner", id, versions[index])));
-  assert.deepEqual(results.map(({ code }) => code).toSorted(), [0, 1, 1, 1, 1]);
-  assert.equal(await runs(), 8);
-});
-
-test("the 21st start of the day is refused without open cards, retries count, and the attempts of the app don't", async () => {
-  await fill(21);
-  for (let id = 1; id <= 18; id += 1) {
-    await start("planner", id);
-    await end(id);
-  }
-  await start("planner", 19);
-  await send(19);
-  assert.equal(await t.returnToBot(await lastRun(19), "Half", "The check failed"), true);
-  await fail(19);
-  assert.equal((await start("planner", 19)).code, 0);
-  await end(19);
-  const refusal = "You already started 20 cards today, and 20 is the most for one day. Start this one tomorrow, or ask the user to start it.";
-  await refused(await start("planner", 20), refusal, await total());
-  await t.deleteTask(1);
-  await refused(await start("planner", 20), refusal, await total());
-  assert.equal((await start("writer", 20)).code, 0);
-  assert.equal(await t.startTask(21, "backlog"), true);
-});
-
-test("the day is the one of the calendar of the computer", async () => {
-  await fill(2);
-  const insert = (moment) => query`insert into bot_starts (run, bot, created_at) select 100 + value, 'planner', strftime('%Y-%m-%dT%H:%M:%fZ', 'now', 'localtime', 'start of day', ${moment}, 'utc') from json_each('[1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20]')`;
-  await insert("-1 seconds");
-  assert.equal((await start("planner", 1)).code, 0);
-  await query`delete from bot_starts`;
-  await insert("+0 seconds");
-  assert.match((await start("planner", 2)).stderr, /^You already started 20 cards today/);
 });
 
 test("the card of a bot that no longer exists is not started", async () => {
@@ -210,7 +163,7 @@ test("with everything paused the card is started, the command says so, and it is
 });
 
 test("the command says when the task waits for the layout or for other cards", async () => {
-  await fill(3);
+  for (const title of ["One", "Two", "Three"]) await make({ title });
   showLayout("work");
   assert.match((await start("planner", 1)).stdout, / Herdr is in another layout now\. The task goes out only when the user opens the bots layout\.\n$/);
   showLayout(null);

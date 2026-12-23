@@ -24,8 +24,9 @@ const claimNews = (bot, blocked) => query`
     and not exists (select 1 from delivery_pauses) order by change limit ${String(mostNews)};
   insert into start_notices (change, reason, bot, state) select change, reason, bot, 'sending' from claimed;
   select claimed.task as card, worker, reason, title, (select card_writers.bot from card_writers where card_writers.task = claimed.task and field = 'title') as title_writer,
-    author_kind as moved_by, coalesce(task_runs.reply, (select reply from kept_answers where kept_answers.task = claimed.task order by id desc limit 1)) as reply, task_runs.problem
-    from claimed join tasks on tasks.id = claimed.task join task_changes on task_changes.id = change left join task_runs on task_runs.id = claimed.run order by change;
+    author_kind as moved_by, task_runs.problem, kept_answers.reply, kept_answers.bot as answered_by
+    from claimed join tasks on tasks.id = claimed.task join task_changes on task_changes.id = change left join task_runs on task_runs.id = claimed.run
+      left join kept_answers on kept_answers.id = (select max(id) from kept_answers where task = claimed.task) order by change;
   commit;`;
 
 const markSent = (bot) => query`update start_notices set state = 'sent' where bot = ${bot} and state = 'sending'`;
@@ -45,12 +46,12 @@ function titleOf({ title, title_writer }) {
   return title_writer ? writtenText("Title", shown, title_writer) : `Title: ${shown}`;
 }
 
-function answerOf({ reason, reply, worker, card }) {
+function answerOf({ reason, reply, answered_by, card }) {
   const answer = cleaned(reply ?? "");
   if (reason === "blocked" || !answer) return null;
   const shown = beginningOf(answer, longestAnswer);
   const isCut = shown.length < answer.length;
-  return `${writtenText("Last answer", isCut ? `${shown}…` : shown, worker)}${isCut ? `\n(This is only the beginning. Run \`bots board show ${card}\` to read all of it.)` : ""}`;
+  return `${writtenText("Last answer", isCut ? `${shown}…` : shown, answered_by)}${isCut ? `\n(This is only the beginning. Run \`bots board show ${card}\` to read all of it.)` : ""}`;
 }
 
 const described = (news) => [
@@ -72,6 +73,11 @@ export class StartNotices {
     this.isReady = false;
     this.blocks = new Map();
     this.rests = new Map();
+    this.waiting = [];
+  }
+
+  canDeliver() {
+    return this.waiting.some((name) => isFree(readBot(name)));
   }
 
   blockedRuns(runs) {
@@ -84,7 +90,9 @@ export class StartNotices {
     if (!this.isReady) await releaseAll();
     this.isReady = true;
     this.blocked = this.blockedRuns(runs);
-    return readNews(this.blocked);
+    const news = await readNews(this.blocked);
+    this.waiting = news.map(({ bot }) => bot);
+    return news;
   }
 
   isResting(name) {
