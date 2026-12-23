@@ -102,7 +102,7 @@ export class ProfileView {
   kept(name, changes) {
     const before = readDraft(profileDraft(name))?.from ?? {};
     const saved = readProfile(name);
-    const from = Object.fromEntries(Object.keys(changes).map((field) => [field, field in before ? before[field] : saved[field] ?? ""]));
+    const from = Object.fromEntries(Object.keys(changes).map((field) => [field, field in before ? before[field] : (name === this.name && ["role", "description", "category"].includes(field) ? this.shown : saved)[field] ?? ""]));
     return Object.keys(changes).length ? { changes, from } : null;
   }
 
@@ -123,6 +123,7 @@ export class ProfileView {
 
   fill(draft, cx) {
     this.error = null;
+    this.shown = readProfile(this.name);
     this.keep(this.name, draft);
     const { role, description, category } = { ...readProfile(this.name), ...draft };
     this.role.set_value(role ?? "");
@@ -169,6 +170,7 @@ export class ProfileView {
     cx.spawn(async (cx) => {
       try {
         await saveProfile(name, Object.fromEntries(Object.entries(draft).map(([field, value]) => [field, value?.trim() ?? null])));
+        if (this.name === name) Object.assign(this.shown, readProfile(name));
         const left = unsavedFields(name, readDraft(profileDraft(name))?.changes ?? {});
         saveDraft(profileDraft(name), null);
         saveDraft(profileDraft(name), this.kept(name, left));
@@ -304,7 +306,7 @@ export class ProfileView {
       .child(solidButton("save-profile", this.saving ? "Saving" : "Save").on_click((_event, cx) => this.save(cx)));
     const changed = this.changedSince();
     if (!changed.length) return centered(notice(this.error ?? "Unsaved changes", buttons)).pt(12);
-    const names = { role: "Role", description: "How other bots see it", category: "Category", look: "Look" };
+    const names = { role: "Role", description: "How other bots see it", category: "Category", color: "Color", body: "Body", extra: "Extra" };
     const now = changed.map((field) => `${names[field] ?? field} changed after you typed. It now says: ${readProfile(this.name)[field] || "nothing"}`).join("\n");
     const choices = h_flex()
       .flex_none()

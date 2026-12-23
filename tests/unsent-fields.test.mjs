@@ -196,3 +196,14 @@ test("answering a question by an option forgets its kept answer", () => {
   questions.finish({ name: "ana" }, { question }, { outcome: "answered", question: null }, 0, null);
   assert.equal(readDraft(answerDraft("ana")), null);
 });
+
+test("a value written while the profile is open counts as changed for a field that still shows the old one", async () => {
+  await saveProfile("ana", { description: "old" });
+  const profile = await openProfile();
+  await saveProfile("ana", { description: "written by the bot" });
+  profile.description.type("old plus mine", cx);
+  assert.ok(texts(profile.unsavedNotice()).some((text) => text.includes("It now says: written by the bot")));
+  profile.save(cx);
+  await rest();
+  assert.equal(readProfile("ana").description, "written by the bot");
+});
