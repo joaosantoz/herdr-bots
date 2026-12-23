@@ -1,5 +1,5 @@
 import "./support/register.mjs";
-import test, { after, beforeEach } from "node:test";
+import test, { after, afterEach, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { as, card, cleanUp, cx, prepare, refused, settle, task, total } from "./support/command.mjs";
 const { world } = await import("herdr");
@@ -20,6 +20,7 @@ beforeEach(async () => {
   courier = new RoomCourier();
   courier.init(cx);
 });
+afterEach(settle);
 after(cleanUp);
 
 const sent = () => world.hc.filter(([name]) => name === "send").map((args) => args.at(-1).split("\n")[0]);
