@@ -81,6 +81,14 @@ test("the approval of a plan shows the whole plan and its options", async () => 
   assert.equal(await proof(saved("plan")), "partial");
 });
 
+test("a plan with a wide table, links and code is compared whole", async () => {
+  const plan = JSON.parse(readFileSync(new URL("./screens/rich-plan.json", import.meta.url), "utf8"));
+  write(asks("ExitPlanMode", { plan }));
+  assert.equal(await proof(saved("rich-plan")), "whole");
+  write(answers(), asks("ExitPlanMode", { plan: plan.replace("| b.txt | keep it", "| b.txt | remove it") }, "two"));
+  assert.equal(await proof(saved("rich-plan")), "partial");
+});
+
 test("a plan that is empty can be answered, and one with text that the card doesn't show can't", async () => {
   const screen = ["▔".repeat(80), "   Exit plan mode?", "", "   Claude wants to exit plan mode", "", "   ❯ 1. Yes, and switch to default", "     2. No", "", "   enter to confirm · esc to cancel"].join("\n");
   write(asks("ExitPlanMode", {}));

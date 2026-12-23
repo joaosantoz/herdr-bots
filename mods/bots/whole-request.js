@@ -20,6 +20,7 @@ const kinds = [
   [/^Tool use/, (name) => name === "WebSearch" || name.startsWith("mcp__")],
   [/^(Ready to code|Exit plan mode)/, (name) => name === "ExitPlanMode"],
 ];
+const tableBorder = /^\s*[┌├└][─┬┼┴]+[┐┤┘]\s*$/m;
 const marks = [/^/, /^\s*\d+/, /^\s*\d*\s*[+-]/];
 
 const packed = (text) => text.replace(/\s+/g, "");
@@ -100,9 +101,17 @@ function hasPath({ inside }, { file_path: path }) {
 
 const wordsOf = (text) => text.replace(/[^\p{L}\p{N}]/gu, "");
 
+function withWholeCells(text) {
+  return text.split(tableBorder).map((part) => {
+    const rows = linesOf(part).filter((line) => line.trim()).map((line) => line.split("│"));
+    const isTable = rows.length > 0 && rows.every((cells) => cells.length > 1 && cells.length === rows[0].length);
+    return isTable ? rows[0].map((_cell, index) => rows.map((cells) => cells[index]).join("")).join("") : part;
+  }).join("\n");
+}
+
 function hasPlan({ inside, dashes }, { plan }) {
   if (!plan) return !dashes;
-  const shown = wordsOf(inside);
+  const shown = wordsOf(withWholeCells(inside));
   const lines = linesOf(plan).filter((line) => !line.trim().startsWith("```"));
   return dashes > 0 && lines.every((line) => [line, line.replace(/\]\([^)]*\)/g, "]")].some((form) => shown.includes(wordsOf(form))));
 }
