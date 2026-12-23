@@ -183,7 +183,7 @@ export const readUnseen = (id) => query`
     where room_messages.id <= current.message_id and (is_new or (sender <> current.bot and room_messages.id > seen))
   )
   select * from (select *, row_number() over (partition by known order by id desc) as place_in_part from found)
-  where (place <= 30 and (not known or place_in_part <= 10)) or (is_users_last and not known) order by id`;
+  where (place <= 30 and (not known or place_in_part <= 10)) or is_users_last order by id`;
 
 export async function claimDelivery(delivery) {
   const [claimed] = await query`
