@@ -137,14 +137,14 @@ The list starts with **Bot Resources**, a bot that interviews you and hires othe
 
 ## Board
 
-Click the board icon at the foot of the list, then **+** to write a **Task** or an **Epic**. A task has one bot, and nothing is sent until you press **Start**. An epic has a lead, the bot that plans it as tasks, and begins with **Plan**.
+Click the board icon at the foot of the list, then **+** to write a **Task** or an **Epic**. A task has one bot, and nothing is sent until you press **Start** or a bot starts it. An epic has a lead, the bot that plans it as tasks, and begins with **Plan**.
 
 - **Backlog** is for what you don't want to do yet. A new card enters **To do**. **Move to Backlog** and **Move to To do** change its place, and a card in either column has **Start**. Epics stay in their own row, without a backlog.
 - A bot does one thing at a time: tasks and room messages wait for each other.
 - The card moves to **Done** only when the bot says that the work is done. It moves to **Needs you** when the bot asks something, is offline or didn't finish.
 - **Done when** is an optional text that says how to check that the task is finished. The bot receives it, and the card shows it.
 - Open a card with an answer to read it, reply or send it back with a comment.
-- **Try again** and **Send back** give the bot its last answer, your comments and what went wrong, so it can continue. After 3 attempts in a row without done, the card says so. A new attempt starts only when you ask for it.
+- **Try again** and **Send back** give the bot its last answer, your comments and what went wrong, so it can continue. After 3 attempts in a row without done, the card says so. A new attempt starts only when you or a bot asks for it.
 - A message you send while the bot works on a task is part of that task.
 - With Claude Code, a task stays in progress while a background subagent works, and the card keeps the answer that comes after the last one ends. If a subagent writes nothing for 30 minutes, the app stops waiting for it. The app also stops waiting when the terminal closes, the agent changes or you press **Stop**. **Stop** may leave a background subagent running in the terminal.
 - With Claude Code, a command or a monitor left running in the background also counts as work, but only until the bot says `done` or `needs you`. A server that never stops doesn't hold a finished task. The card says how many commands are running, and the app waits at most 30 minutes after the last thing the bot wrote.
@@ -165,7 +165,7 @@ The pause button beside **+**, at the top of the list, holds every new task and 
 - You can go on starting cards and writing in rooms. They are sent, in order, when you continue.
 - What you type in the conversation of a bot is always sent. When you change the agent of a bot, the message with the end of the conversation is sent too.
 - The pause is saved in `bots.db`, so it stays after Herdr closes and opens again.
-- Bots can't pause or continue with the command.
+- Bots can't pause or continue with the command. A card that a bot starts waits too.
 
 ### History
 
@@ -190,18 +190,29 @@ bots board create --title "Fix the login" --details "The button does nothing" --
 bots board edit 12 --version 40 --title "Fix the login page"
 bots board assign 12 nilo --version 41
 bots board move 12 done --version 42
+bots board start 12 --version 43
 bots board comment 12 "The error is in the form"
 bots board confirm 57
 ```
 
 - A new card enters the backlog and belongs to the bot that creates it, unless the command says otherwise.
 - `show` prints the version of the card, and a change must repeat it. If anyone changed the card after that, the change is refused, and the bot has to read the card again.
-- **Your choices stay.** After you move, start or stop a card, a bot can't take it out of that column. After you change its bot, a bot can't give it to another. It can comment and ask. A card that you only created is still open: an owner can move it or give it to another bot, until you do one of those.
+- **Your choices stay.** After you move, start or stop a card, a bot can't move it out of that column. After you change its bot, a bot can't give it to another. It can comment and ask. A card that you only created is still open: an owner can move it or give it to another bot, until you do one of those.
 - A comment starts nothing. The bot of the card receives it with the next attempt, as information and with the name of who wrote it. When there are many, it receives the newest ones, up to 20,000 characters, and how many were left out.
 - A card that is with its bot accepts only comments. One that you started and is still waiting also accepts new text.
-- Bots move cards between Backlog, To do and Done. They can't mark as done a card with a **Check**, start, stop or delete a card, choose a skill, set a **Check** or change an epic. The tasks of an epic are normal cards.
+- Bots move cards between Backlog, To do and Done. They can't mark as done a card with a **Check**, stop or delete a card, choose a skill, set a **Check** or change an epic. The tasks of an epic are normal cards.
+- A bot starts cards with `start`, as explained below.
 - `list` doesn't know if a bot is offline or waits for you, so it can say `Doing` for a card that the board shows in **Needs you**.
 - A refused change writes nothing and ends with an exit code other than zero.
+
+**Starting a card.** `start` sends a card to its bot, from Backlog or To do. It also tries again a card that failed. An owner starts any card, and another bot only its own. The history and the message of the task say which bot started it, and never that it was you.
+
+- If you stopped the card, put it back in the backlog or took it out of Doing, only you can start it. An edit, a comment or a new bot doesn't change that. If you start it or move it from the backlog to To do, bots can start it again.
+- After 3 failures in a row, only you can try again. The attempts that you and the app started count too.
+- A bot can have 8 cards that it started and are still open, in Doing or **Needs you**.
+- A bot starts at most 20 cards in a day, by the calendar of the Mac. New attempts that it asks for count, also after the card ends or is deleted. The ones that the app makes after a **Check** that failed don't.
+- The app checks all of this and starts the card in one step, so two starts at the same time can't pass a limit.
+- The command says when the task has to wait, because everything is paused, another card comes first or Herdr shows another layout.
 
 **Did this task come from the board?** Anyone who can write to a bot can copy the format of a task. `confirm` tells the bot if the task is real, and every task message asks the bot to run it first. The number is the one in `[task #57]`, which is the attempt, not the card.
 
