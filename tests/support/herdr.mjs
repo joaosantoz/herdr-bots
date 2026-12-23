@@ -2,6 +2,7 @@ import { execFile } from "node:child_process";
 import { mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { answerQuery, needsProgram } from "./database.mjs";
 const temporaryHome = mkdtempSync(join(realpathSync(tmpdir()), "herdr-bots-"));
 export const world = {
   get home() {
@@ -18,6 +19,7 @@ export const world = {
   beforeExec: null,
   afterExec: null,
   running: 0,
+  usesProgram: false,
 };
 process.on("exit", () => rmSync(temporaryHome, { recursive: true, force: true }));
 export const home = () => world.home;
@@ -39,8 +41,12 @@ export const window = () => world.window ?? { visible: true };
 export const notify = (message) => world.notified.push(message);
 export const theme = () => new Proxy({}, { get: (_target, key) => String(key) });
 export const settings = () => world.settings ?? {};
-export const run = () => null;
-export const spaces = () => [];
+export const run = (name, args) => {
+  world.ran?.push([name, args]);
+  return null;
+};
+export const spaces = () => world.spaces ?? [];
+export const focused = () => world.focused ?? null;
 export const layout = () => ({});
 export const knownAgents = async () => world.knownAgents ?? [];
 export const openOverlay = (spec) => world.opened.push(spec);
@@ -62,31 +68,37 @@ const edge = "─".repeat(60);
 
 const withDisks = ([flag, script, ...others]) => [flag, `BEGIN { *CORE::GLOBAL::stat = sub (;$) { my @found = CORE::stat($_[0]); $found[0] = ${world.diskOf} if @found; @found } } ${script}`, ...others];
 
-export async function exec(...given) {
+export async function whileRunning(work) {
   world.running += 1;
   try {
-    return await execute(...given);
+    return await work();
   } finally {
     world.running -= 1;
   }
 }
+
+export const exec = (...given) => whileRunning(() => execute(...given));
 
 async function execute(command, args, options = {}) {
   if (command === "osascript") return world.osascript(args);
   if (args.includes("attach")) return { code: 0, stdout: world.paint ? "" : `${edge}\n❯\n${edge}`, stderr: "", ...(await world.paint?.(args.at(-1))) };
   const sql = args.slice(args.findIndex((arg) => arg.endsWith(".db")) + 1).join(";\n");
   if (command === "sqlite3") await world.beforeExec?.(sql);
-  const result = await new Promise((resolve, reject) =>
+  const isInside = command === "sqlite3" && !world.usesProgram && !needsProgram(args);
+  const result = isInside ? await answerQuery(args) : await runProgram(command, args, options);
+  if (command === "sqlite3") await world.afterExec?.(sql);
+  world.outputs?.push(result.stdout);
+  world.errors?.push(result.stderr);
+  return result;
+}
+
+const runProgram = (command, args, options) =>
+  new Promise((resolve, reject) =>
     execFile(command, command === "perl" && world.diskOf ? withDisks(args) : args, { ...options, maxBuffer: 8 * 1024 * 1024 }, (error, stdout, stderr) => {
       if (error?.code === "ERR_CHILD_PROCESS_STDIO_MAXBUFFER") return resolve({ code: 0, stdout, stderr });
       if (typeof error?.code === "string") reject(error);
       resolve({ code: error?.killed ? 124 : (error?.code ?? 0), stdout, stderr });
     }),
   );
-  if (command === "sqlite3") await world.afterExec?.(sql);
-  world.outputs?.push(result.stdout);
-  world.errors?.push(result.stderr);
-  return result;
-}
 
 export const layouts = () => ["main"];

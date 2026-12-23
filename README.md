@@ -94,6 +94,8 @@ If the terminal of a bot has text that you typed and did not send, a message wou
 - If a card ended without saying its result and you send the text, instead of erasing it, the card goes to **Needs you**: the bot moved on to your message.
 - Only in Claude Code: in Devin and Droid the app can't see that text.
 
+**Pasted text stays out of a hidden terminal.** Herdr gives a paste to the last terminal used when no text field has the keyboard, for example from a dictation app. In this layout that terminal can be hidden, so the app keeps a tab called **No terminal** as the active one. A text pasted at that moment goes nowhere: click the message field and paste again. The tab also appears in the main layout of Herdr. If you close it, the app makes it again.
+
 ## Rooms
 
 Click **+**, then **New room**.
@@ -633,7 +635,7 @@ Each bot is a folder in `~/botz`. The agent, the model, the category and the per
 herdr-app check mods/bots
 ```
 
-The tests need Node 22.15 or later and `sqlite3`. They install nothing, start no agent and use temporary folders instead of `~/botz`. The Herdr app is replaced by the small stand-ins in `tests/support`, so also open the app to check what a change looks like. To run one file: `node --test tests/rooms.test.mjs`.
+The tests need Node 22.16 or later and `sqlite3`. Most queries run in the SQLite of Node, which is faster, and `tests/database.test.mjs` compares its answers with the ones of the program. What Node does differently (`regexp`, `readfile`, `generate_series` and a JSON subquery right after a name, as in `'name', (select json...`) goes to the program by itself. For any other JSON subquery inside other JSON, the test asks for the program with `world.usesProgram`. They install nothing, start no agent and use temporary folders instead of `~/botz`. The Herdr app is replaced by the small stand-ins in `tests/support`, so also open the app to check what a change looks like. To run one file: `node --test tests/rooms.test.mjs`.
 
 ## Status
 
