@@ -34,6 +34,7 @@ export const readTextFile = async () => "",
   knownAgents = async () => [],
   window = () => ({}),
   layout = () => ({}),
+  focused = () => null,
   checking = () => false;
 export const watchFolder = () => {
   const p = new Promise(() => {});
