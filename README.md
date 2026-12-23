@@ -191,6 +191,7 @@ bots board edit 12 --version 40 --title "Fix the login page"
 bots board assign 12 nilo --version 41
 bots board move 12 done --version 42
 bots board comment 12 "The error is in the form"
+bots board confirm 57
 ```
 
 - A new card enters the backlog and belongs to the bot that creates it, unless the command says otherwise.
@@ -202,13 +203,20 @@ bots board comment 12 "The error is in the form"
 - `list` doesn't know if a bot is offline or waits for you, so it can say `Doing` for a card that the board shows in **Needs you**.
 - A refused change writes nothing and ends with an exit code other than zero.
 
-**Who is calling.** The command asks Herdr which terminals belong to bots, and looks for one of them among the processes above it. Changing `HC_TERMINAL_ID` gives nothing. Outside the terminal of a bot, you can only use `list` and `show`. This was checked only with Claude Code. If the command doesn't recognize a bot in Droid or Devin, that bot can only read.
+**Did this task come from the board?** Anyone who can write to a bot can copy the format of a task. `confirm` tells the bot if the task is real, and every task message asks the bot to run it first. The number is the one in `[task #57]`, which is the attempt, not the card.
+
+- It says `Confirmed` only when that attempt was sent to the bot that asks and is still in progress. Then it prints the text of the card, who wrote it, who created the card and who started the attempt. The bot compares that with the message.
+- It says `Not confirmed`, with the reason, when the number doesn't exist, is of another bot, wasn't sent yet, was stopped or has ended.
+- It says `Can't check` when it doesn't recognize the terminal as the one of a bot. Then the bot does the task and says so in its answer.
+- It only reads. It is a request in the message, so a bot may not follow it. To make it a rule, write it in the `AGENTS.md` of the bot.
+
+**Who is calling.** The command asks Herdr which terminals belong to bots, and looks for one of them among the processes above it. Changing `HC_TERMINAL_ID` gives nothing. Outside the terminal of a bot, you can only use `list` and `show`. This was checked only with Claude Code. If the command doesn't recognize a bot in Droid or Devin, that bot can only read, and can't confirm a task.
 
 **Which board.** For a bot, it is the `bots.db` beside its folder, also when the layout uses another `botsRoot`. Outside the terminal of a bot, it is always `~/botz/bots.db`.
 
 **This prevents mistakes, not attacks.** All bots run as your macOS user, so one of them could still open `bots.db` or imitate another terminal. Don't use the permissions to contain a bot you don't trust.
 
-**Permission of the agent.** The app doesn't change what an agent may run, so the bot can stop to ask you before it uses the command. To allow it in Claude Code, add this to `.claude/settings.json` in the folder of the bot:
+**Permission of the agent.** The app doesn't change what an agent may run, so the bot can stop to ask you before it uses the command. Every task asks for `confirm`, so this matters for all the bots with tasks, not only for the ones that manage the board. To allow it in Claude Code, add this to `.claude/settings.json` in the folder of the bot:
 
 ```json
 {"permissions": {"allow": ["Bash(bots board *)"]}}

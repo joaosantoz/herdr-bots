@@ -132,12 +132,12 @@ test("the message names the skill, and a task without one stays the same", async
   await t.createTask({ title: "One", details: "Do it", bot: "editor", skill: "rigor" });
   await t.startTask(1, "todo");
   await deliverNext();
-  assert.match(sent()[0], /^\[task #1\] One\n\n\(The user created this card\. The user started this attempt\.\)\n\nBefore anything else, load the skill "rigor" with your skill tool[^\n]*\n\nDo it\n\n\(You are editor/);
+  assert.match(sent()[0], /^\[task #1\] One\n\n\(The user created this card\. The user started this attempt\.\)\n\nBefore anything else, load the skill "rigor" with your skill tool[^\n]*\n\nDo it\n\n\(Before you start, run [^\n]+\)\n\n\(You are editor/);
   await t.finishRun(1, "done");
   await t.createTask({ title: "Two", details: "Do it", bot: "editor", skill: "" });
   await t.startTask(2, "todo");
   await deliverNext();
-  assert.match(sent()[1], /^\[task #2\] Two\n\n\(The user created this card\. The user started this attempt\.\)\n\nDo it\n\n\(You are editor/);
+  assert.match(sent()[1], /^\[task #2\] Two\n\n\(The user created this card\. The user started this attempt\.\)\n\nDo it\n\n\(Before you start, run [^\n]+\)\n\n\(You are editor/);
 });
 test("a skill that disappears after the start is not sent, and the user can choose", async () => {
   put(".claude/skills", "rigor");
