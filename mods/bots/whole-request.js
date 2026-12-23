@@ -4,7 +4,7 @@ import { readOpenTools } from "./open-tools.js";
 const attempts = 6;
 const largestFile = 400000;
 const invisible = /[^\P{C}\n\t]|[\p{Zl}\p{Zp}\u00a0\u034f\u115f\u1160\u17b4\u17b5\u180b-\u180f\u2000-\u200a\u202f\u205f\u2800\u3000\u3164\ufe00-\ufe0f\uffa0\u{e0100}-\u{e01ef}]/u;
-const hiddenInFile = /[\u200b\u200e\u200f\u202a-\u202e\u2060\u2066-\u2069\ufeff\u{e0000}-\u{e01ef}]/u;
+const hiddenInFile = /[\u034f\u115f\u1160\u2800\u3164\uffa0\u200b\u200e\u200f\u202a-\u202e\u2060\u2066-\u2069\ufeff\u{e0000}-\u{e01ef}]/u;
 const partsOfEmoji = /(?<=\p{Extended_Pictographic}\p{Emoji_Modifier}?\ufe0f?)[\ufe0f\u200d]/gu;
 const asksToApprove = /^\s*(Do you want|Would you like) to\b/;
 const approvesNoCommand = /^(Trust this folder|Do you trust the files in this folder|Allow external CLAUDE\.md file imports|Detected a custom API key)/;
@@ -38,8 +38,8 @@ function isMadeOf(text, parts) {
 
 const after = (forms) => (rest) => forms.filter((form) => rest.startsWith(form)).map((form) => rest.slice(form.length));
 
-function hasCommand({ text, inside, dashes }, { command, dangerouslyDisableSandbox }) {
-  if (invisible.test(command) || (dangerouslyDisableSandbox && !/sandbox/i.test(text))) return false;
+function hasCommand({ title, text, inside, dashes }, { command, dangerouslyDisableSandbox }) {
+  if (invisible.test(command) || (dangerouslyDisableSandbox && !/sandbox/i.test(title))) return false;
   const rows = filled(text).slice(1);
   const shown = dashes ? [inside] : [rows.join(""), rows.slice(0, -1).join("")];
   return Boolean(packed(command)) && shown.some((part) => packed(part) === packed(command));
@@ -47,7 +47,7 @@ function hasCommand({ text, inside, dashes }, { command, dangerouslyDisableSandb
 
 function linesOfHunk(hunk, signs) {
   const rows = filled(hunk);
-  const start = rows[0]?.match(/^\s*\d+ /)?.[0].length ?? 0;
+  const start = rows.map((row) => row.match(/^\s*\d+ /)?.[0].length).find(Boolean) ?? 0;
   return rows.reduce((lines, row) => {
     const [sign, text] = [signs ? row.charAt(start) : "", row.slice(start + signs)];
     if (/^\s*\d+\s*$/.test(row.slice(0, start))) return [...lines, { sign, text }];
@@ -103,7 +103,7 @@ function hasValues({ text, inside, dashes }, name, input) {
   if (!wordsOf(filled(text)[1] ?? "").toLowerCase().startsWith(server)) return false;
   const values = Object.entries(input).map(([key, value]) => [formatted(value), ...(typeof value === "string" ? [value] : [])].map((form) => `${key}:${form}`));
   if (values.some((forms) => invisible.test(forms.at(-1)))) return false;
-  return values.length ? dashes > 0 && isMadeOf(packed(inside), values.map((forms) => after(forms.map(packed)))) : dashes === 0;
+  return values.length ? dashes > 0 && isMadeOf(packed(inside), values.map((forms) => after(forms.map(packed)))) : dashes === 0 && Boolean(server);
 }
 
 function hasSearch({ inside }, { query, ...more }) {
@@ -125,14 +125,18 @@ function withWholeCells(text) {
 
 function planLine(line) {
   const whole = after([wordsOf(line)]);
-  const body = wordsOf(line.replace(listMark, ""));
-  return (rest) => [...whole(rest), ...(listMark.test(line) ? after([body])(rest.replace(/^(\d{1,9}|[a-z]{1,4})/, "")) : [])];
+  if (!listMark.test(line)) return whole;
+  const body = after([wordsOf(line.replace(listMark, ""))]);
+  return (rest) => {
+    const mark = rest.match(/^(\d{1,9}|[a-z]{1,4})/)?.[0] ?? "";
+    return [...whole(rest), ...Array.from(mark, (_letter, index) => body(rest.slice(index + 1))).flat()];
+  };
 }
 
-function hasPlan({ text, inside, dashes }, { plan, planFilePath, allowedPrompts = [], ...more }) {
+function hasPlan({ title, text, inside, dashes }, { plan, planFilePath, allowedPrompts = [], ...more }) {
   if (Object.keys(more).length || !allowedPrompts.every(({ prompt }) => wordsOf(text).includes(wordsOf(prompt)))) return false;
-  if (!plan) return !dashes;
-  const lines = linesOf(plan).filter((line) => !/^\s*(```|~~~)\w*\s*$/.test(line));
+  if (!plan) return !dashes && title.startsWith("Exit plan mode");
+  const lines = linesOf(plan).filter((line) => !/^\s*(```|~~~)[\w+#.-]*\s*$/.test(line));
   return dashes > 0 && !invisible.test(plan.replace(partsOfEmoji, "")) && isMadeOf(wordsOf(withWholeCells(inside)), lines.map(planLine));
 }
 

@@ -346,8 +346,8 @@ for (const [name, plan, rows] of [
 }
 
 test("a plan keeps its buttons with emoji and with lists that are numbered again", async () => {
-  write(asks("ExitPlanMode", { plan: "⚠️ Care\n1. One\n1. Two\n   1. Three\n```js\nrun()\n```" }));
-  assert.equal(await proof(planned(["⚠ Care", "1. One", "2. Two", "   a. Three", "run()"])), "whole");
+  write(asks("ExitPlanMode", { plan: "⚠️ Care\n1. One\n1. 30 files\n   1. npm install\n```c++\nrun()\n```" }));
+  assert.equal(await proof(planned(["⚠ Care", "1. One", "2. 30 files", "   a. npm install", "run()"])), "whole");
 });
 
 test("permissions that a plan asks for must be on the card", async () => {
@@ -359,6 +359,8 @@ test("a command that leaves the sandbox can be answered only when the card says 
   write(asks("Bash", { command: "ls", dangerouslyDisableSandbox: true }));
   assert.equal(await proof(request(["ls"])), "partial");
   assert.equal(await proof(request(["ls"], { title: "Bash command (unsandboxed)" })), "whole");
+  write(answers(), asks("Bash", { command: "ls sandbox", dangerouslyDisableSandbox: true }, "two"));
+  assert.equal(await proof(request(["ls sandbox"])), "partial");
 });
 
 test("a long command that is cut at its end is compared at once", async () => {
@@ -392,4 +394,17 @@ test("a line that goes and one that comes are not the same", async () => {
   const screen = (rows) => request(rows, { title: "Edit file\n a.txt", question: "Do you want to make this edit to a.txt?" });
   assert.equal(await proof(screen(["1 -one", "1 +two"])), "whole");
   assert.equal(await proof(screen(["1 -two", "1 +one"])), "partial");
+});
+
+test("a tool or a plan without values is not a proof of an unknown card", async () => {
+  write(asks("Skill", { skill: "deploy", args: "--force" }), asks("TaskList", {}, "two"), asks("ExitPlanMode", {}, "three"));
+  const screen = [bar, ' Use skill "deploy"?', " ❯ 1. Yes", "   2. No"].join("\n");
+  assert.equal(await proof(screen), "partial");
+});
+
+test("a diff and a new file that start with an empty line keep their buttons", async () => {
+  writeFileSync(`${folder()}/a.txt`, "\n\n\none\n");
+  write(asks("Edit", { file_path: `${folder()}/a.txt`, old_string: "one", new_string: "two" }), asks("Write", { file_path: `${folder()}/b.txt`, content: "\nthree\n" }, "two"));
+  assert.equal(await proof(request([" 1", " 2", " 3", " 4 -one", " 4 +two"], { title: "Edit file\n a.txt", question: "Do you want to make this edit to a.txt?" })), "whole");
+  assert.equal(await proof(request([" 1", " 2 three"], { title: "Create file\n b.txt", question: "Do you want to create b.txt?" })), "whole");
 });
