@@ -7,6 +7,8 @@ import { arrange, canReportTo, cardAt, cardSize, reportsOf } from "./hierarchy.j
 import { currentManagers, openManager, saveManager, teamNames } from "./manager.js";
 import { readProfile } from "./profiles.js";
 import { readBot, selectBot, statusLabels } from "./team.js";
+import { quietButton } from "./pieces.js";
+import { openUsage } from "./usage-panel.js";
 import { todayText } from "./usage-view.js";
 
 const shortestDrag = 6;
@@ -229,7 +231,7 @@ export class TeamView {
     return v_flex()
       .size_full()
       .bg(colors.background)
-      .child(h_flex().h(52).px(18).flex_none().items_center().text_size(15).font_semibold().text_color(colors.foreground).child("Team"))
+      .child(h_flex().h(52).px(18).flex_none().items_center().text_size(15).font_semibold().text_color(colors.foreground).child(div().flex_1().child("Team")).child(quietButton("open-usage", "Usage", openUsage)))
       .child(div()
         .id("team-area")
         .flex_1()

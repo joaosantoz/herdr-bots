@@ -1,16 +1,16 @@
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { shared, theme } from "herdr";
-import { agentNames, shortTime } from "./team.js";
+import { agentNames, clockTime, dayOf, shortTime } from "./team.js";
 import { today } from "./usage.js";
 
 const oneDay = 24 * 60 * 60 * 1000;
 const periods = { today: "Today", week: "Last 7 days", total: "Total" };
 const kinds = { input: "Input", output: "Output", cached: "Cached" };
 
-const readUsage = () => shared("bots.usage") ?? null;
+export const readUsage = () => shared("bots.usage") ?? null;
 
-const agentName = (agent) => agentNames[agent] ?? agent;
+export const agentName = (agent) => agentNames[agent] ?? agent;
 
 export function shortNumber(count) {
   const [size, unit] = [[1e9, "B"], [1e6, "M"], [1e3, "k"]].find(([limit]) => count >= limit * 0.9995) ?? [1, ""];
@@ -18,16 +18,35 @@ export function shortNumber(count) {
   return `${value < 9.95 ? Number(value.toFixed(1)) : Math.round(value)}${unit}`;
 }
 
-function rowsOf(name, period) {
-  const usage = readUsage();
-  if (!usage || (period === "today" && usage.day !== today())) return [];
-  return usage.totals.filter((row) => row.bot === name && row.period === period);
+const isOld = (period) => period === "today" && readUsage().day !== today();
+
+export function rowsIn(period) {
+  if (!readUsage() || isOld(period)) return [];
+  return readUsage().totals.filter((row) => row.period === period);
+}
+
+const rowsOf = (name, period) => rowsIn(period).filter((row) => row.bot === name);
+
+export const dayAndTime = (time) => `${dayOf(time).replace("Today", "today").replace("Yesterday", "yesterday")} at ${clockTime(time)}`;
+
+const failureText = (what, { message, read }) => [`Couldn't read ${what}: ${message.split("\n", 1)[0]}`, read && `Last good reading: ${dayAndTime(read)}`].filter(Boolean).join(" · ");
+
+export function failures(names) {
+  const { error, failed, read } = readUsage() ?? {};
+  if (error) return [failureText("the usage", { message: error, read })];
+  return names.filter((name) => failed?.[name]).map((name) => failureText(`all the usage of ${name}`, failed[name]));
+}
+
+export function missingText(names, period) {
+  if (failures(names).length) return "Not read";
+  return isOld(period) ? "Reading" : "None";
 }
 
 export function todayText(name) {
   if (!readUsage()) return null;
   const rows = rowsOf(name, "today");
   if (rows.length && rows.every((row) => !row.saved)) return "Usage today not available";
+  if (!rows.length && missingText([name], "today") !== "None") return "Usage today not read";
   return `${shortNumber(rows.reduce((total, row) => total + row.input + row.output + row.cached, 0))} tokens today`;
 }
 
@@ -82,18 +101,16 @@ function periodRows(name, period) {
     .gap(6)
     .child(div().text_size(12).text_color(colors.muted).child(periods[period]))
     .children(rows.map(usageRow))
-    .when(!rows.length, (element) => element.child(div().text_size(13).text_color(colors.dim).child("None")));
+    .when(!rows.length, (element) => element.child(div().text_size(13).text_color(colors.dim).child(missingText([name], period))));
 }
 
-function notes(name) {
-  const rows = rowsOf(name, "total");
+export function notes(rows, total) {
   const namesOf = (found) => [...new Set(found.map((row) => agentName(row.agent)))].join(" and ");
   const undated = namesOf(rows.filter((row) => row.undated && row.saved));
-  const incomplete = namesOf(rows.filter((row) => row.unsaved && row.saved));
+  const incomplete = rows.some((row) => row.saved) && namesOf(rows.filter((row) => row.unsaved));
   return [
-    undated && `${undated} saved no date for part of this. It counts only in the total.`,
+    undated && `${undated} saved no date for part of this. It counts only in ${total}.`,
     incomplete && `${incomplete} did not save the numbers of some answers.`,
-    readUsage()?.error && `Couldn't read all the usage: ${readUsage().error}`,
   ].filter(Boolean);
 }
 
@@ -108,5 +125,5 @@ export function usageSection(name) {
       .children(Object.values(kinds).map((label) => cell(label, colors.muted))))
     .when(!readUsage(), (element) => element.child(div().text_size(13).text_color(colors.muted).child("Reading")))
     .when(Boolean(readUsage()), (element) => element.children(Object.keys(periods).map((period) => periodRows(name, period))))
-    .children(notes(name).map((note) => div().text_size(12).text_color(colors.muted).child(note)));
+    .children([...failures([name]), ...notes(rowsOf(name, "total"), "the total")].map((note) => div().text_size(12).text_color(colors.muted).child(note)));
 }

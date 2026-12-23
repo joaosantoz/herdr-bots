@@ -476,10 +476,15 @@ The page keeps its files in `~/.config/herdr-app/bots-phone`, which only your us
 
 ## Usage
 
-Open the profile of a bot to see its tokens. The team view shows the total of today on each card.
+Open the profile of a bot to see its tokens. The team view shows the total of today on each card. **Usage**, at the top of the team view, opens the panel of the whole team:
+
+- Choose today, the last 7 days or all time. All time starts at the first answer that the app has, and the panel shows that date.
+- The bots go from the highest total to the lowest. Press a bot to see its agents and models. The numbers are exact, so the rows add up to the total of the team.
+- A bot that no longer exists stays in the list, marked as removed.
+- The panel says when the numbers were read. If a reading fails, the panel and the profile say so, with the time of the last good one, and the app tries again after a minute.
 
 - The numbers are the ones each agent saved on this computer. Nothing is estimated, and there are no prices.
-- **Input** is what the model read for the first time, including what it wrote to its cache. **Cached** is what it read again from the cache. The total of today adds input, output and cached.
+- **Input** is what the model read for the first time, including what it wrote to its cache. **Cached** is what it read again from the cache. The totals add input, output and cached.
 - When an agent saves that a limit was reached, it appears next to the agent name until the next answer. Press it to change the agent.
 - **Limits** are the ones of the whole Claude Code account, not of one bot, and are as recent as the last time Claude Code saved them.
 

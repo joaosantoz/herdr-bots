@@ -6,9 +6,10 @@ import { droidProject } from "./droid.js";
 import { botsRoot } from "./team.js";
 import { projectFolder } from "./transcript.js";
 import { parseClaudeQuota, parseClaudeUsage, parseDroidSession, parseDroidUsage } from "./usage-parse.js";
-import { readLimits, readSources, readTotals, readTurnTotals, saveLimits, saveResponses, saveSource } from "./usage-store.js";
+import { readFirstTime, readLimits, readSources, readTotals, readTurnTotals, saveLimits, saveResponses, saveSource } from "./usage-store.js";
 
 const pause = 3000;
+const oneMinute = 60000;
 const devinOverlap = 200;
 const claudeLines = '"type":"assistant"';
 const droidLines = '"type":"(message|agent_turn_outcome|agent_turn_figures)"';
@@ -140,23 +141,33 @@ async function readBot(name) {
   const folder = `${botsRoot()}/${name}`;
   const sources = await readSources(name);
   const readings = await Promise.allSettled([readClaude, readDroid, readDevin].map((read) => read(name, folder, sources)));
-  return readings.filter((reading) => reading.status === "rejected").map(({ reason }) => `${name}: ${reason.message}`);
+  return readings.filter((reading) => reading.status === "rejected").map(({ reason }) => reason.message);
 }
 
 async function readBots(names) {
   const errors = [];
-  for (const name of names) errors.push(...(await readBot(name)));
-  return errors[0] ?? null;
+  for (const name of names) errors.push([name, (await readBot(name))[0]]);
+  return errors.filter(([, message]) => message !== undefined);
 }
+
+const withoutTime = (usage) => JSON.stringify({ ...usage, read: null });
 
 function publish(usage) {
-  if (JSON.stringify(usage) !== JSON.stringify(shared("bots.usage"))) setShared("bots.usage", usage);
+  const previous = shared("bots.usage");
+  const isRecent = Date.parse(usage.read) - Date.parse(previous?.read) < oneMinute;
+  if (withoutTime(usage) === withoutTime(previous) && (isRecent || usage.read === previous?.read)) return;
+  setShared("bots.usage", usage);
 }
 
-async function summary(error) {
+function failuresOf(errors) {
+  const { read = null, failed = {} } = shared("bots.usage") ?? {};
+  return Object.fromEntries(errors.map(([name, message]) => [name, { message, read: failed[name] ? failed[name].read : read }]));
+}
+
+async function summary(errors) {
   const day = today();
-  const [totals, limits, quota] = await Promise.all([readTotals(startOfDay(0), startOfDay(6)), readLimits(), readQuota()]);
-  return { day, totals, limits, quota, error };
+  const [totals, limits, quota, since] = await Promise.all([readTotals(startOfDay(0), startOfDay(6)), readLimits(), readQuota(), readFirstTime()]);
+  return { day, totals, limits, quota, since, failed: failuresOf(errors), error: null, read: new Date().toISOString() };
 }
 
 export class UsageReader {
@@ -164,13 +175,19 @@ export class UsageReader {
     this.names = [];
     this.pending = false;
     this.running = false;
+    this.failedAt = null;
     this.day = today();
     if (checking()) return;
     cx.timer.every(pause, (cx) => {
-      if (this.running || (!this.pending && this.day === today())) return;
+      if (this.running || !this.isDue()) return;
       this.running = true;
       cx.spawn(() => this.read());
     });
+  }
+
+  isDue() {
+    const canRetry = this.failedAt !== null && Date.now() - this.failedAt >= oneMinute;
+    return this.pending || canRetry || this.day !== today();
   }
 
   follow(names) {
@@ -182,9 +199,12 @@ export class UsageReader {
     this.pending = false;
     this.day = today();
     try {
-      publish(await summary(await readBots(this.names)));
+      const errors = await readBots(this.names);
+      publish(await summary(errors));
+      this.failedAt = errors.length ? Date.now() : null;
     } catch (error) {
-      publish({ totals: [], limits: [], quota: null, day: this.day, ...shared("bots.usage"), error: error.message });
+      publish({ totals: [], limits: [], quota: null, since: null, failed: {}, day: this.day, read: null, ...shared("bots.usage"), error: error.message });
+      this.failedAt = Date.now();
     }
     this.running = false;
   }
