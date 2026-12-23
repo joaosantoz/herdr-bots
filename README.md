@@ -5,6 +5,7 @@ A layout and mod for the Herdr app that show terminal agents as a list of bots, 
 - List with last message and status on the avatar
 - Search in names and in all messages, old conversations included
 - Conversation with the bot's replies and actions
+- Messages sent as you write them. One that ends with `@name` or `@file` gets a space at the end, because Claude Code can take Enter as choosing a suggestion
 - Permissions and questions answered in the conversation
 - Messages between bots, shown as cards in both conversations
 - Memory: what each bot saved in its `MEMORY.md`, next to the shared `.md` files
@@ -52,7 +53,7 @@ A bot reads its `AGENTS.md` when it starts. If the file changes while the bot is
 - If the message fails, or you stop the bot before it starts to answer, the changes go with the next one.
 - When the changed lines have more than 2,000 characters, the message only asks the bot to read the file again. It does the same when the app doesn't know which version the bot read, for example because the bot started and the file changed while Herdr was closed.
 - A bot that starts again reads the file again, so it receives nothing about earlier changes. This includes a new agent or model, and a terminal that recovered.
-- One-to-one conversations send exactly what you type, and messages between bots don't pass through the app. After those, the changes still wait for the next task or room message. To apply them sooner, ask the bot to read the file again.
+- One-to-one conversations send only what you type, and messages between bots don't pass through the app. After those, the changes still wait for the next task or room message. To apply them sooner, ask the bot to read the file again.
 - It works for the bot's own `AGENTS.md`, up to 100 KB. Changes to `CLAUDE.md`, `MEMORY.md` and shared files are not sent.
 
 ## Rooms
@@ -291,7 +292,7 @@ Notes for the whole team, separate from the `MEMORY.md` of each bot. They appear
 - Each note shows which bot wrote it, when, and in which task or room. **Remove** keeps it in `bots.db`, so **Undo** can bring it back.
 - A repeated note is saved once. A bot can't bring back a note that you removed, or the original text of one that you corrected.
 - Bots are told not to save secrets, but the app doesn't check. If a secret gets in, removing the note stops sending it but doesn't erase it from `bots.db`.
-- One-to-one conversations don't carry the notes and can't save them, because they send exactly what you type. There, a `TEAM NOTE:` line is only text.
+- One-to-one conversations don't carry the notes and can't save them, because they send only what you type. There, a `TEAM NOTE:` line is only text.
 - The app never writes to `TEAM.md`, `DECISIONS.md` or any other shared file.
 
 ## Update

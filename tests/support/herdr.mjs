@@ -48,6 +48,7 @@ export async function hc(args) {
   world.hc.push(args);
   await world.onHc?.(args);
   if (world.failedHc === args[0]) return { code: 1, stdout: "", stderr: "failed" };
+  if (args[0] === "read" && world.screen) return { code: 0, stdout: JSON.stringify({ text: world.screen() }), stderr: "" };
   const pid = args[0] === "get" && world.pids?.[args.at(-1)?.replace(/^t-/, "")];
   return { code: 0, stdout: pid ? JSON.stringify({ foreground: { pid } }) : "{}", stderr: "" };
 }
