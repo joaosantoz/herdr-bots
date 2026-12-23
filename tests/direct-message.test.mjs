@@ -209,6 +209,22 @@ for (const status of ["idle", "working"]) {
   });
 }
 
+test("a direct message says that the box isn't visible, and Continue anyway sends it", async () => {
+  world.bots.editor = "idle";
+  world.paint = () => ({ stdout: "Select model" });
+  world.shared["bots.texts"] = {};
+  chat.enqueue("editor", "first", null);
+  await attempt();
+  world.shared["bots.texts"] = { editor: { ...world.shared["bots.texts"].editor, nextLook: 0 } };
+  await attempt();
+  assert.deepEqual(sent(), []);
+  assert.match(texts(pendingRow("first")).join(" "), /can't see the text box in the terminal.*Continue anyway.*Open terminal/);
+  press(pendingRow("first"), `continue-${chat.outgoingOf("editor")[0].id}`, cx);
+  await attempt();
+  world.paint = null;
+  assert.deepEqual(sent(), ["first"]);
+});
+
 test("a reading that breaks leaves the bot free and the message not sent", async () => {
   world.paint = () => {
     throw new Error("no perl");

@@ -633,7 +633,8 @@ test("a stop is not held up by another bot's slow send", async () => {
   const slow = courier.advance();
   while (!release || (await states())[1] !== "sent") await new Promise((resolve) => setTimeout(resolve, 10));
   await rooms.stopRoom("one");
-  await courier.advance();
+  const limit = performance.now() + 10000;
+  while (!interrupts().length && performance.now() < limit) await courier.advance();
   assert.deepEqual(interrupts(), ["t-editor"]);
   assert.deepEqual(await states(), { 1: "stopped", 2: "stopping" });
   release();

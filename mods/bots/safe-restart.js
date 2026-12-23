@@ -4,12 +4,11 @@ import { awaitsHandoff } from "./handoff.js";
 import { isRecognized } from "./known-folders.js";
 import { runsInBackground } from "./subagents.js";
 import { appearance, commandFor, isFree, openTerminal, readBot } from "./team.js";
-import { hasDraft } from "./unsent-text.js";
+import { endRestartAnyway, forgetClosedTerminal, isClear } from "./unsent-text.js";
 import { showWait } from "./waits.js";
 
 const timeToSettle = 5000;
 const timeToLookAgain = 5000;
-const mostBlindLooks = 12;
 
 async function listTerminals(options) {
   const result = await hc(["ls", "--json", ...options]);
@@ -48,17 +47,18 @@ export class SafeRestart {
   constructor() {
     this.free = new Map();
     this.looks = new Map();
-    this.blind = new Map();
     this.held = new Map();
+    this.asked = new Map();
   }
 
   follow(changes) {
     const names = changes.map((change) => change.bot);
     const ids = changes.map((change) => change.id);
-    const gone = [...this.free.keys(), ...this.blind.keys()].filter((name) => !names.includes(name) || (this.held.has(name) && !ids.includes(this.held.get(name).id)));
-    gone.forEach((name) => {
-      this.forget(name);
-      this.blind.delete(name);
+    const gone = [...this.free.keys()].filter((name) => !names.includes(name) || (this.held.has(name) && !ids.includes(this.held.get(name).id)));
+    gone.forEach((name) => this.forget(name));
+    [...this.asked].filter(([, id]) => !ids.includes(id)).forEach(([name]) => {
+      this.asked.delete(name);
+      endRestartAnyway(name);
     });
   }
 
@@ -70,7 +70,14 @@ export class SafeRestart {
     return Boolean(this.held.get(name)?.letsRoomsPass) && this.waits(name);
   }
 
+  askFor(name, change) {
+    if (this.asked.get(name) === change.id) return;
+    endRestartAnyway(name);
+    this.asked.set(name, change.id);
+  }
+
   forget(name) {
+    endRestartAnyway(name);
     this.free.delete(name);
     this.held.delete(name);
     showWait(name, null);
@@ -94,38 +101,30 @@ export class SafeRestart {
 
   async isReady(change, bot) {
     if (bot.status === "offline") return true;
-    if (!isFree(bot) || isHeld(bot.name) || isResting(bot.name) || awaitsHandoff(bot.name)) {
+    if (isHeld(bot.name)) return false;
+    if (!isFree(bot) || isResting(bot.name) || awaitsHandoff(bot.name)) {
       this.forget(bot.name);
       return false;
     }
+    this.askFor(bot.name, change);
     const known = this.free.get(bot.name);
-    if (known?.address !== bot.address) this.free.set(bot.name, { address: bot.address, since: Date.now() });
+    if (known?.address !== bot.address) {
+      this.free.set(bot.name, { address: bot.address, since: Date.now() });
+      showWait(bot.name, "terminal");
+    }
     if (Date.now() - this.free.get(bot.name).since < timeToSettle || Date.now() < (this.looks.get(bot.name) ?? 0)) return false;
     this.looks.set(bot.name, Date.now() + timeToLookAgain);
-    const { isRead, wait: found } = await this.look(bot);
-    const before = this.held.get(bot.name);
-    const wait = !isRead && before?.id === change.id && before.wait === "draft" ? "draft" : found;
-    this.held.set(bot.name, { id: change.id, wait, letsRoomsPass: wait !== "draft" && (!isRead || wait === "background") });
+    const wait = await this.look(bot);
+    this.held.set(bot.name, { id: change.id, letsRoomsPass: ["background", "unopened"].includes(wait) });
     showWait(bot.name, wait);
-    if (isRead) {
-      this.blind.delete(bot.name);
-      return !wait;
-    }
-    const looks = (this.blind.get(bot.name) ?? 0) + 1;
-    this.blind.set(bot.name, looks);
-    if (looks >= mostBlindLooks) {
-      this.blind.delete(bot.name);
-      await this.giveUp(change, bot, "The app couldn't read its terminal");
-    }
-    return false;
+    return !wait;
   }
 
   async look(bot) {
-    const opened = await openedAt(bot.address);
-    if (opened === null) return { isRead: false, wait: null };
-    const [isWorking, draft] = await Promise.all([runsInBackground(bot, opened), hasDraft(bot)]);
-    if (draft) return { isRead: true, wait: "draft" };
-    return { isRead: isWorking || draft !== null, wait: isWorking ? "background" : null };
+    const [opened, isFreeOfText] = await Promise.all([openedAt(bot.address), isClear(bot, "restart")]);
+    if (!isFreeOfText) return "terminal";
+    if (opened === null) return "unopened";
+    return (await runsInBackground(bot, opened)) ? "background" : null;
   }
 
   async begin(change, bot, terminal) {
@@ -178,6 +177,7 @@ export class SafeRestart {
     await this.end(change, bot, problem);
     if (problem) return;
     this.looks.delete(bot.name);
+    forgetClosedTerminal(bot.name, address);
     this.watch(change, bot, address);
     await appearance(bot.name, address);
   }

@@ -1,50 +1,83 @@
-import { exec, setShared, shared } from "herdr";
+import { setShared, shared } from "herdr";
+import { isFromBefore } from "./arrivals.js";
 import { readDraft } from "./draft.js";
 import { isRecognized } from "./known-folders.js";
 
-const mostLooks = 3;
+const timeToRepeat = 1000;
 const timeToLookAgain = 5000;
 const timeToRefresh = 3000;
-const pause = 0.3;
+const timeToForget = 30000;
+const timeToSend = 30000;
+const looksToShow = 2;
 
-const texts = () => shared("bots.texts") ?? {};
+const terminals = () => shared("bots.texts") ?? {};
 
-const nextLook = (name) => texts()[name]?.nextLook ?? 0;
+const mayHaveText = (seen) => Boolean(seen) && seen.hasText !== false;
 
-export const isHeldByText = (name) => Date.now() < nextLook(name);
+const isWithin = (end, longest) => Date.now() < end && end - Date.now() <= longest;
 
-export const hasUnsentText = (name) => Date.now() < nextLook(name) + timeToRefresh;
+const isFresh = (seen) => isWithin(seen.until ?? 0, timeToForget);
 
-function show({ name, address }, hasText) {
-  const { [name]: shown, ...others } = texts();
-  if (!hasText && !shown) return;
-  setShared("bots.texts", hasText ? { ...others, [name]: { address, nextLook: Date.now() + timeToLookAgain } } : others);
+const isInTime = (purpose, allowedAt) => purpose === "restart" || isWithin(allowedAt + timeToSend, timeToSend);
+
+const allows = (seen, purpose) => Boolean(seen?.allowed?.[purpose]) && isFresh(seen) && !isFromBefore(seen.allowed[purpose]) && isInTime(purpose, seen.allowed[purpose]);
+
+export const isRestartAllowed = (name) => allows(terminals()[name], "restart");
+
+export function isHeldByText(name) {
+  const seen = terminals()[name];
+  if (allows(seen, "send")) return false;
+  return allows(seen, "restart") || isWithin(seen?.nextLook ?? 0, timeToLookAgain);
 }
 
-const hasSeenText = (bot) => texts()[bot.name]?.address === bot.address;
-
-const isRead = (draft) => ["text", "none"].includes(draft);
-
-export async function hasDraft(bot) {
-  const draft = await readDraft(bot);
-  if (draft === "unclear" && !hasSeenText(bot)) return false;
-  if (!isRead(draft)) return null;
-  show(bot, draft === "text");
-  return draft === "text";
+function keep(name, seen) {
+  const { [name]: previous, ...others } = terminals();
+  if (!seen && !previous) return;
+  setShared("bots.texts", seen ? { ...others, [name]: { ...seen, until: Date.now() + timeToForget } } : others);
 }
 
-async function lookAt(bot, looks = 1) {
-  const draft = await readDraft(bot);
-  if (isRead(draft)) return draft === "text";
-  if (hasSeenText(bot)) return true;
-  if (looks >= mostLooks) return false;
-  await exec("sleep", [String(pause)]);
-  return lookAt(bot, looks + 1);
+function keepUnknown({ name, address }, previous) {
+  const { looks, since, allowed } = previous?.looks && isFresh(previous) ? previous : { looks: 0, since: Date.now() };
+  const isShown = looks + 1 >= looksToShow;
+  keep(name, { address, hasText: mayHaveText(previous), looks: looks + 1, since, allowed, nextLook: Date.now() + (isShown ? timeToLookAgain : timeToRepeat) });
 }
 
-export async function canSendTo(bot) {
-  if (isHeldByText(bot.name) || !(await isRecognized(bot.name))) return false;
-  const hasText = await lookAt(bot);
-  show(bot, hasText);
-  return !hasText;
+function recordReading(bot, draft, purpose) {
+  const last = terminals()[bot.name];
+  const previous = last?.address === bot.address ? last : null;
+  if (draft === "none") keep(bot.name, null);
+  if (draft === "text") keep(bot.name, { address: bot.address, hasText: true, looks: 0, nextLook: Date.now() + timeToLookAgain });
+  if (draft !== "unknown") return draft === "none";
+  const isAllowed = allows(previous, purpose);
+  keepUnknown(bot, previous);
+  return isAllowed;
 }
+
+export const isClear = async (bot, purpose) => recordReading(bot, await readDraft(bot), purpose);
+
+export const canSendTo = async (bot) => !isHeldByText(bot.name) && (await isRecognized(bot.name)) && isClear(bot, "send");
+
+const isUnread = (seen, purpose) => isFresh(seen) && !mayHaveText(seen) && seen.looks >= looksToShow && !allows(seen, purpose);
+
+export function terminalWait(name, purpose = "send") {
+  const seen = terminals()[name];
+  if (!seen || Date.now() >= seen.nextLook + timeToRefresh) return null;
+  if (mayHaveText(seen)) return "text";
+  return isUnread(seen, purpose) ? "unread" : null;
+}
+
+export function continueAnyway(name, purpose) {
+  if (terminalWait(name, purpose) !== "unread" || isRestartAllowed(name)) return;
+  keep(name, { ...terminals()[name], allowed: { [purpose]: Date.now() }, nextLook: 0 });
+}
+
+export function endRestartAnyway(name) {
+  const seen = terminals()[name];
+  if (seen?.allowed?.restart) keep(name, { ...seen, allowed: { ...seen.allowed, restart: 0 } });
+}
+
+export function forgetClosedTerminal(name, address) {
+  if (terminals()[name]?.address !== address) keep(name, null);
+}
+
+export const unreadTerminals = () => Object.entries(terminals()).filter(([, seen]) => isUnread(seen, "send")).map(([name, { since }]) => ({ name, since }));

@@ -68,6 +68,7 @@ const cx = {
   },
   spawn() {},
 };
+let follows = 0;
 const list = Object.assign(new BotsList(), {
   names: ["a", "b"],
   last: {},
@@ -76,7 +77,11 @@ const list = Object.assign(new BotsList(), {
   error: null,
   width: 264,
   waiting: { follow() {}, items: () => [] },
-  changes: { follow() {} },
+  changes: {
+    follow() {
+      follows += 1;
+    },
+  },
   results: { isActive: () => false, render: () => [] },
   hovered: null,
   search: S.InputState.new(),
@@ -162,4 +167,9 @@ test("whole flow through the real list", () => {
     ran.map((r) => r[1].name),
     ["main", "main-uso"],
   );
+});
+test("each draw of the list looks for a change of model that the window asked for", () => {
+  follows = 0;
+  draw();
+  assert.equal(follows, 1);
 });

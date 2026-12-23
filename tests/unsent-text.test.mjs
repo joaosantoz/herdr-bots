@@ -15,12 +15,17 @@ const { deliverHandoff } = await import(base + "handoff.js");
 const { roomFor } = await import(base + "phone-views.js");
 const { createRoom, postMessage, readDeliveries, stopRoom } = await import(base + "rooms.js");
 const tasks = await import(base + "tasks.js");
-const { canSendTo, hasDraft } = await import(base + "unsent-text.js");
+const { SafeRestart } = await import(base + "safe-restart.js");
+const { canSendTo, continueAnyway, isClear, isRestartAllowed } = await import(base + "unsent-text.js");
 const { readBot, selectRoom } = await import(base + "team.js");
+const { requestStatus } = await import(base + "requests.js");
+const { unreadTerminals } = await import(base + "unsent-text.js");
+const { wayToContinue } = await import(base + "waits.js");
 const { RoomChat } = await import(base + "room.js");
 const { press, texts } = await import("gpui-kit");
 
 const realNow = Date.now;
+const started = realNow() - 60000;
 const edge = `\x1b[0m\x1b[38;2;136;136;136m${"─".repeat(60)}\x1b[0m`;
 const painted = (prompt) => ({ stdout: ["Hello", edge, `❯ ${prompt}`, edge, "  auto mode on"].join("\n") });
 const folder = () => `${world.home}/.claude/projects/${`${world.home}/botz/writer`.replace(/[^a-zA-Z0-9]/g, "-")}`;
@@ -180,6 +185,8 @@ test("the reminder of a missing result waits for the text too", async () => {
   type("half a text");
   await answer("I counted them.");
   await advance(30);
+  const now = realNow();
+  Date.now = () => now + ahead;
   await advance(30);
   assert.deepEqual([sent().length, (await tasks.readTasks())[0].run_state, await noteOfCard()], [1, "sent", waiting]);
   looks = 0;
@@ -210,19 +217,6 @@ test("the terminal is read every 5 seconds while it has text, not each second", 
   assert.ok(looks >= 2 && looks <= 3, String(looks));
 });
 
-for (const [failures, result] of [[2, []], [3, ["[room team #1]"]]]) {
-  test(`a screen that can't be read ${failures} times ${result.length ? "sends the message" : "and then shows text holds it"}`, async () => {
-    world.paint = () => {
-      looks += 1;
-      return looks <= failures ? { stdout: "" } : painted("half a text");
-    };
-    await createRoom("team", ["writer", "planner"]);
-    await postMessage("team", "", "Hi", 0, ["writer"]);
-    await advance();
-    assert.deepEqual([looks, firstLines()], [3, result]);
-  });
-}
-
 const unreadable = {
   "an empty screen": { code: 1 },
   "an error": { code: 1, stderr: "timed out" },
@@ -239,17 +233,167 @@ for (const [what, screen] of Object.entries(unreadable)) {
     world.paint = () => screen;
     for (let look = 0; look < 15; look += 1) await advance(6);
     assert.deepEqual([sent(), roomFor([], await readDeliveries("team"), []).activity[0].text], [[], "writer · Waiting: text not sent in its terminal"]);
+    assert.equal(wayToContinue("writer"), null);
     world.addresses = { writer: "t9" };
+    type("");
     await advance(6);
     assert.deepEqual(firstLines(), ["[room team #1]"]);
   });
 
   test(`text seen before a restart also holds the messages after ${what}`, async () => {
     type("half a text");
-    assert.equal(await hasDraft(readBot("writer")), true);
+    assert.equal(await isClear(readBot("writer"), "restart"), false);
     world.paint = () => screen;
     ahead += 6000;
-    assert.deepEqual([await hasDraft(readBot("writer")), await canSendTo(readBot("writer"))], [null, false]);
+    assert.deepEqual([await isClear(readBot("writer"), "restart"), await canSendTo(readBot("writer"))], [false, false]);
+    continueAnyway("writer", "restart");
+    ahead += 6000;
+    assert.equal(await canSendTo(readBot("writer")), false);
+  });
+
+  test(`${what} holds a room message, says why from the second reading, and Continue anyway sends it once`, async () => {
+    world.paint = () => screen;
+    await createRoom("team", ["writer", "planner"]);
+    await postMessage("team", "", "Hi", 0, ["writer"]);
+    await advance();
+    assert.equal(roomFor([], await readDeliveries("team"), []).activity[0].text, "writer · Waiting");
+    await advance(2);
+    for (let look = 0; look < 15; look += 1) await advance(6);
+    assert.deepEqual([sent(), roomFor([], await readDeliveries("team"), []).activity[0].text], [[], "writer · Waiting: can't see the text box in its terminal"]);
+    const way = wayToContinue("writer");
+    assert.equal(way.label, "Continue anyway");
+    way.press();
+    await advance(1);
+    assert.deepEqual(firstLines(), ["[room team #1]"]);
+    await answer("Yes");
+    assert.equal(await isClear(readBot("writer"), "restart"), false);
+  });
+}
+
+test("slow readings don't restart the count of the notice", async () => {
+  world.paint = () => ({ stdout: "Hello" });
+  await canSendTo(readBot("writer"));
+  const [since] = Object.values(world.shared["bots.texts"]).map((seen) => seen.since);
+  for (let look = 0; look < 4; look += 1) {
+    ahead += 15000;
+    await canSendTo(readBot("writer"));
+  }
+  assert.equal(unreadTerminals()[0].since, since);
+});
+
+test("Continue anyway lasts until the next good reading", async () => {
+  world.paint = () => ({ stdout: "Hello" });
+  await canSendTo(readBot("writer"));
+  ahead += 2000;
+  await canSendTo(readBot("writer"));
+  continueAnyway("writer", "send");
+  assert.deepEqual([await canSendTo(readBot("writer")), await canSendTo(readBot("writer"))], [true, true]);
+  type("half a text");
+  assert.equal(await canSendTo(readBot("writer")), false);
+  world.paint = () => ({ stdout: "Hello" });
+  ahead += 6000;
+  assert.equal(await canSendTo(readBot("writer")), false);
+});
+
+test("the room and the phone say that the box isn't visible, the wait keeps its start, and the button of the room sends", async () => {
+  world.paint = () => ({ stdout: "Hello" });
+  await createRoom("team", ["writer", "planner"]);
+  await postMessage("team", "", "Hi", 0, ["writer"]);
+  await advance();
+  await advance(2);
+  const [{ since }] = unreadTerminals();
+  for (let look = 0; look < 5; look += 1) await advance(6);
+  assert.equal(unreadTerminals()[0].since, since);
+  assert.match(requestStatus("writer", "unread", "idle"), /can't see the text box/);
+  const room = new RoomChat();
+  const view = { ...cx, notify() {} };
+  room.init(view);
+  selectRoom("team");
+  room.render(view);
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  const shown = room.render(view);
+  assert.match(texts(shown).join(" "), /Can't see the text box in the terminal of writer.*Continue anyway.*Open terminal/);
+  press(shown, "continue-writer", view);
+  await advance(1);
+  assert.deepEqual(firstLines(), ["[room team #1]"]);
+});
+
+test("Continue anyway ends 30 seconds after the press, also when a restart reads the terminal all the time", async () => {
+  world.paint = () => ({ stdout: "Hello" });
+  await canSendTo(readBot("writer"));
+  ahead += 2000;
+  await canSendTo(readBot("writer"));
+  continueAnyway("writer", "send");
+  for (let look = 0; look < 5; look += 1) {
+    ahead += 5000;
+    assert.equal(await isClear(readBot("writer"), "restart"), false);
+  }
+  assert.equal(await canSendTo(readBot("writer")), true);
+  ahead += 6000;
+  assert.equal(await isClear(readBot("writer"), "restart"), false);
+  assert.deepEqual([await canSendTo(readBot("writer")), wayToContinue("writer")?.label], [false, "Continue anyway"]);
+});
+
+test("a clock that goes back doesn't make a permission or a wait longer", async () => {
+  world.paint = () => ({ stdout: "Hello" });
+  await canSendTo(readBot("writer"));
+  ahead += 2000;
+  await canSendTo(readBot("writer"));
+  continueAnyway("writer", "send");
+  ahead -= 29000;
+  assert.equal(await canSendTo(readBot("writer")), false);
+  ahead -= 300000;
+  type("");
+  assert.equal(await canSendTo(readBot("writer")), true);
+});
+
+test("a permission to restart is only for the change that asked, also when two changes wait", async () => {
+  world.paint = () => ({ stdout: "Select model" });
+  const restart = new SafeRestart();
+  restart.askFor("writer", { id: 1 });
+  await isClear(readBot("writer"), "restart");
+  ahead += 2000;
+  await isClear(readBot("writer"), "restart");
+  continueAnyway("writer", "restart");
+  restart.askFor("writer", { id: 1 });
+  await isClear(readBot("writer"), "restart");
+  continueAnyway("writer", "send");
+  assert.equal(isRestartAllowed("writer"), true);
+  restart.askFor("writer", { id: 2 });
+  assert.equal(isRestartAllowed("writer"), false);
+});
+
+test("allowing the restart takes back what Continue anyway allowed", async () => {
+  world.paint = () => ({ stdout: "Hello" });
+  await canSendTo(readBot("writer"));
+  ahead += 2000;
+  await canSendTo(readBot("writer"));
+  continueAnyway("writer", "send");
+  ahead += 5000;
+  await isClear(readBot("writer"), "restart");
+  continueAnyway("writer", "restart");
+  assert.deepEqual([await canSendTo(readBot("writer")), await isClear(readBot("writer"), "restart")], [false, true]);
+});
+
+for (const [what, change] of [
+  ["a good reading", async () => (type(""), await canSendTo(readBot("writer")))],
+  ["a new terminal", async () => (world.addresses = { writer: "t9" })],
+  ["half a minute without a reading", async () => (ahead += 31000)],
+  ["opening the app again", async () => {
+    const { writer } = world.shared["bots.texts"];
+    world.shared["bots.texts"] = { writer: { ...writer, allowed: { send: started - 1 } } };
+  }],
+]) {
+  test(`${what} ends what Continue anyway allowed`, async () => {
+    world.paint = () => ({ stdout: "Hello" });
+    await canSendTo(readBot("writer"));
+    ahead += 2000;
+    await canSendTo(readBot("writer"));
+    continueAnyway("writer", "send");
+    assert.equal(await canSendTo(readBot("writer")), true);
+    await change();
+    world.paint = () => ({ stdout: "Hello" });
+    assert.equal(await canSendTo(readBot("writer")), false);
   });
 }
 

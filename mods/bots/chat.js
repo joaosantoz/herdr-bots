@@ -24,10 +24,10 @@ import { quoteOf, readQuote, saveQuote, sentText } from "./quotes.js";
 import { questionCard } from "./question-card.js";
 import { messageRequest } from "./requests.js";
 import { placeOf, readNear } from "./saved.js";
-import { botsRoot, interruptBot, memoryPath, readBot, selectedBot, startBot, statusLabels, writesSilently } from "./team.js";
+import { botsRoot, interruptBot, isFree, memoryPath, readBot, selectedBot, startBot, statusLabels, writesSilently } from "./team.js";
 import { readTranscript, transcriptsChanged } from "./transcript.js";
-import { isHeldByText } from "./unsent-text.js";
-import { waitsForText } from "./waits.js";
+import { isHeldByText, terminalWait } from "./unsent-text.js";
+import { terminalNotice, wayToContinue } from "./waits.js";
 
 const transcriptLines = 400;
 
@@ -40,7 +40,9 @@ const heightOfEvents = 34;
 
 const heightOfRow = (item, previous) => heightOfDay(item, previous) + (item.kind === "events" ? heightOfEvents : heightOfText(item.text ?? "") + heightOfQuote(item) + heightOfTime);
 
-const textReason = "Waits for text not sent in the terminal";
+const waitsToGo = (message) => ["waiting", "sending"].includes(message.state);
+
+const terminalReasons = { text: "Waits for text not sent in the terminal", unread: "Waits: can't see the text box in the terminal. A menu may be open there" };
 
 function openTerminal(bot) {
   run("layout.show", { id: "panel" });
@@ -84,6 +86,7 @@ export class BotsChat {
     cx.timer.every(1500, (cx) => {
       this.checkArrivals(cx);
       this.deliverWaiting(cx);
+      this.clearOldNotice(cx);
       if (this.loaded && writesSilently(readBot(this.name))) cx.spawn((cx) => this.reload(this.name, cx));
       if (this.showProfile) cx.spawn((cx) => this.profile.models.refresh(cx));
     });
@@ -467,8 +470,10 @@ export class BotsChat {
     const colors = theme();
     const waiting = isHeldByFailed(this.outgoingOf(bot.name), item) ? "Waits for the message above, which may not have arrived" : "Will be delivered when the bot is ready";
     const isNext = this.outgoingOf(bot.name).find((candidate) => candidate.state !== "sent") === item;
-    const waitsForTerminal = isNext && item.state !== "failed" && waitsForText(bot.name);
-    const labels = { waiting, checking: "Checking if it arrived before Herdr closed", failed: "May not have arrived", ...(waitsForTerminal && { waiting: textReason, sending: textReason }) };
+    const terminalReason = terminalReasons[terminalWait(bot.name)];
+    const waitsForTerminal = isNext && waitsToGo(item) && Boolean(terminalReason);
+    const way = waitsForTerminal ? wayToContinue(bot.name) : null;
+    const labels = { waiting, checking: "Checking if it arrived before Herdr closed", failed: "May not have arrived", ...(waitsForTerminal && { waiting: terminalReason, sending: terminalReason }) };
     return v_flex()
       .gap(4)
       .child(this.bubble(item))
@@ -477,6 +482,7 @@ export class BotsChat {
         .items_center()
         .gap(12)
         .child(div().text_size(11).text_color(item.state === "failed" ? colors.blocked : colors.dim).child(labels[item.state] ?? ""))
+        .when(Boolean(way), (line) => line.child(quietButton(`continue-${item.id}`, way?.label ?? "", () => way.press())))
         .when(waitsForTerminal, (line) => line.child(quietButton(`terminal-${item.id}`, "Open terminal", () => openTerminal(bot))))
         .when(item.state === "failed", (line) => line
           .child(quietButton(`retry-${item.id}`, "Try again", (cx) => this.tryAgain(item, cx)))
@@ -566,6 +572,35 @@ export class BotsChat {
     return notice(`${bot.name} needs you`, solidButton("open-terminal", "Open terminal").on_click(() => openTerminal(bot)));
   }
 
+  saysWhyItWaits(name) {
+    const next = this.outgoingOf(name).find((message) => message.state !== "sent");
+    return Boolean(next) && waitsToGo(next) && Boolean(terminalWait(name));
+  }
+
+  noticeOf(bot) {
+    return isFree(bot) && !this.saysWhyItWaits(bot.name) ? terminalNotice(bot.name) : null;
+  }
+
+  clearOldNotice(cx) {
+    if (!this.noticed || this.noticeOf(readBot(this.noticed))) return;
+    this.noticed = null;
+    cx.notify();
+  }
+
+  terminalNotices(bot) {
+    const text = this.noticeOf(bot);
+    this.noticed = text ? bot.name : null;
+    if (!text) return [];
+    const way = wayToContinue(bot.name);
+    const buttons = h_flex()
+      .flex_none()
+      .gap(12)
+      .items_center()
+      .when(Boolean(way), (element) => element.child(quietButton("continue-terminal", way?.label ?? "", () => way.press())))
+      .child(solidButton("open-waiting-terminal", "Open terminal").on_click(() => openTerminal(bot)));
+    return [notice(text, buttons)];
+  }
+
   composer(bot) {
     const enabled = this.canWrite(bot) || this.questions.freeOption(bot) >= 0;
     const written = Boolean(this.message.value().trim());
@@ -586,6 +621,7 @@ export class BotsChat {
       .gap(8)
       .when(Boolean(this.error), (element) => element.child(div().text_size(12).text_color(theme().blocked).child(`Couldn't read the conversation: ${this.error}`)))
       .when(bot.status === "blocked", (element) => element.child(this.blockedNotice(bot, question)))
+      .children(this.terminalNotices(bot))
       .child(this.composer(bot));
   }
 
