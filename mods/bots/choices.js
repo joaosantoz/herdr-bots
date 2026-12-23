@@ -8,8 +8,8 @@ export const readChoice = (name, agent) => shared("bots.models")?.[name]?.[agent
 
 export const sameChoice = (first, second) => first.model === second.model && first.effort === second.effort;
 
-export async function loadChoices() {
-  const rows = await query`select bot, agent, model, effort, label from bot_models order by bot, agent`;
+export async function loadChoices(read = query) {
+  const rows = await read`select bot, agent, model, effort, label from bot_models order by bot, agent`;
   const choices = rows.reduce((found, { bot, agent, ...choice }) => ({ ...found, [bot]: { ...found[bot], [agent]: choice } }), {});
   if (JSON.stringify(choices) !== JSON.stringify(shared("bots.models"))) setShared("bots.models", choices);
 }

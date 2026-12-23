@@ -113,13 +113,47 @@ function quoted(value) {
   return `cast(x'${hexadecimal}' as text)`;
 }
 
-async function runStatement(options, path, parts, values) {
-  const statements = String.raw({ raw: parts }, ...values.map(quoted)).split(/;\s*(?:\n|$)/).filter((statement) => statement.trim());
+const textOf = (parts, values) => String.raw({ raw: parts }, ...values.map(quoted));
+
+async function runStatements(options, path, statements) {
   const result = await exec("sqlite3", ["-json", ...options, path, ...statements]);
   if (result.code !== 0) throw new Error(result.stderr.trim());
-  return JSON.parse(result.stdout || "[]");
+  return result.stdout;
 }
 
-export const query = (parts, ...values) => runStatement(["-cmd", ".timeout 2000", "-cmd", schema], checking() ? ":memory:" : `${botsRoot()}/bots.db`, parts, values);
+async function runStatement(options, path, parts, values) {
+  const statements = textOf(parts, values).split(/;\s*(?:\n|$)/).filter((statement) => statement.trim());
+  return JSON.parse((await runStatements(options, path, statements)) || "[]");
+}
+
+const ownOptions = ["-cmd", ".timeout 2000", "-cmd", schema];
+const ownPath = () => (checking() ? ":memory:" : `${botsRoot()}/bots.db`);
+
+export const query = (parts, ...values) => runStatement(ownOptions, ownPath(), parts, values);
+
+async function answerTogether(requests) {
+  try {
+    const output = await runStatements(ownOptions, ownPath(), requests.flatMap(({ statement }) => [statement, "select 'end' as answer"]));
+    const answers = output.split('[{"answer":"end"}]\n');
+    requests.forEach(({ resolve }, index) => resolve(JSON.parse(answers[index] || "[]")));
+  } catch (error) {
+    requests.forEach(({ reject }) => reject(error));
+  }
+}
+
+export function queryTogether() {
+  let requests = [];
+  const send = async () => {
+    await null;
+    const ready = requests;
+    requests = [];
+    await answerTogether(ready);
+  };
+  return (parts, ...values) =>
+    new Promise((resolve, reject) => {
+      requests.push({ statement: textOf(parts, values), resolve, reject });
+      if (requests.length === 1) send();
+    });
+}
 
 export const readFrom = (path) => (parts, ...values) => runStatement(["-readonly", "-cmd", ".timeout 2000"], path, parts, values);
