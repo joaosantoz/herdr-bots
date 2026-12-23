@@ -14,11 +14,11 @@ const readNews = (blocked) => query`
   select bot, 'notice' as kind, min(change) as id, 'waiting' as state, min(created_at) as created_at from card_news join task_changes on task_changes.id = change
   where (reason <> 'blocked' or card_news.run in (select value from json_each(${JSON.stringify(blocked)})))
     and not exists (select 1 from start_notices where start_notices.change = card_news.change and start_notices.reason = card_news.reason)
-    and not exists (select 1 from delivery_pauses) group by bot`;
+    and bot not in (select bot from changing_bots) and not exists (select 1 from delivery_pauses) group by bot`;
 
 const claimNews = (bot, blocked) => query`
   begin immediate;
-  create temp table claimed as select * from card_news where bot = ${bot} and bot not in (select bot from busy_bots)
+  create temp table claimed as select * from card_news where bot = ${bot} and bot not in (select bot from busy_bots) and bot not in (select bot from changing_bots)
     and (reason <> 'blocked' or run in (select value from json_each(${JSON.stringify(blocked)})))
     and not exists (select 1 from start_notices where start_notices.change = card_news.change and start_notices.reason = card_news.reason)
     and not exists (select 1 from delivery_pauses) order by change limit ${String(mostNews)};

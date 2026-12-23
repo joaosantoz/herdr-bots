@@ -1,4 +1,5 @@
 import { agents, hc, home, knownAgents, notify, props, setShared, shared, terminals, window } from "herdr";
+import { whileHeld } from "./bot-lock.js";
 import { choiceOptions } from "./choices.js";
 import { query } from "./database.js";
 import { readAgent } from "./transcript.js";
@@ -75,7 +76,11 @@ export async function agentOf(name) {
 }
 
 export async function saveAgent(name, agent) {
-  await query`insert or replace into bots (name, agent) values (${name}, ${agent})`;
+  await query`
+    begin immediate;
+    insert or replace into bots (name, agent) values (${name}, ${agent});
+    update model_changes set state = 'dropped', ended_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') where bot = ${name} and agent <> ${agent} and state = 'waiting';
+    commit;`;
   setShared("bots.agents", { ...shared("bots.agents"), [name]: agent });
 }
 
@@ -105,31 +110,41 @@ async function earlyExit(address) {
   return { reason: JSON.parse(screen.stdout).text.split("\n").findLast((line) => line.trim())?.trim() ?? "" };
 }
 
-async function openTerminal(bot) {
+export async function openTerminal(bot, label = null) {
   const command = await commandFor(bot);
-  const result = await hc(["run", "--json", "--bg", "--no-parent", "--name", bot.name, "--cwd", bot.folder, "--label", "herdr.space=bots", "--", ...command]);
+  const result = await hc(["run", "--json", "--bg", "--no-parent", "--name", bot.name, "--cwd", bot.folder, "--label", "herdr.space=bots", ...(label ? ["--label", label] : []), "--", ...command]);
   if (result.code !== 0) throw new Error(result.stderr.trim());
   return JSON.parse(result.stdout).address;
 }
 
-async function explainEarlyExit(bot, address) {
+export async function explainEarlyExit(bot, address) {
   const exit = await earlyExit(address);
   if (exit) notify({ title: `${bot.name} closed right after starting`, body: exit.reason, level: "error" });
 }
 
 export async function problemWithStart(bot) {
   try {
-    const exit = await earlyExit(await openTerminal(bot));
+    const exit = await earlyExit(await whileHeld(bot.name, () => openTerminal(bot)));
     return exit && ["It closed right after starting", exit.reason].filter(Boolean).join(": ");
   } catch (error) {
     return error.message;
   }
 }
 
+export async function restartBot(bot) {
+  try {
+    explainEarlyExit(bot, await openTerminal(bot));
+  } catch (error) {
+    notify({ title: `Couldn't start ${bot.name}`, body: error.message, level: "error" });
+  }
+}
+
 export async function startBot(bot) {
   if (bot.address) return;
   try {
-    explainEarlyExit(bot, await openTerminal(bot));
+    await whileHeld(bot.name, async () => {
+      if (!readBot(bot.name).address) await restartBot(bot);
+    });
   } catch (error) {
     notify({ title: `Couldn't start ${bot.name}`, body: error.message, level: "error" });
   }

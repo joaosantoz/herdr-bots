@@ -15,6 +15,13 @@ const schema = `
   create table if not exists bot_profiles (bot text primary key, role text, description text, reports_to text, color text, body text, extra text);
   create table if not exists bot_permissions (bot text not null, permission text not null, primary key (bot, permission));
   create table if not exists bot_models (bot text not null, agent text not null, model text not null, effort text not null, label text not null, primary key (bot, agent));
+  create table if not exists agent_models (agent text not null, position integer not null, model text not null, effort text not null, label text not null, primary key (agent, model, effort));
+  create table if not exists model_changes (id integer primary key autoincrement, bot text not null, agent text not null,
+    author_kind text not null check (author_kind in ('user', 'bot')), author text not null default '' check ((author_kind = 'bot') = (author <> '')), reason text not null,
+    previous_model text, previous_effort text, previous_label text, model text not null, effort text not null, label text not null, state text not null, terminal text, problem text,
+    created_at text not null default (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')), ended_at text);
+  create unique index if not exists waiting_model_changes on model_changes (bot) where state = 'waiting';
+  create view if not exists changing_bots as select bot from model_changes where state in ('waiting', 'restarting', 'starting');
   create table if not exists tasks (id integer primary key autoincrement, title text not null, details text not null, bot text not null, state text not null,
     created_at text not null default (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')));
   create table if not exists task_runs (id integer primary key autoincrement, task integer not null, bot text not null, state text not null,

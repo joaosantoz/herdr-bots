@@ -1,9 +1,12 @@
 import { checking, hc, shared } from "herdr";
 import { forgetDelivered, keepDelivered, keepFirstReading, readChange } from "./agents-file.js";
+import { releaseEveryone } from "./bot-lock.js";
 import { BotOpener } from "./bot-opener.js";
 import { settleDelegations } from "./delegations.js";
 import { describedBot } from "./description.js";
 import { awaitsHandoff, deliverHandoff } from "./handoff.js";
+import { ModelChanger } from "./model-changer.js";
+import { readOpenChanges } from "./model-changes.js";
 import { loadProfiles, readDescribed } from "./profiles.js";
 import { changeDelivery, claimDelivery, markedDelivery, markerFor, mentionedBots, postAnswer, readOpenDeliveries, readUnseen, roomsVersion } from "./rooms.js";
 import { StartNotices } from "./start-notices.js";
@@ -18,7 +21,7 @@ const deepestAnswer = 3;
 const patience = 20000;
 const workVersion = () => `${roomsVersion()} ${tasksVersion()}`;
 const keyOf = (delivery) => `${delivery.kind}-${delivery.id}`;
-const placeInLine = (delivery) => ["stopping", "sending", "sent", "waiting"].indexOf(delivery.state);
+const placeInLine = (delivery) => ["restarting", "starting", "stopping", "sending", "sent", "waiting"].indexOf(delivery.state);
 
 function introductions(names) {
   const bots = names.map(readDescribed);
@@ -127,7 +130,10 @@ export class RoomCourier {
     this.readers = new Map();
     this.opener = new BotOpener();
     this.notices = new StartNotices();
+    this.models = new ModelChanger();
     if (checking()) return;
+    releaseEveryone();
+    this.models.init(cx);
     cx.timer.every(1000, (cx) => {
       this.followHandoffs(cx);
       this.followStarts(cx);
@@ -171,10 +177,10 @@ export class RoomCourier {
       const version = workVersion();
       if (this.version !== version) await settleDelegations();
       this.version = version;
-      const [deliveries, runs] = await Promise.all([readOpenDeliveries(), readOpenRuns()]);
+      const [deliveries, runs, changes] = await Promise.all([readOpenDeliveries(), readOpenRuns(), readOpenChanges()]);
       this.opener.follow(runs);
       const notices = await this.notices.read(runs);
-      const open = inOrder([...deliveries, ...runs, ...notices.filter((notice) => isFree(readBot(notice.bot)))]);
+      const open = inOrder([...changes, ...deliveries, ...runs, ...notices.filter((notice) => isFree(readBot(notice.bot)))]);
       this.pending = open.length > 0;
       const stopping = open.filter((delivery) => delivery.state === "stopping" && !busy.includes(delivery.bot));
       this.stops = new Map(stopping.map((delivery) => [keyOf(delivery), this.stops.get(keyOf(delivery)) ?? Date.now()]));
@@ -201,6 +207,10 @@ export class RoomCourier {
     const { deliver, collect, stop } = steps[delivery.kind] ?? { deliver: () => this.notices.deliver(bot) };
     this.busy.add(delivery.bot);
     try {
+      if (delivery.kind === "model") {
+        await this.models.advance(delivery);
+        return;
+      }
       if (delivery.state === "stopping") await stop(delivery, bot, Date.now() - this.stops.get(keyOf(delivery)) < patience);
       if (delivery.state === "sending" || delivery.state === "sent") await collect(delivery, bot, this.isSettling(delivery, bot));
       if (delivery.state === "waiting" && isFree(bot) && !awaitsHandoff(bot.name)) await deliver(delivery, bot);

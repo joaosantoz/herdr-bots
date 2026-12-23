@@ -1,9 +1,11 @@
 import { hc, notify, setShared, shared } from "herdr";
-import { readChoice, sameChoice, saveChoice } from "./choices.js";
+import { whileHeld } from "./bot-lock.js";
+import { readChoice, sameChoice } from "./choices.js";
 import { query } from "./database.js";
+import { saveChoiceOfUser } from "./model-changes.js";
 import { failDeliveriesOf } from "./rooms.js";
 import { failRunsOf } from "./tasks.js";
-import { agentNames, isBusy, saveAgent, startBot } from "./team.js";
+import { agentNames, isBusy, readBot, restartBot, saveAgent } from "./team.js";
 import { readTranscript } from "./transcript.js";
 
 const longestHistory = 12000;
@@ -24,18 +26,20 @@ async function switchAgent(bot, agent, fresh) {
   setShared("bots.handoffs", { ...handoffs(), [bot.name]: { previous: bot.agent, fresh } });
 }
 
-export async function changeBot(bot, agent, choice) {
+async function change(bot, agent, choice) {
   if (bot.status === "working") await hc(["interrupt", "--json", "--", bot.address]);
   if (bot.address) {
     const stopped = await hc(["kill", "--json", "--", bot.address]);
     if (stopped.code !== 0) throw new Error(stopped.stderr.trim());
   }
   const fresh = agent === "droid" && !sameChoice(choice, readChoice(bot.name, agent));
-  await saveChoice(bot.name, agent, choice);
+  await saveChoiceOfUser(bot.name, agent, choice);
   if (fresh || agent !== bot.agent) await switchAgent(bot, agent, fresh);
   if (isBusy(bot)) await Promise.all([failDeliveriesOf(bot.name), failRunsOf(bot.name)]);
-  if (bot.address) await startBot({ ...bot, agent, address: null });
+  if (bot.address) await restartBot({ ...bot, agent, address: null });
 }
+
+export const changeBot = ({ name }, agent, choice) => whileHeld(name, () => change(readBot(name), agent, choice));
 
 function historyLine(bot, item) {
   if (item.kind === "event") return `(${item.title}${item.failed ? ": failed" : ""})`;

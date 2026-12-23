@@ -26,11 +26,12 @@ export const setShared = (key, value) => {
 };
 export const props = () => world.props;
 export const checking = () => false;
+const addressOf = (name) => world.addresses?.[name] ?? `t-${name}`;
 export const terminals = () =>
   Object.entries(world.bots)
     .filter(([, status]) => status !== "offline")
-    .map(([name]) => ({ state: "live", name, cwd: `${home()}/botz/${name}`, address: `t-${name}`, report: { msg: world.reports?.[name] ?? null } }));
-export const agents = () => Object.entries(world.bots).map(([name, status]) => ({ address: `t-${name}`, status, since: world.since?.[name] ?? null }));
+    .map(([name]) => ({ state: "live", name, cwd: `${home()}/botz/${name}`, address: addressOf(name), report: { msg: world.reports?.[name] ?? null } }));
+export const agents = () => Object.entries(world.bots).map(([name, status]) => ({ address: addressOf(name), status, since: world.since?.[name] ?? null }));
 export const window = () => world.window ?? { visible: true };
 export const notify = (message) => world.notified.push(message);
 export const theme = () => new Proxy({}, { get: (_target, key) => String(key) });

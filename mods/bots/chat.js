@@ -4,6 +4,7 @@ import { hc, notify, run, settings, shared, theme } from "herdr";
 import { agentButton } from "./agent.js";
 import { withActions } from "./actions.js";
 import { avatar } from "./avatar.js";
+import { hold, isHeld, release } from "./bot-lock.js";
 import { BotMessages } from "./bot-messages.js";
 import { descriptionRequest } from "./description.js";
 import { FoundMessage } from "./found.js";
@@ -20,6 +21,7 @@ import { botsRoot, interruptBot, memoryPath, readBot, selectedBot, startBot, sta
 import { readTranscript, transcriptsChanged } from "./transcript.js";
 
 const transcriptLines = 400;
+const timeToStart = 5000;
 
 function groupEvents(items) {
   return items.reduce((groups, item) => {
@@ -250,15 +252,24 @@ export class BotsChat {
     Object.keys(this.outgoing).forEach((name) => {
       const bot = readBot(name);
       const message = this.outgoing[name].find((candidate) => candidate.state !== "sent");
-      if (message?.state !== "waiting" || bot.status === "starting" || awaitsHandoff(name) || !this.canWrite(bot)) return;
+      if (message?.state !== "waiting" || bot.status === "starting" || awaitsHandoff(name) || isHeld(name) || !this.canWrite(bot)) return;
+      hold(name);
       message.state = "sending";
       message.sentAt = Date.now();
       cx.spawn((cx) => this.deliver(bot, message, cx));
     });
   }
 
+  async write(bot, text) {
+    try {
+      return await hc(["send", "--json", "--", bot.address, text]);
+    } finally {
+      release(bot.name, timeToStart);
+    }
+  }
+
   async deliver(bot, message, cx) {
-    const result = await hc(["send", "--json", "--", bot.address, withClosedName(message.text)]);
+    const result = await this.write(bot, withClosedName(message.text));
     message.state = result.code === 0 ? "sent" : "failed";
     if (message.state === "failed") notify({ title: `Your message to ${bot.name} may not have arrived`, body: result.stderr.trim(), level: "error" });
     if (message.state === "sent" && message.text.startsWith("/")) this.outgoing[bot.name] = this.outgoing[bot.name].filter((candidate) => candidate !== message);

@@ -7,6 +7,7 @@ import { agentOf, isBusy, readBot } from "./team.js";
 import { claudeTranscript, projectFolder } from "./transcript.js";
 
 const longestSilence = 1800000;
+const longestWork = 86400000;
 const lateWrite = 5000;
 const longestTitle = 120;
 const endings = { completed: "done", failed: "failed", killed: "failed", stopped: "failed", cancelled: "failed" };
@@ -169,6 +170,13 @@ export const isOpenAt = (subagent, time) => Date.parse(subagent.started_at) <= t
 export const holdRun = (run, until) => held.set(run.id, until);
 
 export const hasOpenSubagents = (run) => Date.now() < (held.get(run.id) ?? 0) || (found.get(run.id) ?? []).some((subagent) => isSubagent(subagent) && isOpenAt(subagent, Date.now()));
+
+export async function runsInBackground(bot) {
+  if (bot.agent !== "claude") return false;
+  const now = Date.now();
+  const started = await readSubagentsIn([await claudeTranscript(bot)].filter(Boolean), new Date(now - longestWork).toISOString());
+  return started.some((work) => isOpenAt(work, now) && (isSubagent(work) || now < (bot.since ?? 0) + longestSilence));
+}
 
 export async function followSubagents() {
   const runs = (await readOpenRuns()).filter((run) => run.state !== "waiting");

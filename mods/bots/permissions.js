@@ -8,6 +8,12 @@ export const permissionChoices = [
     allowed: (name) => `${name} can create cards for any bot, and change, assign and move any card.`,
     refused: (name) => `${name} can create cards for itself, and change and move only its own.`,
   },
+  {
+    id: "models",
+    label: "Change models",
+    allowed: (name) => `${name} can change the model and the thinking level of any bot that runs on Claude Code or Devin.`,
+    refused: (name) => `${name} can't change the model of a bot, not even its own.`,
+  },
 ];
 
 export const hasPermission = (name, permission) => Boolean(shared("bots.permissions")?.[name]?.includes(permission));
