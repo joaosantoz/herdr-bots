@@ -22,6 +22,7 @@ export const cx = {
     return run;
   },
   timer: { every() {} },
+  sleep: (time) => new Promise((done) => setTimeout(done, time)),
   new(View, given) {
     const view = new View(given);
     view.init?.(given, this);

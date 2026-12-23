@@ -12,9 +12,13 @@ const { followWidth, inboxCovers, isInboxOpen, isShown, openView, showView, view
 
 let timers;
 let notified;
+let isDrawing = false;
 const host = {
   ...cx,
-  notify: (target) => notified.push(target ?? "conversation"),
+  notify(target) {
+    if (isDrawing) throw new Error("cx.notify(entity) is not allowed during the `render` phase");
+    notified.push(target ?? "conversation");
+  },
   spawn: (work) => cx.spawn(() => work(host)),
   timer: { every: (time, run) => timers.push([time, run]) },
 };
@@ -31,6 +35,12 @@ function open(shared = {}) {
   const conversation = new Conversation();
   conversation.init(host);
   return conversation;
+}
+
+function draw(conversation) {
+  isDrawing = true;
+  conversation.render(host);
+  isDrawing = false;
 }
 
 const inboxOf = (conversation) => conversation.inbox.screen.inbox;
@@ -105,11 +115,11 @@ test("going to another screen closes the Inbox only when it covers", () => {
 
 test("a drawing of the conversation asks the open Inbox for a new one, and only then", async () => {
   const conversation = open();
-  conversation.render(host);
+  draw(conversation);
   await new Promise((done) => setTimeout(done, 20));
   assert.ok(!notified.includes(conversation.inbox));
   world.shared["bots.inbox"] = true;
-  conversation.render(host);
+  draw(conversation);
   await until(() => notified.includes(conversation.inbox));
 });
 

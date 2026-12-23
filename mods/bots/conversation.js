@@ -36,9 +36,7 @@ export class Conversation extends Steady {
   }
 
   draw(cx) {
-    cx.spawn((cx) => {
-      if (isInboxOpen()) cx.notify(this.inbox);
-    });
+    cx.spawn((cx) => this.refreshInbox(cx));
     this.keepAtEnd();
     const colors = theme();
     const covers = inboxCovers();
@@ -55,6 +53,11 @@ export class Conversation extends Steady {
         .when(covers, (panel) => panel.w_full())
         .when(!covers, (panel) => panel.w(widthOfInbox).flex_none().border_l(1).border_color(colors.border))
         .child(this.inbox)));
+  }
+
+  async refreshInbox(cx) {
+    await cx.sleep(0);
+    if (isInboxOpen()) cx.notify(this.inbox);
   }
 
   keepAtEnd() {
