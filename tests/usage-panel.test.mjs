@@ -293,6 +293,10 @@ test("a bots folder that can't be opened marks no bot as removed, and the panel 
   assert.deepEqual(after(shown, "▸ writer"), ["115", "10", "5", "100"]);
   clickOn("usage-writer");
   assert.ok(drawn().includes("Claude Code · opus"));
+  assert.equal(drawn().filter((text) => text.startsWith("Claude Code limits")).length, 1);
+  world.shared["bots.usage"].totals = [];
+  assert.deepEqual(after(drawn(), "Team", 1), ["Not read"]);
+  await reader.read();
   await list.load(cx);
   assert.ok(!drawn().includes(failure));
   assert.equal(drawn().filter((text) => text === "removed").length, 1);
