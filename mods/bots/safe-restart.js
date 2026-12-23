@@ -47,6 +47,7 @@ export class SafeRestart {
     this.free = new Map();
     this.looks = new Map();
     this.held = new Map();
+    this.asked = new Map();
   }
 
   follow(changes) {
@@ -54,6 +55,10 @@ export class SafeRestart {
     const ids = changes.map((change) => change.id);
     const gone = [...this.free.keys()].filter((name) => !names.includes(name) || (this.held.has(name) && !ids.includes(this.held.get(name).id)));
     gone.forEach((name) => this.forget(name));
+    [...this.asked].filter(([, id]) => !ids.includes(id)).forEach(([name]) => {
+      this.asked.delete(name);
+      endRestartAnyway(name);
+    });
   }
 
   waits(name) {
@@ -67,7 +72,6 @@ export class SafeRestart {
   forget(name) {
     this.free.delete(name);
     this.held.delete(name);
-    endRestartAnyway(name);
     showWait(name, null);
   }
 
@@ -96,6 +100,7 @@ export class SafeRestart {
     if (known?.address !== bot.address) this.free.set(bot.name, { address: bot.address, since: Date.now() });
     if (Date.now() - this.free.get(bot.name).since < timeToSettle || Date.now() < (this.looks.get(bot.name) ?? 0)) return false;
     this.looks.set(bot.name, Date.now() + timeToLookAgain);
+    this.asked.set(bot.name, change.id);
     const wait = await this.look(bot);
     this.held.set(bot.name, { id: change.id, letsRoomsPass: ["background", "unopened"].includes(wait) });
     showWait(bot.name, wait);

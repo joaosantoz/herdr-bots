@@ -1,9 +1,11 @@
 import { setShared, shared } from "herdr";
+import { isFromBefore } from "./arrivals.js";
 import { readDraft } from "./draft.js";
 
 const timeToRepeat = 1000;
 const timeToLookAgain = 5000;
-const timeToForget = 8000;
+const timeToRefresh = 3000;
+const timeToForget = 30000;
 const looksToShow = 2;
 
 const terminals = () => shared("bots.texts") ?? {};
@@ -12,9 +14,15 @@ const mayHaveText = (seen) => Boolean(seen) && seen.hasText !== false;
 
 const isFresh = (seen) => Date.now() < (seen.until ?? 0);
 
-const allows = (trust, purpose) => trust === "restart" || trust === purpose;
+const allows = (seen, purpose) => Boolean(seen?.allowed?.[purpose]) && isFresh(seen) && !isFromBefore(seen.allowed[purpose]);
 
-export const isHeldByText = (name) => Date.now() < (terminals()[name]?.nextLook ?? 0);
+export const isRestartAllowed = (name) => allows(terminals()[name], "restart");
+
+export function isHeldByText(name) {
+  const seen = terminals()[name];
+  if (allows(seen, "send")) return false;
+  return allows(seen, "restart") || Date.now() < (seen?.nextLook ?? 0);
+}
 
 function keep(name, seen) {
   const { [name]: previous, ...others } = terminals();
@@ -23,9 +31,9 @@ function keep(name, seen) {
 }
 
 function keepUnknown({ name, address }, previous) {
-  const { looks, since } = previous?.looks && isFresh(previous) ? previous : { looks: 0, since: Date.now() };
+  const { looks, since, allowed } = previous?.looks && isFresh(previous) ? previous : { looks: 0, since: Date.now() };
   const isShown = looks + 1 >= looksToShow;
-  keep(name, { address, hasText: mayHaveText(previous), looks: looks + 1, since, nextLook: Date.now() + (isShown ? timeToLookAgain : timeToRepeat) });
+  keep(name, { address, hasText: mayHaveText(previous), looks: looks + 1, since, allowed, nextLook: Date.now() + (isShown ? timeToLookAgain : timeToRepeat) });
 }
 
 function recordReading(bot, draft, purpose) {
@@ -34,29 +42,33 @@ function recordReading(bot, draft, purpose) {
   if (draft === "none") keep(bot.name, null);
   if (draft === "text") keep(bot.name, { address: bot.address, hasText: true, looks: 0, nextLook: Date.now() + timeToLookAgain });
   if (draft !== "unknown") return draft === "none";
-  if (previous?.trust && allows(previous.trust, purpose)) return true;
+  const isAllowed = allows(previous, purpose);
   keepUnknown(bot, previous);
-  return false;
+  return isAllowed;
 }
 
 export const isClear = async (bot, purpose) => recordReading(bot, await readDraft(bot), purpose);
 
 export const canSendTo = async (bot) => !isHeldByText(bot.name) && isClear(bot, "send");
 
+const isUnread = (seen) => isFresh(seen) && !mayHaveText(seen) && seen.looks >= looksToShow && !allows(seen, "send");
+
 export function terminalWait(name) {
   const seen = terminals()[name];
-  if (!seen || seen.trust || !isFresh(seen)) return null;
+  if (!seen || Date.now() >= seen.nextLook + timeToRefresh) return null;
   if (mayHaveText(seen)) return "text";
-  return seen.looks >= looksToShow ? "unread" : null;
+  return isUnread(seen) ? "unread" : null;
 }
 
 export function continueAnyway(name, purpose) {
   if (terminalWait(name) !== "unread") return;
-  keep(name, { address: terminals()[name].address, hasText: false, trust: purpose, nextLook: 0 });
+  const seen = terminals()[name];
+  keep(name, { ...seen, allowed: { ...seen.allowed, [purpose]: Date.now() }, nextLook: 0 });
 }
 
 export function endRestartAnyway(name) {
-  if (terminals()[name]?.trust === "restart") keep(name, null);
+  const seen = terminals()[name];
+  if (seen?.allowed?.restart) keep(name, { ...seen, allowed: { ...seen.allowed, restart: 0 } });
 }
 
-export const unreadTerminals = () => Object.entries(terminals()).filter(([name]) => terminalWait(name) === "unread").map(([name, { since }]) => ({ name, since }));
+export const unreadTerminals = () => Object.entries(terminals()).filter(([, seen]) => isUnread(seen)).map(([name, { since }]) => ({ name, since }));

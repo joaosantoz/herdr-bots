@@ -2,8 +2,11 @@ import "./support/register.mjs";
 import test, { afterEach, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { appendFileSync, mkdirSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { randomUUID } from "node:crypto";
+import { appendFileSync, mkdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { bots, card, cleanUp, cx, prepare, settle } from "./support/command.mjs";
+import { appHome } from "./support/herdr.mjs";
 const { world } = await import("herdr");
 const base = "../mods/bots/";
 const { query } = await import(base + "database.js");
@@ -17,6 +20,8 @@ const { watch } = await import(base + "draft.js");
 const { ModelHistory } = await import(base + "model-history.js");
 const { wayToContinue } = await import(base + "waits.js");
 const { changeBot, deliverHandoff } = await import(base + "handoff.js");
+const { PhonePage } = await import(base + "phone-page.js");
+const phoneFiles = await import(base + "phone-files.js");
 const { actionsFor, noteFor } = await import(base + "board.js");
 const { keepConversation } = await import("./support/conversations.mjs");
 const { undoChange } = await import(base + "model-changes.js");
@@ -717,6 +722,75 @@ test("Restart and lose any text is only for the change that asked", async () => 
   await request();
   for (let look = 0; look < 4; look += 1) await advance(6);
   assert.deepEqual([calls("kill").length, await states()], [0, ["waiting"]]);
+});
+
+const phoneLoop = async () => {
+  world.writeTextFile = (path, text) => writeFileSync(path, text);
+  const phone = new PhonePage();
+  phone.init({ timer: { every() {} } }, () => ({ bots: [{ ...readBot("writer"), last: null }], roomRow: () => null, waiting: [] }));
+  mkdirSync(join(appHome(), "mods/bots/phone"), { recursive: true });
+  writeFileSync(join(appHome(), "mods/bots/phone/server.pl"), `print '{"address":"192.168.1.10","router":"aa:bb:cc:dd:ee:ff"}' if $ARGV[0] eq '--network';\n`);
+  assert.equal(await phoneFiles.turnOn(), null);
+  const folder = join(appHome(), "bots-phone");
+  mkdirSync(join(folder, "messages"), { recursive: true });
+  writeFileSync(join(folder, "config.json"), JSON.stringify({ ...JSON.parse(readFileSync(join(folder, "config.json"), "utf8")), since: Date.now() - 1000 }));
+  const id = randomUUID();
+  writeFileSync(join(folder, "messages", `${id}.json`), JSON.stringify({ id, bot: "writer", text: "Are you there?", time: Date.now(), state: "waiting" }));
+  return () => phone.follow(cx);
+};
+const chatLoop = async () => {
+  const chat = await openChat("writer");
+  chat.enqueue("writer", "Are you there?", null);
+  return () => chat.deliverWaiting(cx);
+};
+
+for (const [queue, open] of [["direct message", chatLoop], ["message from the phone", phoneLoop]]) {
+  for (const first of ["message", "restart"]) {
+    test(`Restart and lose any text keeps a ${queue} for the new terminal, when the ${first} looks first`, async (context) => {
+      const { writeTextFile } = world;
+      context.after(() => (world.writeTextFile = writeTextFile));
+      const address = readBot("writer").address;
+      world.paint = (shown) => (shown === address ? { stdout: "Select model" } : painted(""));
+      const deliver = await open();
+      await request();
+      const steps = [async () => (await deliver(), await settle()), () => advance()];
+      const ordered = first === "message" ? steps : steps.toReversed();
+      const pass = async (seconds) => {
+        for (let step = 0; step < seconds / 1.5; step += 1) {
+          ahead += 1500;
+          for (const run of ordered) await run();
+        }
+      };
+      await pass(20);
+      assert.deepEqual([calls("kill").length, sent()], [0, []]);
+      wayToContinue("writer").press();
+      await pass(30);
+      assert.deepEqual([calls("kill").length, sent().map(([to, text]) => [to === address, text])], [1, [[false, "Are you there?"]]]);
+    });
+  }
+}
+
+test("Restart and lose any text also counts when it is pressed while a direct message is being read", async () => {
+  const address = readBot("writer").address;
+  let pressDuring = false;
+  world.paint = (shown) => {
+    if (pressDuring) wayToContinue("writer")?.press();
+    return shown === address ? { stdout: "Select model" } : painted("");
+  };
+  const deliver = await chatLoop();
+  await request();
+  for (let look = 0; look < 4; look += 1) await advance(6);
+  ahead += 6000;
+  pressDuring = true;
+  deliver();
+  await settle();
+  pressDuring = false;
+  const turn = hold("writer");
+  await advance();
+  release(turn);
+  assert.deepEqual([calls("kill").length, sent()], [0, []]);
+  for (let look = 0; look < 4; look += 1) await advance(6);
+  assert.equal(calls("kill").length, 1);
 });
 
 test("a cut screen is read again before the restart, so the text that it hid stays", async () => {

@@ -24,6 +24,7 @@ const { RoomChat } = await import(base + "room.js");
 const { press, texts } = await import("gpui-kit");
 
 const realNow = Date.now;
+const started = realNow() - 60000;
 const edge = `\x1b[0m\x1b[38;2;136;136;136m${"─".repeat(60)}\x1b[0m`;
 const painted = (prompt) => ({ stdout: ["Hello", edge, `❯ ${prompt}`, edge, "  auto mode on"].join("\n") });
 const folder = () => `${world.home}/.claude/projects/${`${world.home}/botz/writer`.replace(/[^a-zA-Z0-9]/g, "-")}`;
@@ -182,6 +183,8 @@ test("the reminder of a missing result waits for the text too", async () => {
   type("half a text");
   await answer("I counted them.");
   await advance(30);
+  const now = realNow();
+  Date.now = () => now + ahead;
   await advance(30);
   assert.deepEqual([sent().length, (await tasks.readTasks())[0].run_state, await noteOfCard()], [1, "sent", waiting]);
   looks = 0;
@@ -265,6 +268,17 @@ for (const [what, screen] of Object.entries(unreadable)) {
   });
 }
 
+test("slow readings don't restart the count of the notice", async () => {
+  world.paint = () => ({ stdout: "Hello" });
+  await canSendTo(readBot("writer"));
+  const [since] = Object.values(world.shared["bots.texts"]).map((seen) => seen.since);
+  for (let look = 0; look < 4; look += 1) {
+    ahead += 15000;
+    await canSendTo(readBot("writer"));
+  }
+  assert.equal(unreadTerminals()[0].since, since);
+});
+
 test("Continue anyway lasts until the next good reading", async () => {
   world.paint = () => ({ stdout: "Hello" });
   await canSendTo(readBot("writer"));
@@ -305,6 +319,11 @@ test("the room and the phone say that the box isn't visible, the wait keeps its 
 for (const [what, change] of [
   ["a good reading", async () => (type(""), await canSendTo(readBot("writer")))],
   ["a new terminal", async () => (world.addresses = { writer: "t9" })],
+  ["half a minute without a reading", async () => (ahead += 31000)],
+  ["opening the app again", async () => {
+    const { writer } = world.shared["bots.texts"];
+    world.shared["bots.texts"] = { writer: { ...writer, allowed: { send: started - 1 } } };
+  }],
 ]) {
   test(`${what} ends what Continue anyway allowed`, async () => {
     world.paint = () => ({ stdout: "Hello" });

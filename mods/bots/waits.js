@@ -1,5 +1,5 @@
 import { setShared, shared } from "herdr";
-import { continueAnyway, terminalWait } from "./unsent-text.js";
+import { continueAnyway, isRestartAllowed, terminalWait } from "./unsent-text.js";
 
 const reasons = {
   text: (name) => `Waiting: text not sent in the terminal of ${name}`,
@@ -36,10 +36,14 @@ export const roomWaitOf = (name) => roomReasons[terminalWait(name)] ?? null;
 
 export const terminalNotice = (name) => notices[terminalWait(name)]?.(name) ?? null;
 
-export const waitOf = (name) => reasons[terminalWait(name) ?? waits()[name]]?.(name) ?? null;
+export function waitOf(name) {
+  const wait = isRestartAllowed(name) ? null : terminalWait(name);
+  return reasons[wait ?? waits()[name]]?.(name) ?? null;
+}
 
 export function wayToContinue(name) {
   if (terminalWait(name) !== "unread") return null;
   const purpose = isRestarting(name) ? "restart" : "send";
+  if (purpose === "restart" && isRestartAllowed(name)) return null;
   return { label: purpose === "restart" ? "Restart and lose any text" : "Continue anyway", press: () => continueAnyway(name, purpose) };
 }
