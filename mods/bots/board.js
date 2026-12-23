@@ -32,6 +32,8 @@ const cardPadding = 26;
 const columnGap = 14;
 const manyAttempts = 3;
 const retryInterval = 500;
+const quickTries = 3;
+const longestPause = 120;
 export const columns = [
   { id: "backlog", empty: "Nothing in the backlog" },
   { id: "todo", empty: "Nothing to do" },
@@ -207,6 +209,7 @@ export class Board {
     this.column = "todo";
     this.shown = {};
     this.unfinished = false;
+    this.recovered();
     this.drag = new CardDrag();
     this.drag.init(columns.map((column) => column.id), (column) => {
       this.column = column;
@@ -220,8 +223,50 @@ export class Board {
 
   tryAgain(cx) {
     if (!isShown("board") || window()?.visible === false || !(this.unfinished || this.window.isAnyBehind())) return;
-    if (this.unfinished) this.version = null;
+    if (this.unfinished && this.pause > 0) {
+      this.pause -= 1;
+      if (this.failures >= quickTries && !this.saysWhy) cx.notify();
+      return;
+    }
+    if (this.unfinished) this.countFailure();
     cx.notify();
+  }
+
+  countFailure() {
+    this.failures += 1;
+    this.pause = Math.min(2 ** Math.max(0, this.failures - quickTries), longestPause) - 1;
+    this.isTrying = true;
+    if (this.failures <= quickTries || !this.loaded) this.version = null;
+  }
+
+  recovered() {
+    this.failures = 0;
+    this.pause = 0;
+    this.isTrying = false;
+    this.saysWhy = false;
+    this.reason = null;
+  }
+
+  retry(cx) {
+    this.recovered();
+    this.version = null;
+    cx.notify();
+  }
+
+  broken() {
+    this.saysWhy = true;
+    const colors = theme();
+    return v_flex()
+      .id("board")
+      .size_full()
+      .p(18)
+      .gap(14)
+      .items_start()
+      .bg(colors.background)
+      .child(div().text_size(15).font_semibold().text_color(colors.foreground).child("Board"))
+      .child(div().text_size(13).text_color(colors.foreground).child("Couldn't draw the board"))
+      .child(div().id("broken-reason").w_full().min_h(0).overflow_y_scroll().text_size(12).text_color(colors.blocked).child(this.reason ?? "Herdr stopped the drawing before it finished"))
+      .child(solidButton("retry-board", "Try again").on_click((_event, cx) => this.retry(cx)));
   }
 
   follow(cx) {
@@ -494,10 +539,21 @@ export class Board {
   }
 
   render(cx) {
+    if (this.failures >= quickTries && !this.isTrying) return this.broken();
+    this.isTrying = false;
+    this.saysWhy = false;
+    this.reason = null;
     this.unfinished = true;
-    const board = this.draw(cx);
-    this.unfinished = false;
-    return board;
+    try {
+      const board = this.draw(cx);
+      this.unfinished = false;
+      this.recovered();
+      return board;
+    } catch (error) {
+      this.reason = error.message;
+      if (this.failures < quickTries) throw error;
+      return this.broken();
+    }
   }
 
   draw(cx) {

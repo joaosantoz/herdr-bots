@@ -80,6 +80,7 @@ export async function whileRunning(work) {
 export const exec = (...given) => whileRunning(() => execute(...given));
 
 async function execute(command, args, options = {}) {
+  world.programs?.push([command, ...args]);
   if (command === "osascript") return world.osascript(args);
   if (command === "sleep" && world.sleep) return world.sleep(args);
   if (args.includes("attach")) return { code: 0, stdout: world.paint ? "" : `${edge}\n❯\n${edge}`, stderr: "", ...(await world.paint?.(args.at(-1))) };
@@ -88,6 +89,7 @@ async function execute(command, args, options = {}) {
   const isInside = command === "sqlite3" && !world.usesProgram && !needsProgram(args);
   const result = isInside ? await answerQuery(args) : await runProgram(command, args, options);
   if (command === "sqlite3") await world.afterExec?.(sql);
+  if (world.cutOutput?.(command, args)) result.stdout = command === "find" ? result.stdout.split("\n")[0].padEnd(8 * 1024 * 1024, "x") : result.stdout.slice(0, -5);
   world.outputs?.push(result.stdout);
   world.errors?.push(result.stderr);
   return result;

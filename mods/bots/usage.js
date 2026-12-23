@@ -6,11 +6,12 @@ import { droidProject } from "./droid.js";
 import { botsRoot } from "./team.js";
 import { projectFolder } from "./transcript.js";
 import { parseClaudeQuota, parseClaudeUsage, parseDroidSession, parseDroidUsage } from "./usage-parse.js";
-import { readFirstTime, readLimits, readSources, readTotals, readTurnTotals, saveLimits, saveResponses, saveSource } from "./usage-store.js";
+import { readAllSources, readFirstTime, readLimits, readSources, readTotals, readTurnTotals, saveLimits, saveResponses, saveSource } from "./usage-store.js";
 
 const pause = 3000;
 const oneMinute = 60000;
 const devinOverlap = 200;
+const longestListing = 2700000;
 const claudeLines = '"type":"assistant"';
 const droidLines = '"type":"(message|agent_turn_outcome|agent_turn_figures)"';
 
@@ -43,9 +44,12 @@ async function run(command, options) {
   return result.stdout;
 }
 
-async function listFiles(folder, pattern) {
-  if (!(await exists(folder))) return [];
-  const listing = await run("find", [folder, "-type", "f", "-name", pattern, "-exec", "/usr/bin/stat", "-f", "%z %Fm %N", "{}", "+"]);
+async function listFiles(folders, pattern) {
+  const found = await Promise.all(folders.map((folder) => exists(folder)));
+  const existing = folders.filter((_folder, index) => found[index]);
+  if (!existing.length) return [];
+  const listing = await run("find", [...existing, "-type", "f", "-name", pattern, "-exec", "/usr/bin/stat", "-f", "%z %Fm %N", "{}", "+"]);
+  if (existing.length > 1 && listing.length > longestListing) throw new Error("The list of files may be cut");
   return listing.split("\n").filter(Boolean).map((line) => {
     const [, size, changed, path] = line.match(/^(\d+) (\S+) (.*)$/);
     return { path, size: Number(size), changed };
@@ -70,7 +74,7 @@ async function startedIn(path, folder) {
 }
 
 async function readClaude(name, folder, sources) {
-  for (const file of await listFiles(projectFolder(folder), "*.jsonl")) {
+  for (const file of await listFiles([projectFolder(folder)], "*.jsonl")) {
     const isOwn = sources.has(file.path) || (await startedIn(file.path, folder));
     if (isOwn) await followFile(file, sources.get(file.path), claudeLines, async (lines, position) => {
       const { responses, limits } = parseClaudeUsage(lines);
@@ -81,10 +85,11 @@ async function readClaude(name, folder, sources) {
   }
 }
 
+const isDroidRead = (file, settings, sources) => settings.changed === sources.get(settings.path)?.position && Number(sources.get(file.path)?.position) === file.size;
+
 async function readDroidSession(name, file, settings, sources) {
+  if (isDroidRead(file, settings, sources)) return;
   const times = { ...sources.get(file.path) };
-  const isRead = settings.changed === sources.get(settings.path)?.position && Number(times.position) === file.size;
-  if (isRead) return;
   await followFile(file, sources.get(file.path), droidLines, async (lines, position) => {
     const { responses, limits, first_time, last_time } = parseDroidUsage(lines, times);
     await saveResponses("droid", name, file.path, responses);
@@ -100,12 +105,13 @@ async function readDroidSession(name, file, settings, sources) {
   await saveSource(name, { path: settings.path, position: settings.changed });
 }
 
+function droidSessionsIn(files) {
+  const byPath = new Map(files.map((file) => [file.path, file]));
+  return files.filter(({ path }) => path.endsWith(".jsonl")).map((file) => ({ file, settings: byPath.get(file.path.replace(/\.jsonl$/, ".settings.json")) })).filter(({ settings }) => settings);
+}
+
 async function readDroid(name, folder, sources) {
-  const files = await listFiles(droidProject(folder), "*.json*");
-  for (const file of files.filter(({ path }) => path.endsWith(".jsonl"))) {
-    const settings = files.find(({ path }) => path === file.path.replace(/\.jsonl$/, ".settings.json"));
-    if (settings) await readDroidSession(name, file, settings, sources);
-  }
+  for (const { file, settings } of droidSessionsIn(await listFiles([droidProject(folder)], "*.json*"))) await readDroidSession(name, file, settings, sources);
 }
 
 async function readDevin(name, folder, sources) {
@@ -137,16 +143,53 @@ async function readQuota() {
   return saved ? parseClaudeQuota(saved) : null;
 }
 
-async function readBot(name) {
+const readers = { claude: readClaude, droid: readDroid, devin: readDevin };
+
+const hasClaudeNews = (files, sources) => files.some(({ path, size }) => path.endsWith(".jsonl") && size > 0 && Number(sources.get(path)?.position) !== size);
+
+const hasDroidNews = (files, sources) => droidSessionsIn(files).some(({ file, settings }) => !isDroidRead(file, settings, sources));
+
+function agentsWithNews(folder, files, sources, hasDevin) {
+  const claudeFiles = files.get(projectFolder(folder)) ?? [];
+  const droidFiles = files.get(droidProject(folder)) ?? [];
+  const news = { claude: hasClaudeNews(claudeFiles, sources), droid: hasDroidNews(droidFiles, sources), devin: hasDevin };
+  return Object.keys(news).filter((agent) => news[agent]);
+}
+
+async function listByProject(folders) {
+  const projects = folders.flatMap((folder) => [projectFolder(folder), droidProject(folder)]);
+  const depth = projectFolder("").split("/").length;
+  const files = await listFiles(projects, "*.json*");
+  return files.reduce((found, file) => {
+    const project = file.path.split("/").slice(0, depth).join("/");
+    if (!found.has(project)) found.set(project, []);
+    found.get(project).push(file);
+    return found;
+  }, new Map());
+}
+
+async function listNews(names) {
+  const folders = names.map((name) => `${botsRoot()}/${name}`);
+  try {
+    const [sources, files, hasDevin] = await Promise.all([readAllSources(), listByProject(folders), exists(devinDatabase())]);
+    return new Map(names.map((name, index) => [name, agentsWithNews(folders[index], files, sources.get(name) ?? new Map(), hasDevin)]));
+  } catch {
+    return new Map(names.map((name) => [name, Object.keys(readers)]));
+  }
+}
+
+async function readBot(name, agents) {
+  if (!agents.length) return [];
   const folder = `${botsRoot()}/${name}`;
   const sources = await readSources(name);
-  const readings = await Promise.allSettled([readClaude, readDroid, readDevin].map((read) => read(name, folder, sources)));
+  const readings = await Promise.allSettled(agents.map((agent) => readers[agent](name, folder, sources)));
   return readings.filter((reading) => reading.status === "rejected").map(({ reason }) => reason.message);
 }
 
 async function readBots(names) {
+  const news = await listNews(names);
   const errors = [];
-  for (const name of names) errors.push([name, (await readBot(name))[0]]);
+  for (const name of names) errors.push([name, (await readBot(name, news.get(name)))[0]]);
   return Object.fromEntries(errors.filter(([, message]) => message !== undefined));
 }
 

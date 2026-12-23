@@ -25,6 +25,11 @@ export async function saveLimits(agent, bot, limits) {
     on conflict (bot, agent) do update set time = excluded.time, text = excluded.text where excluded.time > usage_limits.time`;
 }
 
+export async function readAllSources() {
+  const rows = await query`select bot, path, position, first_time, last_time from usage_sources`;
+  return rows.reduce((found, { bot, ...source }) => found.set(bot, (found.get(bot) ?? new Map()).set(source.path, source)), new Map());
+}
+
 export async function readSources(bot) {
   const rows = await query`select path, position, first_time, last_time from usage_sources where bot = ${bot}`;
   return new Map(rows.map((row) => [row.path, row]));
