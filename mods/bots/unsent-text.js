@@ -1,5 +1,5 @@
 import { exec, setShared, shared } from "herdr";
-import { hasDraft } from "./draft.js";
+import { readDraft } from "./draft.js";
 
 const mostLooks = 3;
 const timeToLookAgain = 5000;
@@ -20,10 +20,22 @@ function show({ name, address }, hasText) {
   setShared("bots.texts", hasText ? { ...others, [name]: { address, nextLook: Date.now() + timeToLookAgain } } : others);
 }
 
+const hasSeenText = (bot) => texts()[bot.name]?.address === bot.address;
+
+const isRead = (draft) => ["text", "none"].includes(draft);
+
+export async function hasDraft(bot) {
+  const draft = await readDraft(bot);
+  if (draft === "unclear" && !hasSeenText(bot)) return false;
+  if (!isRead(draft)) return null;
+  show(bot, draft === "text");
+  return draft === "text";
+}
+
 async function lookAt(bot, looks = 1) {
-  const hasText = await hasDraft(bot);
-  if (hasText !== null) return hasText;
-  if (texts()[bot.name]?.address === bot.address) return true;
+  const draft = await readDraft(bot);
+  if (isRead(draft)) return draft === "text";
+  if (hasSeenText(bot)) return true;
   if (looks >= mostLooks) return false;
   await exec("sleep", [String(pause)]);
   return lookAt(bot, looks + 1);

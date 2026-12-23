@@ -61,11 +61,11 @@ A bot reads its `AGENTS.md` when it starts. If the file changes while the bot is
 - One-to-one conversations send only what you type, and messages between bots don't pass through the app. After those, the changes still wait for the next task or room message. To apply them sooner, ask the bot to read the file again.
 - It works for the bot's own `AGENTS.md`, up to 100 KB. Changes to `CLAUDE.md`, `MEMORY.md` and shared files are not sent.
 
-## Text that you did not send
+## Text left in a terminal
 
-If the terminal of a bot has text that you typed and did not send, a message would be pasted into it, and both would go out together. So the app sends nothing to that bot until you send or erase the text: room messages, tasks, news of cards and messages from the phone. Then the queue goes on by itself, in order.
+If the terminal of a bot has text that you typed and did not send, a message would be pasted into it, and both would go out together. So the app sends nothing to that bot until you send or erase the text: room messages, tasks, news of cards and your direct messages, also from the phone. Then the queue goes on by itself, in order.
 
-- The room and the phone page say why a message waits. The card says it too, with **Open terminal**.
+- The room, the card and the direct message say why they wait, with **Open terminal**. The phone page says why too.
 - The app reads the terminal just before it sends, and every 5 seconds while there is text. What you start to type in the last moment can still go out together with the message.
 - If the terminal can't be read 3 times in a row, the message is sent, unless the app had already seen text there.
 - Only in Claude Code: in Devin and Droid the app can't see that text.
@@ -106,7 +106,7 @@ Press the name of a bot at the top of its conversation.
 
 ## Your messages to a bot
 
-A message that you write while the bot can't receive it waits, and goes out when the bot is ready.
+A message that you write while the bot can't receive it waits, and goes out when the bot is ready. It also waits for [text left in the terminal](#text-left-in-a-terminal).
 
 - If a message may not have arrived, it is never sent again by itself, and the next ones to that bot wait for it and say so. The [phone](#phone) has its own line.
 - **Try again** sends it again before the others. **Remove** takes it out of the line. Then the next ones go out, in order.

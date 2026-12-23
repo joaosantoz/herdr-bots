@@ -1,4 +1,5 @@
 import { hc } from "herdr";
+import { whenFree } from "./bot-lock.js";
 import { forgetDelivered, keepDelivered, readChange } from "./agents-file.js";
 import { instructionsFor, receiveCorrections, receivePlan } from "./delegations.js";
 import { neededResults, resemblesPlan } from "./plan.js";
@@ -176,11 +177,14 @@ function endOfCommands(turn) {
 async function remind(run, bot, turn, answer) {
   if (run.reminded_at || run.purpose === "plan" || !turn.current || (run.purpose === "final" && resemblesPlan(answer))) return false;
   if (!["missing", "unreadable"].includes(splitResult(answer).result)) return false;
-  if (!(await canSendTo(bot))) return true;
-  const claimed = await claimReminder(run.id, withoutResult(answer));
-  if (!claimed) return false;
-  const { code } = await hc(["send", "--json", "--", bot.address, reminderFor(run, claimed, await readCheck(run.task))]);
-  return code === 0;
+  const reminded = await whenFree(bot.name, async () => {
+    if (!(await canSendTo(bot))) return true;
+    const claimed = await claimReminder(run.id, withoutResult(answer));
+    if (!claimed) return false;
+    const { code } = await hc(["send", "--json", "--", bot.address, reminderFor(run, claimed, await readCheck(run.task))]);
+    return code === 0;
+  });
+  return reminded ?? true;
 }
 
 async function collect(run, bot, patient) {

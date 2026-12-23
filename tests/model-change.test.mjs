@@ -486,7 +486,7 @@ test("the reason of a stopped card doesn't stay on the next one", async () => {
   assert.match(await noteOfCard(2), /text not sent/);
   await t.stopTask(1);
   world.paint = () => painted("");
-  await advance();
+  await advance(9);
   assert.equal(await noteOfCard(2), "Waiting for writer");
 });
 

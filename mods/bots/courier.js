@@ -1,6 +1,6 @@
 import { checking, hc, shared } from "herdr";
 import { forgetDelivered, keepDelivered, keepFirstReading, readChange } from "./agents-file.js";
-import { releaseEveryone } from "./bot-lock.js";
+import { releaseEveryone, whenFree } from "./bot-lock.js";
 import { BotOpener } from "./bot-opener.js";
 import { ConversationOpener } from "./conversation-opener.js";
 import { settleDelegations } from "./delegations.js";
@@ -253,7 +253,7 @@ export class RoomCourier {
       await this.conversations.advance(delivery);
       return;
     }
-    if (!isHeldByText(bot.name)) await deliver(delivery, bot);
+    if (!isHeldByText(bot.name)) await whenFree(bot.name, () => deliver(delivery, bot));
   }
 
   async step(delivery) {

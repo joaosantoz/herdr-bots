@@ -9,12 +9,16 @@ const { world } = await import("herdr");
 const base = "../mods/bots/";
 const { actionsFor, noteFor } = await import(base + "board.js");
 const { RoomCourier } = await import(base + "courier.js");
+const { BotsChat } = await import(base + "chat.js");
 const { draftIn, watch } = await import(base + "draft.js");
 const { deliverHandoff } = await import(base + "handoff.js");
 const { roomFor } = await import(base + "phone-views.js");
 const { createRoom, postMessage, readDeliveries } = await import(base + "rooms.js");
 const tasks = await import(base + "tasks.js");
-const { readBot } = await import(base + "team.js");
+const { canSendTo, hasDraft } = await import(base + "unsent-text.js");
+const { readBot, selectRoom } = await import(base + "team.js");
+const { RoomChat } = await import(base + "room.js");
+const { press, texts } = await import("gpui-kit");
 
 const realNow = Date.now;
 const edge = `\x1b[0m\x1b[38;2;136;136;136m${"─".repeat(60)}\x1b[0m`;
@@ -89,6 +93,24 @@ test("a room message waits for the text in the terminal, says why, and goes once
   await answer("Yes");
   await advance(6);
   assert.deepEqual([firstLines(), await readDeliveries("team")], [["[room team #1]"], []]);
+});
+
+test("the room offers to open the terminal that has the text", async () => {
+  type("half a text");
+  await createRoom("team", ["writer", "planner"]);
+  await postMessage("team", "", "Hi", 0, ["writer"]);
+  await advance();
+  const room = new RoomChat();
+  const spawned = [];
+  const view = { ...cx, notify() {}, spawn: (work) => spawned.push(work(view)) };
+  room.init(view);
+  selectRoom("team");
+  room.render(view);
+  await Promise.all(spawned);
+  const shown = room.render(view);
+  assert.match(texts(shown).join(" "), /writer has text not sent in its terminal.*Open terminal/);
+  press(shown, "terminal-writer", view);
+  assert.equal(world.shared["bots.selected"], "writer");
 });
 
 test("a card waits for the text in the terminal, says why and opens it", async () => {
@@ -172,17 +194,53 @@ for (const [failures, result] of [[2, []], [3, ["[room team #1]"]]]) {
   });
 }
 
-test("after the app saw text, failed readings never send the message, and a new terminal starts over", async () => {
-  type("half a text");
+const unreadable = {
+  "an empty screen": { code: 1 },
+  "an error": { code: 1, stderr: "timed out" },
+  "a screen cut before the end of the box": { stdout: ["Hello", edge, "❯ half a te"].join("\n") },
+  "a screen without the box": { stdout: "Hello" },
+};
+
+for (const [what, screen] of Object.entries(unreadable)) {
+  test(`after the app saw text, ${what} never sends the message, and a new terminal starts over`, async () => {
+    type("half a text");
+    await createRoom("team", ["writer", "planner"]);
+    await postMessage("team", "", "Hi", 0, ["writer"]);
+    await advance();
+    world.paint = () => screen;
+    for (let look = 0; look < 15; look += 1) await advance(6);
+    assert.deepEqual([sent(), roomFor([], await readDeliveries("team"), []).activity[0].text], [[], "writer · Waiting: text not sent in its terminal"]);
+    world.addresses = { writer: "t9" };
+    await advance(6);
+    assert.deepEqual(firstLines(), ["[room team #1]"]);
+  });
+
+  test(`text seen before a restart also holds the messages after ${what}`, async () => {
+    type("half a text");
+    assert.equal(await hasDraft(readBot("writer")), true);
+    world.paint = () => screen;
+    ahead += 6000;
+    assert.deepEqual([await hasDraft(readBot("writer")), await canSendTo(readBot("writer"))], [null, false]);
+  });
+}
+
+test("a room message and a direct message never go out at the same time", async () => {
+  const chat = new BotsChat();
+  chat.init({ ...cx, notify() {} }, null);
   await createRoom("team", ["writer", "planner"]);
   await postMessage("team", "", "Hi", 0, ["writer"]);
-  await advance();
-  world.paint = () => ({ code: 1 });
-  for (let look = 0; look < 15; look += 1) await advance(6);
-  assert.deepEqual([sent(), roomFor([], await readDeliveries("team"), []).activity[0].text], [[], "writer · Waiting: text not sent in its terminal"]);
-  world.addresses = { writer: "t9" };
-  await advance(6);
-  assert.deepEqual(firstLines(), ["[room team #1]"]);
+  chat.enqueue("writer", "Hello", null);
+  const together = async () => {
+    const spawned = [];
+    chat.deliverWaiting({ notify() {}, spawn: (work) => spawned.push(work({ notify() {} })) });
+    await Promise.all([advance(), ...spawned]);
+  };
+  await together();
+  assert.equal(sent().length, 1);
+  world.bots.writer = "idle";
+  ahead += 6000;
+  await together();
+  assert.deepEqual(firstLines().toSorted(), ["Hello", "[room team #1]"]);
 });
 
 test("a message in the queue of Claude Code is not text that was not sent", () => {

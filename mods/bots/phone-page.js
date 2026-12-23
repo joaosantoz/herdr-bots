@@ -1,6 +1,6 @@
 import { checking, notify } from "herdr";
 import { isHeld } from "./bot-lock.js";
-import { canReceive, isCommand, reserveBot, sendMessage, withoutRecorded } from "./direct-messages.js";
+import { canReceive, isCommand, reserveBot, sendUnlessTextWaits, withoutRecorded } from "./direct-messages.js";
 import { abandonMessages, changeMessage, conversationFile, finishMessage, forgetCopies, hasFile, readFile, readMessages, readSettings, saveFile, startServer } from "./phone-files.js";
 import { boardFor, cardFor, conversationFor, roomFor, roomItems, stateFor } from "./phone-views.js";
 import { postMessage, readDeliveries, readMessages as readRoomMessages, readRooms, recipientsOf, roomsVersion } from "./rooms.js";
@@ -169,7 +169,11 @@ export class PhonePage {
       await changeMessage(message, { state: "waiting", sentAt: undefined });
       return;
     }
-    const result = await sendMessage(bot, message.text);
+    const result = await sendUnlessTextWaits(bot, message.text);
+    if (!result) {
+      await changeMessage(message, { state: "waiting", sentAt: undefined });
+      return;
+    }
     const sent = await changeMessage(message, { state: result.code === 0 ? "sent" : "failed" });
     if (sent.state === "failed") tellFailure(sent, result.stderr.trim());
     if (sent.state === "sent" && isCommand(sent.text)) await finishMessage(sent);

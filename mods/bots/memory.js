@@ -92,7 +92,7 @@ export class MemoryView {
 
   noteField(bot, enabled, outgoing) {
     const request = this.requests[bot.name];
-    const state = request && shownState(outgoing, request.message);
+    const state = request && shownState(bot.name, outgoing, request.message);
     const ready = enabled && Boolean(this.note.value().trim());
     return centered(v_flex()
       .id("memory-note")

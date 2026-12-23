@@ -2,6 +2,8 @@ import { hc } from "herdr";
 import { hold, release } from "./bot-lock.js";
 import { awaitsHandoff } from "./handoff.js";
 import { readBot } from "./team.js";
+import { canSendTo } from "./unsent-text.js";
+import { waitsForText } from "./waits.js";
 
 const timeToStart = 5000;
 
@@ -35,7 +37,10 @@ export function withoutRecorded(messages, items) {
 
 export const isHeldByFailed = (messages, message) => message.state === "waiting" && messages.slice(0, messages.indexOf(message)).some((earlier) => earlier.state === "failed");
 
-export const shownState = (messages, message) => (isHeldByFailed(messages, message) ? "held" : message.state);
+export function shownState(name, messages, message) {
+  if (isHeldByFailed(messages, message)) return "held";
+  return ["waiting", "sending"].includes(message.state) && waitsForText(name) ? "text" : message.state;
+}
 
 export const canWrite = (bot) => ["starting", "idle", "working", "done"].includes(bot.status);
 
@@ -49,7 +54,17 @@ export function reserveBot(name) {
   return turn && { ...bot, turn };
 }
 
-export async function sendMessage(bot, text) {
+export async function sendUnlessTextWaits(bot, text) {
+  const isClear = await canSendTo(bot).catch((error) => {
+    release(bot.turn);
+    throw error;
+  });
+  if (isClear) return sendMessage(bot, text);
+  release(bot.turn);
+  return null;
+}
+
+async function sendMessage(bot, text) {
   try {
     return await hc(["send", "--json", "--", bot.address, withClosedName(text)]);
   } finally {

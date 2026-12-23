@@ -1,4 +1,4 @@
-import { agents, hc, home, knownAgents, notify, props, setShared, shared, terminals, window } from "herdr";
+import { agents, hc, home, knownAgents, notify, props, run, setShared, shared, terminals, window } from "herdr";
 import { whileHeld } from "./bot-lock.js";
 import { choiceOptions } from "./choices.js";
 import { query } from "./database.js";
@@ -40,6 +40,11 @@ function select(key) {
 export const selectRoom = (name) => select(`#${name}`);
 
 export const selectBot = (name) => select(name);
+
+export function openTerminalOf(name) {
+  selectBot(name);
+  run("layout.show", { id: "panel" });
+}
 
 export function readBot(name) {
   const folder = `${botsRoot()}/${name}`;
