@@ -284,9 +284,12 @@ test("a bots folder that can't be opened marks no bot as removed, and the panel 
   chmodSync(root, 0o300);
   try {
     await list.load(cx).catch(() => {});
+    const limit = performance.now() + 10000;
+    while (Object.keys(world.shared["bots.agents"]).length > 0 && performance.now() < limit) await new Promise((resolve) => setTimeout(resolve, 5));
   } finally {
     chmodSync(root, 0o700);
   }
+  assert.deepEqual(world.shared["bots.agents"], {});
   const shown = drawn();
   assert.ok(shown.includes(failure));
   assert.ok(!shown.includes("removed"));
