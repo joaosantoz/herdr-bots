@@ -118,6 +118,20 @@ Write a category in the profile of a bot, or choose one that another bot has, th
 - A permission works as soon as you press **Allow** or **Remove**. Only you can do that: no command gives or takes a permission.
 - A new bot starts without permissions, also when it is a copy of another. When you delete the folder of a bot, the app takes its permissions away, but only while it shows the `bots` layout. If another bot with the same name is made before that, for example in another layout, with Herdr closed or right after deleting, check the permissions of the new one.
 
+### Tools
+
+The profile shows the **MCP servers**, **Skills**, **Plugins** and **Connectors** that the files of the agent tell, each with where it comes from and whether it is on. The app reads the files when the profile opens and with **Read again**. It changes nothing in them, starts no server and saves nothing.
+
+- **Keys stay in the files.** The app takes only names and on or off fields. Commands, arguments, addresses, headers and environment values are never shown or saved.
+- **The state is one of these:** On, Off, Only you start it, Not approved, Not used, Not installed or Unknown. On appears only when the files tell it. **Not used** means that another one has the same name and is used instead.
+- **Plugins** may bring servers and skills that aren't in the lists. The lists say so when a plugin is on.
+- **Connectors** live in your account, not in the files, so the list is not available. For Claude Code, the app says when `disableClaudeAiConnectors` turns them all off for the bot, and shows the ones that are off for it. A `true` in any settings file counts, even with a `false` in another.
+- **Devin** also imports from Claude Code, and those lines say so. It imports from other programs too, and the app doesn't read those.
+- A file that is cut, closed to the app or larger than 20 MB is named, and what depends on it is Unknown. The rest still appears.
+- **Devin and Droid plugins:** Devin's documentation doesn't say where they are kept, and Droid's files don't tell if one is installed, so an enabled one is Unknown.
+- With a list of allowed servers in the settings of Claude Code, or a rule by command or address, the servers are Unknown.
+- The app can't know the rules of an organization, the options given when an agent starts, a settings folder moved with `CLAUDE_CONFIG_DIR`, or whether a server answers. For a bot inside a larger Git repository or in a Git worktree, it doesn't say what is on.
+
 ## Your messages to a bot
 
 Every message shows its time, in conversations, rooms and on the phone. A line divides the days, such as "Yesterday" or "Dec 20". On the Mac, keep the pointer on the time to see the full date.
