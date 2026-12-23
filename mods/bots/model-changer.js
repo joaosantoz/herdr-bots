@@ -1,5 +1,6 @@
 import { checking, exec, hc, notify } from "herdr";
 import { hold, isHeld, isResting, release } from "./bot-lock.js";
+import { hasDraft } from "./draft.js";
 import { awaitsHandoff } from "./handoff.js";
 import { claimChange, endChange, returnToLine, saveBeforeStart, saveForNextStart } from "./model-changes.js";
 import { refreshModels } from "./model-lists.js";
@@ -31,8 +32,8 @@ async function opened(bot, label) {
   }
 }
 
-async function appearance(name) {
-  for (let look = 0; look < mostLooks && !readBot(name).address; look += 1) await exec("sleep", ["0.2"]);
+async function appearance(name, address) {
+  for (let look = 0; look < mostLooks && readBot(name).address !== address; look += 1) await exec("sleep", ["0.2"]);
 }
 
 export class ModelChanger {
@@ -50,7 +51,7 @@ export class ModelChanger {
   async advance(change) {
     const bot = readBot(change.bot);
     if (change.state === "waiting" && !(await this.isReady(bot))) return;
-    if (!hold(bot.name)) return;
+    if (isResting(bot.name) || !hold(bot.name)) return;
     try {
       const terminal = await terminalOf(bot);
       if (change.state === "waiting") await this.begin(change, bot, terminal);
@@ -71,7 +72,7 @@ export class ModelChanger {
     if (known?.address !== bot.address) this.free.set(bot.name, { address: bot.address, since: Date.now() });
     if (Date.now() - this.free.get(bot.name).since < timeToSettle || Date.now() < (this.looks.get(bot.name) ?? 0)) return false;
     this.looks.set(bot.name, Date.now() + timeToLookAgain);
-    return !(await runsInBackground(bot));
+    return !(await runsInBackground(bot)) && !(await hasDraft(bot));
   }
 
   async begin(change, bot, terminal) {
@@ -126,6 +127,6 @@ export class ModelChanger {
       return;
     }
     explainEarlyExit(bot, address);
-    await appearance(bot.name);
+    await appearance(bot.name, address);
   }
 }

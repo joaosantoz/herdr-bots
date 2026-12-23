@@ -30,7 +30,11 @@ export async function allow(name, permission) {
 }
 
 export async function refuse(name, permission) {
-  await query`delete from bot_permissions where bot = ${name} and permission = ${permission}`;
+  await query`
+    begin immediate;
+    delete from bot_permissions where bot = ${name} and permission = ${permission};
+    update model_changes set state = 'dropped', ended_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') where ${permission} = 'models' and author_kind = 'bot' and author = ${name} and state = 'waiting';
+    commit;`;
   await loadPermissions();
 }
 

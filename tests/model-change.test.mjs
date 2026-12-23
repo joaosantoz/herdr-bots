@@ -45,9 +45,16 @@ async function rest() {
 function open(name, label = null) {
   machine.count += 1;
   machine.terminals.push({ address: `t${machine.count}`, name, cwd: folder(name), state: "live", label });
-  world.addresses[name] = `t${machine.count}`;
-  world.bots[name] = "idle";
+  const address = `t${machine.count}`;
+  const show = () => {
+    world.addresses[name] = address;
+    world.bots[name] = "idle";
+  };
+  if (machine.lag) setTimeout(show, machine.lag);
+  else show();
 }
+const edge = `\x1b[0m\x1b[38;2;136;136;136m${"─".repeat(60)}`;
+const painted = (prompt) => ({ stdout: ["Hello", edge, `❯\u00a0${prompt}`, edge, "\x1b[0m  ⏵⏵ auto mode on (shift+tab to cycle)"].join("\r\n") });
 const live = (name) => machine.terminals.find((terminal) => terminal.name === name && terminal.state === "live");
 const programs = {
   ls: (args) => ({ stdout: JSON.stringify({ terminals: machine.terminals.filter(({ state, label }) => (args.includes("--all") || state === "live") && (!args.includes("--label") || label === args.at(-1))) }) }),
@@ -55,14 +62,14 @@ const programs = {
     const terminal = machine.terminals.find(({ address, state }) => address === args.at(-1) && state === "live");
     if (!terminal || machine.refusesToStop) return { code: 1, stderr: "no such terminal" };
     terminal.state = "finished";
-    world.bots[terminal.name] = "offline";
+    if (!machine.lag) world.bots[terminal.name] = "offline";
     return {};
   },
   run(args) {
     const name = args[args.indexOf("--name") + 1];
     if (live(name)) return { code: 1, stderr: "name_taken" };
     open(name, args[args.lastIndexOf("--label") + 1]);
-    world.bots[name] = machine.nextStatus ?? "idle";
+    if (machine.nextStatus) world.bots[name] = machine.nextStatus;
     return { stdout: JSON.stringify({ address: live(name).address }) };
   },
 };
@@ -76,6 +83,7 @@ beforeEach(async () => {
     addresses: {},
     knownAgents: [{ key: "claude", installed: true, run: ["claude"] }],
     answerHc: (args) => programs[args[0]]?.(args),
+    paint: () => painted("\x1b[0m\x1b[7m \x1b[0m"),
     onHc(args) {
       if (args[0] !== "send") return;
       const { name } = machine.terminals.find(({ address }) => address === args[3]);
@@ -94,7 +102,7 @@ beforeEach(async () => {
 });
 afterEach(() => {
   Date.now = realNow;
-  Object.assign(world, { addresses: null, answerHc: null, onHc: null, beforeExec: null, knownAgents: [] });
+  Object.assign(world, { addresses: null, answerHc: null, onHc: null, paint: null, beforeExec: null, knownAgents: [] });
   cleanUp();
 });
 
@@ -159,6 +167,44 @@ test("the change waits for an answer of the user, a subagent, a handoff, a rest 
   record("writer", { type: "user", origin: { kind: "task-notification" }, message: { content: "<task-notification>\n<task-id>a1</task-id>\n<status>completed</status>" } });
   await rest();
   await advance(6);
+  assert.deepEqual([calls("kill").length, await states()], [1, ["applied"]]);
+});
+
+for (const [what, prompt] of [["a text", "hi you\x1b[0m\x1b[7m \x1b[0m"], ["a second line", "\r\n\r\n  b"], ["a command with its hint", "/model\x1b[0m\x1b[7m \x1b[0m\x1b[2m[model]\x1b[0m"]]) {
+  test(`${what} that the user typed and did not send holds the change until it is gone`, async () => {
+    world.paint = () => painted(prompt);
+    await request();
+    await rest();
+    await rest();
+    assert.deepEqual([calls("kill").length, await states()], [0, ["waiting"]]);
+    world.paint = () => painted("");
+    await rest();
+    assert.deepEqual([calls("kill").length, await states()], [1, ["applied"]]);
+  });
+}
+
+for (const [what, screen] of [
+  ["a suggestion of Claude Code", painted("\x1b[0m\x1b[2mrun the tests\x1b[0m")],
+  ["a suggestion with the cursor on it", painted("\x1b[0m\x1b[7mr\x1b[0m\x1b[2mun the tests\x1b[0m")],
+  ["a screen without the box of the prompt", { stdout: "Hello" }],
+  ["a computer where hc is not found", { code: 127 }],
+  ["a terminal that hc can't show", { code: 1, stderr: "no such terminal" }],
+]) {
+  test(`${what} doesn't hold the change`, async () => {
+    world.paint = () => screen;
+    await request();
+    await rest();
+    assert.deepEqual([calls("kill").length, await states()], [1, ["applied"]]);
+  });
+}
+
+test("a screen that did not arrive in time is read again before the bot stops", async () => {
+  world.paint = () => ({ stdout: "" });
+  await request();
+  await rest();
+  assert.deepEqual([calls("kill").length, await states()], [0, ["waiting"]]);
+  world.paint = () => painted("");
+  await rest();
   assert.deepEqual([calls("kill").length, await states()], [1, ["applied"]]);
 });
 
@@ -243,7 +289,6 @@ test("a request that comes while the user changes the model waits for the end", 
   hold("writer");
   await request();
   await rest();
-  await rest();
   assert.deepEqual([calls("kill").length, await states()], [0, ["waiting"]]);
   release("writer");
   await rest();
@@ -252,7 +297,7 @@ test("a request that comes while the user changes the model waits for the end", 
 
 test("closed before the bot stopped, the change waits again and restarts it once", async () => {
   await request({ state: "restarting", terminal: "t2" });
-  world.shared["bots.held"] = { writer: true };
+  world.shared["bots.held"] = { writer: Date.now() + 10000 };
   courier = new RoomCourier();
   courier.init(cx);
   await advance();
@@ -340,6 +385,23 @@ test("a direct message sent during the restart arrives after it, once", async ()
   assert.deepEqual([sent(), chat.outgoing.writer[0].state], [[["t4", "Are you there?"]], "sent"]);
 });
 
+test("a direct message never goes to the terminal that closed, while the app still shows it", async () => {
+  const chat = await openChat("writer");
+  await request();
+  await advance();
+  machine.lag = 300;
+  world.beforeExec = (sql) => {
+    if (!sql.includes("temp table saved")) return;
+    world.beforeExec = null;
+    chat.enqueue("writer", "Are you there?", null);
+  };
+  const delivering = setInterval(() => chat.deliverWaiting(cx), 20);
+  await advance(6);
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  clearInterval(delivering);
+  assert.deepEqual([sent(), chat.outgoing.writer[0].state], [[["t4", "Are you there?"]], "sent"]);
+});
+
 test("the bot is not stopped while a direct message is on its way, nor just after", async () => {
   const chat = await openChat("writer");
   await request();
@@ -357,6 +419,39 @@ test("the bot is not stopped while a direct message is on its way, nor just afte
   await advance(3);
   await advance(6);
   assert.deepEqual([calls("kill").length, await states()], [1, ["applied"]]);
+});
+
+test("a direct message sent while the app looks at the screen is not lost", async () => {
+  const chat = await openChat("writer");
+  await request();
+  await advance();
+  world.onHc = null;
+  world.paint = () => {
+    chat.enqueue("writer", "One more thing", null);
+    chat.deliverWaiting(cx);
+    return new Promise((resolve) => setTimeout(() => resolve(painted("")), 100));
+  };
+  await advance(6);
+  assert.deepEqual([sent(), calls("kill").length, await states()], [[["t2", "One more thing"]], 0, ["waiting"]]);
+});
+
+test("a window that closed in the middle of its work doesn't hold the bot for ever", async () => {
+  await programs.kill(["kill", "t2"]);
+  world.shared["bots.held"] = { writer: Date.now() + 10000 };
+  assert.equal(hold("writer"), false);
+  ahead += 11000;
+  await startBot(readBot("writer"));
+  assert.deepEqual([calls("run").length, isHeld("writer")], [1, false]);
+});
+
+test("a long work keeps the bot held until it ends", async () => {
+  hold("writer");
+  ahead += 9000;
+  await new Promise((resolve) => setTimeout(resolve, 2300));
+  ahead += 9000;
+  assert.equal(isHeld("writer"), true);
+  release("writer");
+  assert.equal(isHeld("writer"), false);
 });
 
 test("a message that couldn't be sent leaves the bot free", async () => {

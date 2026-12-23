@@ -134,10 +134,11 @@ bots model change iris default --reason "The simple work is back"
 - Without a level, the command uses `default`. In Devin the level is part of the model, so it has to be said.
 - The command only asks. The app makes the change, while Herdr shows the `bots` layout.
 - **It never stops work.** The change waits while the bot works, waits for your answer, has a subagent running or has a task or a room message in progress. Then the bot restarts and continues the same conversation. A command left in the background holds the change for at most 30 minutes after the bot stops.
+- **It keeps what you are typing.** Text that you typed in the terminal of the bot and did not send holds the change until you send or erase it. Only in Claude Code: in Devin the app can't see that text, and the restart loses it. When you change the model yourself, the bot restarts at once, and that text is lost too.
 - While the change waits, the bot receives no new task or room message. They go out after it. Your own messages still go to the bot. One that you send during the restart waits and arrives after it.
 - A bot that is off is not turned on. It uses the new model when it starts.
 - While everything is paused, the change waits too.
-- Each bot has one change waiting, and a new one takes its place. **Your choice wins:** if you change the model or the agent, the change that waits is dropped.
+- Each bot has one change waiting, and a new one takes its place. **Your choice wins:** if you change the model or the agent, the change that waits is dropped. If you remove the permission of a bot, the changes that it asked for and still wait are dropped too.
 - Not for Droid, because there a new model opens another conversation. Only you change the agent of a bot.
 - `bots.db` keeps every change of model: who asked, when, from what to what and why. The ones you make are there too. No screen shows them yet.
 - After the restart, Claude Code can ask if you trust the folder. Then the bot needs you, the change counts as made, and its tasks wait for your answer. The app never answers that question.

@@ -57,6 +57,7 @@ export async function hc(args) {
 }
 export async function exec(command, args, options = {}) {
   if (command === "osascript") return world.osascript(args);
+  if (args.includes("attach")) return { code: 0, stdout: "", stderr: "", ...(await world.paint?.(args.at(-1))) };
   const sql = args.slice(args.findIndex((arg) => arg.endsWith(".db")) + 1).join(";\n");
   if (command === "sqlite3") await world.beforeExec?.(sql);
   const result = await new Promise((resolve, reject) =>

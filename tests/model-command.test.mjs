@@ -62,6 +62,16 @@ test("without the permission, not even its own model, and the one of the board i
   await refused(await ask("writer", "opus"), message("planner"));
 });
 
+test("removing the permission drops the changes that this bot asked for and still wait", async () => {
+  await allow("writer", "models");
+  await ask("writer", "opus", "high");
+  await as("writer", ["change", "reviewer", "opus", "--reason", "x"]);
+  await refuse("planner", "board");
+  assert.deepEqual((await changes()).map(({ state }) => state), ["waiting", "waiting"]);
+  await refuse("planner", "models");
+  assert.deepEqual((await changes()).map(({ state }) => state), ["dropped", "waiting"]);
+});
+
 test("in Devin the level is part of the model, so it has to be said", async () => {
   await saveAgent("writer", "devin");
   await refused(await ask("writer", "swift"), "The model swift does not have the level default. Choose one of these: swift-low, swift-high. Nothing was changed.");
