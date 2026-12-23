@@ -69,6 +69,7 @@ Click **+**, then **New room**.
 - A bot can call another with `@name`. The chain stops after a few answers.
 - The button at the top of a room renames it, changes its bots or deletes it. Deleting a room keeps the bots.
 - **Stop** interrupts only the bots that are answering in that room.
+- If you stop a bot in its own conversation or terminal while it answers a room, the unfinished answer is not posted and calls no other bot. The room says that the bot was stopped, with **Try again**. With Devin, the app doesn't see the stop, so a text cut while it is being written may still be posted.
 - The message that calls a bot arrives whole. With it go the newest messages that the bot has not seen, up to 30 in all, and each older one up to 6,000 characters. If something was left out, the bot is told how much.
 - Rooms share the conversation. Memory stays with each bot.
 - Each message to a bot includes the role of the other members and how other bots see them, so it can call the right one. Write both in the [profile](#profile) of each bot, or how other bots see it in its `AGENTS.md`.

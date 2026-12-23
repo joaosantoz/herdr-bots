@@ -504,6 +504,16 @@ test("an open room says who works, who is offline, who needs the user and who di
   await query`update room_deliveries set state = 'failed' where bot = 'bia'`;
   await advance(pageNow());
   assert.match(load(files.conversationFile("room:team")).activity.at(-1).text, /bia didn't answer/);
+  await query`update room_deliveries set state = 'interrupted' where bot = 'bia'`;
+  await rooms.announce();
+  await advance(pageNow());
+  assert.deepEqual(load(files.conversationFile("room:team")).activity.at(-1), { text: "bia was stopped before it answered. Try again on the Mac", alert: true });
+  assert.equal(load("state.json").rooms[0].needs, "ana needs you");
+  world.bots.ana = "idle";
+  await query`update room_deliveries set state = 'stopped' where bot = 'ana'`;
+  await rooms.announce();
+  await advance(pageNow());
+  assert.ok(!load("state.json").rooms[0].needs);
 });
 
 test("the board has the columns, the order and the notices of the app, and nothing else about a card", async () => {
