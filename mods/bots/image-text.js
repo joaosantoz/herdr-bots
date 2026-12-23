@@ -3,7 +3,7 @@ const address = String.raw`(?:<((?:\\.|[^<>\\\n])*)>|((?:\\.|[^\s()\\<]|\((?:\\.
 const title = String.raw`(?:\s+(?:"(?:\\[\s\S]|[^"\\])*"|'(?:\\[\s\S]|[^'\\])*'|\((?:\\[\s\S]|[^()\\])*\)))?`;
 const name = String.raw`((?:\\[\s\S]|[^\[\]\\])*)`;
 
-const images = new RegExp(String.raw`(?<!${"`"})(${"`"}+)(?!${"`"})[\s\S]*?(?<!${"`"})\1(?!${"`"})|${"`"}+|\\[\s\S]|(!*)!\[${label}\](?:\(\s*${address}${title}\s*\)|\[${name}\])?`, "g");
+const images = new RegExp(String.raw`(?<!${"`"})(${"`"}+)(?!${"`"})[\s\S]*?(?<!${"`"})\1(?!${"`"})|${"`"}+|\\[\s\S]|(!*)!\[${label}\](?:\(\s*${address}${title}\s*\)|\[${name}\])?|!+`, "g");
 const definition = new RegExp(String.raw`^ {0,3}\[${name}\]:\s*${address}`);
 const listItem = /^ *(?:[-*+]|\d{1,9}[.)])(?: +|$)/;
 const fence = /^ *(?:(?:[-*+]|\d{1,9}[.)]) +)*(`{3,}(?!.*`)|~{3,})/;
@@ -14,7 +14,7 @@ const longestText = 1000000;
 const around = 500;
 const simpleImage = /!\[[^\[\]]*\]\([^()\s]*\)/g;
 
-const isRule = (line) => /^ {0,3}(?:(?:- *){3,}|(?:\* *){3,}|(?:_ *){3,})$/.test(line);
+const isRule = (line) => /^ {0,3}(?:(?:- *){3,}|(?:\* *){3,}|(?:_ *){3,})\r?$/.test(line);
 
 const indentOf = (line) => line.search(/\S|$/);
 
@@ -109,7 +109,8 @@ class Reader {
       return "blank";
     }
     const marks = inside.match(fence)?.[1];
-    if (marks) {
+    const parent = this.indents.filter((width) => width <= indentOf(inside)).at(-1) ?? 0;
+    if (marks && indentOf(inside) < parent + 4) {
       this.enter(inside);
       this.fence = { marks, quotes, indent: this.indents.at(-1) ?? 0 };
       this.wasText = false;
