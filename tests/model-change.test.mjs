@@ -654,6 +654,24 @@ test("a stopped card doesn't pass its failed readings to the next one", async ()
   assert.equal((await attempts())[1][1], "waiting");
 });
 
+test("the Mac may sleep while a card and a room wait for text not sent, and not for other reasons", async () => {
+  world.paint = () => painted("half a text");
+  await start();
+  await createRoom("team", ["writer", "planner"]);
+  await postMessage("team", "", "Hi @writer", 0, ["writer"]);
+  await advance();
+  assert.deepEqual([...new Set(courier.waitingBots)], ["writer"]);
+  await advance(6);
+  await advance();
+  assert.deepEqual([sent().length, courier.waitingBots], [0, []]);
+  world.paint = () => painted("");
+  command(3);
+  answered(2);
+  await advance(6);
+  await advance();
+  assert.deepEqual([...new Set(courier.waitingBots)], ["writer"]);
+});
+
 test("many new messages leave room for the record of the room", async () => {
   await talkInRoom(1);
   await inNewConversation();

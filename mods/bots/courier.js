@@ -19,6 +19,7 @@ import { acceptNotes, currentNotes, savingInstruction } from "./team-notes.js";
 import { agentOf, interruptBot, isBusy, isFree, readBot } from "./team.js";
 import { readTone } from "./tone.js";
 import { readTurn } from "./turns.js";
+import { waitsForText } from "./waits.js";
 
 const deepestAnswer = 3;
 const patience = 20000;
@@ -224,7 +225,7 @@ export class RoomCourier {
       const open = inOrder([...changes, ...conversations, ...deliveries, ...runs, ...notices.filter((notice) => isFree(readBot(notice.bot)))]);
       this.pending = open.length > 0;
       const behindChanges = changes.length ? await readBotsWithWorkBehindChanges() : [];
-      this.waitingBots = [...open.filter(({ kind, state }) => kind !== "model" && state === "waiting"), ...behindChanges].map(({ bot }) => bot);
+      this.waitingBots = [...open.filter(({ kind, state }) => kind !== "model" && state === "waiting"), ...behindChanges].map(({ bot }) => bot).filter((bot) => !waitsForText(bot));
       const stopping = open.filter((delivery) => delivery.state === "stopping" && !busy.includes(delivery.bot));
       this.stops = new Map(stopping.map((delivery) => [keyOf(delivery), this.stops.get(keyOf(delivery)) ?? Date.now()]));
       this.settled = new Map(open.map(keyOf).filter((key) => this.settled.has(key)).map((key) => [key, this.settled.get(key)]));

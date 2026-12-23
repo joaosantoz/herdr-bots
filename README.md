@@ -405,7 +405,7 @@ If the Mac sleeps, tasks, rooms and the phone page stop. So the app asks macOS n
 - The screen can still turn off, and closing the lid still sleeps.
 - It changes no setting of macOS. The app asks for 1 minute at a time with `caffeinate`, so the Mac can sleep again up to a minute after the work ends, you turn this off or Herdr shows another layout. If Herdr closes, it ends at once.
 - On battery, it stops below 20%.
-- A message that needs you first doesn't count: when everything is paused, or when its bot is offline or waits for your answer. Commands that a bot left in the background don't count either.
+- A message that needs you first doesn't count: when everything is paused, or when its bot is offline, waits for your answer or has text that you did not send. Commands that a bot left in the background don't count either.
 
 ## Phone
 

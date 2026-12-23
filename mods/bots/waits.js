@@ -15,6 +15,8 @@ export function showWait(name, wait) {
 
 export const forgetWaits = () => setShared("bots.waits", {});
 
-export const roomWaitOf = (name) => (waits()[name] === "draft" ? "Waiting: text not sent in its terminal" : null);
+export const waitsForText = (name) => waits()[name] === "draft";
+
+export const roomWaitOf = (name) => (waitsForText(name) ? "Waiting: text not sent in its terminal" : null);
 
 export const waitOf = (name) => reasons[waits()[name]]?.(name) ?? null;
