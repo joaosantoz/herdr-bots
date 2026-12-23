@@ -1,7 +1,7 @@
 import "./support/register.mjs";
 import test, { afterEach, beforeEach } from "node:test";
 import assert from "node:assert/strict";
-import { appendFileSync, mkdirSync } from "node:fs";
+import { appendFileSync, mkdirSync, utimesSync } from "node:fs";
 import { bots, card, cleanUp, cx, prepare, settle } from "./support/command.mjs";
 const { world } = await import("herdr");
 const base = "../mods/bots/";
@@ -234,9 +234,67 @@ for (const [what, since, started] of [["a turn of 40 minutes", 40, 1], ["a turn 
   });
 }
 
+const inOther = (entry) => appendFileSync(`${transcript("writer")}/other.jsonl`, `${JSON.stringify({ uuid: String(Math.random()), ...entry })}\n`);
+const clearAndAnswer = (minutes) => inOther({ type: "assistant", timestamp: at(minutes), message: { content: [{ type: "text", text: "A new conversation." }] } });
+const agentCall = { type: "assistant", timestamp: at(3), message: { content: [{ type: "tool_use", id: "call", name: "Agent", input: { description: "Look" } }] } };
+const agentStart = { type: "user", timestamp: at(3), toolUseResult: { isAsync: true, agentId: "b1" }, message: { content: [{ type: "tool_result", tool_use_id: "call", content: "started" }] } };
+
+for (const [what, start] of [["command", () => command(3)], ["subagent", () => [agentCall, agentStart].forEach((entry) => record("writer", entry))]]) {
+  const prepareTwo = async () => {
+    live("writer").created_ms = realNow() - 60 * minute;
+    start();
+    answered(6);
+    clearAndAnswer(0);
+    utimesSync(`${transcript("writer")}/s.jsonl`, new Date(realNow() - 2 * minute), new Date(realNow() - 2 * minute));
+    await request();
+    await rest();
+    ahead += 26 * minute;
+    await rest();
+    assert.deepEqual([calls("kill").length, await states()], [0, ["waiting"]]);
+  };
+
+  test(`a ${what} started before a /clear holds the change until 30 minutes pass`, async () => {
+    await prepareTwo();
+    ahead += 4 * minute;
+    await rest();
+    assert.deepEqual([calls("kill").length, await states()], [1, ["applied"]]);
+  });
+
+  test(`a ${what} started before a /clear stops holding when its end is in the new conversation`, async () => {
+    await prepareTwo();
+    inOther({ type: "user", timestamp: new Date(Date.now()).toISOString(), origin: { kind: "task-notification" }, message: { content: "<task-notification>\n<task-id>b1</task-id>\n<status>completed</status>" } });
+    ahead += 10000;
+    await rest();
+    assert.deepEqual([calls("kill").length, await states()], [1, ["applied"]]);
+  });
+}
+
+test("the 30 minutes count from the last answer, also when it is not in the current conversation", async () => {
+  live("writer").created_ms = realNow() - 60 * minute;
+  command(3);
+  clearAndAnswer(29);
+  answered(0);
+  utimesSync(`${transcript("writer")}/s.jsonl`, new Date(realNow() - minute), new Date(realNow() - minute));
+  await request();
+  await rest();
+  ahead += 5 * minute;
+  await rest();
+  assert.deepEqual([calls("kill").length, await states()], [0, ["waiting"]]);
+});
+
+test("a command older than a day still holds the change just after an answer", async () => {
+  live("writer").created_ms = realNow() - 2000 * minute;
+  command(1500);
+  answered(0);
+  await request();
+  await rest();
+  assert.deepEqual([calls("kill").length, await states()], [0, ["waiting"]]);
+});
+
 test("a command of a terminal that already closed doesn't hold the change", async () => {
   command(40);
   answered(0);
+  inOther({ type: "user", timestamp: at(20), toolUseResult: { backgroundTaskId: "b2" }, message: { content: [{ type: "tool_result", tool_use_id: "c2", content: "running" }] } });
   live("writer").created_ms = realNow() - 10 * minute;
   await request();
   await rest();
@@ -307,11 +365,11 @@ test("a screen that never arrives ends the change without stopping the bot, and 
 });
 
 test("a work that never ends doesn't hold the bot for ever", async () => {
-  hold("writer");
+  const turn = hold("writer");
   ahead += 301000;
   await new Promise((resolve) => setTimeout(resolve, 2300));
   assert.equal(isHeld("writer"), false);
-  release("writer");
+  release(turn);
 });
 
 test("a pause that comes in the last moment holds the change", async () => {
@@ -392,11 +450,11 @@ for (const moment of ["'restarting', terminal", "temp table saved"]) {
 }
 
 test("a request that comes while the user changes the model waits for the end", async () => {
-  hold("writer");
+  const turn = hold("writer");
   await request();
   await rest();
   assert.deepEqual([calls("kill").length, await states()], [0, ["waiting"]]);
-  release("writer");
+  release(turn);
   await rest();
   assert.deepEqual(await states(), ["applied"]);
 });
@@ -541,22 +599,47 @@ test("a direct message sent while the app looks at the screen is not lost", asyn
   assert.deepEqual([sent(), calls("kill").length, await states()], [[["t2", "One more thing"]], 0, ["waiting"]]);
 });
 
+test("a work that ends late doesn't free the bot that another one holds", async () => {
+  const late = hold("writer");
+  ahead += 301000;
+  const current = hold("writer");
+  release(late, 5000);
+  assert.equal(isHeld("writer"), true);
+  release(current);
+  assert.equal(isHeld("writer"), false);
+});
+
+test("a terminal that just closed is not taken for the new one", async () => {
+  let failed = 0;
+  let closed;
+  world.answerHc = (args) => {
+    if (args[0] === "kill") closed = { ...live("writer") };
+    if (args[0] === "run" && !failed++) return { code: 1, stderr: "temporary" };
+    const answer = programs[args[0]]?.(args);
+    if (args[0] !== "ls" || failed !== 1 || !closed) return answer;
+    return { stdout: JSON.stringify({ terminals: [closed] }) };
+  };
+  await request();
+  await rest();
+  assert.deepEqual([calls("run").length, live("writer")?.address, await states()], [2, "t4", ["applied"]]);
+});
+
 test("a window that closed in the middle of its work doesn't hold the bot for ever", async () => {
   await programs.kill(["kill", "t2"]);
   world.shared["bots.held"] = { writer: Date.now() + 10000 };
-  assert.equal(hold("writer"), false);
+  assert.equal(hold("writer"), null);
   ahead += 11000;
   await startBot(readBot("writer"));
   assert.deepEqual([calls("run").length, isHeld("writer")], [1, false]);
 });
 
 test("a long work keeps the bot held until it ends", async () => {
-  hold("writer");
+  const turn = hold("writer");
   ahead += 9000;
   await new Promise((resolve) => setTimeout(resolve, 2300));
   ahead += 9000;
   assert.equal(isHeld("writer"), true);
-  release("writer");
+  release(turn);
   assert.equal(isHeld("writer"), false);
 });
 

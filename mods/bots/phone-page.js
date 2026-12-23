@@ -150,7 +150,7 @@ export class PhonePage {
       if (!bot) return;
       const claimed = await claim(message);
       if (!claimed) {
-        release(name);
+        release(bot.turn);
         return;
       }
       const result = await sendMessage(bot, message.text);

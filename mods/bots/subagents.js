@@ -26,6 +26,8 @@ sub newest_time {
 }
 
 for my $path (@paths) {
+  my $written = (stat $path)[9] or next;
+  next if strftime("%Y-%m-%dT%H:%M:%S.999Z", gmtime($written)) lt $since;
   open(my $file, "<", $path) or next;
   my (%calls, %agents, %outputs, $last);
   while (my $line = <$file>) {
@@ -135,12 +137,18 @@ function subagentsIn(lines) {
   return [...subagents, ...commands];
 }
 
+async function conversationsOf(bot) {
+  const folder = projectFolder(bot.folder);
+  if (!(await exists(folder))) return [];
+  return (await readdir(folder)).filter((name) => name.endsWith(".jsonl")).map((name) => `${folder}/${name}`);
+}
+
 async function readWork(paths, since) {
   if (!paths.length) return { works: [], stopped: 0 };
   const output = await exec("perl", ["-e", linesOfSubagents, since, ...paths]);
   const lines = output.stdout.split("\n");
-  const last = parsed(lines.find((line) => line.startsWith('{"type":"last"')) ?? "");
-  return { works: subagentsIn(lines).filter((work) => work.started_at >= since), stopped: Date.parse(last?.timestamp) || 0 };
+  const lasts = lines.filter((line) => line.startsWith('{"type":"last"')).map((line) => Date.parse(parsed(line).timestamp));
+  return { works: subagentsIn(lines).filter((work) => work.started_at >= since), stopped: Math.max(0, ...lasts) };
 }
 
 const readSubagentsIn = async (paths, since) => (await readWork(paths, since)).works;
@@ -178,10 +186,10 @@ export const holdRun = (run, until) => held.set(run.id, until);
 
 export const hasOpenSubagents = (run) => Date.now() < (held.get(run.id) ?? 0) || (found.get(run.id) ?? []).some((subagent) => isSubagent(subagent) && isOpenAt(subagent, Date.now()));
 
-export async function runsInBackground(bot, opened = 0) {
+export async function runsInBackground(bot, opened = Date.now() - longestWork) {
   if (bot.agent !== "claude") return false;
   const now = Date.now();
-  const { works, stopped } = await readWork([await claudeTranscript(bot)].filter(Boolean), new Date(Math.max(now - longestWork, opened)).toISOString());
+  const { works, stopped } = await readWork(await conversationsOf(bot), new Date(opened).toISOString());
   const protectsCommands = now < stopped + longestSilence;
   return works.some((work) => (isSubagent(work) ? isOpenAt(work, now) : protectsCommands && (!work.ended_at || isOpenAt(work, now))));
 }
@@ -216,9 +224,6 @@ export async function readSubagents(taskId) {
     from task_runs where task = ${String(taskId)} and sent_at is not null order by id desc limit 1`;
   if (run?.agent !== "claude") return [];
   const bot = readBot(run.bot);
-  const folder = projectFolder(bot.folder);
-  if (!(await exists(folder))) return [];
-  const paths = (await readdir(folder)).filter((name) => name.endsWith(".jsonl")).map((name) => `${folder}/${name}`);
-  const subagents = await readSubagentsIn(paths, run.sent_at);
+  const subagents = await readSubagentsIn(await conversationsOf(bot), run.sent_at);
   return subagents.filter((subagent) => isSubagent(subagent) && subagent.started_at < (run.ended_at ?? "9999")).map(shownFor(bot, isBusy(bot) && !run.ended_at));
 }

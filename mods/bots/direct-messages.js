@@ -41,13 +41,14 @@ export const isCommand = (text) => text.startsWith("/");
 
 export function reserveBot(name) {
   const bot = readBot(name);
-  return canReceive(bot) && hold(name) ? bot : null;
+  const turn = canReceive(bot) ? hold(name) : null;
+  return turn && { ...bot, turn };
 }
 
 export async function sendMessage(bot, text) {
   try {
     return await hc(["send", "--json", "--", bot.address, withClosedName(text)]);
   } finally {
-    release(bot.name, timeToStart);
+    release(bot.turn, timeToStart);
   }
 }

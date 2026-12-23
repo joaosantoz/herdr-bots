@@ -5,37 +5,41 @@ const pause = 0.2;
 const lease = 10000;
 const longestHold = 300000;
 const timeToRenew = 2;
-const mine = new Map();
 
 const held = () => shared("bots.held") ?? {};
 const rests = () => shared("bots.rests") ?? {};
-const extend = (name) => setShared("bots.held", { ...held(), [name]: Date.now() + lease });
 
 export const isHeld = (name) => Date.now() < (held()[name] ?? 0);
 
 export const isResting = (name) => Date.now() < (rests()[name] ?? 0);
 
-async function renew(name, turn) {
+const isCurrent = (turn) => held()[turn.name] === turn.until;
+
+function extend(turn) {
+  turn.until = Date.now() + lease;
+  setShared("bots.held", { ...held(), [turn.name]: turn.until });
+}
+
+async function renew(turn) {
   const limit = Date.now() + longestHold;
-  while (mine.get(name) === turn && Date.now() < limit) {
+  while (isCurrent(turn) && Date.now() < limit) {
     await exec("sleep", [String(timeToRenew)]);
-    if (mine.get(name) === turn && Date.now() < limit) extend(name);
+    if (isCurrent(turn) && Date.now() < limit) extend(turn);
   }
 }
 
 export function hold(name) {
-  if (isHeld(name)) return false;
-  const turn = {};
-  mine.set(name, turn);
-  extend(name);
-  renew(name, turn);
-  return true;
+  if (isHeld(name)) return null;
+  const turn = { name, until: 0 };
+  extend(turn);
+  renew(turn);
+  return turn;
 }
 
-export function release(name, rest = 0) {
-  mine.delete(name);
-  const { [name]: _released, ...others } = held();
-  if (rest) setShared("bots.rests", { ...rests(), [name]: Date.now() + rest });
+export function release(turn, rest = 0) {
+  if (rest) setShared("bots.rests", { ...rests(), [turn.name]: Date.now() + rest });
+  if (!isCurrent(turn)) return;
+  const { [turn.name]: _released, ...others } = held();
   setShared("bots.held", others);
 }
 
@@ -46,13 +50,15 @@ export function releaseEveryone() {
 
 export async function whileHeld(name, work) {
   const limit = Date.now() + longestWait;
-  while (!hold(name)) {
+  let turn = hold(name);
+  while (!turn) {
     if (Date.now() >= limit) throw new Error(`${name} is restarting or receiving a message. Try again in a moment`);
     await exec("sleep", [String(pause)]);
+    turn = hold(name);
   }
   try {
     return await work();
   } finally {
-    release(name);
+    release(turn);
   }
 }

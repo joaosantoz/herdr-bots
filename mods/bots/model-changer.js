@@ -33,11 +33,14 @@ async function attempt(work) {
   }
 }
 
-async function opened(bot, label) {
+async function opened(bot, label, closed) {
   const first = await attempt(() => openTerminal(bot, label));
   if (!first.problem) return first;
   await exec("sleep", ["1"]);
-  return attempt(async () => (await terminalOf(bot))?.address ?? openTerminal(bot, label));
+  return attempt(async () => {
+    const terminal = await terminalOf(bot);
+    return terminal && terminal.address !== closed ? terminal.address : openTerminal(bot, label);
+  });
 }
 
 async function appearance(name, address) {
@@ -65,14 +68,15 @@ export class ModelChanger {
   async advance(change) {
     const bot = readBot(change.bot);
     if (change.state === "waiting" && !(await this.isReady(change, bot))) return;
-    if (isResting(bot.name) || !hold(bot.name)) return;
+    const turn = isResting(bot.name) ? null : hold(bot.name);
+    if (!turn) return;
     try {
       const terminal = await terminalOf(bot);
       if (change.state === "waiting") await this.begin(change, bot, terminal);
       if (change.state === "restarting") await this.resume(change, bot, terminal);
       if (change.state === "starting") await this.finish(change, bot, terminal);
     } finally {
-      release(bot.name);
+      release(turn);
     }
   }
 
@@ -122,7 +126,7 @@ export class ModelChanger {
       await this.giveUp(change, bot, stopped.stderr.trim());
       return;
     }
-    await this.start(change, bot);
+    await this.start({ ...change, terminal: terminal.address }, bot);
   }
 
   async giveUp(change, bot, problem) {
@@ -151,7 +155,7 @@ export class ModelChanger {
   }
 
   async open(change, bot) {
-    const { value: address, problem } = await opened(bot, labelOf(change));
+    const { value: address, problem } = await opened(bot, labelOf(change), change.terminal);
     await endChange(change, "applied", problem);
     if (problem) {
       notify({ title: `Couldn't start ${bot.name}`, body: problem, level: "error" });

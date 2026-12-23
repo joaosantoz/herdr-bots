@@ -138,11 +138,11 @@ test("a message sent during a restart waits, and goes once to the new terminal",
   await turnedOn();
   const page = pageNow();
   const id = receive();
-  hold("ana");
+  const turn = hold("ana");
   await advance(page);
   await advance(page);
   assert.deepEqual([sends().length, stateOf(id)], [0, "waiting"]);
-  free("ana");
+  free(turn);
   page.read = () => {
     const before = shown();
     world.addresses = { ana: "t-new" };
@@ -161,13 +161,14 @@ test("a restart that starts while the page prepares the message holds it", async
   await turnedOn();
   const page = pageNow();
   const id = receive();
+  let turn;
   page.deliverWaiting(await files.readMessages(), shown().bots, { spawn: (work) => {
-    hold("ana");
+    turn = hold("ana");
     spawned.push(work());
   } });
   await settled();
   assert.deepEqual([sends().length, stateOf(id), page.sending.size, isHeld("ana")], [0, "waiting", 0, true]);
-  free("ana");
+  free(turn);
 });
 
 test("a message that couldn't be saved leaves the bot free", async () => {
