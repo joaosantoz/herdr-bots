@@ -14,7 +14,7 @@ import { RoomCourier } from "./courier.js";
 import { addRecruiter } from "./create.js";
 import { DockCount } from "./dock-count.js";
 import { writeDrafts } from "./drafts.js";
-import { categoryTag, groupTitle } from "./group-view.js";
+import { groupTitle, nameWithTag } from "./group-view.js";
 import { Groups, groupOf } from "./groups.js";
 import { KeepAwake } from "./keep-awake.js";
 import { checkFolders, hasCutCreation } from "./known-folders.js";
@@ -431,6 +431,7 @@ export class BotsList {
     const showPin = bot.pinned || this.hovered === key;
     const notice = noticeOf(bot);
     const selected = bot.name === (bot.room ? selectedRoom() : selectedBot());
+    const title = div().min_w(0).truncate().text_size(14).font_medium().when(unread, (element) => element.font_bold()).text_color(colors.foreground).child(titleOf(bot));
     return h_flex()
       .id(`${bot.room ? "room" : "bot"}-${bot.name}`)
       .h(60)
@@ -453,14 +454,13 @@ export class BotsList {
         .child(h_flex()
           .gap(8)
           .items_center()
-          .child(div().flex_1().min_w(0).truncate().text_size(14).font_medium().when(unread, (element) => element.font_bold()).text_color(colors.foreground).child(titleOf(bot)))
+          .child(div().flex_1().min_w(0).child(bot.category ? nameWithTag(bot.name, title) : title))
           .when(!bot.last && showPin, (element) => element.child(this.pinButton(bot)))
           .when(Boolean(bot.last), (element) => element.child(div().flex_none().text_size(11).text_color(colors.dim).child(shortTime(bot.last.time)))))
-        .when(Boolean(bot.last || bot.category || notice), (element) => element.child(h_flex()
+        .when(Boolean(bot.last || notice), (element) => element.child(h_flex()
           .h(20)
           .gap(6)
           .items_center()
-          .when(Boolean(bot.category), (line) => line.child(categoryTag(bot.name, bot.category).when(Boolean(notice?.label), (tag) => tag.flex_shrink(1))))
           .when(Boolean(notice?.label), (line) => line.child(div().id(`needs-you-${bot.name}`).flex_none().text_size(12).text_color(colors.blocked).child(notice?.label ?? "")))
           .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(notice?.alert ? colors.blocked : colors.muted).child(notice?.text ?? plainPreview(bot.last?.text ?? "")))
           .when(unread, (line) => line.child(div().id(`unread-${key}`).role("image").accessibility_label("Unread").size(8).flex_none().rounded(4).bg(colors.accent)))
