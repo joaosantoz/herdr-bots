@@ -29,6 +29,11 @@ function sentTo(bot, question) {
   return asked && (isSame(asked, question) || isOnlyTyped(asked, question, index)) ? text : null;
 }
 
+function forgetSent(bot, question, found) {
+  const kept = sent.get(bot.address);
+  if (kept && (!sentTo(bot, question) || isProvenOther(kept, found))) sent.delete(bot.address);
+}
+
 export const isAnswering = (bot) => answering.has(bot.address);
 
 const isRecent = (time) => Math.abs(Date.now() - time) < timeToRead;
@@ -66,6 +71,7 @@ export class Questions {
     cx.spawn(async (cx) => {
       const found = await prove(bot, question).catch(() => unproven);
       if (entry.question !== question) return;
+      forgetSent(bot, question, found);
       Object.assign(entry, found, { hasSeen: seen.get(bot.address) === seenKey(question, found) });
       this.redraw(cx);
     });
@@ -74,7 +80,6 @@ export class Questions {
   replace(bot, entry, question, notice, cx) {
     if (entry.question) left.set(bot.address, { time: Date.now(), question: null });
     Object.assign(entry, { question, place: {}, notice, tried: null, mustRead: true, readFrom: null, hasSeen: false, isUnknown: false });
-    if (!sentTo(bot, question)) sent.delete(bot.address);
     this.check(bot, entry, cx);
   }
 
@@ -83,7 +88,7 @@ export class Questions {
     if (outcome === "changed" && current) current.notice = outcome;
     if (outcome === "answered" && isOwnMark(entry.question, question, index)) return Object.assign(entry, { question, tried: null });
     if (outcome === "answered" && readDraft(answerDraft(bot.name))?.question === markOf(entry.question)) saveDraft(answerDraft(bot.name), null);
-    if (outcome === "unsure" && !isOther) return sent.set(bot.address, { text, index, asked: entry.question });
+    if (outcome === "unsure" && !isOther) return sent.set(bot.address, { text, index, asked: entry.question, ids: entry.ids });
     if (outcome === "answered" || isOther) sent.delete(bot.address);
     if (isOther) return this.replace(bot, entry, question, entry.ids.length ? "changed" : "ignored", cx);
     if (outcome === "ignored" && isSame(entry.question, question)) return Object.assign(entry, { notice: outcome, tried: text ? null : index });

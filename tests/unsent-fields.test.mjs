@@ -425,10 +425,11 @@ test("a typed answer stays in view, only to read and copy, when the app stops se
   inbox.bringBack("ana", inbox.askedMark("ana"), "my long answer");
   const card = (isPartial) => {
     const asked = inbox.questions.asked();
-    inbox.questions.follow = () => ({ ...asked, asked, isPartial, notes: [], see() {} });
+    inbox.questions.follow = () => ({ ...asked, asked, isPartial, typed: isPartial ? "an older one" : null, notes: [], see() {} });
     return inbox.questionItem({ bot: { name: "ana" }, tasks: [] }, cx);
   };
   assert.ok(texts(card(true)).includes("my long answer"));
+  assert.equal(texts(card(true)).includes("an older one"), false);
   assert.ok(find(card(true), "copy-typed"));
   assert.equal(find(card(true), "field-ana"), null);
   assert.equal(find(card(false), "copy-typed"), null);

@@ -173,7 +173,7 @@ export class Inbox {
 
   withKeptAnswer(name, question) {
     if (!question?.isPartial) return question;
-    return { ...question, typed: question.typed || this.keptAnswer(name) };
+    return { ...question, typed: this.keptAnswer(name) || question.typed };
   }
 
   askedMark(name) {

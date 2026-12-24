@@ -1084,3 +1084,36 @@ test("an equal question that comes after a taken answer doesn't show the text of
   assert.ok(says(draw(), "Which color?"));
   assert.equal(says(draw(), "dark green"), false);
 });
+
+const colorAsked = (id) => () => askingFor("Which color?", id)().replace("2. Blue", "2. Type something.");
+
+test("the text in doubt doesn't come back on an equal question with another id", async () => {
+  const { questions, draw } = await typedAnswer(() => {});
+  screen = colorAsked("three");
+  screen();
+  questions.leave(readBot("editor"));
+  draw();
+  await settle();
+  assert.deepEqual([says(draw(), "Which color?"), says(draw(), "dark green")], [true, false]);
+});
+
+test("the text in doubt doesn't come back after another question", async () => {
+  const { draw } = await typedAnswer(() => {});
+  screen = askingFor("Which size?", "two");
+  await readShown();
+  screen = colorAsked("one");
+  await readShown();
+  assert.deepEqual([says(draw(), "Which color?"), says(draw(), "dark green")], [true, false]);
+});
+
+test("a click on an equal question with another id says that it changed, without the text in doubt", async () => {
+  const { draw } = await typedAnswer(() => {});
+  const card = draw();
+  world.onHc = ([command, ...rest]) => {
+    if (command === "keys" && rest.includes("up")) screen = colorAsked("three");
+    if (command === "keys" && rest.includes("enter")) enters += 1;
+  };
+  click(card);
+  await settle();
+  assert.deepEqual([enters, noticeOf(draw()), says(draw(), "dark green")], [0, [changed], false]);
+});
