@@ -56,7 +56,7 @@ Click **+** and give it a name.
   - If you delete a bot, talk to a new one with its name and then put the old folder back, the two conversations mix: the agents save both under the same path.
 - If a terminal with the name is still open, the app asks you to close it before it creates the bot. Without that, the new bot would take the agent of the old one.
 - A folder that comes back in another way, made by you or by Bot Resources, may be [the same bot or a new one](#a-folder-that-comes-back). The app asks.
-- If the folder of the bots can't be read for a moment, the list keeps the bots, says **Couldn't open** with the path, and tries again by itself. Nothing is taken as deleted.
+- If the folder of the bots can't be read for a moment, the list keeps the bots, says **Couldn't open** with the path, and tries again by itself. Nothing is taken as deleted. When reading or watching for changes fails, the top of the list says why, and the tries slow down to one every 30 seconds.
 - To change the job later, edit `AGENTS.md`. A bot that is running receives [what changed](#changes-to-agentsmd). The profile is separate, and the bot itself doesn't receive it.
 
 ### A folder that comes back
@@ -101,6 +101,7 @@ If the terminal of a bot has text that you typed and did not send, a message wou
 - A `!` alone in the box counts as text too: a message sent there would run as a command of the shell.
 - Only the box with its sign, `❯` or `!`, counts as the place where you type. So a permission request on the screen holds the message too, also when the bot hasn't said yet that it waits for you.
 - **Continue anyway** sends without seeing the box for 30 seconds. It ends before that if the app can read that terminal again, or if the app closes. What still waits after that says why again. When the bot has to restart, the button is **Restart and lose any text**, and your messages wait for the new terminal. Neither is there if the app had already seen text in that terminal.
+- If the app can't check the folder of the bot or read its own database, what waits says so. The app tries again by itself.
 - After 1 minute without seeing the box, the Mac tells you, once in each wait, if the alerts are on.
 - **Stop** never erases that text. If the terminal can't be read at that moment, the message that you stopped can stay in it, and the next ones wait for it.
 - If a card ended without saying its result and you send the text, instead of erasing it, the card goes to **Needs you**: the bot moved on to your message.
@@ -439,7 +440,7 @@ bots board confirm 57
 - A bot can have 8 cards that it started and are still open, in Doing or **Needs you**.
 - A bot starts at most 20 cards in a day, by the calendar of the Mac. New attempts that it asks for count, also after the card ends or is deleted. The ones that the app makes after a **Check** that failed don't.
 - The app checks all of this and starts the card in one step, so two starts at the same time can't pass a limit.
-- If the bot of a card that a bot started is offline, the app turns it on and sends the task. If it doesn't start, the card moves to **Needs you** with the reason. The app never does this for a card that only you started: there, **Start** turns the bot on.
+- If the bot of a card that a bot started is offline, the app turns it on and sends the task. If it doesn't start, the card moves to **Needs you** with the whole reason, up to 10,000 characters. If the app cuts it, the card says so. The app never does this for a card that only you started: there, **Start** turns the bot on.
 - The bot that started a card receives a short message when the card is done, fails or needs someone. A bot that waits for you counts after 1 minute. The message has the number or the key, the title and the beginning of the answer, as a quote with the name of who wrote it. Several arrive as one message.
 - That message is not a task, and it starts with `[board notice]`. It comes when the bot is free, once for each result, and what the bot answers goes to no other bot. In the conversation it is one line. A bot that starts its own card receives none. While everything is paused or the bot is offline, it waits, and the app doesn't turn a bot on for it.
 - If you stop the card or take it out of Doing, no message is sent. If a card failed and you try it again, the bot that started it still receives the result. A card that you send back from Done is yours, so it receives nothing more.
@@ -744,7 +745,7 @@ It asks only `hc ls` and `hc get`, prints names of fields and never their values
 
 The tests need Node 22.16 or later and `sqlite3`. Most queries run in the SQLite of Node, which is faster, and `tests/database.test.mjs` compares its answers with the ones of the program. What Node does differently (`regexp`, `readfile` and `generate_series`) goes to the program by itself, and a test can ask for it with `world.usesProgram`. JSON from a subquery inside other JSON changes with the version of SQLite: put it in `json(...)`, as in `json((select json_group_array(...)))`. They install nothing, start no agent and use temporary folders instead of `~/botz`. The Herdr app is replaced by the small stand-ins in `tests/support`, so also open the app to check what a change looks like. To run one file: `node --test tests/rooms.test.mjs`.
 
-GitHub runs the whole suite on macOS for each pull request and for each new commit in it, in four parts at the same time. For a commit on `main` it runs in one part, so that a pull request doesn't wait for machines. The result is the check named **Tests** in the pull request, and a part that failed shows its tests in the log. On your computer, run only the files of what you changed. `herdr-app check` doesn't run on GitHub, because Herdr isn't there. To run one part as GitHub does: `./tests/run.sh --part=1/4`. The parts take about the same time, by the seconds of each file in `tests/file-times.txt`. A new file runs without being there. When the parts get uneven, copy the seconds that each log prints at its end.
+GitHub runs the whole suite on macOS for each pull request and for each new commit in it, in four parts at the same time. For a commit on `main` it runs in one part, so that a pull request doesn't wait for machines. It doesn't run the tests when a pull request already passed with exactly the same files, and a newer commit on `main` stops the run of the older one. The result is the check named **Tests** in the pull request, and a part that failed shows its tests in the log. On your computer, run only the files of what you changed. `herdr-app check` doesn't run on GitHub, because Herdr isn't there. To run one part as GitHub does: `./tests/run.sh --part=1/4`. The parts take about the same time, by the seconds of each file in `tests/file-times.txt`. A new file runs without being there. When the parts get uneven, copy the seconds that each log prints at its end.
 
 ## Status
 

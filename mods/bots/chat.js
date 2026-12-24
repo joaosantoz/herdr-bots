@@ -12,7 +12,7 @@ import { canWrite, eventTitle, groupEvents, groupTitle, isCommand, isHeldByFaile
 import { chatDraft, giveBack, keepDraft, readDraft, saveDraft, timesForgotten } from "./drafts.js";
 import { FoundMessage, chooseFound } from "./found.js";
 import { nameWithTag } from "./group-view.js";
-import { identityOf } from "./known-folders.js";
+import { identityOf, uncheckedOf } from "./known-folders.js";
 import { MemoryView } from "./memory.js";
 import { messageCard } from "./message-card.js";
 import { arcGap } from "./motions.js";
@@ -36,13 +36,15 @@ import { botsRoot, hiddenNotice, interruptBot, isFree, memoryPath, readBot, sele
 import { RequestViews } from "./request-view.js";
 import { isSilent, silentNotice } from "./silent-starts.js";
 import { showTerminal } from "./terminal-guard.js";
-import { readTranscript, transcriptsChanged } from "./transcript.js";
+import { nextChange, readTranscript, transcriptsChanged } from "./transcript.js";
 import { isHeldByText, terminalWait } from "./unsent-text.js";
 import { inboxButton } from "./views.js";
 import { terminalNotice, wayToContinue } from "./waits.js";
 import { shownName } from "./names.js";
 
 const transcriptLines = 400;
+const firstRetry = 2000;
+const longestRetry = 30000;
 
 const timeToCheckSent = 30000;
 
@@ -58,6 +60,8 @@ const heightOfRow = (item, previous) => (item.kind === "start" ? heightOfStart :
 const waitsToGo = (message) => ["waiting", "sending"].includes(message.state);
 
 const terminalReasons = { text: "Waits for text not sent in the terminal", unread: "Waits: can't see the text box in the terminal. A menu may be open there" };
+
+const checkReasons = { folder: "Waits: can't check the folder of the bot. The app tries again by itself", database: "Waits: can't read the app's database. The app tries again by itself" };
 
 const widthBesideName = 46;
 const widthOfLetter = 8;
@@ -224,10 +228,26 @@ export class BotsChat {
       if (this.opening !== opening) return;
       restoreText(this.message, draft);
       this.filled = name;
+      let watched;
+      let wait = firstRetry;
+      const failed = (error) => {
+        this.error = error.message;
+        cx.notify();
+      };
       while (this.opening === opening) {
-        const changed = transcriptsChanged(foldersToFollow(name));
-        await this.followChange(name, cx);
-        await changed;
+        const folders = foldersToFollow(name);
+        watched ??= nextChange(folders).finally(() => (watched = null));
+        const changed = transcriptsChanged(folders, watched);
+        changed.catch(() => {});
+        await this.followChange(name, cx).catch(failed);
+        try {
+          await changed;
+          wait = firstRetry;
+        } catch (error) {
+          failed(error);
+          await cx.sleep(wait);
+          wait = Math.min(wait * 2, longestRetry);
+        }
       }
     });
   }
@@ -528,10 +548,11 @@ export class BotsChat {
     const colors = theme();
     const waiting = isHeldByFailed(this.outgoingOf(bot.name), item) ? "Waits for the message above, which may not have arrived" : "Will be delivered when the bot is ready";
     const isNext = this.outgoingOf(bot.name).find((candidate) => candidate.state !== "sent") === item;
-    const terminalReason = terminalReasons[terminalWait(bot.name)];
-    const waitsForTerminal = isNext && waitsToGo(item) && Boolean(terminalReason);
+    const checkReason = checkReasons[uncheckedOf(bot.name)];
+    const reason = isNext && waitsToGo(item) ? checkReason ?? terminalReasons[terminalWait(bot.name)] : null;
+    const waitsForTerminal = Boolean(reason) && !checkReason;
     const way = waitsForTerminal ? wayToContinue(bot.name) : null;
-    const labels = { waiting, checking: "Checking if it arrived before Herdr closed", failed: "May not have arrived", ...(waitsForTerminal && { waiting: terminalReason, sending: terminalReason }) };
+    const labels = { waiting, checking: "Checking if it arrived before Herdr closed", failed: "May not have arrived", ...(reason && { waiting: reason, sending: reason }) };
     return v_flex()
       .gap(4)
       .child(this.bubble(item))
