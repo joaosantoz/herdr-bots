@@ -1,7 +1,7 @@
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { theme } from "herdr";
 import { avatar } from "./avatar.js";
+import { theme } from "./drawing.js";
 import { worksIn } from "./places.js";
 import { noteFor, openTask, shortened, stateLabel, waitsNote } from "./board.js";
 import { withKey } from "./card-keys.js";

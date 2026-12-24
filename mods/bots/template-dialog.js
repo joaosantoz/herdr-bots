@@ -1,9 +1,10 @@
 import { div } from "gpui-kit";
 import { Input, InputState, Textarea, TextareaState, h_flex, v_flex } from "gpui-base";
-import { closeOverlay, openOverlay, props, theme } from "herdr";
+import { closeOverlay, openOverlay, props } from "herdr";
 import { AgentPicker } from "./agent-picker.js";
 import { createBot, folderName } from "./create.js";
 import { fittingHeight } from "./dialog-height.js";
+import { theme } from "./drawing.js";
 import { openCreate } from "./list.js";
 import { choiceButton, solidButton } from "./pieces.js";
 import { deleteTemplate, readSource, readTemplate, renameTemplate, saveTemplate } from "./templates.js";

@@ -1,9 +1,10 @@
 import { div } from "gpui-kit";
 import { Input, InputState, v_flex } from "gpui-base";
 import { exists, readdir } from "fs/promises";
-import { readTextFile, theme, watchFolder } from "herdr";
+import { readTextFile, watchFolder } from "herdr";
 import { shownState } from "./direct-messages.js";
 import { keepDraft, noteDraft, readDraft, saveDraft } from "./drafts.js";
+import { theme } from "./drawing.js";
 import { centered, markdown, messageField, restoreText, roundButton } from "./pieces.js";
 import { noteRequest, requestStatus } from "./requests.js";
 import { TeamNotes } from "./team-notes-view.js";

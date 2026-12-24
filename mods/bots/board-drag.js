@@ -1,7 +1,8 @@
 import { div } from "gpui-kit";
 import { ScrollHandle, v_flex } from "gpui-base";
-import { notify, settings, theme } from "herdr";
+import { notify, settings } from "herdr";
 import { actionsFor, hasOrder, shortened } from "./board.js";
+import { theme } from "./drawing.js";
 import { coversArcs } from "./motions.js";
 import { labelOfColumn } from "./task-history.js";
 import { columnOf, isHeld, isWithBot, moveTask, placeTask } from "./tasks.js";
