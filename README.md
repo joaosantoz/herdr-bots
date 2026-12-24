@@ -755,6 +755,32 @@ The script adds this to `~/.config/herdr-app/programs.json`, so that Devin and D
 
 Each bot is a folder in `~/botz`. The agent, the model, the category and the permissions chosen for each one, the changes of model, the rooms, the tasks, the pause, the team notes, the number of each folder, the names of bots that are not their folders and the version of `AGENTS.md` that each running bot knows are stored in `~/botz/bots.db`. The model for Droid is also written to `~/botz/.droid`, because Droid reads it from a file. The mod reads the conversations that agents save on this computer and never changes them.
 
+### Daily copy
+
+Once a day, while it is open in the `bots` layout, the app copies `bots.db` to `~/.config/herdr-app/bots-backups`, in a file such as `bots-2026-12-24.db`. A new copy needs at least as many cards, messages and bots as `bots.db` had when the copy started. The app keeps the last 7 and deletes the older ones.
+
+- The copies have your conversations in rooms and your cards. Only your macOS user can read them.
+- If a copy fails, for example with the disk full, a notification says why, and the app tries again every 30 minutes. The copies of the other days stay.
+- If `bots.db` has less than 80% of the cards of one of the older copies, or one of them can't be read, the app keeps the new copy, deletes none and tells you. When you deleted those cards yourself, delete the older copies too, or the app keeps all of them and tells you every day.
+- Seven copies take seven times the size of `bots.db`, on the same disk. They don't replace a backup of the computer.
+
+To go back to a copy, close Herdr and run this, with the date of the copy in the first line:
+
+```sh
+copy=~/.config/herdr-app/bots-backups/bots-2026-12-24.db
+before=~/.config/herdr-app/bots-before-$(date +%Y-%m-%d-%H%M%S)
+[ -f "$copy" ] && mkdir -m 700 "$before" && cp "$copy" ~/botz/bots-returning.db && {
+  mv ~/botz/bots.db "$before/"
+  sleep 15
+  for end in journal wal shm; do [ ! -e ~/botz/bots.db-$end ] || mv ~/botz/bots.db-$end "$before/"; done
+  mv ~/botz/bots-returning.db ~/botz/bots.db
+}
+```
+
+- The terminals of the bots stay alive with Herdr closed, and the `bots` command can still write. Without `bots.db` it refuses, and the 15 seconds let a command that had already started finish.
+- `bots.db-journal`, `bots.db-wal` and `bots.db-shm` belong to the old file. If one stayed, SQLite could apply it to the copy.
+- What was written after the copy is only in the `bots-before` folder. A message that was waiting when the copy was made is waiting again, so a bot can receive it twice.
+
 ## Tests
 
 ```sh

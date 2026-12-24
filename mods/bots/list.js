@@ -18,6 +18,7 @@ import { DockCount } from "./dock-count.js";
 import { writeDrafts } from "./drafts.js";
 import { groupTitle, nameWithTag } from "./group-view.js";
 import { Groups, groupOf } from "./groups.js";
+import { DailyCopy } from "./daily-copy.js";
 import { KeepAwake } from "./keep-awake.js";
 import { checkFolders, hasCutCreation } from "./known-folders.js";
 import { LatestMessages } from "./latest-messages.js";
@@ -133,6 +134,8 @@ export class BotsList {
     this.outside.init(cx);
     this.phone = new PhonePage();
     this.phone.init(cx, () => this.listed && ({ bots: this.names.map((name) => this.bot(name)), roomRow: (room) => this.room(room), waiting: this.waiting.items() }));
+    this.copies = new DailyCopy();
+    this.copies.init(cx);
     this.awake = new KeepAwake();
     this.awake.init(cx, () => ({ bots: this.names, waiting: this.courier.waitingBots }));
     this.usage = new UsageReader();
