@@ -9,7 +9,7 @@ const rooms = await import(source + "rooms.js");
 const { query } = await import(source + "database.js");
 const { RoomCourier } = await import(source + "courier.js");
 const { RoomChat } = await import(source + "room.js");
-const { turnLines } = await import(source + "room-turns.js");
+const { RoomTurns, turnLines } = await import(source + "room-turns.js");
 const { roomFor } = await import(source + "phone-views.js");
 const { readOpenCalls, saveUserName } = await import(source + "calls.js");
 const { selectRoom } = await import(source + "team.js");
@@ -517,4 +517,252 @@ test("an answer that calls the user and another bot does both", async () => {
   await answer("ana", "@jovic, may I?\n\n@bia, look at it");
   assert.deepEqual(receivers(), ["ana", "bia"]);
   assert.deepEqual((await readOpenCalls()).map(({ bot, place, target, text }) => [bot, place, target, text]), [["ana", "room", "lab", "@jovic, may I?"]]);
+});
+
+const failed = async (bot) => (await query`select id from room_deliveries where bot = ${bot} and state = 'failed' order by id`).map(({ id }) => id);
+const callsLeft = (bot) => query`select state from room_deliveries where bot = ${bot} and state = 'waiting'`;
+const long = (text, length = 7000) => `${text} ${"x".repeat(length)} END-${text.split(" ").at(-1)}`;
+const edgeOfBox = "─".repeat(60);
+
+async function failTwo(first, second) {
+  for (const text of [first, second]) {
+    await user(text, ["bia"]);
+    await pass();
+    world.bots.bia = "offline";
+    await pass();
+    world.bots.bia = "idle";
+  }
+  await user("thanks", []);
+  assert.equal((await failed("bia")).length, 2);
+}
+
+async function tryAgain(id) {
+  await rooms.changeDelivery(id, "waiting");
+  const before = sends().length;
+  await pass();
+  return sends().slice(before).map(([, prompt]) => prompt);
+}
+
+test("a free bot is tried before the ones with text not sent, also when their refusals are old", async (context) => {
+  let later = 0;
+  const now = Date.now;
+  context.mock.method(Date, "now", () => now() + later);
+  world.paint = (address) => ({ stdout: `${edgeOfBox}\n❯ ${String(address).includes("davi") ? "" : "a draft"}\n${edgeOfBox}` });
+  await user("@everyone", names);
+  for (let index = 0; index < 4; index += 1) {
+    await pass();
+    later += 6000;
+  }
+  assert.deepEqual(receivers(), ["davi"]);
+});
+
+test("among the ones refused, the oldest refusal goes first", () => {
+  const turns = new RoomTurns();
+  const deliveries = names.map((bot, index) => ({ id: index + 1, kind: "room", room: "lab", turn: 1, place: index, bot, state: "waiting" }));
+  turns.refusals = new Map([[1, 300], [2, 100], [3, 200], [4, 400]]);
+  assert.deepEqual(deliveries.filter((delivery) => turns.allows(delivery, deliveries, deliveries)).map(({ bot }) => bot), ["bia"]);
+  turns.follow(deliveries.slice(2));
+  assert.deepEqual([...turns.refusals.keys()], [3, 4]);
+});
+
+test("Try again of one call leaves another one that was shown cut to its own Try again", async () => {
+  await failTwo("@bia, one", long("@bia, two"));
+  const [one, two] = await failed("bia");
+  const [first] = await tryAgain(one);
+  assert.ok(first.includes("@bia, one") && !first.includes("END-two"));
+  await answer("bia", "for one");
+  const [second] = await tryAgain(two);
+  assert.ok(second.includes("END-two"));
+  assert.ok(!second.includes("User: @bia, one"));
+});
+
+test("a call out of the 30 messages that are shown goes with its own Try again", async () => {
+  await failTwo("@bia, one", "@bia, two");
+  for (let index = 0; index < 35; index += 1) await rooms.postMessage("lab", "ana", `note ${index}.`, 1, []);
+  const [one, two] = await failed("bia");
+  const [first] = await tryAgain(one);
+  assert.ok(first.includes("@bia, one"));
+  const hasTwo = first.includes("@bia, two");
+  await answer("bia", "for one");
+  assert.equal((await tryAgain(two)).length, hasTwo ? 0 : 1);
+  assert.equal(hasTwo, false);
+});
+
+test("Try again brings only what failed, not what was answered in the meantime", async () => {
+  await user("@bia, first", ["bia"]);
+  await pass();
+  world.bots.bia = "offline";
+  await pass();
+  world.bots.bia = "idle";
+  await user("@bia, deploy it", ["bia"]);
+  await pass();
+  await answer("bia", "deployed");
+  const [again] = await tryAgain((await failed("bia"))[0]);
+  assert.ok(again.includes("User: @bia, first"));
+  assert.ok(!again.includes("deploy it"));
+});
+
+test("in a new conversation, what was answered comes as a record and only the failed call is new", async () => {
+  await user("@bia, first", ["bia"]);
+  await pass();
+  world.bots.bia = "offline";
+  await pass();
+  world.bots.bia = "idle";
+  await user("@bia, deploy it", ["bia"]);
+  await pass();
+  await answer("bia", "deployed");
+  await query`insert into bot_conversations (bot, agent, run, state, created_at) values ('bia', 'claude', 0, 'open', ${ago(-1)})`;
+  const [again] = await tryAgain((await failed("bia"))[0]);
+  assert.match(again, /do not do or answer them again[\s\S]*deploy it[\s\S]*From here on[\s\S]*User: @bia, first/);
+});
+
+test("the line says that a bot answers, and not that it was passed over, when the user writes again", async () => {
+  await user("@ana @bia", ["ana", "bia"]);
+  await pass();
+  await user("@ana @bia, one more thing", ["ana", "bia"]);
+  await rooms.readRooms();
+  const [line] = turnLines(await rooms.readDeliveries("lab"));
+  assert.equal(line, "ana answers now. Next: bia, ana");
+});
+
+test("many calls to a bot that was off go in parts, each one whole and once, in the order", async () => {
+  world.bots.bia = "offline";
+  for (let index = 100; index < 200; index += 1) await user(long(`@bia, call ${index}`, 6000), ["bia"]);
+  world.bots.bia = "idle";
+  await pass();
+  for (let index = 0; index < 8 && (world.bots.bia === "working" || (await callsLeft("bia")).length); index += 1) await answer("bia", `part ${index}`);
+  const prompts = sends().map(([, prompt]) => prompt);
+  assert.ok(prompts.length > 2 && prompts.every((prompt) => Buffer.byteLength(prompt) < 400000));
+  assert.match(prompts[0], /more messages that call you didn't fit and come later/);
+  const found = prompts.flatMap((prompt) => [...prompt.matchAll(/END-(\d+)/g)].map(([, number]) => Number(number)));
+  assert.deepEqual(found, Array.from({ length: 100 }, (_item, index) => index + 100));
+});
+
+test("calls that didn't fit are not lost when the first part fails or the room stops", async () => {
+  world.bots.bia = "offline";
+  for (let index = 100; index < 160; index += 1) await user(long(`@bia, call ${index}`, 6000), ["bia"]);
+  world.bots.bia = "idle";
+  await pass();
+  world.bots.bia = "offline";
+  await pass();
+  world.bots.bia = "idle";
+  assert.equal((await callsLeft("bia")).length, 0);
+  await tryAgain((await failed("bia"))[0]);
+  await answer("bia", "part one");
+  await answer("bia", "part two");
+  assert.ok(sends().at(-1)[1].includes("END-159"));
+  assert.equal((await callsLeft("bia")).length, 0);
+});
+
+test("a delivery that ends without a send doesn't count as the start of a new conversation", async () => {
+  await user("OLD CONTEXT", []);
+  await user("@bia, one", ["bia"]);
+  await pass();
+  await answer("bia", "for one");
+  await query`insert into bot_conversations (bot, agent, run, state, created_at) values ('bia', 'claude', 0, 'open', ${ago(1)})`;
+  await query`update room_deliveries set sent_at = ${ago(60)}`;
+  await user("@bia, two", ["bia"]);
+  const [two] = await rooms.readOpenDeliveries();
+  await rooms.claimDelivery(two);
+  await rooms.endUnsent(two.id);
+  await user("@bia, three", ["bia"]);
+  await pass();
+  assert.match(lastPrompt("bia"), /OLD CONTEXT[\s\S]*From here on[\s\S]*three/);
+});
+
+test("the start of a message in a note never cuts an emoji", async () => {
+  world.bots.bia = "offline";
+  await user(`@bia @caio ${"y".repeat(68)}👩‍🚀 and more`, ["bia"]);
+  await rooms.postMessage("lab", "ana", "a note", 1, []);
+  world.bots.bia = "idle";
+  await pass(2);
+  assert.match(lastPrompt("bia"), /starts with "@bia @caio y{68}"/);
+});
+
+function randomFrom(seed) {
+  let state = seed;
+  return (limit) => {
+    state = (state * 48271) % 2147483647;
+    return state % limit;
+  };
+}
+
+for (const seed of [11, 222, 3333, 44444]) {
+  test(`with drafts, failures and Try again in any order, every call arrives whole and an answered one never comes back (${seed})`, async (context) => {
+    const next = randomFrom(seed);
+    let later = 0;
+    const now = Date.now;
+    context.mock.method(Date, "now", () => now() + later);
+    const drafts = new Set();
+    world.paint = (address) => ({ stdout: `${edgeOfBox}\n❯ ${[...drafts].some((bot) => String(address).includes(bot)) ? "a draft" : ""}\n${edgeOfBox}` });
+    const calls = [];
+    const retried = new Set();
+    const call = async () => {
+      const bots = names.filter(() => next(2));
+      if (!bots.length) return;
+      const token = `call-${calls.length + 100}`;
+      calls.push({ token, bots });
+      await user(`${bots.map((bot) => `@${bot}`).join(" ")} ${next(3) ? token : long(token)} END-${token}`, bots);
+    };
+    const finish = async () => {
+      const working = names.filter((bot) => world.bots[bot] === "working");
+      if (working.length) await answer(working[next(working.length)], next(4) ? `done ${next(100)}` : "PASS");
+    };
+    const fail = async () => {
+      const working = names.filter((bot) => world.bots[bot] === "working");
+      if (!working.length) return;
+      world.bots[working[0]] = "offline";
+      await pass();
+    };
+    const retry = async () => {
+      const found = await query`select id, bot from room_deliveries where state = 'failed' order by id`;
+      if (!found.length) return;
+      const chosen = found[next(found.length)];
+      (await query`select text from room_messages join room_calls on message = room_messages.id where delivery = ${String(chosen.id)}`).forEach(({ text }) => retried.add(`${chosen.bot} ${text.match(/call-\d+/)[0]}`));
+      await rooms.changeDelivery(chosen.id, "waiting");
+    };
+    const wake = () => names.filter((bot) => world.bots[bot] === "offline").forEach((bot) => (world.bots[bot] = "idle"));
+    const draft = () => {
+      const bot = names[next(4)];
+      if (!drafts.delete(bot)) drafts.add(bot);
+    };
+    const events = [call, call, finish, finish, finish, fail, retry, wake, draft, openApp];
+    for (let index = 0; index < 45; index += 1) {
+      await events[next(events.length)]();
+      later += 1500;
+      await pass();
+    }
+    drafts.clear();
+    for (let index = 0; index < 150; index += 1) {
+      wake();
+      await finish();
+      await retry();
+      later += 6000;
+      await pass();
+    }
+    assert.ok((await rows()).every(({ state }) => ["answered", "passed"].includes(state)));
+    const done = await query`select id, bot from room_deliveries where state in ('answered', 'passed')`;
+    const answered = sends().filter(([, prompt], index) => {
+      const id = Number(prompt.match(/^\[room \S+ #(\d+)/)?.[1]);
+      const isLast = !sends().slice(index + 1).some(([, other]) => other.startsWith(prompt.split("\n")[0]));
+      return isLast && done.some((delivery) => delivery.id === id);
+    });
+    calls.forEach(({ token, bots }) => bots.forEach((bot) => {
+      const count = answered.filter(([receiver, prompt]) => receiver === bot && prompt.includes(`END-${token}`)).length;
+      assert.ok(count >= 1, `${token} never arrived whole at ${bot}`);
+      assert.ok(count === 1 || retried.has(`${bot} ${token}`), `${token} came back to ${bot}`);
+    }));
+  });
+}
+
+test("what didn't fit doesn't go to a bot that left the room in the meantime", async () => {
+  await user("@bia, one", ["bia"]);
+  await pass();
+  const [one] = await rooms.readOpenDeliveries();
+  const [{ last }] = await query`select max(id) as last from room_messages`;
+  await rooms.keepShown(one.id, [[last, 1]], [last]);
+  await rooms.changeRoom("lab", "lab", ["ana", "caio"]);
+  await query`update room_deliveries set state = 'sent' where id = ${String(one.id)}`;
+  await rooms.changeDelivery(one.id, "passed");
+  assert.equal((await callsLeft("bia")).length, 0);
 });

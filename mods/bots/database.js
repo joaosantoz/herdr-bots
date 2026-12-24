@@ -123,7 +123,19 @@ const schema = `
   create index if not exists room_turns_of_message on room_turns (turn);
   create table if not exists room_calls (message integer not null, delivery integer not null, primary key (message, delivery)) without rowid;
   create index if not exists room_calls_of_delivery on room_calls (delivery);
-  create trigger if not exists room_turns_end after delete on room_deliveries begin delete from room_turns where delivery = old.id; delete from room_calls where delivery = old.id; end;
+  create trigger if not exists room_turns_end after delete on room_deliveries begin delete from room_turns where delivery = old.id; delete from room_calls where delivery = old.id;
+    delete from room_shown where delivery = old.id; delete from room_later where delivery = old.id; end;
+  create table if not exists room_shown (message integer not null, delivery integer not null, was_waiting integer not null, primary key (message, delivery)) without rowid;
+  create index if not exists room_shown_of_delivery on room_shown (delivery);
+  create table if not exists room_later (delivery integer not null, message integer not null, primary key (delivery, message)) without rowid;
+  create trigger if not exists room_later_goes after update of state on room_deliveries
+    when new.state in ('answered', 'passed') and exists (select 1 from room_later where delivery = new.id) and exists (select 1 from room_members where room = new.room and bot = new.bot) begin
+    insert into room_deliveries (room, bot, message_id, state) select new.room, new.bot, max(message), 'waiting' from room_later where delivery = new.id;
+    insert into room_turns (delivery, turn, first_message, place)
+      select (select max(id) from room_deliveries), turn, (select min(message) from room_later where delivery = new.id), place from room_turns where delivery = new.id;
+    insert or ignore into room_calls (message, delivery) select message, (select max(id) from room_deliveries) from room_later where delivery = new.id;
+    delete from room_calls where delivery = new.id and message in (select message from room_later where delivery = new.id);
+    delete from room_later where delivery = new.id; end;
   create view if not exists room_line as
     select room_deliveries.*, coalesce(turn, message_id) as turn, coalesce(first_message, message_id) as first_message, coalesce(place, 0) as place, coalesce(read_to, message_id) as read_to,
       (select min(depth) from room_messages where room_messages.id in (select message_id union select first_message union select message from room_calls where delivery = room_deliveries.id)) as depth,

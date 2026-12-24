@@ -26,6 +26,7 @@ function undoable(bot, changes) {
 
 function progressOf(change, bot) {
   if (change.state !== "waiting") return `${shownName(bot.name)} is restarting with it.`;
+  if (bot.status === "unknown") return `It waits for you to say if ${shownName(bot.name)} is the same bot.`;
   if (isPaused()) return "Everything is paused, so it waits until you continue.";
   if (bot.status === "offline") return `${shownName(bot.name)} is off and uses it when it starts.`;
   if (bot.hidesBox) return `${hiddenNotice(bot.name)}. The change waits until it closes.`;

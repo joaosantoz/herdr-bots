@@ -1,6 +1,7 @@
 import { hc } from "herdr";
 import { hold, release } from "./bot-lock.js";
 import { awaitsHandoff } from "./handoff.js";
+import { uncheckedOf } from "./known-folders.js";
 import { readBot } from "./team.js";
 import { canSendTo, terminalWait } from "./unsent-text.js";
 import { shownName } from "./names.js";
@@ -37,7 +38,7 @@ export const isHeldByFailed = (messages, message) => message.state === "waiting"
 
 export function shownState(name, messages, message) {
   if (isHeldByFailed(messages, message)) return "held";
-  const wait = ["waiting", "sending"].includes(message.state) ? terminalWait(name) : null;
+  const wait = ["waiting", "sending"].includes(message.state) ? uncheckedOf(name) ?? terminalWait(name) : null;
   return wait ?? message.state;
 }
 

@@ -5,7 +5,6 @@ import { isFree, readBot } from "./team.js";
 import { isHeldByText } from "./unsent-text.js";
 import { roomWaitOf } from "./waits.js";
 
-const timeToAskAgain = 5000;
 const longestTry = 10000;
 const absentStates = ["offline", "blocked", "unknown"];
 
@@ -25,6 +24,11 @@ export class RoomTurns {
     this.refusals = new Map();
   }
 
+  follow(deliveries) {
+    const waiting = deliveries.filter(({ state }) => state === "waiting").map(({ id }) => id);
+    this.refusals = new Map([...this.refusals].filter(([id]) => waiting.includes(id)));
+  }
+
   begin({ id }) {
     this.tries.set(id, Date.now());
   }
@@ -40,8 +44,7 @@ export class RoomTurns {
   }
 
   refusedAt({ id }) {
-    const time = this.refusals.get(id) ?? 0;
-    return Date.now() - time < timeToAskAgain ? time : 0;
+    return this.refusals.get(id) ?? 0;
   }
 
   compare(first, second) {
@@ -70,14 +73,16 @@ const isLate = ({ sent_at: sentAt }) => Date.now() - Date.parse(sentAt) >= longe
 
 function lineOf(deliveries) {
   const answering = deliveries.filter(({ state }) => ["sending", "sent"].includes(state));
+  const isAnswering = ({ bot }) => answering.some((delivery) => delivery.bot === bot);
   const waiting = deliveries.filter(({ state }) => state === "waiting").toSorted((first, second) => first.place - second.place || first.id - second.id);
+  const isStuck = (delivery) => isAbsent(delivery.bot) || isLate(delivery);
+  const isPassed = (delivery) => !isAnswering(delivery) && Boolean(reasonToPass(delivery.bot));
   const passed = [
-    ...answering.filter((delivery) => isAbsent(delivery.bot) || isLate(delivery)).map((delivery) => ({ name: delivery.bot, reason: isAbsent(delivery.bot) ? reasonToPass(delivery.bot) : "takes more than 2 minutes" })),
-    ...waiting.map(({ bot }) => ({ name: bot, reason: reasonToPass(bot) })).filter(({ reason }) => reason),
+    ...answering.filter(isStuck).map((delivery) => ({ name: delivery.bot, reason: isAbsent(delivery.bot) ? reasonToPass(delivery.bot) : "takes more than 2 minutes" })),
+    ...waiting.filter(isPassed).map(({ bot }) => ({ name: bot, reason: reasonToPass(bot) })),
   ];
-  const isPassed = ({ bot }) => passed.some(({ name }) => name === bot);
-  const now = answering.filter((delivery) => !isPassed(delivery)).map(({ bot }) => shownName(bot));
-  const next = waiting.filter((delivery) => !isPassed(delivery)).map(({ bot }) => shownName(bot));
+  const now = answering.filter((delivery) => !isStuck(delivery)).map(({ bot }) => shownName(bot));
+  const next = waiting.filter((delivery) => !isPassed(delivery) && !answering.some((other) => other.bot === delivery.bot && isStuck(other))).map(({ bot }) => shownName(bot));
   if (!now.length && !next.length) return null;
   return [
     now.length && `${now.join(", ")} ${now.length === 1 ? "answers" : "answer"} now`,

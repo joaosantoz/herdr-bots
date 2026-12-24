@@ -16,7 +16,7 @@ const keyOf = (item) => `${item.id} ${item.since}`;
 
 const hasExactStart = (item) => ["question", "finished", "terminal"].includes(item.kind);
 
-const longUnread = () => unreadTerminals().filter(({ since }) => Date.now() - since >= timeToTell).map(({ name, since }) => ({ kind: "terminal", id: `terminal-${name}`, bot: readBot(name), since })).filter(({ bot }) => !bot.hidesBox);
+const longUnread = () => unreadTerminals().filter(({ since, lookedAt }) => lookedAt - since >= timeToTell).map(({ name, since }) => ({ kind: "terminal", id: `terminal-${name}`, bot: readBot(name), since })).filter(({ bot }) => !bot.hidesBox);
 
 export const alertsAreOn = () => shared("bots.alerts") !== false;
 

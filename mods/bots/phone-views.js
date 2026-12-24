@@ -8,6 +8,7 @@ import { labelOfColumn } from "./task-history.js";
 import { columnOf } from "./tasks.js";
 import { isFree, readBot } from "./team.js";
 import { turnLines } from "./room-turns.js";
+import { uncheckedOf } from "./known-folders.js";
 import { terminalWait } from "./unsent-text.js";
 import { roomWaitOf } from "./waits.js";
 import { shownName } from "./names.js";
@@ -76,7 +77,8 @@ function newest(items) {
 
 const outgoingFor = (messages) => messages.map((message) => {
   const { id, bot, room, text, time, state } = message;
-  return { id, bot, room, text, time, state, held: isHeldByFailed(messages, message), ...(bot && state === "waiting" && terminalWait(bot) && { wait: terminalWait(bot) }) };
+  const wait = bot && state === "waiting" ? uncheckedOf(bot) ?? terminalWait(bot) : null;
+  return { id, bot, room, text, time, state, held: isHeldByFailed(messages, message), ...(wait && { wait }) };
 });
 
 export function conversationFor(items, outgoing) {
