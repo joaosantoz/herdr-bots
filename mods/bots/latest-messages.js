@@ -1,11 +1,14 @@
-import { exec, shared, terminals } from "herdr";
+import { exec, setShared, shared, terminals } from "herdr";
 import { birthOf, since } from "./birth.js";
 import { devinDatabase } from "./devin.js";
 import { droidProject } from "./droid.js";
+import { linesOf } from "./older-lines.js";
 import { writesSilently } from "./team.js";
-import { projectFolder, readTranscript } from "./transcript.js";
+import { parsers, projectFolder, readTranscript } from "./transcript.js";
 
 const linesRead = 60;
+const linesOfPart = 500;
+const mostParts = 8;
 
 const marksOfFiles = String.raw`
 use strict;
@@ -30,6 +33,25 @@ while (my ($own, $claude, $droid) = splice(@folders, 0, 3)) {
 print $shared, "\0";
 `;
 
+const hasMessage = ({ agent, content }) => (content.items ?? parsers[agent](content.lines)).some((item) => item.kind !== "event");
+
+async function lastMessageBefore(bot, birth) {
+  const lines = linesOf(bot);
+  const parts = [];
+  let cursor = await lines.first();
+  let found;
+  while (parts.length < mostParts && !lines.isStart(cursor)) {
+    const part = await lines.read(cursor, linesOfPart);
+    parts.push(part);
+    cursor = part.next;
+    if (!hasMessage(part)) continue;
+    const items = (await lines.compose(parts)).filter(since(birth));
+    found = items.findLast((item) => item.kind !== "event");
+    if (found && (found.kind === "mine" || items.slice(0, items.indexOf(found)).some((item) => item.kind === "mine"))) return found;
+  }
+  return found;
+}
+
 const processOf = (bot) => terminals().find((terminal) => terminal.address === bot.address)?.foreground?.pid ?? "";
 
 async function readMarks(bots) {
@@ -50,6 +72,8 @@ export class LatestMessages {
     this.shown = {};
     this.readings = 0;
     this.shownReading = 0;
+    this.earlier = new Map();
+    this.older = new Map();
   }
 
   isSame(bot, marks) {
@@ -69,14 +93,45 @@ export class LatestMessages {
     const isUncertain = ([name, mark]) => empty.has(name) && emptyMarks.get(name) !== mark;
     this.marks = new Map([...marks].filter((entry) => !isUncertain(entry)));
     this.emptyMarks = new Map([...marks].filter(isUncertain));
-    this.shown = Object.fromEntries(found.map(([name, { item }]) => [name, item]));
+    this.shown = this.shownOf(found);
     return this.shown;
+  }
+
+  readingOfEarlier(bot, birth) {
+    const key = JSON.stringify([bot.name, shared("bots.agents")?.[bot.name], birth]);
+    if (this.earlier.has(key)) return this.earlier.get(key);
+    const reading = { isDone: false, item: undefined };
+    this.earlier.set(key, reading);
+    reading.done = lastMessageBefore(bot, birth).then((item) => {
+      Object.assign(reading, { isDone: true, item });
+      this.showLate(bot.name, item);
+    }).catch(() => {
+      this.earlier.delete(key);
+      this.older.delete(bot.name);
+    });
+    return reading;
+  }
+
+  showLate(name, item) {
+    if (this.shown[name]) return;
+    this.shown[name] = item;
+    setShared("bots.lateMessages", (shared("bots.lateMessages") ?? 0) + 1);
+  }
+
+  shownOf(found) {
+    return Object.fromEntries(found.flatMap(([name, { item }]) => {
+      const reading = this.older.get(name);
+      if (item || !reading) return [[name, item]];
+      return reading.isDone ? [[name, reading.item]] : [];
+    }));
   }
 
   async readLast(bot) {
     const before = this.shown[bot.name];
     const [items, birth] = await Promise.all([readTranscript(bot, linesRead), birthOf(bot.folder)]);
-    const item = [before, ...items.filter((found) => found.kind !== "event")].filter(Boolean).findLast(since(birth));
-    return { item, isEmpty: items.every((found) => found.switched) };
+    const recent = [before, ...items.filter((found) => found.kind !== "event")].filter(Boolean).findLast(since(birth));
+    if (recent) this.older.delete(bot.name);
+    if (!recent) this.older.set(bot.name, this.readingOfEarlier(bot, birth));
+    return { item: recent, isEmpty: items.every((found) => found.switched) };
   }
 }
