@@ -1,4 +1,4 @@
-import { notify, setShared, shared } from "herdr";
+import { hc, notify, setShared, shared } from "herdr";
 import { whileHeld } from "./bot-lock.js";
 import { readChoice, sameChoice } from "./choices.js";
 import { closeTerminal, closingOf, endOfClosing, forgetClosing } from "./closings.js";
@@ -9,9 +9,7 @@ import { saveChoiceOfUser } from "./model-changes.js";
 import { quotedText, shortQuote } from "./quotes.js";
 import { failDeliveriesOf } from "./rooms.js";
 import { failRunsOf } from "./tasks.js";
-import { sendText } from "./sent-texts.js";
-import { stopTurn } from "./stopped-text.js";
-import { agentNames, isBusy, readBot, restartBot, saveAgent, warnOfEarlierDevin } from "./team.js";
+import { agentNames, isBusy, pressStop, readBot, restartBot, saveAgent, warnOfEarlierDevin } from "./team.js";
 import { readAgent, readTranscript } from "./transcript.js";
 import { canSendTo, isHeldByText } from "./unsent-text.js";
 import { shownName } from "./names.js";
@@ -52,7 +50,7 @@ async function change(bot, agent, choice, anyway) {
   if (bot.address && agent === "devin") await checkVersion();
   if (!anyway && (await outlivesTerminal(bot))) throw new Error(outlivesNotice(bot.name));
   if (!bot.address && bot.agent === "devin" && agent !== "devin") await warnOfEarlierDevin(bot);
-  if (bot.status === "working") await stopTurn(bot);
+  if (bot.status === "working") await pressStop(bot);
   const problem = bot.address && (await closeTerminal(bot, { choice: { ...choice, agent } }));
   if (problem) throw new Error(problem);
   try {
@@ -111,7 +109,7 @@ export async function deliverHandoff(bot) {
     const items = await missedItems(bot, fresh);
     if (items.some((item) => item.kind !== "event")) {
       if (!(await canSendTo(bot))) return;
-      const result = await sendText(bot, handoffText(bot, previous, items));
+      const result = await hc(["send", "--json", "--", bot.address, handoffText(bot, previous, items)]);
       if (result.code !== 0) throw new Error(result.stderr.trim());
     }
   } catch (error) {

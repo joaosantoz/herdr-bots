@@ -510,10 +510,12 @@ export class TaskDialog {
     cx.spawn(async (cx) => {
       try {
         await change();
-        await this.read();
       } catch (error) {
         this.error = error.message;
       }
+      await this.read().catch((error) => {
+        this.error = error.message;
+      });
       this.saving = false;
       cx.notify();
     });
@@ -528,7 +530,7 @@ export class TaskDialog {
     const isOpen = card.state !== "done";
     const canApprove = isOpen && (!approval?.isOfUser || approval.changes.length > 0);
     if (!approval && !canApprove) return [];
-    const approve = (cx) => this.changeApproval(() => approveTask(this.id, this.history.at(-1)?.id ?? 0), cx);
+    const approve = (cx) => this.changeApproval(() => approveTask(this.id, this.task), cx);
     return [v_flex()
       .id("task-approval")
       .flex_none()

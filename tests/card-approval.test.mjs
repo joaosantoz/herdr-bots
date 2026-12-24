@@ -65,8 +65,31 @@ test("the user can't approve a text that changed while the window was open", asy
   await create("planner");
   const view = await dialog();
   await edit("planner", "--details", "Something else");
-  await assert.rejects(t.approveTask(1, view.history.at(-1).id), /The card changed after you opened it/);
+  await pressed(view, "approve-task");
   assert.equal(await approvalNow(), null);
+  assert.match(drawn(view), /Something else[^]*The card changed, and now you see the new text/);
+  await pressed(view, "approve-task");
+  assert.ok(await approvalNow());
+  assert.doesNotMatch(drawn(view), /The card changed/);
+});
+
+test("the user can't approve an old text that a bot changed between the readings of the window", async () => {
+  for (const field of ["--title", "--details", "--done-when"]) {
+    await prepare();
+    await create("planner");
+    const old = await t.readTask(1);
+    world.beforeExec = async (sql) => {
+      if (!sql.includes("select author_kind, author, field")) return;
+      world.beforeExec = null;
+      await edit("planner", field, "Something else");
+    };
+    const view = await dialog();
+    assert.deepEqual(view.task, old);
+    assert.ok(view.history.some((change) => change.author === "planner" && change.field !== "created"));
+    await pressed(view, "approve-task");
+    assert.equal(await approvalNow(), null, field);
+    assert.match(drawn(view), /The card changed, and now you see the new text/);
+  }
 });
 
 test("a bot approves the idea of another bot, with the reason", async () => {
@@ -173,7 +196,9 @@ test("the list filters by what is approved", async () => {
   const list = async (...args) => (await as("writer", ["list", ...args])).stdout.trim().split("\n").map((line) => line.replace(/ +/g, " "));
   assert.deepEqual(await list(), ["1 Backlog writer Fix it", "2 To do writer Mine [Bug]"]);
   assert.deepEqual(await list("--approved", "yes"), ["2 To do writer Mine [Bug]"]);
+  await card({ title: "Epic", is_epic: true });
   assert.deepEqual(await list("--approved", "no"), ["1 Backlog writer Fix it"]);
+  assert.equal((await list()).length, 3);
   assert.equal((await as("writer", ["list", "--approved", "maybe"])).code, 2);
 });
 

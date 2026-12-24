@@ -375,7 +375,7 @@ list_cards() {
   wanted=
   if is_given --priority; then wanted="$wanted and coalesce(priority, '') = $(text_value "$priority")"; fi
   if is_given --type; then wanted="$wanted and coalesce(type, '') = $(text_value "$type")"; fi
-  if [ -n "$approved" ]; then wanted="$wanted and iif($(approval_of placed.id) = 'none', 'no', 'yes') = '$approved'"; fi
+  if [ -n "$approved" ]; then wanted="$wanted and iif($(approval_of placed.id) = 'none', 'no', 'yes') = '$approved' and not is_epic"; fi
   if [ -n "$bot" ] && find_bot "$bot"; then bot=$known; fi
   cards=$(ask -readonly "$database" "select printf('%-*s %-9s %-16s %s', (select max(5, max(length(label))) from card_keys), $(label_of_card id), $label_of, $shown_bot, title) || iif(is_epic, ' (epic)', '') || coalesce(' [' || $marks || ']', '') from ($placed_tasks) as placed
     left join card_fields on card_fields.task = id left join (select task as placed_task, position from card_places) on placed_task = id

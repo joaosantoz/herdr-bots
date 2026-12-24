@@ -40,15 +40,16 @@ const notices = {
   unsure: "The app can't tell if your answer arrived. Look at the terminal before you send it again.",
   late: "The app can't tell if the request has more below. Answer in the terminal.",
   partial: "The app can't see the whole request. Read it and answer in the terminal.",
+  missing: "The app doesn't have this request yet and keeps trying. You can answer in the terminal.",
 };
 
 export const unknownNotice = (name) => `${shownName(name)} asks something that the app can't read. Answer in the terminal`;
 
 const unknownPart = (unknown) => `The app doesn't know a part of this request: ${unknown.join(", ")}. Answer in the terminal.`;
 
-function noticeOf(bot, { notice: told, tried, isPartial, unknown = [] }, isLate, enabled, openTerminal, answer) {
+function noticeOf(bot, { notice: told, tried, isPartial, isMissing, unknown = [] }, isLate, enabled, openTerminal, answer) {
   if (isAnswering(bot)) return [div().id("question-notice").text_size(12).text_color(theme().muted).child("Answering…")];
-  const [notice] = [isPartial && "partial", isLate && "late", told].filter(Boolean);
+  const [notice] = [isMissing && "missing", isPartial && "partial", isLate && "late", told].filter(Boolean);
   if (!notices[notice]) return [];
   return [h_flex()
     .id("question-notice")

@@ -1,7 +1,7 @@
+import { hc } from "herdr";
 import { hold, release } from "./bot-lock.js";
 import { awaitsHandoff } from "./handoff.js";
 import { uncheckedOf } from "./known-folders.js";
-import { sendText } from "./sent-texts.js";
 import { readBot } from "./team.js";
 import { canSendTo, terminalWait } from "./unsent-text.js";
 import { shownName } from "./names.js";
@@ -69,7 +69,7 @@ export async function sendUnlessTextWaits(bot, text, begin = () => {}) {
 
 async function sendMessage(bot, text) {
   try {
-    return await sendText(bot, withClosedName(text));
+    return await hc(["send", "--json", "--", bot.address, withClosedName(text)]);
   } finally {
     release(bot.turn, timeToStart);
   }

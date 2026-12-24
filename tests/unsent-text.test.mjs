@@ -177,6 +177,11 @@ for (const agent of ["devin", "droid"]) {
       assert.match(world.notified[0].body, /erased nothing/);
     }
   });
+
+  test(`stopping ${agent} after it began to answer says nothing`, async () => {
+    assert.deepEqual(await stopAfter({ kind: "reply", text: "Half" }), ["interrupt"]);
+    assert.deepEqual(world.notified, []);
+  });
 }
 
 test("the queue of a bot goes on in order when the text is gone", async () => {

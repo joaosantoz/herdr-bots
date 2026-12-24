@@ -1,9 +1,8 @@
 import { setShared, shared } from "herdr";
 import { allowAsked, outlivesNotice } from "./devin-process.js";
 import { uncheckedOf } from "./known-folders.js";
-import { readBot } from "./team.js";
-import { isStopping, sayBoxIsClean } from "./stopped-text.js";
-import { continueAnyway, isRestartAllowed, terminalWait } from "./unsent-text.js";
+import { isBusy, readBot } from "./team.js";
+import { continueAnyway, isRestartAllowed, releaseStopped, terminalWait } from "./unsent-text.js";
 import { shownName } from "./names.js";
 
 const reasons = {
@@ -68,8 +67,12 @@ export function waitOf(name) {
   return reasons[wait ?? waits()[name]]?.(name) ?? null;
 }
 
+function sayBoxIsClean(name) {
+  if (!isBusy(readBot(name))) releaseStopped(name);
+}
+
 export function wayToContinue(name) {
-  if (terminalWait(name) === "stopped") return isStopping(name) ? null : { label: "The box is clean", press: () => sayBoxIsClean(name) };
+  if (terminalWait(name) === "stopped") return isBusy(readBot(name)) ? null : { label: "The box is clean", press: () => sayBoxIsClean(name) };
   if (waitsForProcess(name)) return { label: "Restart anyway", press: () => allowAsked(readBot(name)) };
   const purpose = isRestarting(name) ? "restart" : "send";
   if (terminalWait(name, purpose) !== "unread" || isRestartAllowed(name) || readBot(name).hidesBox) return null;

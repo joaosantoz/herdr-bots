@@ -1,4 +1,4 @@
-import { exec, shared } from "herdr";
+import { exec, hc, shared } from "herdr";
 import { hold, isHeld, isResting, release } from "./bot-lock.js";
 import { canReceive } from "./direct-messages.js";
 import { awaitsHandoff } from "./handoff.js";
@@ -8,7 +8,6 @@ import { givenName } from "./names.js";
 import { announceMessages, claimMessage, endMessage, keepWaits, markMessageSent, messagesVersion, readOpenMessages } from "./messages.js";
 import { outgoingQueues } from "./outgoing.js";
 import { isPaused } from "./pause.js";
-import { sendText } from "./sent-texts.js";
 import { staysSilent } from "./silent-starts.js";
 import { agentOf, botsRoot, clockTime, isFree, neverReported, readBot } from "./team.js";
 import { messageArrived } from "./turns.js";
@@ -185,7 +184,7 @@ export class MessageCourier {
       const isStart = canStart(bot);
       if (!(await claimMessage(message, this.keepsLine(bot)))) return;
       rest = isStart ? timeToStart : 0;
-      const result = await sendText(bot, promptFor(message)).catch((error) => ({ code: 1, stderr: error.message }));
+      const result = await hc(["send", "--json", "--", bot.address, promptFor(message)]).catch((error) => ({ code: 1, stderr: error.message }));
       if (result.code === 0 && hasNotStarted(result)) {
         this.unstarted.add(message.id);
         this.lost.delete(message.id);
