@@ -495,7 +495,7 @@ order_card() {
       when $there is null then 'Card $neighbor is not in ' || $label_of || ' with card $card.'
       when not exists (select 1 $passed and is_here) then null
       when (select chosen_by_user from card_places where task = id) then 'The user chose the place of card $card. Only the user can change it. Comment on the card to ask.'
-      when exists (select 1 $passed_of_user) then 'Card $card would pass card ' || (select task $passed_of_user order by abs(line - $here) limit 1) || ', and the user chose the place of that one. Only the user can do that. Comment on the card to ask.'" \
+      when exists (select 1 $passed_of_user) then 'Card $card would pass card ' || (select task from (select task, abs(line - $here) as distance $passed_of_user) order by distance limit 1) || ', and the user chose the place of that one. Only the user can do that. Comment on the card to ask.'" \
     "(not exists (select 1 $passed and is_here))" \
     "create temp table moved as select id, state, $there as line from decision where reason is null and not is_same" \
     "insert or replace into task_places (task, place, position, chosen_by_user)

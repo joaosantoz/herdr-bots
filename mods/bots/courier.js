@@ -6,6 +6,7 @@ import { ConversationOpener } from "./conversation-opener.js";
 import { settleDelegations } from "./delegations.js";
 import { describedBot } from "./description.js";
 import { awaitsHandoff, deliverHandoff } from "./handoff.js";
+import { MessageCourier } from "./message-courier.js";
 import { ModelChanger } from "./model-changer.js";
 import { readBotsWithWorkBehindChanges, readOpenChanges } from "./model-changes.js";
 import { loadProfiles, readDescribed } from "./profiles.js";
@@ -182,12 +183,14 @@ export class RoomCourier {
     this.hidden = new HiddenBoxes();
     this.models = new ModelChanger();
     this.conversations = new ConversationOpener();
+    this.messages = new MessageCourier((name) => this.models.letsRoomsPass(name) || this.conversations.letsRoomsPass(name));
     if (checking()) return;
     releaseEveryone();
     this.models.init(cx);
     cx.timer.every(1000, (cx) => {
       this.followHandoffs(cx);
       this.followStarts(cx);
+      this.messages.follow(cx);
       if (this.running || this.isIdle()) return;
       this.running = true;
       cx.spawn(() => this.advance());
