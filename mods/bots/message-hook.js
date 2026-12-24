@@ -6,7 +6,7 @@ const script = "mods/bots/changed-instructions.pl";
 const longestRun = 2;
 const mostTries = 3;
 const events = ["UserPromptSubmit", "Interrupt"];
-const removeEmpty = 'mv "$1" "$1.old" || exit 0; [ "$(cat "$1.old")" != "{}" ] || exec rm "$1.old"; mv -n "$1.old" "$1"';
+const removeEmpty = 'kept=$(mktemp "$1.XXXXXX") || exit 0; mv "$1" "$kept" || exec rm "$kept"; [ "$(cat "$kept")" != "{}" ] || exec rm "$kept"; mv -n "$kept" "$1"';
 
 const pathIn = (folder) => `${folder}/.claude/settings.local.json`;
 
@@ -49,6 +49,7 @@ async function change({ name, folder }) {
   if (!hook && !text?.includes(script)) return;
   const settings = readSettings(text);
   if (isInPlace(settings, hook)) return;
+  if ((await exec("sh", ["-c", '[ -L "$1" ]', "sh", path])).code === 0) throw new Error("It is a link to another file, so the app didn't change it");
   if (text === null) await exec("mkdir", [`${folder}/.claude`]);
   const next = withHook(settings, hook);
   await writeTextFile(path, `${JSON.stringify(next, null, 2)}\n`, text);

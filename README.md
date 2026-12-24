@@ -82,9 +82,10 @@ A bot reads its `AGENTS.md` when it starts. If the file changes while the bot is
 - For Claude Code, the app adds a [hook](https://code.claude.com/docs/en/hooks) to `.claude/settings.local.json` in the folder of the bot, and keeps everything else in that file. Your global settings don't change. The app looks at the file when it opens and when a bot starts, and writes only if the hook is missing or different.
 - The hook runs before each message and takes about 0.05 seconds. It also runs when you stop the bot, to give the changes back if the bot had not started to answer. This needs Claude Code 2.1.335 or later. If it fails, or takes more than 1 second, the message goes without the changes. Your message looks the same in the chat.
 - Only the session in the terminal of the bot gets the changes. If you run `claude` by hand in the same folder, it gets nothing, and the changes still wait for the bot.
-- A change can arrive twice if a task or room message is sent at the same moment as another message, or because Claude Code itself tells the bot about the first change after a start.
+- A change can arrive twice if the database gets stuck while the app notes that it was delivered, if a task or room message is sent at the same moment as another message, or because Claude Code itself tells the bot about the first change after a start.
 - A change can get lost if another hook of yours blocks the message, or if you stop a task or room message before the answer and another message brought a newer change in the meantime.
-- To remove the hook from every bot, turn off **Changes to AGENTS.md in any message** in the [settings](#settings). Do it before you remove the app. The file is deleted if nothing else is in it. While it is off, Claude Code bots get the changes only with a task or a room message.
+- To remove the hook from every bot, turn off **Changes to AGENTS.md in any message** in the [settings](#settings). Do it before you remove the app. The file is written again in the format of the app: the spaces and line breaks can change, and a number above 2^53 is rounded. It is deleted if nothing else is in it, also when it was yours and empty (`{}`). While it is off, Claude Code bots get the changes only with a task or a room message.
+- If `.claude/settings.local.json` is a link to another file, the app doesn't change it and tells you. That bot gets the changes only with a task or a room message.
 - It works for the bot's own `AGENTS.md`, up to 100 KB. Changes to `CLAUDE.md`, `MEMORY.md` and shared files are not sent.
 
 ## Text left in a terminal

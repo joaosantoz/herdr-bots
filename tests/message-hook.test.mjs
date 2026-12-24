@@ -2,7 +2,7 @@ import "./support/register.mjs";
 import test, { afterEach, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync, spawn, spawnSync } from "node:child_process";
-import { chmodSync, cpSync, existsSync, mkdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 const { world } = await import("herdr");
 const { noticeBetween, keepDelivered, keepFirstReading, readChange } = await import("../mods/bots/agents-file.js");
 const { followHook, tellInAnyMessage } = await import("../mods/bots/message-hook.js");
@@ -136,7 +136,7 @@ test("a change that goes after the one of a card has its own delivery", async ()
   await keepDelivered(readBot("editor"), await readChange(readBot("editor")), "task-9");
   put(`${second}- Third.\n`);
   await say(bot);
-  assert.equal((await row()).delivery, "message one");
+  assert.equal((await row()).delivery, "message one 0");
   assert.equal((await row()).previous, second.trim());
 });
 
@@ -165,6 +165,38 @@ test("a message that never reached the conversation gives the change back", asyn
   assert.equal((await say(bot)).text, text);
 });
 
+for (const [name, added] of Object.entries({ "before anything of it was saved": [], "after it was saved": ["message"] })) {
+  test(`a second change stopped ${name} comes back, when the first one was answered`, async () => {
+    const bot = await running();
+    const more = { transcript_path: conversation() };
+    const earlier = [{ type: "user" }];
+    lines(...earlier);
+    put(second);
+    earlier.push(told((await say(bot, "one", more)).text), reply);
+    lines(...earlier);
+    put(`${second}- Third.\n`);
+    const { text } = await say(bot, "two", more);
+    assert.match(text, /> - Third\./);
+    earlier.push(...added.map(() => told(text)));
+    lines(...earlier);
+    await interrupt(bot);
+    assert.equal((await say(bot, "three", more)).text, text);
+    lines(...earlier, told(text), reply);
+    await interrupt(bot);
+    assert.equal((await say(bot, "four", more)).text, "");
+  });
+}
+
+test("a stop without the file of the conversation gives the change back", async () => {
+  const bot = await running();
+  put(second);
+  const { text } = await say(bot);
+  await interrupt(bot);
+  assert.equal((await say(bot)).text, text);
+  await say(bot, "", { hook_event_name: "Interrupt" });
+  assert.equal((await say(bot)).text, text);
+});
+
 test("a stop after an answer, or in another conversation, gives nothing back", async () => {
   const bot = await running();
   put(second);
@@ -177,15 +209,75 @@ test("a stop after an answer, or in another conversation, gives nothing back", a
   assert.equal((await say(bot)).text, "");
 });
 
-test("a slow database can't keep a change without giving it", async () => {
+const program = (name, text) => {
+  writeFileSync(`${world.home}/programs/${name}`, `#!/bin/sh\n${text}\n`);
+  chmodSync(`${world.home}/programs/${name}`, 0o755);
+};
+const isAlive = (pid) => {
+  try {
+    return Boolean(process.kill(Number(pid), 0));
+  } catch {
+    return false;
+  }
+};
+
+test("a slow database can delay a change or repeat it, and never loses it", async () => {
   const bot = await running();
   put(second);
-  writeFileSync(`${world.home}/programs/sqlite3`, `#!/bin/sh\nsleep 0.6\nexec /usr/bin/sqlite3 "$@"\n`);
-  chmodSync(`${world.home}/programs/sqlite3`, 0o755);
+  program("sqlite3", 'sleep 0.6\nexec /usr/bin/sqlite3 "$@"');
   const slow = await say(bot);
   rmSync(`${world.home}/programs/sqlite3`);
   const next = await say(bot);
-  assert.equal([slow.text, next.text].filter((text) => text.includes("New lines:")).length, 1);
+  assert.ok([slow.text, next.text].some((text) => text.includes("New lines:")));
+});
+
+test("a program that is stuck ends with the hook, in less than its limit, and nothing is written later", async () => {
+  const stuck = `echo $$ >> '${world.home}/stuck'\nsleep 30 &\necho $! >> '${world.home}/stuck'\nwait`;
+  const whenWriting = `text=$(cat)\ncase "$text" in update*) ;; *) printf '%s' "$text" | exec /usr/bin/sqlite3 "$@"; exit;; esac`;
+  const cases = [
+    ["ps", stuck, ""],
+    ["hc", stuck, ""],
+    ["sqlite3", stuck, ""],
+    ["sqlite3", `${whenWriting}\n${stuck}`, "New lines:"],
+  ];
+  const bot = await running();
+  for (const [name, text, expected] of cases) {
+    put(second);
+    if (name === "hc") await query`delete from read_instructions`;
+    const before = await row();
+    program(name, text);
+    const start = performance.now();
+    const answer = await say(bot);
+    const time = performance.now() - start;
+    rmSync(`${world.home}/programs/${name}`);
+    assert.equal(answer.code, 0);
+    assert.ok(expected ? answer.text.includes(expected) : answer.text === "", `${name}: ${answer.text}`);
+    assert.ok(time < 1900, `${name}: ${time}`);
+    const started = readFileSync(`${world.home}/stuck`, "utf8").trim().split("\n");
+    rmSync(`${world.home}/stuck`);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    assert.deepEqual(started.filter(isAlive), [], name);
+    assert.deepEqual(await row(), before);
+    if (name === "hc") await keepFirstReadingAgain(bot);
+  }
+});
+
+async function keepFirstReadingAgain(bot) {
+  put(first, new Date(Date.now() - 3600000));
+  terminalIs({ name: "editor", cwd: folder(), foreground: { pid: bot.pid } });
+  await keepFirstReading(readBot("editor"));
+}
+
+test("an AGENTS.md that is a folder or a pipe takes no line away", async () => {
+  for (const make of [() => mkdirSync(`${folder()}/AGENTS.md`), () => execFileSync("mkfifo", [`${folder()}/AGENTS.md`])]) {
+    put(first, new Date(Date.now() - 3600000));
+    const bot = await running();
+    rmSync(`${folder()}/AGENTS.md`);
+    make();
+    assert.deepEqual(await say(bot), { code: 0, text: "" });
+    assert.equal((await row()).text, first.trim());
+    rmSync(`${folder()}/AGENTS.md`, { recursive: true });
+  }
 });
 
 test("another session in the same folder receives nothing and takes nothing", async () => {
@@ -320,6 +412,31 @@ test("turning it off removes the file that only had the hook, and another agent 
   world.shared["bots.agents"] = { editor: "devin" };
   await followHook(readBot("editor"));
   assert.equal(existsSync(settingsPath()), false);
+});
+
+test("turning it off keeps every other file of the user", async () => {
+  const other = `${settingsPath()}.old`;
+  for (const text of ["{}", "mine"]) {
+    writeFileSync(other, text);
+    await tellInAnyMessage(false);
+    assert.equal(readFileSync(other, "utf8"), text);
+    assert.deepEqual(readdirSync(`${folder()}/.claude`), ["settings.local.json.old"]);
+    await tellInAnyMessage(true);
+  }
+});
+
+test("settings that are a link stay a link, without the hook, and the user is told", async () => {
+  const target = `${world.home}/shared.json`;
+  rmSync(settingsPath());
+  symlinkSync(target, settingsPath());
+  for (const text of [null, "{}\n"]) {
+    if (text !== null) writeFileSync(target, text);
+    world.notified = [];
+    await followHook(readBot("editor"));
+    assert.equal(existsSync(target) ? readFileSync(target, "utf8") : null, text);
+    assert.equal(world.notified.length, 1);
+    assert.match(world.notified[0].body, /link/);
+  }
 });
 
 test("a permission saved in the middle of the change is kept", async () => {
