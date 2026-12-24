@@ -1,10 +1,12 @@
 import { accentedLetters } from "./accented-letters.js";
+import { plainText } from "./plain-text.js";
 import { beginningOf } from "./requests.js";
 
 const markRange = "\\u0300-\\u036f";
 const marks = new RegExp(`[${markRange}]`, "g");
 const excerptLength = 90;
 const wordsBefore = 24;
+const readAround = 600;
 
 const withoutAccents = (text) => text.normalize("NFD").replace(marks, "").normalize("NFC").toLowerCase();
 
@@ -45,19 +47,27 @@ export function matcher(words) {
   const each = words.map((word) => new RegExp(textPattern(word), "u"));
   const any = new RegExp([...words].sort((first, second) => second.length - first.length).map(textPattern).join("|"), "gu");
   const matches = (text) => each.every((pattern) => pattern.test(text));
-  return { matches, excerpt: (text) => excerptOf(text, matches, any) };
+  const keeps = (plain, text) => each.every((pattern) => !pattern.test(text) || pattern.test(plain));
+  return { matches, excerpt: (text) => excerptOf(text, keeps, any) };
 }
 
-function excerptOf(text, matches, any) {
-  const spaced = text.replace(/\s+/g, " ").trim();
-  const plain = spaced.replace(/[*`#>]+/g, "").replace(/ +/g, " ").trim();
-  const source = matches(plain) ? plain : spaced;
+function around(text, any) {
+  const first = Math.max(0, text.search(any));
+  const from = Math.max(first - readAround, text.lastIndexOf("\n", first - readAround) + 1, 0);
+  return { part: text.slice(from, first + readAround), isCutBefore: from > 0, isCutAfter: first + readAround < text.length };
+}
+
+function excerptOf(text, keeps, any) {
+  const { part, isCutBefore, isCutAfter } = around(text, any);
+  const spaced = part.replace(/\s+/g, " ").trim();
+  const plain = plainText(part);
+  const source = keeps(plain, spaced) ? plain : spaced;
   const first = source.search(any);
   const before = source.slice(Math.max(0, first - wordsBefore), first);
   const start = first > wordsBefore ? first - before.length + before.indexOf(" ") + 1 : 0;
   const shown = beginningOf(source.slice(start, start + excerptLength * 2), excerptLength);
-  const prefix = start > 0 ? "…" : "";
-  const suffix = start + shown.length < source.length ? "…" : "";
+  const prefix = start > 0 || isCutBefore ? "…" : "";
+  const suffix = start + shown.length < source.length || isCutAfter ? "…" : "";
   const marked = [...shown.matchAll(any)].map((match) => ({ start: match.index + prefix.length, end: match.index + prefix.length + match[0].length }));
   return { text: `${prefix}${shown}${suffix}`, marked };
 }

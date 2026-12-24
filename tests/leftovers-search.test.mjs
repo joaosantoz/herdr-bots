@@ -10,3 +10,9 @@ test("the result of a search doesn't cut a joined emoji in the middle", () => {
   const before = `zebra ${"x".repeat(80)}`;
   assert.equal(excerptOf("zebra", `${before} 👨‍👩‍👧‍👦 end`), `${before}…`);
 });
+
+test("the result of a search keeps the > of a tag and takes the marks of Markdown", () => {
+  assert.equal(excerptOf("broken", "<div> is broken, fix it"), "<div> is broken, fix it");
+  assert.equal(excerptOf("plan", "## **The plan** for `my_file`"), "The plan for my_file");
+  assert.equal(excerptOf("**", "say **bold**"), "say **bold**");
+});
