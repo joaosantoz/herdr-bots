@@ -441,6 +441,7 @@ for (const [what, output] of [
   ["the sign of the box", `     ${"─".repeat(40)}\n     ❯ `],
   ["the sign of the box at the start of a line", `     ${"─".repeat(40)}\n❯ `],
   ["dashes at the start of a line", `${"─".repeat(40)}\n     ❯ `],
+  ["dashes at the start of a line and the sign two lines below", `${"─".repeat(40)}\n\n❯ `],
   ["dashes at the start of a line and another sign", `${"─".repeat(40)}\n❯❯`],
 ]) {
   test(`a question after an output with ${what} is not the text box`, () => {
@@ -451,6 +452,7 @@ for (const [what, output] of [
 for (const [what, lines, draft] of [
   ["empty", ["❯\u00a0 "], ""],
   ["empty, with only its sign", ["❯\u00a0"], ""],
+  ["empty, with a dim sign", ["\x1b[0m\x1b[2m\x1b[38;5;7m❯ \x1b[0m\x1b[7m \x1b[0m"], ""],
   ["with a suggestion", ['❯\u00a0\x1b[7mT\x1b[0m\x1b[2mry "fix the tests"\x1b[0m'], ""],
   ["with text", ["❯\u00a0half a word "], "half a word"],
   ["with a command", ["!\u00a0ls "], "ls"],
