@@ -1,7 +1,8 @@
 import { div, svg } from "gpui-kit";
 import { Input, InputState, h_flex, v_flex } from "gpui-base";
 import { readdir } from "fs/promises";
-import { checking, exec, layouts, notify, openOverlay, props, run, setShared, settings, shared, spaces, theme, watchFolder, window } from "herdr";
+import { checking, exec, layouts, notify, openOverlay, props, run, setShared, settings, shared, spaces, watchFolder, window } from "herdr";
+import { theme } from "./drawing.js";
 import { plainPreview } from "./plain-text.js";
 import { AgentChanges } from "./agent-changes.js";
 import { Alerts } from "./alerts.js";
@@ -28,13 +29,13 @@ import { loadPause } from "./pause.js";
 import { forgetMissingBots, loadPermissions } from "./permissions.js";
 import { PhonePage } from "./phone-page.js";
 import { isPinned, pinButton, togglePin } from "./pins.js";
-import { loadProfiles, readProfile } from "./profiles.js";
+import { drawnProfile, loadProfiles, readProfile } from "./profiles.js";
 import { askInList } from "./returning-view.js";
 import { readRooms, roomsVersion } from "./rooms.js";
 import { SearchResults } from "./search-results.js";
 import { followSubagents } from "./subagents.js";
 import { Requests } from "./shortcuts.js";
-import { botsRoot, followStarts, loadAgents, readBot, selectBot, selectRoom, selectedBot, selectedRoom, shortTime, statusLabels, writesSilently } from "./team.js";
+import { botsRoot, drawnBot, followStarts, loadAgents, readBot, selectBot, selectRoom, selectedBot, selectedRoom, shortTime, statusLabels, writesSilently } from "./team.js";
 import { showTabBefore } from "./terminal-guard.js";
 import { nextChange } from "./transcript.js";
 import { UsageReader } from "./usage.js";
@@ -345,8 +346,8 @@ export class BotsList {
     cx.spawn((cx) => this.loadRooms(cx));
   }
 
-  room({ name, members, last }) {
-    const bots = members.map(readBot);
+  room({ name, members, last }, botOf = readBot) {
+    const bots = members.map((member) => botOf(member));
     const blocked = bots.some((bot) => bot.status === "blocked");
     const preview = last.text && { time: last.time, text: last.sender ? `${shownName(last.sender)}: ${last.text}` : last.text };
     return {
@@ -361,9 +362,9 @@ export class BotsList {
     };
   }
 
-  bot(name) {
+  bot(name, botOf = readBot, profileOf = readProfile) {
     const last = this.last[name];
-    return { ...readBot(name), called: this.waiting.isCalled("chat", name), category: readProfile(name).category, pinned: isPinned(conversationKey({ name })), last: last && { ...last, received: last.kind === "reply" } };
+    return { ...botOf(name), called: this.waiting.isCalled("chat", name), category: profileOf(name).category, pinned: isPinned(conversationKey({ name })), last: last && { ...last, received: last.kind === "reply" } };
   }
 
   readTimes(conversations) {
@@ -517,7 +518,7 @@ export class BotsList {
     this.followRooms(cx);
     this.changes.follow(cx);
     this.waiting.follow(cx);
-    const bots = [...this.names.map((name) => this.bot(name)), ...this.rooms.map((room) => this.room(room))];
+    const bots = [...this.names.map((name) => this.bot(name, drawnBot, drawnProfile)), ...this.rooms.map((room) => this.room(room, drawnBot))];
     const read = this.readTimes(bots);
     const found = this.rows(bots, query, read);
     this.followShortcuts(cx);

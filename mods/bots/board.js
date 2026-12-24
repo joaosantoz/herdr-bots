@@ -1,7 +1,8 @@
 import { div, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { checking, notify, openOverlay, props, settings, shared, theme, window } from "herdr";
+import { checking, notify, openOverlay, props, settings, shared, window } from "herdr";
 import { avatar } from "./avatar.js";
+import { theme } from "./drawing.js";
 import { markSeen } from "./finished-marks.js";
 import { worksIn } from "./places.js";
 import { chooseBot, chooseEpic, emptyMessage, filtered, showEverything } from "./board-filter.js";

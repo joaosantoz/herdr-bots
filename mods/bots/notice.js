@@ -1,7 +1,8 @@
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { closeOverlay, props, run, terminals, theme, window } from "herdr";
+import { closeOverlay, props, run, terminals, window } from "herdr";
 import { shortened } from "./board.js";
+import { theme } from "./drawing.js";
 import { openReason } from "./reason-dialog.js";
 import { roomMembers } from "./rooms.js";
 import { selectedBot, selectedRoom } from "./team.js";

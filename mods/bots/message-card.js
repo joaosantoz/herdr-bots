@@ -1,11 +1,11 @@
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { theme } from "herdr";
 import { drawing } from "./avatar.js";
+import { theme } from "./drawing.js";
 import { typedView } from "./labels.js";
 import { lookOf } from "./look.js";
 import { quietButton, timeOf } from "./pieces.js";
-import { readProfile } from "./profiles.js";
+import { drawnProfile } from "./profiles.js";
 import { shownName } from "./names.js";
 
 const shownLines = 3;
@@ -38,7 +38,7 @@ export function messageCard({ id, time, from, to, text }, expanded, toggle) {
       .items_center()
       .text_size(12)
       .text_color(colors.foreground)
-      .child(div().relative().size(20).flex_none().child(drawing(lookOf(from, readProfile(from)), "open", 20)))
+      .child(div().relative().size(20).flex_none().child(drawing(lookOf(from, drawnProfile(from)), "open", 20)))
       .child(div().min_w(0).truncate().child(shownName(from)))
       .child(div().flex_none().text_color(colors.muted).child("→"))
       .child(div().flex_1().min_w(0).truncate().child(shownName(to)))

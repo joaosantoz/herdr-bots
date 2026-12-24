@@ -1,6 +1,6 @@
 import { randomBytes } from "crypto";
 import { TextView } from "gpui-base";
-import { theme } from "herdr";
+import { theme } from "./drawing.js";
 import { linkPattern, partsOf, showImagesAsText } from "./image-text.js";
 import { withoutCode } from "./mentions.js";
 import { knownBots, shownName } from "./names.js";

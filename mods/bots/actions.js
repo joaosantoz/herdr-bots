@@ -1,6 +1,6 @@
 import { div, svg } from "gpui-kit";
 import { v_flex } from "gpui-base";
-import { theme } from "herdr";
+import { theme } from "./drawing.js";
 
 function actionButton({ id, icon, label, enabled, press }) {
   const colors = theme();
