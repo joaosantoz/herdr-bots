@@ -1071,16 +1071,16 @@ test("text that sits in the terminal keeps the answer in doubt, and the next cli
 
 test("an equal question that comes after a taken answer doesn't show the text of the first one", async () => {
   const { draw } = await typedAnswer(() => {});
-  const equal = askingFor("Which color?", "two");
+  const asked = (id) => askingFor("Which color?", id)().replace("2. Blue", "2. Type something.");
   world.onHc = ([command, ...rest]) => {
     if (command !== "keys") return;
-    if (rest.includes("up")) screen = () => equal().replace("2. Blue", "2. Type something.");
+    if (rest.includes("up")) screen = () => asked("one");
     if (!rest.includes("enter")) return;
     let read = 0;
-    screen = () => ((read += 1) === 1 ? askingFor("Which size?", "two")() : equal().replace("2. Blue", "2. Type something."));
+    screen = () => ((read += 1) === 1 ? askingFor("Which size?", "two")() : asked("two"));
   };
-  saveTool("", "AskUserQuestion", { questions: [{ question: "Which color?" }] }, ["one"]);
   click(draw());
   await settle();
+  assert.ok(says(draw(), "Which color?"));
   assert.equal(says(draw(), "dark green"), false);
 });
