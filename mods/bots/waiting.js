@@ -1,5 +1,6 @@
 import { checking, shared } from "herdr";
 import { query } from "./database.js";
+import { keepMarks } from "./finished-marks.js";
 import { unknownBots } from "./known-folders.js";
 import { roomsVersion } from "./rooms.js";
 import { columnOf, readTasks, tasksVersion } from "./tasks.js";
@@ -26,7 +27,7 @@ export function gather(bots, tasks, answers) {
 
 const finishedByBot = (tasks) => tasks
   .filter((task) => task.state === "done" && task.run_state === "answered" && !task.parent)
-  .map((task) => ({ kind: "finished", id: `finished-${task.id}`, bot: { name: task.bot }, since: Date.parse(task.since) }));
+  .map((task) => ({ kind: "finished", id: `finished-${task.id}`, bot: { name: task.bot }, since: Date.parse(task.since), task }));
 
 export class Waiting {
   constructor() {
@@ -51,6 +52,7 @@ export class Waiting {
         this.answers = answers;
         this.loaded = true;
         this.error = null;
+        keepMarks(this.finished);
       } catch (error) {
         this.error = `Couldn't read what waits for you: ${error.message}`;
       }
