@@ -1,6 +1,7 @@
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { notify, setShared, shared, theme } from "herdr";
+import { notify, setShared, shared } from "herdr";
+import { theme } from "./drawing.js";
 import { notice, solidButton } from "./pieces.js";
 
 const highlightTime = 2500;

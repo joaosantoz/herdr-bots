@@ -1,6 +1,7 @@
 import { div, svg } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { setShared, shared, theme, window } from "herdr";
+import { setShared, shared, window } from "herdr";
+import { theme } from "./drawing.js";
 
 export const views = [
   { id: "chat", label: "Conversations", icon: "mods/workspace-chrome/square-pen.svg" },

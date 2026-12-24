@@ -1,9 +1,10 @@
 import { div } from "gpui-kit";
 import { Input, InputState, h_flex, v_flex } from "gpui-base";
-import { checking, closeOverlay, knownAgents, openOverlay, props, theme } from "herdr";
+import { checking, closeOverlay, knownAgents, openOverlay, props } from "herdr";
 import { requestChange } from "./agent-changes.js";
 import { readChoice, sameChoice } from "./choices.js";
 import { fittingHeight } from "./dialog-height.js";
+import { theme } from "./drawing.js";
 import { listModels } from "./models.js";
 import { choiceButton, solidButton } from "./pieces.js";
 import { agentNames, readBot } from "./team.js";

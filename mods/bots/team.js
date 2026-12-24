@@ -1,4 +1,5 @@
 import { agents, exec, hc, home, knownAgents, notify, props, run, setShared, shared, terminals, window } from "herdr";
+import { drawnAgents, drawnTerminals } from "./drawing.js";
 import { isUnknown, refuseUnknown } from "./known-folders.js";
 import { sentText } from "./quotes.js";
 import { whileHeld } from "./bot-lock.js";
@@ -57,26 +58,25 @@ export function openTerminalOf(name) {
   showTerminal(readBot(name).address);
 }
 
-const agentAt = (address) => agents().find((candidate) => candidate.address === address);
+const agentAt = (address, known) => known.find((candidate) => candidate.address === address);
 
 const starter = "herdr-bots";
 const stateThenProgram = `printf '\\033]7501;state=working:app=${starter}\\033\\\\'; exec "$@"`;
 
-function reportedBy(terminal) {
-  const agent = agentAt(terminal.address);
+function reportedBy(terminal, agent) {
   return agent?.app === starter ? "starting" : (agent?.status ?? terminal.status ?? "starting");
 }
 
-export const neverReported = (address) => terminals().some((terminal) => terminal.state === "live" && terminal.address === address && reportedBy(terminal) === "starting");
+export const neverReported = (address) => terminals().some((terminal) => terminal.state === "live" && terminal.address === address && reportedBy(terminal, agentAt(address, agents())) === "starting");
 
-export function readBot(name) {
+function botAmong(name, terminalsNow, agentsNow) {
   const folder = `${botsRoot()}/${name}`;
-  const terminal = terminals().find((candidate) => candidate.state === "live" && candidate.name === name && candidate.cwd === folder);
+  const terminal = terminalsNow().find((candidate) => candidate.state === "live" && candidate.name === name && candidate.cwd === folder);
   const savedAgent = shared("bots.agents")?.[name] ?? "claude";
   if (isUnknown(name)) return { name, folder, agent: savedAgent, address: terminal?.address ?? null, status: "unknown", since: null, action: null };
   if (!terminal) return { name, folder, agent: savedAgent, address: null, status: "offline", since: null, action: null };
-  const agent = agentAt(terminal.address);
-  const reported = reportedBy(terminal);
+  const agent = agentAt(terminal.address, agentsNow());
+  const reported = reportedBy(terminal, agent);
   const action = terminal.report?.msg ?? null;
   const rests = savedAgent === "claude" && reported === "working" && onlyWaits.test(action ?? "");
   const isStuck = shared("bots.stuck")?.includes(terminal.address);
@@ -86,6 +86,10 @@ export function readBot(name) {
   if (hidesBox) return { name, folder, agent: savedAgent, address: terminal.address, status: "blocked", since: hidden.since, action: "A screen in its terminal waits for you", hidesBox };
   return { name, folder, agent: savedAgent, address: terminal.address, status, since: agent?.since ?? null, action };
 }
+
+export const readBot = (name) => botAmong(name, terminals, agents);
+
+export const drawnBot = (name) => botAmong(name, drawnTerminals, drawnAgents);
 
 export function oncePerBot(known = []) {
   const read = new Map(known.map((bot) => [bot.name, bot]));

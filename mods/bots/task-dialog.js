@@ -1,11 +1,12 @@
 import { div } from "gpui-kit";
 import { Input, InputState, Textarea, TextareaState, h_flex, v_flex } from "gpui-base";
-import { checking, closeOverlay, props, shared, theme } from "herdr";
+import { checking, closeOverlay, props, shared } from "herdr";
 import { actionButton, actionsFor, isGone, noteFor, shortened, stateLabel } from "./board.js";
 import { revealTaskOf } from "./board-filter.js";
 import { withKey } from "./card-keys.js";
 import { directReports } from "./delegations.js";
 import { keepDraft, readDraft, replaceDraft, saveDraft } from "./drafts.js";
+import { theme } from "./drawing.js";
 import { epicOverview } from "./epic-overview.js";
 import { choiceButton, markdown, messageField, restoreText, roundButton, solidButton, submittedText } from "./pieces.js";
 import { skillChoices } from "./skill-choices.js";

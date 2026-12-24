@@ -1,8 +1,9 @@
 import { div } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { settings, shared, theme } from "herdr";
+import { settings, shared } from "herdr";
 import { Board } from "./board.js";
 import { BotsChat } from "./chat.js";
+import { theme } from "./drawing.js";
 import { inboxPanel } from "./inbox-panel.js";
 import { Preferences } from "./preferences.js";
 import { Questions } from "./questions.js";

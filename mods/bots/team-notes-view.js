@@ -1,7 +1,7 @@
 import { div } from "gpui-kit";
 import { Input, InputState, h_flex, v_flex } from "gpui-base";
-import { theme } from "herdr";
 import { keepDraft, readDraft, saveDraft } from "./drafts.js";
+import { theme } from "./drawing.js";
 import { typedView } from "./labels.js";
 import { centered, messageField, quietButton, restoreText, roundButton } from "./pieces.js";
 import { addNote, changeNote, fittingNotes, notesVersion, readNotes, removeNote, restoreNote } from "./team-notes.js";

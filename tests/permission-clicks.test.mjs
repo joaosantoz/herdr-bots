@@ -4,11 +4,12 @@ import assert from "node:assert/strict";
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 
 const { world } = await import("herdr");
+const { cutDrawing } = await import("./support/cut.mjs");
 const { parseQuestion } = await import("../mods/bots/question.js");
 const { Questions, answerInDoubt, dismissAnswer, markOf } = await import("../mods/bots/questions.js");
 const { questionCard } = await import("../mods/bots/question-card.js");
 const { RequestViews, refuses } = await import("../mods/bots/request-view.js");
-const { readBot } = await import("../mods/bots/team.js");
+const { drawnBot, readBot } = await import("../mods/bots/team.js");
 const { BotsChat } = await import("../mods/bots/chat.js");
 const { answerDraft, forgetDraft } = await import("../mods/bots/drafts.js");
 const { find, press, texts, measures } = await import("gpui-kit");
@@ -121,6 +122,21 @@ test("one click answers a request that didn't change", async () => {
   click(draw());
   await settle();
   assert.deepEqual([enters, world.notified], [1, []]);
+});
+
+test("right after a cut drawing, a permission asks for the bot of now", async () => {
+  const { draw } = await openCard();
+  draw();
+  cutDrawing(() => drawnBot("editor"));
+  const before = reads;
+  world.bots.editor = "idle";
+  await readShown();
+  assert.equal(reads, before);
+  world.bots.editor = "blocked";
+  cutDrawing(() => drawnBot("editor"));
+  click(draw());
+  await settle();
+  assert.equal(enters, 1);
 });
 
 test("the card waits for the text to end, and one click answers", async () => {

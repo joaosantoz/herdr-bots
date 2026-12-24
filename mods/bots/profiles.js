@@ -2,11 +2,14 @@ import { readdir } from "fs/promises";
 import { readTextFile, setShared, shared } from "herdr";
 import { query } from "./database.js";
 import { introductionFrom } from "./description.js";
+import { drawnProfiles } from "./drawing.js";
 import { givenName, keepNames, problemWithName, writeName } from "./names.js";
 import { refuseUnknown } from "./known-folders.js";
 import { botsRoot } from "./team.js";
 
 export const readProfile = (name) => shared("bots.profiles")?.[name] ?? {};
+
+export const drawnProfile = (name) => drawnProfiles()[name] ?? {};
 
 export function readDescribed(name) {
   const profile = readProfile(name);

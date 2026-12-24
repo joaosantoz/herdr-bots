@@ -1,7 +1,7 @@
 import { div } from "gpui-kit";
 import { ScrollHandle, h_flex, v_flex } from "gpui-base";
-import { theme } from "herdr";
 import { avatar } from "./avatar.js";
+import { theme } from "./drawing.js";
 import { activeMention, followDismissed, highlightedIndex, mentionOptions, mentionReplacement } from "./mentions.js";
 import { coversArcs } from "./motions.js";
 import { shownName } from "./names.js";
