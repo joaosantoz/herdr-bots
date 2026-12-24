@@ -185,6 +185,13 @@ export async function answerQuestion(bot, question, index, text, proofNow = asyn
     const result = await hc(["send", "--force", "--json", "--", bot.address, text]);
     if (result.code !== 0) throw new Error(result.stderr.trim());
   }
+  return afterAnswer(bot, question, index, text).catch((error) => {
+    if (!text) throw error;
+    return { outcome: "unsure", question };
+  });
+}
+
+async function afterAnswer(bot, question, index, text) {
   const next = await readUntil(bot, (latest) => !isSame(latest, question) && !(text && isOnlyTyped(question, latest, index)));
   if (!next) return readIgnored(bot, question, index, text);
   await pause(0.3);

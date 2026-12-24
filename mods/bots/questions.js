@@ -12,6 +12,7 @@ const timeToRedraw = timeToRead + 50;
 const answering = new Set();
 const left = new Map();
 const seen = new Map();
+const sent = new Map();
 
 export const markOf = (question) => (question ? JSON.stringify([question.text, question.options.filter((option) => !option.free).map((option) => option.label)]) : null);
 
@@ -19,7 +20,14 @@ const keyOf = (bot) => `${bot.address} ${bot.since} ${bot.action}`;
 
 const seenKey = (question, { ids }) => (ids.length ? JSON.stringify([ids, question.signature]) : null);
 
+const isProvenOther = (one, other) => one.ids.length === 1 && other.ids.length === 1 && other.ids[0] !== one.ids[0];
+
 const isSameRequest = (one, other) => one.ids.length === 1 && other.ids.join() === one.ids.join();
+
+function sentTo(bot, question) {
+  const { text, index, asked } = sent.get(bot.address) ?? {};
+  return asked && (isSame(asked, question) || isOnlyTyped(asked, question, index)) ? text : null;
+}
 
 export const isAnswering = (bot) => answering.has(bot.address);
 
@@ -65,7 +73,8 @@ export class Questions {
 
   replace(bot, entry, question, notice, cx) {
     if (entry.question) left.set(bot.address, { time: Date.now(), question: null });
-    Object.assign(entry, { question, place: {}, notice, tried: null, typed: null, mustRead: true, readFrom: null, hasSeen: false, isUnknown: false });
+    Object.assign(entry, { question, place: {}, notice, tried: null, mustRead: true, readFrom: null, hasSeen: false, isUnknown: false });
+    if (!sentTo(bot, question)) sent.delete(bot.address);
     this.check(bot, entry, cx);
   }
 
@@ -74,7 +83,8 @@ export class Questions {
     if (outcome === "changed" && current) current.notice = outcome;
     if (outcome === "answered" && isOwnMark(entry.question, question, index)) return Object.assign(entry, { question, tried: null });
     if (outcome === "answered" && readDraft(answerDraft(bot.name))?.question === markOf(entry.question)) saveDraft(answerDraft(bot.name), null);
-    if (outcome === "unsure" && !isOther) return Object.assign(entry, { notice: outcome, typed: { text, index } });
+    if (outcome === "unsure" && !isOther) return sent.set(bot.address, { text, index, asked: entry.question });
+    if (outcome === "answered" || isOther) sent.delete(bot.address);
     if (isOther) return this.replace(bot, entry, question, entry.ids.length ? "changed" : "ignored", cx);
     if (outcome === "ignored" && isSame(entry.question, question)) return Object.assign(entry, { notice: outcome, tried: text ? null : index });
     return this.replace(bot, entry, question, outcome === "answered" ? null : outcome, cx);
@@ -86,7 +96,8 @@ export class Questions {
       entry.readFrom = Date.now();
       cx.timer.after(timeToRedraw, (cx) => this.redraw(cx));
     }
-    return { ...entry.question, asked: entry.question, place: entry.place, approves: entry.approves, hasSeen: entry.hasSeen, see: (cx) => this.see(bot, entry, cx), notice: entry.notice, notes: entry.notes, tried: entry.tried, typed: entry.typed?.text ?? null, isPartial: entry.proof === "partial", isReady: this.isReady(entry) };
+    const typed = sentTo(bot, entry.question);
+    return { ...entry.question, asked: entry.question, place: entry.place, approves: entry.approves, hasSeen: entry.hasSeen, see: (cx) => this.see(bot, entry, cx), notice: typed && entry.notice !== "ignored" ? "unsure" : entry.notice, notes: entry.notes, tried: entry.tried, typed, isPartial: entry.proof === "partial", isReady: this.isReady(entry) };
   }
 
   see(bot, entry, cx) {
@@ -110,6 +121,7 @@ export class Questions {
     if (bot.status !== "blocked") {
       this.leave(bot);
       seen.delete(bot.address);
+      sent.delete(bot.address);
       return null;
     }
     const key = keyOf(bot);
@@ -121,7 +133,7 @@ export class Questions {
     this.leave(bot);
     const before = left.get(bot.address);
     const wasShown = Boolean(before) && isRecent(before.time);
-    const entry = { key, question: null, place: {}, proof: null, approves: true, hasSeen: false, ids: [], notes: [], notice: null, tried: null, typed: null, mustRead: wasShown, readFrom: null, read: false, readAt: 0, onRead };
+    const entry = { key, question: null, place: {}, proof: null, approves: true, hasSeen: false, ids: [], notes: [], notice: null, tried: null, mustRead: wasShown, readFrom: null, read: false, readAt: 0, onRead };
     this.entries.set(bot.name, entry);
     cx.spawn(async (cx) => {
       try {
@@ -161,7 +173,6 @@ export class Questions {
         this.redraw(cx);
       }
       if (!latest || isAnswering(bot) || entry.question !== question || isSame(latest, question)) return;
-      if (entry.typed && isOnlyTyped(question, latest, entry.typed.index)) return;
       this.replace(bot, entry, latest, question ? "changed" : null, cx);
       this.redraw(cx);
     } catch {
@@ -185,8 +196,8 @@ export class Questions {
   }
 
   async isOther(bot, entry, { outcome, question }) {
-    if (outcome === "unsure" && !entry.ids.length) return false;
-    if (outcome !== "unsure" && (outcome !== "ignored" || !isSame(entry.question, question))) return false;
+    if (outcome === "unsure") return isProvenOther(entry, await proveNow(bot, question));
+    if (outcome !== "ignored" || !isSame(entry.question, question)) return false;
     return !isSameRequest(entry, await proveNow(bot, question));
   }
 
@@ -205,7 +216,7 @@ export class Questions {
       return;
     }
     answering.add(bot.address);
-    Object.assign(entry, { notice: null, typed: null });
+    entry.notice = null;
     this.redraw(cx);
     cx.spawn(async (cx) => {
       try {

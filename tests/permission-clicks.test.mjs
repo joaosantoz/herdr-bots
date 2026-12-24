@@ -932,8 +932,8 @@ test("a question of a bot that starts like one of the app keeps its id", async (
   assert.ok(find(draw(), "question-again"));
 });
 
-async function typedAnswer(change) {
-  screen = askingFor("Which color?", "one");
+async function typedAnswer(change, ids = ["one"]) {
+  screen = askingFor("Which color?", ...ids);
   const plain = screen;
   screen = () => plain().replace("2. Blue", "2. Type something.");
   const { questions, draw } = await openCard();
@@ -1013,4 +1013,58 @@ test("the text of a long question stays where it was when an option is marked", 
   draw();
   assert.equal(marked, "✓");
   assert.equal(views.views.get("editor").scroll, scroll);
+});
+
+const isInDoubt = (card) => says(card, "can't tell if your answer arrived") && says(card, "dark green");
+
+test("a screen that can't be read after the sending leaves the answer in doubt, and not in the field", async () => {
+  const { draw, back } = await typedAnswer(() => {
+    const { screen: read } = world;
+    world.screen = () => {
+      world.screen = read;
+      throw new Error("no screen");
+    };
+  });
+  assert.deepEqual([back, isInDoubt(draw()), world.notified], [[], true, []]);
+});
+
+test("a typed answer stays in doubt with two equal questions open", async () => {
+  const { draw, back } = await typedAnswer(() => {}, ["one", "two"]);
+  assert.deepEqual([back, isInDoubt(draw())], [[], true]);
+});
+
+test("a typed answer stays in doubt when the bot reports the same question again", async () => {
+  const { questions, draw } = await typedAnswer(() => {});
+  questions.leave(readBot("editor"));
+  draw();
+  await settle();
+  assert.ok(isInDoubt(draw()));
+});
+
+test("a typed answer stays in view after a click that the bot doesn't take, and goes away with one that it takes", async () => {
+  const { draw } = await typedAnswer(() => {});
+  onEnter = () => {};
+  click(draw());
+  await settle();
+  assert.deepEqual([noticeOf(draw()), says(draw(), "dark green")], [[ignored], true]);
+  screen = askingFor("Which size?", "two");
+  await readShown();
+  assert.equal(says(draw(), "dark green"), false);
+});
+
+test("text that sits in the terminal keeps the answer in doubt, and the next click is taken", async () => {
+  const plain = askingFor("Which color?", "one");
+  const { draw } = await typedAnswer(() => (screen = () => plain().replace("❯ 1.", "  1.").replace("  2. Blue", "❯ 2. dark green")));
+  await readShown();
+  assert.ok(isInDoubt(draw()));
+  pass(1050);
+  draw();
+  world.onHc = ([command, ...rest]) => {
+    if (command !== "keys") return;
+    if (rest.includes("up")) screen = () => plain().replace("2. Blue", "2. dark green");
+    if (rest.includes("enter")) enters += 1;
+  };
+  click(draw());
+  await settle();
+  assert.equal(enters, 1);
 });
