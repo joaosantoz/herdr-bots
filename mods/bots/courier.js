@@ -28,7 +28,7 @@ import { agentOf, hasStopped, interruptBot, isBusy, isFree, readBot } from "./te
 import { readTone } from "./tone.js";
 import { readTurn } from "./turns.js";
 import { canSendTo, isHeldByText } from "./unsent-text.js";
-import { waitsForText } from "./waits.js";
+import { showWait, waitsForText } from "./waits.js";
 
 const deepestAnswer = 3;
 const patience = 20000;
@@ -277,6 +277,7 @@ export class RoomCourier {
       await this.conversations.advance(delivery);
       return;
     }
+    if (delivery.kind === "task") showWait(bot.name, null);
     if (!isHeldByText(bot.name)) await whenFree(bot.name, () => deliver(delivery, bot));
   }
 

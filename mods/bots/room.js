@@ -64,7 +64,10 @@ const isWord = (name) => /^[\w-]+$/.test(name);
 
 const wordOf = (name) => new RegExp(`(?<![\\w@./-])(?:${namesOf(name).filter(isWord).join("|")})(?![\\w@-]|[./'’]\\w)`, "i");
 
-const idleLabel = (bot) => (isPaused() ? "Paused" : (isFree(bot) && roomWaitOf(bot.name)) || "Waiting");
+function idleLabel(bot) {
+  if (bot.status === "unknown") return "Waiting for you to say if it is the same bot";
+  return isPaused() ? "Paused" : (isFree(bot) && roomWaitOf(bot.name)) || "Waiting";
+}
 
 export class RoomChat {
   init(cx) {
