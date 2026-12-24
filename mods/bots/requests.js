@@ -29,6 +29,7 @@ export function messageRequest(path, text) {
 export function requestStatus(name, messageState, botStatus) {
   if (messageState === "held") return "Waits for another message, which may not have arrived. Check the conversation";
   if (messageState === "text") return `Waits for text not sent in the terminal of ${shownName(name)}`;
+  if (messageState === "stopped") return `Waits: the message that you stopped may be in the text box of ${shownName(name)}`;
   if (messageState === "unread") return `Waits: can't see the text box in the terminal of ${shownName(name)}. A menu may be open there`;
   if (messageState === "folder") return `Waits: can't check the folder of ${shownName(name)}. The app tries again by itself`;
   if (messageState === "database") return "Waits: can't read the app's database. The app tries again by itself";

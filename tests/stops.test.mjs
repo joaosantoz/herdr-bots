@@ -13,7 +13,7 @@ const { boardFor } = await import(base + "phone-views.js");
 const { Questions } = await import(base + "questions.js");
 const { RoomChat } = await import(base + "room.js");
 const { createRoom, postMessage, readRooms, stopRoom } = await import(base + "rooms.js");
-const { followStops, ignoredStop, stopNotice } = await import(base + "stops.js");
+const { ignoredStop, stopNotice } = await import(base + "stops.js");
 const { createTask, readTasks, startTask, stopTask } = await import(base + "tasks.js");
 const { interruptBot, readBot, selectRoom } = await import(base + "team.js");
 
@@ -22,6 +22,7 @@ const called = (name) => world.hc.filter(([command]) => command === name);
 const notice = "writer didn't stop: it is still working";
 let outcome;
 let courier;
+let everySecond;
 let chat;
 
 function write(type, text) {
@@ -48,7 +49,7 @@ beforeEach(async () => {
   world.answerHc = answer;
   world.since = { writer: 1 };
   courier = new RoomCourier();
-  courier.init(cx);
+  courier.init({ ...cx, timer: { every: (time, work) => { if (time === 1000) everySecond = () => work(cx); } } });
   chat = new BotsChat();
   chat.init(cx, new Questions());
   chat.name = "writer";
@@ -132,7 +133,8 @@ test("the notice goes away when the bot stops late, and doesn't come back with i
   await stop();
   world.bots.writer = "idle";
   assert.deepEqual(inChat(), []);
-  followStops();
+  everySecond();
+  await settle();
   world.bots.writer = "working";
   assert.equal(ignoredStop(readBot("writer")), false);
 });
@@ -142,6 +144,26 @@ test("a new work that began between two looks isn't taken for the one that was s
   await stop();
   world.since.writer = 2;
   assert.equal(ignoredStop(readBot("writer")), false);
+});
+
+test("a permission in the middle of the same work keeps the notice, until the bot stops", async () => {
+  const change = async (status, since) => {
+    world.bots.writer = status;
+    world.since.writer = since;
+    const before = inChat().length;
+    everySecond();
+    await settle();
+    return [before, inChat().length];
+  };
+  world.bots.writer = "working";
+  await stop();
+  assert.deepEqual(await change("blocked", 2), [1, 1]);
+  assert.deepEqual(await change("working", 3), [1, 1]);
+  assert.deepEqual(await change("working", 4), [0, 0]);
+  await stop();
+  assert.deepEqual(await change("blocked", 5), [1, 1]);
+  assert.deepEqual(await change("idle", 6), [0, 0]);
+  assert.deepEqual(await change("working", 7), [0, 0]);
 });
 
 test("the card that was stopped says that its bot goes on, also on the phone, until it stops", async () => {

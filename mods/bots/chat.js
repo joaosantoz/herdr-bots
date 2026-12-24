@@ -61,7 +61,7 @@ const heightOfRow = (item, previous) => (item.kind === "start" ? heightOfStart :
 
 const waitsToGo = (message) => ["waiting", "sending"].includes(message.state);
 
-const terminalReasons = { text: "Waits for text not sent in the terminal", unread: "Waits: can't see the text box in the terminal. A menu may be open there" };
+const terminalReasons = { stopped: "Waits: the message that you stopped may be in the text box of the terminal", text: "Waits for text not sent in the terminal", unread: "Waits: can't see the text box in the terminal. A menu may be open there" };
 
 const checkReasons = { folder: "Waits: can't check the folder of the bot. The app tries again by itself", database: "Waits: can't read the app's database. The app tries again by itself" };
 

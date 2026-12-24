@@ -25,7 +25,24 @@ const allows = (seen, purpose) => Boolean(seen?.allowed?.[purpose]) && isFresh(s
 
 export const isRestartAllowed = (name) => allows(terminals()[name], "restart");
 
+const stoppedBoxes = () => shared("bots.stoppedBoxes") ?? {};
+
+export const mayHoldStopped = (name) => Object.hasOwn(stoppedBoxes(), name);
+
+export const holdStopped = ({ name, address }) => setShared("bots.stoppedBoxes", { ...stoppedBoxes(), [name]: address });
+
+export function releaseStopped(name) {
+  if (!mayHoldStopped(name)) return;
+  const { [name]: _address, ...others } = stoppedBoxes();
+  setShared("bots.stoppedBoxes", others);
+}
+
+export function forgetOldBoxes(bots) {
+  bots.filter(({ name, address }) => address && mayHoldStopped(name) && stoppedBoxes()[name] !== address).forEach(({ name }) => releaseStopped(name));
+}
+
 export function isHeldByText(name) {
+  if (mayHoldStopped(name)) return true;
   const seen = terminals()[name];
   if (allows(seen, "send")) return false;
   return allows(seen, "restart") || isWithin(seen?.nextLook ?? 0, timeToLookAgain);
@@ -58,11 +75,12 @@ export const isClear = async (bot, purpose) => recordReading(bot, await readDraf
 
 const isClosing = (bot) => Boolean(bot.address) && closingOf(bot.name)?.address === bot.address;
 
-export const canSendTo = async (bot) => !isClosing(bot) && !isHeldByText(bot.name) && (await isRecognized(bot.name)) && isClear(bot, "send");
+export const canSendTo = async (bot) => !isClosing(bot) && !isHeldByText(bot.name) && (await isRecognized(bot.name)) && (await isClear(bot, "send")) && !mayHoldStopped(bot.name);
 
 const isUnread = (seen, purpose) => isFresh(seen) && !mayHaveText(seen) && seen.looks >= looksToShow && !allows(seen, purpose);
 
 export function terminalWait(name, purpose = "send") {
+  if (purpose === "send" && mayHoldStopped(name)) return "stopped";
   const seen = terminals()[name];
   if (!seen || Date.now() >= seen.nextLook + timeToRefresh) return null;
   if (mayHaveText(seen)) return "text";

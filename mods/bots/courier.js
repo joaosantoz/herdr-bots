@@ -29,7 +29,7 @@ import { followStops } from "./stops.js";
 import { agentOf, hasStopped, interruptBot, isBusy, isFree, readBot } from "./team.js";
 import { readTone } from "./tone.js";
 import { readTurn } from "./turns.js";
-import { canSendTo, isHeldByText } from "./unsent-text.js";
+import { canSendTo, forgetOldBoxes, isHeldByText } from "./unsent-text.js";
 import { showWait, waitsForText } from "./waits.js";
 
 const deepestAnswer = 3;
@@ -279,6 +279,7 @@ export class RoomCourier {
 
   followStarts(cx) {
     const bots = Object.keys(shared("bots.agents") ?? {}).map(readBot);
+    forgetOldBoxes(bots);
     this.cut.follow(cx);
     this.silent.follow(bots, cx);
     this.hidden.follow(bots, cx);

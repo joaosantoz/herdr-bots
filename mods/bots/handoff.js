@@ -9,7 +9,7 @@ import { saveChoiceOfUser } from "./model-changes.js";
 import { quotedText, shortQuote } from "./quotes.js";
 import { failDeliveriesOf } from "./rooms.js";
 import { failRunsOf } from "./tasks.js";
-import { agentNames, isBusy, readBot, restartBot, saveAgent, warnOfEarlierDevin } from "./team.js";
+import { agentNames, isBusy, pressStop, readBot, restartBot, saveAgent, warnOfEarlierDevin } from "./team.js";
 import { readAgent, readTranscript } from "./transcript.js";
 import { canSendTo, isHeldByText } from "./unsent-text.js";
 import { shownName } from "./names.js";
@@ -50,7 +50,7 @@ async function change(bot, agent, choice, anyway) {
   if (bot.address && agent === "devin") await checkVersion();
   if (!anyway && (await outlivesTerminal(bot))) throw new Error(outlivesNotice(bot.name));
   if (!bot.address && bot.agent === "devin" && agent !== "devin") await warnOfEarlierDevin(bot);
-  if (bot.status === "working") await hc(["interrupt", "--json", "--", bot.address]);
+  if (bot.status === "working") await pressStop(bot);
   const problem = bot.address && (await closeTerminal(bot, { choice: { ...choice, agent } }));
   if (problem) throw new Error(problem);
   try {

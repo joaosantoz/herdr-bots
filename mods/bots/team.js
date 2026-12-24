@@ -12,6 +12,7 @@ import { hasConversation } from "./transcript.js";
 import { isShown, showView } from "./views.js";
 import { shownName } from "./names.js";
 import { showTerminal } from "./terminal-guard.js";
+import { holdStopped } from "./unsent-text.js";
 import { forgetStop, markStillWorking } from "./stops.js";
 
 const mostLooks = 25;
@@ -247,9 +248,14 @@ function goesOn(name, { stdout }) {
   return ["still_working", "unknown"].includes(outcome) && isBusy(readBot(name));
 }
 
+export function pressStop(bot, ...options) {
+  if (!canReadBox(bot)) holdStopped(bot);
+  return hc(["interrupt", "--json", ...options, "--", bot.address]);
+}
+
 export async function interruptBot(bot, lastItem, place = {}) {
   const draft = await readDraft(bot);
-  const result = await hc(["interrupt", "--json", "--timeout", String(secondsToStop), "--", bot.address]);
+  const result = await pressStop(bot, "--timeout", String(secondsToStop));
   if (result.code !== 0) {
     notify({ title: `Couldn't stop ${shownName(bot.name)}`, body: result.stderr.trim(), level: "error" });
     return;
@@ -263,7 +269,7 @@ export async function interruptBot(bot, lastItem, place = {}) {
   const last = lastItem();
   if (last?.kind !== "mine" && last?.kind !== "pending") return;
   if (!canReadBox(bot)) {
-    notify({ title: `Look at the terminal of ${shownName(bot.name)}`, body: "The message that you stopped may be back in its text box. The app can't see that box, so it erased nothing. Erase the message there before you send another one." });
+    notify({ title: `Look at the terminal of ${shownName(bot.name)}`, body: "The message that you stopped may be back in its text box. The app can't see that box, so it erased nothing. Erase the message there. The next ones wait until you say in the app that the box is clean." });
     return;
   }
   const lines = sentText(last).split("\n").reduce((total, line) => total + 2 + Math.ceil(line.length / 40), 0);
