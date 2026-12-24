@@ -10,9 +10,11 @@ import { MentionMenu } from "./mention-menu.js";
 import { isPaused } from "./pause.js";
 import { bubble, centered, heightOfDay, heightOfTime, markdown, messageField, notice, quietButton, restoreText, roundButton, solidButton, submittedText, timed, timeOf } from "./pieces.js";
 import { heightOfQuote, quoteInField, quoteInMessage, replyAction } from "./quote-view.js";
+import { ConversationChanged } from "./older-lines.js";
+import { OlderMessages, aboveIn, heightOfStart, startOfConversation, withSign } from "./older-messages.js";
 import { giveMessageBack, quoteOf, readQuote, saveQuote } from "./quotes.js";
 import { RowWindow, heightOfText } from "./row-window.js";
-import { changeDelivery, postMessage, readDeliveries, readMessages, readMessagesNear, recipientsOf, roomChange, roomMembers, roomsVersion, stopRoom } from "./rooms.js";
+import { changeDelivery, postMessage, readDeliveries, readMessages, readMessagesBefore, readMessagesNear, recipientsOf, roomChange, roomMembers, roomsVersion, stopRoom } from "./rooms.js";
 import { settingsButton } from "./settings.js";
 import { isFree, openTerminalOf, readBot, selectBot, selectedRoom, startBot } from "./team.js";
 import { inboxButton } from "./views.js";
@@ -22,7 +24,29 @@ const rowGap = 18;
 const isQuoted = (line) => line.startsWith(">");
 const spaceAbove = 12;
 
-const heightOfRow = (message, previous) => heightOfText(message.text) + heightOfQuote(message) + heightOfDay(message, previous) + (message.sender ? 0 : heightOfTime);
+const heightOfMessage = (message, previous) => heightOfText(message.text) + heightOfQuote(message) + heightOfDay(message, previous) + (message.sender ? 0 : heightOfTime);
+
+const heightOfRow = (message, previous) => (message.kind === "start" ? heightOfStart : heightOfMessage(message, previous));
+
+const messagesOf = (roomName) => ({
+  first: async () => ({ before: "" }),
+  isStart: (cursor) => cursor === null,
+  async read({ before }, limit) {
+    const found = await readMessagesBefore(roomName(), String(before), limit + 1);
+    if (before && !found.length) throw new ConversationChanged("The room changed");
+    const messages = found.slice(-limit);
+    const [first] = messages;
+    return {
+      content: messages,
+      count: messages.length,
+      from: { before: before || (messages.at(-1)?.id ?? 0) + 1 },
+      next: found.length <= limit ? null : { before: first.id },
+      oldest: first?.time ?? "",
+      newest: messages.at(-1)?.time ?? "",
+    };
+  },
+  compose: async (parts) => parts.toReversed().flatMap((part) => part.content),
+});
 
 const endings = { failed: "didn't answer", interrupted: "was stopped before it answered" };
 
@@ -40,6 +64,7 @@ export class RoomChat {
     this.scroll = ScrollHandle.new();
     this.rows = new RowWindow(this.scroll, heightOfRow, { gap: rowGap, top: spaceAbove, followsEnd: true });
     this.found = new FoundMessage(this.rows, (target) => readMessagesNear(this.name, target.id));
+    this.older = new OlderMessages(this.rows, () => messagesOf(() => this.name));
     this.message = TextareaState.new({ placeholder: "Message, or @name to choose who answers", rows: 1 });
     this.message.set_auto_grow(1, 8);
     this.message.on("submit", (event, cx) => {
@@ -63,6 +88,7 @@ export class RoomChat {
       this.deliveries = [];
       this.loaded = false;
       this.found.leave();
+      this.older.leave();
       this.error = null;
       this.opening = {};
       this.isFilled = false;
@@ -145,7 +171,9 @@ export class RoomChat {
     try {
       const [messages, deliveries] = await Promise.all([readMessages(name), readDeliveries(name)]);
       if (this.name !== name) return;
-      const follow = !this.found.holdsPosition() && (!this.loaded || this.sending || this.atEnd());
+      await this.older.followLive(messages);
+      if (this.name !== name) return;
+      const follow = !this.holdsPosition() && (!this.loaded || this.sending || this.atEnd());
       this.sending = false;
       this.messages = messages;
       this.deliveries = deliveries;
@@ -159,18 +187,25 @@ export class RoomChat {
     cx.notify();
   }
 
+  holdsPosition() {
+    return this.found.holdsPosition() || this.older.holdsPosition();
+  }
+
   showLatest(cx) {
     this.found.leave();
+    this.older.leave();
     this.rows.goToEnd();
     cx.notify();
   }
 
   followFound(name, cx) {
-    if (this.found.follow(`#${name}`) && this.loaded) cx.spawn((cx) => this.load(name, cx));
+    if (!this.found.follow(`#${name}`)) return;
+    this.older.leave();
+    if (this.loaded) cx.spawn((cx) => this.load(name, cx));
   }
 
   keepEndVisible(notices) {
-    if (notices.length > this.noticeCount && !this.found.holdsPosition() && this.atEnd()) this.rows.goToEnd();
+    if (notices.length > this.noticeCount && !this.holdsPosition() && this.atEnd()) this.rows.goToEnd();
     this.noticeCount = notices.length;
   }
 
@@ -185,6 +220,7 @@ export class RoomChat {
     saveQuote(roomDraft(name), null);
     this.sending = true;
     this.found.leave();
+    this.older.leave();
     cx.spawn(async (cx) => {
       try {
         await postMessage(name, "", text, 0, recipientsOf(text, members, this.messages, quote), quote);
@@ -302,20 +338,25 @@ export class RoomChat {
   }
 
   ending(active) {
-    return v_flex().min_h(1).flex_none().gap(8).children((this.found.past ? [] : active).map((bot) => this.activity(bot)));
+    return v_flex().min_h(1).flex_none().gap(8).children((this.found.past || this.older.holdsPosition() ? [] : active).map((bot) => this.activity(bot)));
+  }
+
+  followWheel({ delta }, cx) {
+    this.rows.followScroll(cx);
+    if (!this.found.holdsPosition()) this.older.follow(delta.y > 0, () => this.messages, cx);
   }
 
   timeline(active) {
-    const messages = this.found.past ?? this.messages;
+    const messages = this.found.past ?? this.older.withStart(this.older.past ?? this.messages);
     this.rows.choose(messages);
-    return v_flex()
+    return withSign(v_flex()
       .id(`room-${this.name}`)
       .flex_1()
       .min_h(0)
       .overflow_y_scroll()
       .track_scroll(this.scroll)
-      .on_scroll_wheel((_event, cx) => this.rows.followScroll(cx))
-      .children(this.rows.draw((message, index) => this.found.mark(message, this.row(message, messages[index - 1]), -8), this.ending(active)));
+      .on_scroll_wheel((event, cx) => this.followWheel(event, cx))
+      .children(this.rows.draw((message, index) => this.found.mark(message, message.kind === "start" ? startOfConversation() : this.row(message, aboveIn(messages, index)), -8), this.ending(active))), this.older);
   }
 
   render(cx) {
@@ -350,6 +391,7 @@ export class RoomChat {
         .gap(8)
         .when(Boolean(this.error), (element) => element.child(div().text_size(12).text_color(colors.blocked).child(this.error ?? "")))
         .children(this.found.notices((cx) => this.showLatest(cx)))
+        .children(this.older.notices(() => this.messages, (cx) => this.showLatest(cx)))
         .children(notices)
         .children(quote ? [quoteInField(quote, (cx) => this.cancelQuote(cx))] : [])
         .children(this.recipients(members))

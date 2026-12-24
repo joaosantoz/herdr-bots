@@ -160,6 +160,12 @@ The profile shows the **MCP servers**, **Skills**, **Plugins** and **Connectors*
 
 Every message shows its time, in conversations, rooms and on the phone. A line divides the days, such as "Yesterday" or "Dec 20". On the Mac, keep the pointer on the time to see the full date.
 
+A chat opens with its latest messages. Scroll up to load the older ones, in chats and rooms, up to the first message.
+
+- **Back to the latest** returns to the newest messages. When a new one arrives while you read, the button says **See the new messages**, and what you read stays in its place.
+- The app keeps about 800 lines around what you read, so that a long conversation stays light. A longer run of steps in a row stays whole while it is near. The others are loaded again when you go back to them.
+- If a part can't be loaded, the conversation says so, with **Try again**.
+
 On the Mac, an image that a bot writes in a message, such as `![chart](chart.png)`, shows its text and its path. An image from the internet shows a link, and nothing is loaded.
 
 A message that you write while the bot can't receive it waits, and goes out when the bot is ready. It also waits for [text left in the terminal](#text-left-in-a-terminal).

@@ -39,7 +39,7 @@ function messageItems(row) {
   return text ? [{ kind: "reply", id, time, text, ...mark }, ...events] : events;
 }
 
-async function readRows(folder, limit, session = "", node = "") {
+async function readRows(folder, limit, session = "", node = "", start = "") {
   if (!(await exists(devinDatabase()))) return [];
   return readFrom(devinDatabase())`
     with recursive session as (
@@ -50,7 +50,7 @@ async function readRows(folder, limit, session = "", node = "") {
     nodes as (select * from message_nodes where session_id = (select id from session)),
     chain(node_id, previous, depth) as (
       select node_id, coalesce(json_extract(metadata, '$.summarized_from'), parent_node_id), 0 from nodes
-      where node_id = coalesce((select main_chain_id from session), (select max(node_id) from nodes))
+      where node_id = coalesce(cast(nullif(${start}, '') as integer), (select main_chain_id from session), (select max(node_id) from nodes))
       union all
       select nodes.node_id, coalesce(json_extract(nodes.metadata, '$.summarized_from'), nodes.parent_node_id), depth + 1 from chain
       join nodes on nodes.node_id = previous
@@ -59,7 +59,7 @@ async function readRows(folder, limit, session = "", node = "") {
     shown as (
       select case ${node} when '' then 0 else (select max(0, depth - cast(${String(limit)} as integer) / 2) from chain where node_id = cast(${node} as integer)) end as first_depth
     )
-    select nodes.session_id as session, nodes.node_id as id, nodes.created_at as time,
+    select nodes.session_id as session, nodes.node_id as id, nodes.created_at as time, previous,
       json_extract(chat_message, '$.role') as role,
       case json_type(chat_message, '$.content') when 'text' then json_extract(chat_message, '$.content') end as text,
       json_extract(chat_message, '$.metadata.is_user_input') as typed,
@@ -74,13 +74,33 @@ async function readRows(folder, limit, session = "", node = "") {
 
 export const readDevin = async (...choice) => (await readRows(...choice)).flatMap(messageItems);
 
-export async function readDevinSessions(folder, limit, most) {
+export async function devinSessions(folder, most = -1) {
   if (!(await exists(devinDatabase()))) return [];
   const sessions = await readFrom(devinDatabase())`
     select id from sessions where working_directory = ${folder} and hidden = 0 order by last_activity_at desc limit cast(${String(most)} as integer)`;
+  return sessions.map(({ id }) => id);
+}
+
+export async function hasDevinNode(folder, session, node) {
+  if (!(await exists(devinDatabase()))) return false;
+  const found = await readFrom(devinDatabase())`
+    select 1 as found from message_nodes join sessions on sessions.id = session_id
+    where session_id = ${session} and node_id = cast(${String(node)} as integer) and working_directory = ${folder} and hidden = 0`;
+  return found.length > 0;
+}
+
+export async function readDevinPart(folder, session, place, limit) {
+  const rows = await readRows(folder, limit, session, "", place === null ? "" : String(place.start));
+  if (!rows.length) return { items: [], count: 0, start: place, next: null, oldest: "", newest: "" };
+  const [first] = rows;
+  return { items: rows.flatMap(messageItems), count: rows.length, start: { start: rows.at(-1).id, after: rows.at(-1).id }, next: first.previous === null ? null : { start: first.previous, after: first.id }, oldest: isoTime(first.time), newest: isoTime(rows.at(-1).time) };
+}
+
+export async function readDevinSessions(folder, limit, most) {
+  const sessions = await devinSessions(folder, most);
   const conversations = [];
   let left = limit;
-  for (const { id } of sessions) {
+  for (const id of sessions) {
     if (left <= 0) break;
     const rows = await readRows(folder, left, id);
     left -= rows.length;
