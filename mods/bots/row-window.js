@@ -15,6 +15,8 @@ const heightOfLine = 22;
 const heightAround = 40;
 const longestRead = 20000;
 const leastInView = 0.25;
+const viewportsToPrepare = 2;
+const mostRequests = 20;
 
 export const heightOfText = (text) => heightAround + heightOfLine * text.slice(0, longestRead).split("\n").reduce((lines, line) => lines + Math.max(1, Math.ceil(line.length / widthOfLine)), 0);
 
@@ -22,8 +24,9 @@ const zoom = () => settings().zoom || 1;
 
 const atTheEnd = Infinity;
 const nothing = { rows: [], drawn: new Set(), fixed: new Map(), lead: 0, gap: 0, groups: [[], [], []] };
-const placeOfAsked = 1;
-const placeOfEnd = 3;
+const placeOfHold = 1;
+const placeOfAsked = 2;
+const placeOfEnd = 4;
 
 function partsOf(places, drawn) {
   return places.reduce((parts, { id, start, end }, index) => {
@@ -70,6 +73,9 @@ export class RowWindow {
     this.tried = new Set();
     this.restsUntil = 0;
     this.isAimDrawn = false;
+    this.into = null;
+    this.keepsPlace = false;
+    this.requests = 0;
   }
 
   stopMeasuring() {
@@ -79,6 +85,8 @@ export class RowWindow {
 
   goTo(index) {
     this.aim = index;
+    this.into = null;
+    this.requests = 0;
     this.kept = null;
     this.sizeCorrected = null;
     this.hasScrolled = false;
@@ -94,6 +102,7 @@ export class RowWindow {
     this.reading = this.kept ?? this.reading;
     this.isReadingOld = true;
     this.aim = null;
+    this.into = null;
     this.kept = null;
     this.hasScrolled = false;
   }
@@ -106,6 +115,10 @@ export class RowWindow {
 
   keepAim() {
     if (this.aim === null) return;
+    if (this.into !== null) {
+      this.leaveAim();
+      return;
+    }
     const end = this.isLastRead ? this.reading : atTheEnd;
     this.kept = this.aim === atTheEnd ? end : this.shown.rows[this.aim]?.id ?? null;
     this.aim = null;
@@ -168,8 +181,25 @@ export class RowWindow {
     return places[index]?.start ?? places.at(-1)?.end ?? 0;
   }
 
+  keepPlace() {
+    this.keepsPlace = true;
+  }
+
+  holdPlace(places) {
+    if (!this.keepsPlace) return;
+    this.keepsPlace = false;
+    if (this.aim !== null) return;
+    const above = this.scroll.offset().y - this.shown.lead;
+    const now = new Map(places.map((place, index) => [place.id, { ...place, index }]));
+    const anchor = this.placesShown().find((place) => place.end > above && now.has(place.id));
+    if (!anchor || now.get(anchor.id).start - anchor.start <= this.shown.lead) return;
+    this.goTo(now.get(anchor.id).index);
+    this.into = above - anchor.start;
+  }
+
   keepPosition(places) {
     const offset = this.scroll.offset().y;
+    if (this.into !== null) return spareSpace;
     if (this.aim !== null) return this.startOf(places, this.target(places)) > 2 * this.viewport() ? spareSpace : 0;
     const { lead } = this.shown;
     if (offset <= lead) return 0;
@@ -186,7 +216,7 @@ export class RowWindow {
       const offset = Math.min(this.scroll.offset().y - lead, Math.max(0, height - viewport));
       return [offset - margin, offset + viewport + margin];
     }
-    const start = this.startOf(places, this.target(places));
+    const start = this.startOf(places, this.target(places)) + (this.into ?? 0);
     return [start - viewport - margin, start + viewport + margin];
   }
 
@@ -235,6 +265,7 @@ export class RowWindow {
     this.followSize();
     if (this.aim === null && this.isInSpareSpace()) this.goTo(this.fitsAll() ? Math.max(0, this.keptIn(rows)) : 0);
     const places = this.place(rows);
+    this.holdPlace(places);
     const lead = this.keepPosition(places);
     const near = this.near(places, lead);
     const more = this.isMeasuring ? this.toMeasure(places) : [];
@@ -244,7 +275,14 @@ export class RowWindow {
     const fixed = new Map(places.filter((place) => !drawn.has(place.id) || isAbove(place)).map((place) => [place.id, place.height]));
     const asked = this.placeOfAsked(rows);
     this.next = { rows, drawn, fixed, lead, gap: this.gapOnScreen(), groups: groupsAround(asked, places, drawn) };
-    if (this.aim !== null) this.scroll.scroll_to_item(asked < rows.length ? placeOfAsked : placeOfEnd);
+    if (this.aim === null) return;
+    this.requests += 1;
+    this.scroll.scroll_to_item(this.placeToShow(asked, rows));
+  }
+
+  placeToShow(asked, rows) {
+    if (this.into !== null) return placeOfHold;
+    return asked < rows.length ? placeOfAsked : placeOfEnd;
   }
 
   placeOfAsked(rows) {
@@ -269,13 +307,24 @@ export class RowWindow {
   draw(content, ending) {
     const [above, asked, below] = this.next.groups.map((parts) => parts.map((part) => this.part(part, content)));
     const group = (parts) => v_flex().w_full().flex_none().children(parts);
-    return [group(above), asked[0] ?? group([]), group(below), ending.mt(this.next.gap)];
+    return [group(above), this.hold(), asked[0] ?? group([]), group(below), ending.mt(this.next.gap)];
+  }
+
+  hold() {
+    if (this.into === null) return div().flex_none();
+    const start = this.marginOf(this.aim) + this.into;
+    const height = this.viewport();
+    return div().flex_none().h(height).mt(start).mb(-start - height);
+  }
+
+  marginOf(index) {
+    return index === 0 ? this.top + this.next.lead : this.next.gap;
   }
 
   part(part, content) {
-    const { rows, lead, gap } = this.next;
+    const { rows } = this.next;
     const row = rows[part.first];
-    const outer = this.box(part, row.id).mt(part.first === 0 ? this.top + lead : gap);
+    const outer = this.box(part, row.id).mt(this.marginOf(part.first));
     if (!part.isDrawn) return outer;
     return outer.child(v_flex().id(`content-${row.id}`).w_full().flex_none().on_size_change((size) => this.measure(row.id, size)).child(content(row, part.first)));
   }
@@ -295,7 +344,14 @@ export class RowWindow {
     return this.near(this.place(this.shown.rows)).some((place) => !this.shown.drawn.has(place.id));
   }
 
+  isHoldReached() {
+    const { rows, lead } = this.shown;
+    const distance = this.scroll.offset().y - lead - this.startOf(this.placesShown(), this.aim) - this.into;
+    return Math.abs(distance) <= exactlyAtEnd + rows.length * roundingOfRow;
+  }
+
   isReached() {
+    if (this.into !== null) return this.isHoldReached();
     if (this.aim === 0) return this.scroll.offset().y < this.top + 1;
     return !this.isInSpareSpace() && this.isVisible(this.aim);
   }
@@ -368,10 +424,35 @@ export class RowWindow {
     if (this.isBehind()) cx.notify();
   }
 
+  giveUp() {
+    const isAtTheEnd = this.aim === atTheEnd;
+    this.leaveAim();
+    if (isAtTheEnd) this.kept = atTheEnd;
+    this.sizeCorrected = `${this.scroll.content_size().height} ${this.viewport()}`;
+    return this.isBehind();
+  }
+
+  isNearStart() {
+    return this.aim === null && this.scroll.offset().y - this.shown.lead < viewportsToPrepare * this.viewport();
+  }
+
+  isNearEnd() {
+    return this.aim === null && this.scroll.content_size().height - this.scroll.offset().y < (1 + viewportsToPrepare) * this.viewport();
+  }
+
+  rowsNear() {
+    const near = this.near(this.placesShown());
+    const ids = new Set(near.map((place) => place.id));
+    return this.shown.rows.filter((row) => ids.has(row.id));
+  }
+
   advance() {
     if (!this.isOnScreen) return false;
     this.followSize();
-    if (this.aim !== null && !this.isReached()) return true;
+    if (this.aim !== null && !this.isReached()) {
+      if (this.requests < mostRequests) return true;
+      return this.giveUp();
+    }
     this.keepAim();
     this.rememberReading();
     if (this.returnToKept() || this.isBehind()) return true;

@@ -1,0 +1,228 @@
+import { div } from "gpui-kit";
+import { h_flex, v_flex } from "gpui-base";
+import { notify, theme } from "herdr";
+import { ConversationChanged } from "./older-lines.js";
+import { notice, solidButton } from "./pieces.js";
+
+const linesInPart = 200;
+export const mostLines = 1200;
+const linesToOpen = 600;
+const timeToDraw = 60;
+const longestWait = 50;
+
+const total = (parts) => parts.reduce((sum, part) => sum + part.count, 0);
+const lastTime = (row) => row?.events?.at(-1).time ?? row?.time ?? "";
+
+export class OlderMessages {
+  constructor(rows, readerOf) {
+    this.rows = rows;
+    this.readerOf = readerOf;
+    this.leave();
+  }
+
+  leave() {
+    this.past = null;
+    this.parts = [];
+    this.left = 0;
+    this.cursor = null;
+    this.startId = null;
+    this.error = null;
+    this.turn = null;
+    this.isLoading = false;
+    this.lastSeen = null;
+  }
+
+  get shown() {
+    return this.parts.slice(this.left);
+  }
+
+  isAtStart(items) {
+    return this.startId !== null && items[0]?.id === this.startId;
+  }
+
+  withStart(items) {
+    return this.isAtStart(items) ? [{ kind: "start", id: "start", time: items[0].time }, ...items] : items;
+  }
+
+  follow(goesUp, live, cx) {
+    if (this.turn || (goesUp && this.error)) return;
+    if (goesUp ? !this.needsOlder(live) : !this.past) return;
+    this.start(goesUp, live, cx);
+  }
+
+  tryAgain(live, cx) {
+    this.error = null;
+    this.start(true, live, cx);
+  }
+
+  start(goesUp, live, cx) {
+    const turn = {};
+    this.turn = turn;
+    cx.spawn(async (cx) => {
+      try {
+        await (goesUp ? this.goUp(turn, live, cx) : this.goDown(turn, live, cx));
+      } catch (error) {
+        if (this.turn === turn) this.fail(error);
+      }
+      if (this.turn !== turn) return;
+      this.turn = null;
+      this.isLoading = false;
+      cx.notify();
+    });
+  }
+
+  fail(error) {
+    if (!(error instanceof ConversationChanged)) {
+      this.error = error;
+      return;
+    }
+    this.leave();
+    this.rows.goToEnd();
+    notify({ title: "Back to the latest messages", body: "The file of the conversation changed while you read it", level: "info" });
+  }
+
+  needsOlder(live) {
+    return live().length > 0 && !this.isAtStart(this.past ?? live()) && this.rows.isNearStart();
+  }
+
+  async settle(cx) {
+    for (let wait = 0; wait < longestWait; wait += 1) {
+      await cx.sleep(timeToDraw);
+      if (this.rows.aim === null) return;
+    }
+  }
+
+  async goUp(turn, live, cx) {
+    while (this.turn === turn && this.needsOlder(live)) {
+      this.isLoading = true;
+      cx.notify();
+      await (this.past ? this.loadOlder(turn) : this.open(turn, live()));
+      if (this.turn !== turn) return;
+      this.isLoading = false;
+      cx.notify();
+      await this.settle(cx);
+    }
+  }
+
+  async open(turn, live) {
+    const reader = this.readerOf();
+    let cursor = await reader.first();
+    let parts = [];
+    while (!reader.isStart(cursor) && (total(parts) < linesInPart || (parts.at(-1).oldest > live[0].time && total(parts) < linesToOpen))) {
+      const part = await reader.read(cursor, linesInPart);
+      parts = [...parts, part];
+      cursor = part.next;
+    }
+    if (!reader.isStart(cursor)) {
+      const part = await reader.read(cursor, linesInPart);
+      parts = [...parts, part];
+      cursor = part.next;
+    }
+    if (this.turn !== turn) return;
+    const items = parts.length ? await reader.compose(parts, false) : [];
+    if (this.turn !== turn) return;
+    if (reader.isStart(cursor) && (!items.length || items[0].id === live[0].id)) {
+      this.startId = live[0].id;
+      this.rows.keepPlace();
+      return;
+    }
+    this.reader = reader;
+    this.lastSeen = live.at(-1).id;
+    this.keep(parts, 0, cursor, items);
+  }
+
+  keep(parts, left, cursor, items) {
+    this.parts = parts;
+    this.left = left;
+    this.cursor = cursor;
+    this.past = items;
+    this.startId = this.reader.isStart(cursor) ? items[0]?.id ?? null : null;
+    this.rows.keepPlace();
+  }
+
+  async loadOlder(turn) {
+    const part = await this.reader.read(this.cursor, linesInPart);
+    if (this.turn !== turn) return;
+    const parts = [...this.parts, part];
+    const left = this.leftAfter(parts);
+    const items = await this.reader.compose(parts.slice(left), left > 0);
+    if (this.turn !== turn) return;
+    this.keep(parts.map((kept, index) => (index < left ? { ...kept, content: null } : kept)), left, part.next, items);
+  }
+
+  leftAfter(parts) {
+    const end = lastTime(this.rows.rowsNear().at(-1));
+    let { left } = this;
+    while (total(parts.slice(left)) > mostLines && left < parts.length - 2 && end && parts[left].oldest > end) left += 1;
+    return left;
+  }
+
+  async goDown(turn, live, cx) {
+    while (this.turn === turn && this.left > 0 && this.rows.isNearEnd()) {
+      await this.loadNewer(turn);
+      if (this.turn !== turn) return;
+      cx.notify();
+      await this.settle(cx);
+    }
+    if (this.turn === turn && this.left === 0) this.join(live(), cx);
+  }
+
+  async loadNewer(turn) {
+    const { from, count } = this.parts[this.left - 1];
+    const part = await this.reader.read(from, count);
+    if (this.turn !== turn) return;
+    const left = this.left - 1;
+    const parts = this.withoutOldest(this.parts.map((kept, index) => (index === left ? part : kept)), left);
+    const cursor = parts.at(-1).next;
+    const items = await this.reader.compose(parts.slice(left), left > 0);
+    if (this.turn !== turn) return;
+    this.keep(parts, left, cursor, items);
+  }
+
+  withoutOldest(parts, left) {
+    const start = this.rows.rowsNear()[0]?.time ?? "";
+    let kept = parts;
+    while (total(kept.slice(left)) > mostLines && kept.length > left + 2 && kept.at(-1).newest < start) kept = kept.slice(0, -1);
+    return kept;
+  }
+
+  join(live, cx) {
+    const ids = new Set(["start", ...live.map((item) => item.id)]);
+    if (!this.rows.isAtEnd() || !this.rows.rowsNear().every((row) => ids.has(row.id))) return;
+    this.leave();
+    this.rows.keepPlace();
+    cx.notify();
+  }
+
+  hasNews(live) {
+    return this.past !== null && live.at(-1)?.id !== this.lastSeen;
+  }
+
+  sign() {
+    if (!this.isLoading) return [];
+    const colors = theme();
+    return [h_flex()
+      .id("loading-older")
+      .absolute()
+      .top(8)
+      .left(0)
+      .right(0)
+      .justify_center()
+      .child(div().px(12).py(4).rounded(12).bg(colors.raised).text_size(12).text_color(colors.muted).child("Loading older messages"))];
+  }
+
+  notices(live, cx, showLatest) {
+    const failed = this.error ? [notice(`Couldn't load the older messages: ${this.error.message}`, solidButton("retry-older", "Try again").on_click((_event, cx) => this.tryAgain(live, cx)))] : [];
+    if (!this.past) return failed;
+    const label = this.hasNews(live()) ? "See the new messages" : "Back to the latest";
+    return [...failed, notice("You are reading older messages", solidButton("show-latest", label).on_click((_event, cx) => showLatest(cx)))];
+  }
+}
+
+export const heightOfStart = 30;
+
+export const aboveIn = (items, index) => (items[index - 1]?.kind === "start" ? undefined : items[index - 1]);
+
+export const withSign = (timeline, older) => v_flex().relative().flex_1().min_h(0).child(timeline).children(older.sign());
+
+export const startOfConversation = () => h_flex().w_full().h(heightOfStart).justify_center().text_size(12).text_color(theme().dim).child("This is the start of the conversation");

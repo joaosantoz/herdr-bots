@@ -22,6 +22,8 @@ import { RowWindow, heightOfText } from "./row-window.js";
 import { heightOfQuote, quoteInField, quoteInMessage, replyAction } from "./quote-view.js";
 import { quoteOf, readQuote, saveQuote, sentText } from "./quotes.js";
 import { questionCard, unknownNotice } from "./question-card.js";
+import { linesOf } from "./older-lines.js";
+import { OlderMessages, aboveIn, heightOfStart, startOfConversation, withSign } from "./older-messages.js";
 import { messageRequest } from "./requests.js";
 import { placeOf, readNear } from "./saved.js";
 import { botsRoot, interruptBot, isFree, memoryPath, readBot, selectedBot, startBot, statusLabels, writesSilently } from "./team.js";
@@ -41,7 +43,9 @@ const foldersToFollow = (name) => [...new Set([name, ...Object.keys(shared("bots
 const spaceAbove = 12;
 const heightOfEvents = 34;
 
-const heightOfRow = (item, previous) => heightOfDay(item, previous) + (item.kind === "events" ? heightOfEvents : heightOfText(item.text ?? "") + heightOfQuote(item) + heightOfTime);
+const heightOfMessage = (item, previous) => heightOfDay(item, previous) + (item.kind === "events" ? heightOfEvents : heightOfText(item.text ?? "") + heightOfQuote(item) + heightOfTime);
+
+const heightOfRow = (item, previous) => (item.kind === "start" ? heightOfStart : heightOfMessage(item, previous));
 
 const waitsToGo = (message) => ["waiting", "sending"].includes(message.state);
 
@@ -85,6 +89,7 @@ export class BotsChat {
       const items = await readNear(readBot(target.key), source);
       return this.withMessages(target.key, items, [items.at(-1)?.time ?? "", target.time].sort().at(-1));
     });
+    this.older = new OlderMessages(this.rows, () => this.olderReader(this.name));
     this.message = TextareaState.new({ placeholder: "Message", rows: 1 });
     this.message.set_auto_grow(1, 8);
     this.message.on("submit", (event, cx) => this.submit(event, cx));
@@ -111,6 +116,17 @@ export class BotsChat {
     return groupEvents(this.messages.placedIn(name, items, end));
   }
 
+  olderReader(name) {
+    const lines = linesOf(readBot(name));
+    return {
+      ...lines,
+      compose: async (parts, isCut) => {
+        const items = await lines.compose(parts, isCut);
+        return this.withMessages(name, items, items.at(-1)?.time);
+      },
+    };
+  }
+
   async load(name, cx) {
     this.readings += 1;
     const reading = this.readings;
@@ -123,23 +139,29 @@ export class BotsChat {
     this.items = items;
     this.loaded = true;
     this.error = null;
-    if (follow && !this.found.holdsPosition()) this.rows.goToEnd();
+    if (follow && !this.holdsPosition()) this.rows.goToEnd();
     cx.notify();
     await this.found.show(items, cx);
   }
 
+  holdsPosition() {
+    return this.found.holdsPosition() || this.older.past !== null;
+  }
+
   isFollowing() {
-    return !this.found.holdsPosition() && this.atEnd();
+    return !this.holdsPosition() && this.atEnd();
   }
 
   showLatest(cx) {
     this.found.leave();
+    this.older.leave();
     this.rows.goToEnd();
     cx.notify();
   }
 
   followFound(name) {
     if (!this.found.follow(name)) return false;
+    this.older.leave();
     this.showMemory = false;
     this.showProfile = false;
     return this.loaded;
@@ -180,6 +202,7 @@ export class BotsChat {
     this.showProfile = false;
     this.questions.retry(name);
     this.found.leave();
+    this.older.leave();
     this.message.focus();
     const draft = readDraft(chatDraft(name)) ?? "";
     const opening = {};
@@ -216,9 +239,7 @@ export class BotsChat {
     this.showProfile = false;
     this.clearMessage();
     this.enqueue(bot.name, text, null, this.takeQuote(text));
-    this.found.leave();
-    this.rows.goToEnd();
-    cx.notify();
+    this.showLatest(cx);
   }
 
   clearMessage() {
@@ -397,7 +418,7 @@ export class BotsChat {
   }
 
   scrollToEnd(name) {
-    if (this.name !== name || this.found.holdsPosition()) return;
+    if (this.name !== name || this.holdsPosition()) return;
     this.rows.goToEnd();
   }
 
@@ -525,6 +546,7 @@ export class BotsChat {
   }
 
   row(bot, item, previous) {
+    if (item.kind === "start") return startOfConversation();
     if (item.kind === "events") return timed(item, previous, this.events(item)).pb(14);
     const views = { mine: () => this.bubble(item), pending: () => this.pending(bot, item), reply: () => timedReply(item), message: () => messageCard(item, this.expanded.has(item.id), (cx) => this.toggle(item.id, cx)) };
     const actions = item.kind === "pending" ? [this.copyAction(item)] : [replyAction(item, this.canWrite(bot), (cx) => this.reply(bot, item, cx)), this.copyAction(item), this.rememberAction(bot, item)];
@@ -573,18 +595,24 @@ export class BotsChat {
     if (this.filled !== this.name) this.name = null;
   }
 
+  followWheel({ delta }, cx) {
+    this.rows.followScroll(cx);
+    if (!this.found.holdsPosition()) this.older.follow(delta.y > 0, () => this.items, cx);
+  }
+
   timeline(bot) {
-    const active = !this.found.past && (bot.status === "working" || bot.status === "starting");
-    const items = this.found.past ?? [...this.items, ...this.outgoingOf(bot.name)];
+    const isPast = Boolean(this.found.past ?? this.older.past);
+    const active = !isPast && (bot.status === "working" || bot.status === "starting");
+    const items = this.found.past ?? this.older.withStart(this.older.past ?? [...this.items, ...this.outgoingOf(bot.name)]);
     this.rows.choose(items);
-    return v_flex()
+    return withSign(v_flex()
       .id(`timeline-${bot.name}`)
       .flex_1()
       .min_h(0)
       .overflow_y_scroll()
       .track_scroll(this.scroll)
-      .on_scroll_wheel((_event, cx) => this.rows.followScroll(cx))
-      .children(this.rows.draw((item, index) => this.row(bot, item, items[index - 1]), div().min_h(1).flex_none().when(active, (element) => element.child(this.activity(bot)))));
+      .on_scroll_wheel((event, cx) => this.followWheel(event, cx))
+      .children(this.rows.draw((item, index) => this.row(bot, item, aboveIn(items, index)), div().min_h(1).flex_none().when(active, (element) => element.child(this.activity(bot))))), this.older);
   }
 
   questionNotice(bot) {
@@ -745,6 +773,6 @@ export class BotsChat {
     return root
       .child(this.header(bot))
       .child(this.body(bot, cx))
-      .child(centered(v_flex().gap(8).children(this.found.notices((cx) => this.showLatest(cx))).child(this.footer(bot, question))).pt(12).pb(18));
+      .child(centered(v_flex().gap(8).children(this.found.notices((cx) => this.showLatest(cx))).children(this.older.notices(() => this.items, (cx) => this.showLatest(cx))).child(this.footer(bot, question))).pt(12).pb(18));
   }
 }

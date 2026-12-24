@@ -152,6 +152,11 @@ export const readMessages = async (room) => withQuotes(await query`
   from (select id, sender, text, created_at as time from room_messages where room = ${room} order by id desc limit 200) as shown
   left join room_quotes on message_id = shown.id left join room_messages as quoted on quoted.id = quoted_id order by shown.id`);
 
+export const readMessagesBefore = async (room, id, limit) => withQuotes(await query`
+  select shown.*, quoted.id as quoted_id, quoted.sender as quoted_sender, substr(quoted.text, 1, 6100) as quoted_text, length(quoted.text) > 6100 as quoted_is_cut, quoted.created_at as quoted_time
+  from (select id, sender, text, created_at as time from room_messages where room = ${room} and (${id} = '' or id < ${id} + 0) order by id desc limit cast(${String(limit)} as integer)) as shown
+  left join room_quotes on message_id = shown.id left join room_messages as quoted on quoted.id = quoted_id order by shown.id`);
+
 export const readMessagesNear = async (room, id) => withQuotes(await query`
   select room_messages.id, room_messages.sender, room_messages.text, room_messages.created_at as time,
     quoted.id as quoted_id, quoted.sender as quoted_sender, substr(quoted.text, 1, 6100) as quoted_text, length(quoted.text) > 6100 as quoted_is_cut, quoted.created_at as quoted_time

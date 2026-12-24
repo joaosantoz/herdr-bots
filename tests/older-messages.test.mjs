@@ -1,0 +1,251 @@
+import "./support/register.mjs";
+import test, { after, beforeEach } from "node:test";
+import assert from "node:assert/strict";
+import { appendFileSync, mkdirSync, readFileSync, renameSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { cleanUp, prepare } from "./support/command.mjs";
+const { world } = await import("herdr");
+const { v_flex } = await import("gpui-base");
+const { projectFolder, readTranscript } = await import("../mods/bots/transcript.js");
+const { droidProject } = await import("../mods/bots/droid.js");
+const { ConversationChanged, linesOf } = await import("../mods/bots/older-lines.js");
+const { OlderMessages, mostLines } = await import("../mods/bots/older-messages.js");
+const { RowWindow } = await import("../mods/bots/row-window.js");
+const { query } = await import("../mods/bots/database.js");
+
+let bot, count;
+beforeEach(async () => {
+  await prepare();
+  count = 0;
+  bot = { name: "writer", folder: `${world.home}/botz/writer`, address: null };
+  mkdirSync(projectFolder(bot.folder), { recursive: true });
+});
+after(cleanUp);
+
+const time = (number) => new Date(Date.UTC(2026, 11, 1, 10) + number * 1000).toISOString();
+const line = (type, content) => {
+  count += 1;
+  return JSON.stringify({ type, uuid: `entry-${count}`, timestamp: time(count), message: { role: type, content } });
+};
+const mine = (text) => line("user", text);
+const reply = (text) => line("assistant", [{ type: "text", text }]);
+const call = (id) => line("assistant", [{ type: "tool_use", id, name: "Bash", input: { command: `run ${id}`, description: `Step ${id}` } }]);
+const answer = (id) => line("user", [{ type: "tool_result", tool_use_id: id, content: `done ${id}` }]);
+const pathOf = (name) => `${projectFolder(bot.folder)}/${name}.jsonl`;
+const save = (name, lines, age = 0) => {
+  writeFileSync(pathOf(name), `${lines.join("\n")}\n`);
+  utimesSync(pathOf(name), Date.now() / 1000 - age, Date.now() / 1000 - age);
+};
+const talk = (size) => Array.from({ length: size }, (_, index) => (index % 2 ? reply(`é😀 answer ${index}`) : mine(`question ${index}`)));
+
+async function readAll(limit, reader = linesOf(bot)) {
+  let cursor = await reader.first();
+  const parts = [];
+  while (!reader.isStart(cursor)) {
+    parts.push(await reader.read(cursor, limit));
+    cursor = parts.at(-1).next;
+  }
+  return parts;
+}
+
+test("the parts together are the whole conversation, wherever each one starts", async () => {
+  save("one", [...talk(15), '{"type":"progress","note":"x"}', call("a"), answer("a"), reply("x".repeat(1_500_000)), ...talk(6)]);
+  const whole = await readTranscript(bot, 1000);
+  for (const limit of [1, 2, 3, 7, 1000]) {
+    const parts = await readAll(limit);
+    assert.ok(parts.every((part) => part.count <= limit));
+    assert.deepEqual(await linesOf(bot).compose(parts, false), whole);
+  }
+});
+
+test("parts go on into the earlier conversations, more than the five that the chat opens", async () => {
+  for (let number = 0; number < 8; number += 1) save(`talk-${number}`, talk(4), (8 - number) * 100);
+  const items = await linesOf(bot).compose(await readAll(3), false);
+  assert.equal(items.length, 32);
+  assert.deepEqual(items.map((item) => item.time), items.map((item) => item.time).toSorted());
+});
+
+test("a step and its answer in different parts appear together, or not at all", async () => {
+  save("one", [mine("Go"), call("a"), answer("a"), reply("End")]);
+  const reader = linesOf(bot);
+  const parts = await readAll(1, reader);
+  const steps = async (some, isCut) => (await reader.compose(some, isCut)).filter((item) => item.kind === "event").map((item) => item.detail);
+  assert.deepEqual(await steps(parts.slice(0, 2), false), []);
+  assert.deepEqual(await steps(parts.slice(0, 3), false), ["run a\n\ndone a"]);
+  assert.deepEqual(await steps(parts.slice(2), true), []);
+  assert.deepEqual(await steps(parts.slice(1), true), ["run a\n\ndone a"]);
+});
+
+test("a part read again is the same after new lines arrive, and a half line waits", async () => {
+  save("one", talk(20));
+  appendFileSync(pathOf("one"), '{"type":"user","mess');
+  const reader = linesOf(bot);
+  const first = await reader.read(await reader.first(), 5);
+  assert.equal(first.count, 5);
+  appendFileSync(pathOf("one"), `age":1}\n${reply("New")}\n`);
+  assert.deepEqual((await reader.read(first.from, 5)).content, first.content);
+});
+
+const changes = {
+  "got smaller": () => writeFileSync(pathOf("one"), readFileSync(pathOf("one"), "utf8").slice(0, 300)),
+  "is gone": () => rmSync(pathOf("one")),
+  "was replaced by a bigger one": () => { writeFileSync(`${pathOf("one")}.new`, `${talk(60).join("\n")}\n`); renameSync(`${pathOf("one")}.new`, pathOf("one")); },
+  "was written again with other lines": () => writeFileSync(pathOf("one"), `${talk(60).join("\n")}\n`),
+};
+for (const [what, change] of Object.entries(changes)) {
+  test(`a file that ${what} is never mixed with what was read before`, async () => {
+    save("one", talk(20));
+    const reader = linesOf(bot);
+    const { next } = await reader.read(await reader.first(), 5);
+    change();
+    await assert.rejects(reader.read(next, 5), ConversationChanged);
+  });
+}
+
+test("a Droid conversation is read by parts", async () => {
+  await query`insert into bots (name, agent) values ('writer', 'droid') on conflict (name) do update set agent = 'droid'`;
+  mkdirSync(droidProject(bot.folder), { recursive: true });
+  const lines = Array.from({ length: 9 }, (_, index) => JSON.stringify({ type: "message", id: `m-${index}`, timestamp: time(index), message: { role: index % 2 ? "assistant" : "user", content: [{ type: "text", text: `text ${index}` }] } }));
+  writeFileSync(`${droidProject(bot.folder)}/one.jsonl`, `{"type":"session_start"}\n${lines.join("\n")}\n`);
+  const whole = await readTranscript(bot, 1000);
+  assert.equal(whole.length, 9);
+  assert.deepEqual(await linesOf(bot).compose(await readAll(2), false), whole);
+});
+
+const view = 600;
+const heightOf = (item) => (item.kind === "start" ? 30 : 60 + (String(item.id).length * 7 + Number(String(item.id).match(/\d+/)?.[0] ?? 0) * 13) % 90);
+
+function screen(readerOf, live) {
+  const state = { y: 0, height: 0, asked: [], notes: 0, waits: [], live };
+  const scroll = { offset: () => ({ y: state.y }), viewport_size: () => ({ width: 700, height: view }), content_size: () => ({ height: state.height }), scroll_to_item: (index) => state.asked.push(index) };
+  const rows = new RowWindow(scroll, () => 90, { top: 12, followsEnd: true });
+  const older = new OlderMessages(rows, readerOf);
+  let places = [];
+  const items = () => older.withStart(older.past ?? state.live);
+  const layOut = () => {
+    const list = items();
+    rows.choose(list);
+    rows.finish();
+    rows.draw(() => "row", v_flex());
+    let end = rows.next.lead + 12;
+    places = list.map((item) => {
+      const isDrawn = rows.next.drawn.has(item.id);
+      if (isDrawn) rows.measure(item.id, { height: heightOf(item) });
+      const start = end;
+      end += rows.next.fixed.get(item.id) ?? heightOf(item);
+      return { id: item.id, start, end, isDrawn };
+    });
+    state.height = Math.max(view, end + 1);
+    const asked = state.asked.splice(0).at(-1);
+    const reveal = (from, to) => (from < state.y ? from : Math.max(state.y, to - view));
+    if (asked === 1) state.y = reveal(places[rows.aim].start + rows.into, places[rows.aim].start + rows.into + view);
+    if (asked === 2) state.y = reveal(places[rows.aim].start, places[rows.aim].end);
+    if (asked === 4) state.y = reveal(end, end + 1);
+    state.y = Math.max(0, Math.min(state.y, state.height - view));
+  };
+  const settle = () => { layOut(); for (let turn = 0; turn < 60 && rows.advance(); turn += 1) layOut(); };
+  const cx = { notify: () => { state.notes += 1; }, spawn: (work) => { state.waits.push(work(cx)); }, sleep: async () => settle() };
+  const seen = () => places.filter((place) => place.end > state.y && place.start < state.y + view);
+  const wait = async () => { while (state.waits.length) await state.waits.shift(); settle(); };
+  const wheel = async (step) => {
+    state.y = Math.max(0, Math.min(state.y + step, state.height - view));
+    rows.followScroll(cx);
+    older.follow(step < 0, () => state.live, cx);
+    layOut();
+    const before = new Map(seen().map((place) => [place.id, place.start - state.y]));
+    await wait();
+    const kept = seen().filter((place) => before.has(place.id));
+    assert.ok(kept.length, "nothing of what was read is still on the screen");
+    kept.forEach((place) => assert.ok(Math.abs(place.start - state.y - before.get(place.id)) <= 2, `${place.id} moved from ${before.get(place.id)} to ${place.start - state.y}`));
+    assert.ok(seen().every((place) => place.isDrawn), "a row on the screen isn't drawn");
+  };
+  rows.goToEnd();
+  settle();
+  return { state, rows, older, wheel, seen, settle, cx, wait };
+}
+
+const total = (older) => older.shown.reduce((sum, part) => sum + part.count, 0);
+
+test("scrolling up reaches the first message and comes back, with nothing jumping and few lines kept", async () => {
+  save("one", talk(4000));
+  const shown = screen(() => linesOf(bot), await readTranscript(bot, 400));
+  let most = 0;
+  for (let turn = 0; turn < 3000 && shown.seen()[0].id !== "start"; turn += 1) {
+    await shown.wheel(-520);
+    most = Math.max(most, total(shown.older));
+  }
+  assert.deepEqual(shown.seen().slice(0, 2).map((place) => place.id), ["start", "entry-1"]);
+  assert.ok(most <= mostLines + 200, `${most} lines`);
+  assert.ok(shown.older.parts.slice(0, shown.older.left).every((part) => part.content === null));
+  for (let turn = 0; turn < 3000 && shown.older.past; turn += 1) {
+    await shown.wheel(520);
+    most = Math.max(most, total(shown.older));
+  }
+  assert.ok(most <= mostLines + 200, `${most} lines`);
+  assert.equal(shown.seen().at(-1).id, "entry-4000-0");
+  assert.deepEqual([shown.older.past, shown.older.parts.length], [null, 0]);
+});
+
+test("a short conversation says where it starts, and stays in the latest messages", async () => {
+  save("one", talk(30));
+  const shown = screen(() => linesOf(bot), await readTranscript(bot, 400));
+  for (let turn = 0; turn < 20; turn += 1) await shown.wheel(-300);
+  assert.deepEqual([shown.seen()[0].id, shown.older.past], ["start", null]);
+});
+
+test("a new message doesn't move what is read, and the button shows it", async () => {
+  save("one", talk(1500));
+  const shown = screen(() => linesOf(bot), await readTranscript(bot, 400));
+  while (!shown.older.past) await shown.wheel(-520);
+  assert.equal(shown.older.hasNews(shown.state.live), false);
+  const before = shown.seen();
+  const { past } = shown.older;
+  appendFileSync(pathOf("one"), `${reply("News")}\n`);
+  shown.state.live = await readTranscript(bot, 400);
+  shown.settle();
+  assert.deepEqual(shown.seen(), before);
+  assert.equal(shown.older.past, past);
+  assert.equal(shown.older.hasNews(shown.state.live), true);
+});
+
+test("a reading that fails says so, waits for Try again and never looks like the start", async () => {
+  save("one", talk(1500));
+  let broken = true;
+  let readings = 0;
+  const reader = () => ({ ...linesOf(bot), read: (...given) => { readings += 1; if (broken) throw new Error("no disk"); return linesOf(bot).read(...given); } });
+  const shown = screen(reader, await readTranscript(bot, 400));
+  while (!shown.older.error) await shown.wheel(-520);
+  for (let turn = 0; turn < 60; turn += 1) await shown.wheel(-520);
+  assert.deepEqual([readings, shown.older.startId, shown.older.isLoading], [1, null, false]);
+  broken = false;
+  shown.older.tryAgain(() => shown.state.live, shown.cx);
+  await shown.wait();
+  assert.ok(shown.older.past.length > 400);
+  assert.equal(shown.older.error, null);
+});
+
+test("two turns of the wheel start one reading", async () => {
+  save("one", talk(1500));
+  let open = 0;
+  let most = 0;
+  const reader = () => ({ ...linesOf(bot), read: async (...given) => { open += 1; most = Math.max(most, open); const part = await linesOf(bot).read(...given); open -= 1; return part; } });
+  const shown = screen(reader, await readTranscript(bot, 400));
+  while (!shown.rows.isNearStart()) { shown.state.y = Math.max(shown.state.y - 520, 0); shown.rows.followScroll(shown.cx); shown.settle(); }
+  shown.older.follow(true, () => shown.state.live, shown.cx);
+  shown.older.follow(true, () => shown.state.live, shown.cx);
+  assert.equal(shown.state.waits.length, 1);
+  await shown.wait();
+  assert.equal(most, 1);
+});
+
+test("a file that changes while older messages are read goes back to the latest", async () => {
+  save("one", talk(3000));
+  const shown = screen(() => linesOf(bot), await readTranscript(bot, 400));
+  while (!shown.older.past) await shown.wheel(-520);
+  save("one", talk(3100));
+  shown.state.y = shown.rows.shown.lead + 10;
+  shown.rows.followScroll(shown.cx);
+  shown.older.follow(true, () => shown.state.live, shown.cx);
+  await shown.wait();
+  assert.deepEqual([shown.older.past, shown.older.error, world.notified.length], [null, null, 1]);
+  assert.equal(shown.seen().at(-1).id, "entry-3000-0");
+});

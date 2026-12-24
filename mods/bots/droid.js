@@ -73,10 +73,10 @@ export function droidEntries(lines) {
   });
 }
 
-export async function droidSessions(folder) {
+export async function droidSessions(folder, most = mostSessions) {
   const project = droidProject(folder);
   if (!(await exists(project))) return [];
-  const listing = await exec("sh", ["-c", ownSessions, "sh", project, String(mostSessions)]);
+  const listing = await exec("sh", ["-c", ownSessions, "sh", project, String(most)]);
   return listing.stdout.split("\n").filter(Boolean).map((name) => `${project}/${name}`);
 }
 

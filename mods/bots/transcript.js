@@ -12,12 +12,8 @@ import { agentNames, botsRoot } from "./team.js";
 
 const projectsFolder = () => `${home()}/.claude/projects`;
 export const projectFolder = (folder) => `${projectsFolder()}/${folder.replace(/[^a-zA-Z0-9]/g, "-")}`;
-const newestMessages = String.raw`
-use strict;
-my ($limit, @paths) = @ARGV;
-my ($block, $message_space, $step_space, $longest) = (1_048_576, 4_000_000, 2_000_000, 3000);
+export const shortValues = String.raw`
 my $character = qr/[^"\\\x80-\xff]|\\u[0-9a-fA-F]{4}|\\.|[\xc0-\xff][\x80-\xbf]*|[\x80-\xbf]/s;
-my @kept;
 
 sub closing_quote {
   my ($line, $from) = @_;
@@ -43,6 +39,14 @@ sub with_short_values {
   }
   return $short . substr($line, $from);
 }
+`;
+
+const newestMessages = String.raw`
+use strict;
+my ($limit, @paths) = @ARGV;
+my ($block, $message_space, $step_space, $longest) = (1_048_576, 4_000_000, 2_000_000, 3000);
+${shortValues}
+my @kept;
 
 sub reads_on {
   my $line = shift;
@@ -240,9 +244,9 @@ async function savedTranscripts(bot) {
 
 export const claudeTranscript = async (bot) => (await liveTranscript(bot)) ?? (await savedTranscripts(bot))[0] ?? null;
 
-async function claudeTranscripts(bot) {
+export async function claudeTranscripts(bot, most = Infinity) {
   const [live, saved] = await Promise.all([liveTranscript(bot), savedTranscripts(bot)]);
-  return [...new Set([live, ...saved].filter(Boolean))].slice(0, mostConversations);
+  return [...new Set([live, ...saved].filter(Boolean))].slice(0, most);
 }
 
 async function readClaude(paths, lines) {
@@ -264,7 +268,7 @@ const readers = {
 
 const joinedReaders = {
   droid: async (bot, lines) => [await readers.droid(bot, lines)],
-  claude: async (bot, lines) => readClaude(await claudeTranscripts(bot), lines),
+  claude: async (bot, lines) => readClaude(await claudeTranscripts(bot, mostConversations), lines),
   devin: (bot, lines) => readDevinSessions(bot.folder, lines, mostConversations),
 };
 
@@ -281,10 +285,9 @@ function inOrder(conversations) {
   return placed.toSorted((first, second) => (first.place < second.place ? -1 : Number(first.place > second.place))).map(({ item }) => item);
 }
 
-async function readConversations(agent, bot, lines) {
-  const items = inOrder((await joinedReaders[agent]?.(bot, lines)) ?? []);
-  return [...new Map(items.map((item) => [item.id, item])).values()];
-}
+export const joinConversations = (conversations) => [...new Map(inOrder(conversations).map((item) => [item.id, item])).values()];
+
+const readConversations = async (agent, bot, lines) => joinConversations((await joinedReaders[agent]?.(bot, lines)) ?? []);
 
 export async function hasConversation(agent, bot) {
   const [{ opened }] = await query`select max(created_at) as opened from bot_conversations where bot = ${bot.name} and agent = ${agent} and state <> 'failed'`;
@@ -301,6 +304,8 @@ async function readPeriods(name, birth, read) {
   const changes = JSON.parse(switches).filter(since(birth));
   return [...changes, { previous: agent, time: "9999" }].map((change, index, all) => ({ agent: change.previous, start: all[index - 1]?.time ?? "", end: change.time, change: all[index - 1] }));
 }
+
+export const agentsOf = async ({ name, folder }) => [...new Set((await readPeriods(name, await birthOf(folder), query)).map((period) => period.agent))];
 
 const switchTitle = (previous, next) => (previous === next ? "Changed the model" : `Switched from ${previous} to ${next}`);
 
