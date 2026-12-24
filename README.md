@@ -56,6 +56,7 @@ Click **+** and give it a name.
   - If you delete a bot, talk to a new one with its name and then put the old folder back, the two conversations mix: the agents save both under the same path.
 - If a terminal with the name is still open, the app asks you to close it before it creates the bot. Without that, the new bot would take the agent of the old one.
 - A folder that comes back in another way, made by you or by Bot Resources, may be [the same bot or a new one](#a-folder-that-comes-back). The app asks.
+- If the folder of the bots can't be read for a moment, the list keeps the bots, says **Couldn't open** with the path, and tries again by itself. Nothing is taken as deleted.
 - To change the job later, edit `AGENTS.md`. A bot that is running receives [what changed](#changes-to-agentsmd). The profile is separate, and the bot itself doesn't receive it.
 
 ### A folder that comes back
@@ -73,13 +74,19 @@ When a folder with the name of a bot you had appears and it isn't the folder tha
 
 ### Changes to AGENTS.md
 
-A bot reads its `AGENTS.md` when it starts. If the file changes while the bot is running, the next task or room message that it receives also carries the new and the removed lines, once.
+A bot reads its `AGENTS.md` when it starts. If the file changes while the bot is running, the next message that it receives also carries the new and the removed lines, once. A bot that runs on Claude Code gets them with any message: from its chat, its terminal, another bot, a task or a room. Devin and Droid get them only with a task or a room message.
 
 - Nothing is sent only for this. Several changes go together, and a change that you undo is not sent.
 - If the message fails, or you stop the bot before it starts to answer, the changes go with the next one.
-- When the changed lines have more than 2,000 characters, the message only asks the bot to read the file again. It does the same when the app doesn't know which version the bot read, for example because the bot started and the file changed while Herdr was closed.
+- When the changed lines have more than 2,000 characters, or are far apart in a file of about 400 lines or more, the message only asks the bot to read the file again. It does the same when the app doesn't know which version the bot read, for example because the bot started and the file changed while Herdr was closed.
 - A bot that starts again reads the file again, so it receives nothing about earlier changes. This includes a new agent or model, and a terminal that recovered.
-- One-to-one conversations send only what you type, and messages between bots don't pass through the app. After those, the changes still wait for the next task or room message. To apply them sooner, ask the bot to read the file again.
+- For Claude Code, the app adds a [hook](https://code.claude.com/docs/en/hooks) to `.claude/settings.local.json` in the folder of the bot, and keeps everything else in that file. Your global settings don't change. The app looks at the file when it opens and when a bot starts, and writes only if the hook is missing or different.
+- The hook runs before each message and takes about 0.05 seconds. It also runs when you stop the bot, to give the changes back if the bot had not started to answer. This needs Claude Code 2.1.335 or later. If it fails, or takes more than 1 second, the message goes without the changes. Your message looks the same in the chat.
+- Only the session in the terminal of the bot gets the changes. If you run `claude` by hand in the same folder, it gets nothing, and the changes still wait for the bot.
+- A change can arrive twice if the database gets stuck while the app notes that it was delivered, if a task or room message is sent at the same moment as another message, or because Claude Code itself tells the bot about the first change after a start.
+- A change can get lost if another hook of yours blocks the message, or if you stop a task or room message before the answer and another message brought a newer change in the meantime.
+- To remove the hook from every bot, turn off **Changes to AGENTS.md in any message** in the [settings](#settings). Do it before you remove the app. The file is written again in the format of the app: the spaces and line breaks can change, and a number above 2^53 is rounded. It is deleted if nothing else is in it, also when it was yours and empty (`{}`). While it is off, Claude Code bots get the changes only with a task or a room message.
+- If `.claude/settings.local.json` is a link to another file, the app doesn't change it and tells you. That bot gets the changes only with a task or a room message.
 - It works for the bot's own `AGENTS.md`, up to 100 KB. Changes to `CLAUDE.md`, `MEMORY.md` and shared files are not sent.
 
 ## Text left in a terminal
@@ -513,6 +520,7 @@ The gear at the bottom of the list opens the settings. They belong to this compu
 - **How bots talk:** **To the point** saves tokens and leaves out greetings and thanks. **Friendly** lets bots greet, thank and joke in rooms and tasks. One-to-one conversations send only your text, so there the tone comes from the `AGENTS.md` of the bot.
 - **Alerts:** macOS notifications and the number on the Dock, on or off.
 - **Keep the Mac awake:** on or off. See [below](#keep-the-mac-awake).
+- **Changes to AGENTS.md in any message:** on or off. See [Changes to AGENTS.md](#changes-to-agentsmd).
 - **Phone page:** talk to your bots from a phone on the same Wi-Fi. It comes off. See [Phone](#phone).
 
 ### Keep the Mac awake
