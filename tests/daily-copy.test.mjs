@@ -74,10 +74,10 @@ test("it keeps the last 7 and deletes only its own older copies", async () => {
   assert.ok(existsSync(database()));
 });
 
-test("the copy of the day stays, also when the clock had gone ahead", async () => {
-  await Promise.all(["01", "02", "03"].map((day) => older(`2027-01-${day}`)));
-  await copy("2026-12-24", 2);
-  assert.deepEqual(files(), ["bots-2026-12-24.db", "bots-2027-01-03.db"]);
+test("copies with a date after today, from a clock that had gone ahead, delete none", async () => {
+  await Promise.all(["2026-12-22", "2026-12-23", "2027-01-01", "2027-01-02"].map((day) => older(day)));
+  assert.equal((await copy("2026-12-24", 2)).stdout, "done\nbots-2027-01-02.db has a date after today");
+  assert.equal(files().length, 5);
 });
 
 test("a board with far fewer cards than an older copy deletes none, day after day", async () => {
@@ -204,9 +204,31 @@ test("the app copies once a day, warns once and tries again", async () => {
   world.programs = null;
 });
 
+const steps = readFileSync(fileURLToPath(new URL("../README.md", import.meta.url)), "utf8").match(/To go back to a copy[^]*?```sh\n([^]*?)```/)[1];
+
+test("when a step to go back fails, the current file is not lost", async () => {
+  const { env } = fakeSqlite("exit 1");
+  const saved = `${world.home}/.config/herdr-app/bots-backups`;
+  mkdirSync(saved, { recursive: true });
+  const goBack = () => run("sh", ["-c", steps.replace("sleep 15", "sleep 0")], { env: { ...env, HOME: world.home } });
+  const failed = async (left) => {
+    assert.notEqual((await goBack()).code, 0);
+    assert.equal(existsSync(database()), left);
+    await run("sh", ["-c", 'rm -rf "$1"/bots-before-*', "sh", `${world.home}/.config/herdr-app`]);
+  };
+  await failed(true);
+  await run("perl", [program, database(), saved, "2026-12-24", "7"]);
+  await card({ title: "After the copy" });
+  writeFileSync(`${world.home}/programs/mv`, "#!/bin/sh\nexit 1\n");
+  chmodSync(`${world.home}/programs/mv`, 0o755);
+  await failed(true);
+  assert.equal(await sqlite(database(), "select count(*) from tasks"), "2");
+  writeFileSync(`${database()}-journal`, "left");
+  writeFileSync(`${world.home}/programs/mv`, "#!/bin/sh\ncase \"$1\" in *-journal) exit 1 ;; *) exec /bin/mv \"$@\" ;; esac\n");
+  await failed(false);
+});
+
 test("the steps of the README go back to a copy, with a cut write beside the database and a bot that keeps writing", async () => {
-  const readme = readFileSync(fileURLToPath(new URL("../README.md", import.meta.url)), "utf8");
-  const steps = readme.match(/To go back to a copy[^]*?```sh\n([^]*?)```/)[1];
   assert.match(steps, /sleep 15\n/);
   const saved = `${world.home}/.config/herdr-app/bots-backups`;
   mkdirSync(saved, { recursive: true });

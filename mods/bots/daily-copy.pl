@@ -73,6 +73,7 @@ chmod(0600, $unfinished) && rename($unfinished, $copy) or fail("Couldn't save th
 opendir(my $list, '.') or fail("Couldn't read $folder: $!");
 my @others = sort { $b cmp $a } grep { /\Abots-\d{4}-\d\d-\d\d\.db\z/ && $_ ne $copy && -f $_ && !-l $_ } readdir($list);
 foreach my $other (@others) {
+  finish("$other has a date after today") if $other gt $copy;
   my $cards = cardsOf($other);
   finish("Couldn't read $other") unless defined $cards;
   finish("$other has $cards cards, and today bots.db has $copied[0]") if $copied[0] < $cards * $smallestShare;
