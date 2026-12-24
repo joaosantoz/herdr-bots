@@ -162,3 +162,30 @@ test("sixty pending answers draw one notice while the list is closed", async () 
   assert.deepEqual(retries(shown), []);
   press(shown, "toggle-pending", cx);
 });
+
+test("opening the list keeps the end in view, and doesn't pull someone who reads older messages", async (context) => {
+  await failed(4);
+  const view = await open();
+  const goToEnd = context.mock.method(view.rows, "goToEnd", () => {});
+  let isAtEnd = false;
+  view.atEnd = () => isAtEnd;
+  press(view.render(cx), "toggle-pending", cx);
+  view.render(cx);
+  assert.equal(goToEnd.mock.callCount(), 0);
+  press(view.render(cx), "toggle-pending", cx);
+  view.render(cx);
+  isAtEnd = true;
+  press(view.render(cx), "toggle-pending", cx);
+  view.render(cx);
+  assert.equal(goToEnd.mock.callCount(), 1);
+});
+
+test("the list is shorter in a low window", async () => {
+  await failed(4);
+  const view = await open();
+  view.fitList(500, cx);
+  press(view.render(cx), "toggle-pending", cx);
+  assert.deepEqual(find(view.render(cx), "pending-answers").node.calls.find(([name]) => name === "max_h")[1], [100]);
+  view.fitList(900, cx);
+  assert.deepEqual(find(view.render(cx), "pending-answers").node.calls.find(([name]) => name === "max_h")[1], [200]);
+});

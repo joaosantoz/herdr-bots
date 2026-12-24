@@ -1,6 +1,6 @@
 import { div } from "gpui-kit";
 import { ScrollHandle, TextareaState, h_flex, v_flex } from "gpui-base";
-import { notify, theme } from "herdr";
+import { notify, theme, settings } from "herdr";
 import { withActions } from "./actions.js";
 import { avatar } from "./avatar.js";
 import { worksIn } from "./places.js";
@@ -51,6 +51,9 @@ const messagesOf = (roomName) => ({
 const endings = { failed: "didn't answer", interrupted: "was stopped before it answered" };
 const mostLooseNotices = 3;
 const tallestList = 200;
+const shortestList = 70;
+const heightAroundList = 400;
+const listHeight = (roomHeight) => Math.min(tallestList, Math.max(shortestList, roomHeight - heightAroundList));
 
 const wordOf = (name) => new RegExp(`(?<![\\w@./-])${name}(?![\\w@-]|[./'’]\\w)`, "i");
 
@@ -64,6 +67,7 @@ export class RoomChat {
     this.hovered = null;
     this.noticeCount = 0;
     this.isListOpen = false;
+    this.tallest = tallestList;
     this.listScroll = ScrollHandle.new();
     this.scroll = ScrollHandle.new();
     this.rows = new RowWindow(this.scroll, heightOfRow, { gap: rowGap, top: spaceAbove, followsEnd: true });
@@ -208,6 +212,13 @@ export class RoomChat {
     if (this.loaded) cx.spawn((cx) => this.load(name, cx));
   }
 
+  fitList(height, cx) {
+    const tallest = listHeight(height);
+    if (tallest === this.tallest) return;
+    this.tallest = tallest;
+    cx.notify();
+  }
+
   keepEndVisible(count) {
     if (count > this.noticeCount && !this.holdsPosition() && this.atEnd()) this.rows.goToEnd();
     this.noticeCount = count;
@@ -349,7 +360,7 @@ export class RoomChat {
     if (!this.isListOpen) return [notice(summary, toggle)];
     const list = v_flex()
       .id("pending-answers")
-      .max_h(tallestList)
+      .max_h(this.tallest)
       .overflow_y_scroll()
       .track_scroll(this.listScroll)
       .gap(8)
@@ -413,6 +424,7 @@ export class RoomChat {
     return v_flex()
       .size_full()
       .bg(colors.background)
+      .on_size_change((size, cx) => this.fitList(size.height / (settings().zoom || 1), cx))
       .child(h_flex()
         .h(52)
         .px(18)
