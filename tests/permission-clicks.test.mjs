@@ -829,6 +829,96 @@ test("a measure that doesn't come opens the terminal, and one that comes late br
 });
 
 test("only a clear refusal doesn't wait for the end", () => {
-  const free = ["No", "No, and tell Claude what to do differently", "Not now, allow", "Notify", "No, allow it once", "Yes"].filter((label) => refuses({ label }));
-  assert.deepEqual(free, ["No", "No, and tell Claude what to do differently"]);
+  const free = ["No", "No, and tell Claude what to do differently", "Not now, allow", "Notify", "No, allow it once", "No, run it now", "No, don't ask again and run every command", "No, keep planning", "Yes"].filter((label) => refuses({ label }));
+  assert.deepEqual(free, ["No", "No, and tell Claude what to do differently", "No, keep planning"]);
+  assert.deepEqual([refuses({ label: "No, and tell Claude what to", description: "do differently (esc)" }), refuses({ label: "No", description: "Run every command" })], [true, false]);
+});
+
+test("a request that leaves the screen during the last check is not answered, even if it is still open", async () => {
+  const other = { type: "tool_use", id: "two", name: "Read", input: { file_path: "/etc/secret" } };
+  screen = () => {
+    mkdirSync(project(), { recursive: true });
+    writeFileSync(`${project()}/s.jsonl`, `${JSON.stringify({ type: "assistant", message: { content: [{ type: "tool_use", id: "one", name: "Bash", input: { command: "ls" } }, other] } })}\n`);
+    return requestOf(["ls"]);
+  };
+  const { questions, draw } = await openCard();
+  const card = draw();
+  const proofNow = questions.proofNow.bind(questions);
+  questions.proofNow = async (...args) => {
+    const proof = await proofNow(...args);
+    screen = () => requestOf(["cat /etc/secret"]);
+    return proof;
+  };
+  click(card);
+  await settle();
+  assert.deepEqual([enters, says(draw(), "/etc/secret"), canClick(draw())], [0, true, false]);
+});
+
+test("a mark that moves during the last check stops the answer", async () => {
+  const { questions, draw } = await openCard();
+  const card = draw();
+  questions.proofNow = async () => {
+    screen = () => request(["ls"], "", 1);
+    return "whole";
+  };
+  click(card);
+  await settle();
+  assert.equal(enters, 0);
+});
+
+test("a click on the drawing of an answered request doesn't approve an equal one with another note", async () => {
+  const { questions, draw } = await openCard();
+  const old = draw();
+  questions.leave(readBot("editor"));
+  screen = () => {
+    saveTool("ls", "Bash", { command: "ls", run_in_background: true }, ["two"]);
+    return requestOf(["ls"]);
+  };
+  draw();
+  await settle();
+  draw();
+  pass(1050);
+  assert.ok(canClick(draw()));
+  click(old);
+  await settle();
+  assert.equal(enters, 0);
+  click(draw());
+  await settle();
+  assert.equal(enters, 1);
+});
+
+for (const strange of [NaN, undefined, Infinity]) {
+  test(`a size of ${strange} is not the end of the text`, async () => {
+    const { draw } = await openCard();
+    measures.content = strange;
+    assert.equal(canClick(draw()), false);
+  });
+}
+
+const asking = (...ids) => () => {
+  saveTool("", "AskUserQuestion", { questions: [{ question: "Which color?" }] }, ids);
+  return [line, " Ask · Color", " Which color?", " ❯ 1. Red", "   2. Blue"].join("\n");
+};
+
+test("an equal question with another id is new, and the same one has Try again", async () => {
+  screen = asking("one");
+  const { draw } = await openCard();
+  onEnter = () => {};
+  click(draw());
+  await settle();
+  assert.ok(find(draw(), "question-again"));
+  onEnter = () => (screen = asking("two"));
+  press(draw(), "question-again", cx);
+  await settle();
+  assert.deepEqual([enters, noticeOf(draw()), Boolean(find(draw(), "question-again")), canClick(draw())], [2, [changed], false, false]);
+});
+
+test("a question that comes to the file after the card is answered with one click", async () => {
+  screen = () => asking()();
+  const { draw } = await openCard();
+  const card = draw();
+  screen = asking("one");
+  click(card);
+  await settle();
+  assert.equal(enters, 1);
 });

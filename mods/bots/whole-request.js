@@ -235,12 +235,15 @@ function hasName({ title, text }, { name }) {
 
 async function matching(bot, request) {
   const isApproval = request.dashes > 0 || Boolean(kindOf(request.title)) || asksToApprove.test(linesOf(request.text).at(-1));
-  if (!isApproval && request.isQuestion) return { tools: [], approves: false };
   if (!isApproval && bot.agent === "claude" && approvesNoCommand.test(request.title)) return { tools: [], approves: true };
-  const open = (await readOpenTools(bot)).filter(({ name }) => !approvesNothing.includes(name));
+  const isOnlyAsked = !isApproval && request.isQuestion;
+  const open = (await readOpenTools(bot).catch((error) => {
+    if (isOnlyAsked) return [];
+    throw error;
+  })).filter(({ name }) => !approvesNothing.includes(name));
   const asking = open.filter(({ name }) => asksThePerson.includes(name));
   const asked = asking.filter(({ input }) => isAsked(request, input));
-  if (request.isQuestion && asked.length) return { tools: asked, approves: false };
+  if (isOnlyAsked || (request.isQuestion && asked.length)) return { tools: asked, approves: false };
   if (open.some(({ name }) => name === tooLong)) return null;
   const isKind = kindOf(request.title) ?? (() => true);
   const tools = open.filter((tool) => !asking.includes(tool) && isKind(tool.name));

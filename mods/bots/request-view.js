@@ -13,7 +13,9 @@ const overlap = 2;
 
 const zoom = () => Number(settings().zoom) || 1;
 
-export const refuses = ({ label, description }) => /^(no|cancel|reject|deny)(,.*)?$/i.test(label.trim()) && !/\b(allow|yes|approve|accept|proceed|continue|without)\b/i.test(`${label} ${description ?? ""}`);
+const refusals = /^(no|cancel|reject|deny|no, (cancel|exit|keep planning|disable external imports|and tell \w+ what to do differently))( \(esc\))?$/i;
+
+export const refuses = ({ label, description }) => refusals.test(`${label} ${description ?? ""}`.trim());
 
 function openHeight() {
   const available = globalThis.window?.viewport_size?.().height ?? 0;
@@ -23,8 +25,8 @@ function openHeight() {
 function linesBelow(scroll) {
   if (!scroll) return null;
   const { height } = scroll.viewport_size();
-  if (!height) return null;
   const below = scroll.content_size().height - scroll.offset().y - height;
+  if (!height || !Number.isFinite(below)) return null;
   return below > 1 ? Math.ceil(below / lineHeight) : 0;
 }
 

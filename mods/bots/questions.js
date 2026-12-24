@@ -174,14 +174,16 @@ export class Questions {
     if (entry?.read && !entry.question) this.entries.delete(name);
   }
 
-  async proofNow(bot, { question, notes, ids }) {
+  async proofNow(bot, entry) {
+    const { question, notes, ids } = entry;
     const found = await proveNow(bot, question);
-    const isTheSame = found.notes.join() === notes.join() && found.ids.join() === ids.join();
+    const isLate = !entry.approves && !ids.length;
+    const isTheSame = found.notes.join() === notes.join() && (isLate || found.ids.join() === ids.join());
     return found.proof === "whole" && !isTheSame ? "changed" : found.proof;
   }
 
   async isOther(bot, entry, { outcome, question }) {
-    if (outcome !== "ignored" || !entry.approves || !isSame(entry.question, question)) return false;
+    if (outcome !== "ignored" || !isSame(entry.question, question)) return false;
     return !isSameRequest(entry, await proveNow(bot, question));
   }
 
@@ -194,8 +196,9 @@ export class Questions {
 
   answer(bot, asked, index, text, cx, onFailure) {
     const entry = this.entries.get(bot.name);
-    if (!entry?.question || isAnswering(bot) || !this.isReady(entry) || !isSame(asked, entry.question) || this.isHeld(entry, index)) {
+    if (!entry?.question || isAnswering(bot) || !this.isReady(entry) || (asked.asked ?? asked) !== entry.question || this.isHeld(entry, index)) {
       onFailure?.();
+      this.redraw(cx);
       return;
     }
     answering.add(bot.address);

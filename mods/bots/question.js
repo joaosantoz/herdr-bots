@@ -177,6 +177,8 @@ export async function answerQuestion(bot, question, index, text, proofNow = asyn
   if (!isSame(ready.question, question)) return { outcome: "changed", question: await readSteady(bot) };
   const proof = await proofNow();
   if (proof !== "whole") return { outcome: proof, question: ready.question };
+  const last = await readQuestion(bot);
+  if (!isSame(last, question) || !last.options[index].current) return { outcome: "changed", question: await readSteady(bot) };
   if (!text) await press(bot, ["enter"]);
   if (text) {
     const result = await hc(["send", "--force", "--json", "--", bot.address, text]);
