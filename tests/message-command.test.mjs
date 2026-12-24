@@ -87,6 +87,12 @@ test("the command says why a message waits, and it goes out by itself later", as
   assert.equal((await message(["list"], {}, "reviewer")).stdout, "All your messages went out.\n");
 });
 
+test("the command says that a message waits for a text box that the user has to look at", async () => {
+  world.shared["bots.stoppedBoxes"] = { writer: "t-writer" };
+  const { stdout } = await delivered(["writer", "Hello"]);
+  assert.match(stdout, /It waits: a message that the user stopped may be in the text box of writer, until the user says that the box is clean\./);
+});
+
 test("while everything is paused the command answers at once", async () => {
   await pauseAll();
   const result = await message(["writer", "Hello"], quickly());

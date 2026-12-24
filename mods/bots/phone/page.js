@@ -225,6 +225,7 @@ function sendingLabel(message) {
   if (message.state === "sending") return "Sending";
   if (message.held) return "Waits for the message above, which may not have arrived";
   if (message.wait === "text") return "Waits for text not sent in the terminal of the bot, on the Mac";
+  if (message.wait === "stopped") return "Waits: the message that you stopped may be in the text box of the bot. Say on the Mac that it is clean";
   if (message.wait === "unread") return "Waits: can't see the text box in the terminal of the bot. A menu may be open there, on the Mac";
   if (message.state === "waiting") return message.room ? "Waiting for the app" : "Waiting for the bot";
   if (message.received) return "Received by the Mac";
