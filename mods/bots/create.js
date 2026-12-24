@@ -152,6 +152,7 @@ class CreateBot {
     this.agents = [];
     this.agent = null;
     this.templates = [];
+    this.missing = null;
     this.error = null;
     this.creating = false;
     this.name = InputState.new({ placeholder: "Name" });
@@ -171,9 +172,9 @@ class CreateBot {
       try {
         this.agents = await installedAgents();
         this.agent = this.agents[0]?.key ?? null;
-        this.error = this.agent ? null : "No agent is installed on this computer";
+        this.missing = this.agent ? null : "No agent is installed on this computer";
       } catch (error) {
-        this.error = `Couldn't check the installed agents: ${error.message}`;
+        this.missing = `Couldn't check the installed agents: ${error.message}`;
       }
       cx.notify();
     });
@@ -232,7 +233,7 @@ class CreateBot {
       this.agent = agent.key;
       cx.notify();
     }));
-    return form([Input.new(this.name), Textarea.new(this.job)], [...(choices.length > 1 ? choices : []), ...this.templateChoices()], this.error, hint, ready, "Create", (cx) => this.create(cx));
+    return form([Input.new(this.name), Textarea.new(this.job)], [...(choices.length > 1 ? choices : []), ...this.templateChoices()], this.error ?? this.missing, hint, ready, "Create", (cx) => this.create(cx));
   }
 }
 

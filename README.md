@@ -38,7 +38,7 @@ cd herdr-bots
 herdr-app do layout.switch --name bots
 ```
 
-The script copies only the `bots` layout and mod, and adds missing agents to `programs.json`. The previous version of that file is kept as `programs.json.before`. Other layouts and mods are not changed.
+The script copies only the `bots` layout and mod, and adds Devin and Droid to `programs.json` if they are missing. Then the previous version of that file is kept as `programs.json.before`. If the file isn't valid JSON, the script says so and installs nothing. Other layouts and mods are not changed.
 
 It also links the [command of the bots](#the-bots-command) as `~/.local/bin/bots`. If that folder has another `bots`, can't be written or isn't in your `PATH`, the script says so and goes on. With `HERDR_APP_HOME` set to another folder, the link is not made or changed, so a test copy never replaces the command you use. To remove the command, delete the link: `rm ~/.local/bin/bots`.
 
@@ -159,6 +159,8 @@ Write a category in the profile of a bot, or choose one that another bot has, th
 **Manage the board** makes the bot an owner of the board: with the [bots command](#the-bots-command), it can create cards for any bot, and change, assign and move any card. More than one bot can have it. Without it, a bot creates cards only for itself and changes only its own.
 
 **Change models** lets the bot change the model and the thinking level of any bot that runs on Claude Code or Devin, including its own, [with a reason](#changing-the-model-of-a-bot). Without it, a bot can't change any.
+
+**Record your approval** lets the bot write on a card that you [approved it](#approval) in a chat. It has to quote your words.
 
 - A permission works as soon as you press **Allow** or **Remove**. Only you can do that: no command gives or takes a permission.
 - A new bot starts without permissions, also when it is a copy of another. When you delete the folder of a bot, the app takes its permissions away, but only while it shows the `bots` layout. If another bot with the same name is made before that, for example in another layout, with Herdr closed or right after deleting, check the permissions of the new one.
@@ -387,6 +389,17 @@ In [Settings](#settings), write a prefix, such as `GUILD`, and press **Save**. C
 - They don't move the card: the order of the column still says what comes first.
 - The history says who changed them.
 
+### Approval
+
+Open a card and press **Approve** to say that it can be done. A card that you create in the app is already approved by you. The card says who approved it, when and why, and its history keeps each approval, also the ones that were taken back.
+
+- A bot that manages the board can approve the idea of another bot, never its own. If it created the card, it has to say whose idea it is.
+- When you approve a card in a chat, a bot with the permission **Record your approval** can write it on the card with your words. The card shows the name of that bot.
+- If a bot changes the title, the details or **Done when** later, the approval stays. The card says what changed and who changed it, and you can press **Approve again**.
+- **Take back the approval** removes it. No bot can take back your approval. After you took it back, a bot can only record that you approved the card again.
+- An epic has no approval.
+- An approval doesn't start a card, and a card without one can still start.
+
 ### Pause all
 
 The pause button beside **+**, at the top of the list, holds every new task and room message until you press **Continue**. While everything is paused, the list says so, and so does a card that is ready to be sent.
@@ -426,12 +439,15 @@ bots board order 15 first --version 44
 bots board order 15 after 9 --version 45
 bots board start 12 --version 43
 bots board comment 12 "The error is in the form"
+bots board approve 12 --version 46 --reason "It is small and unblocks card 9" --idea-of iris
+bots board list --approved no
 bots board confirm 57
 ```
 
 - A new card enters the backlog and belongs to the bot that creates it, unless the command says otherwise.
 - A card is its number, such as `12`, or its [key](#keys-of-the-cards), such as `GUILD-12`. A key with another prefix is refused.
 - `create`, `edit` and `list` take `--priority` and `--type`, with the values that `bots board help` prints. `none` leaves the field empty, and in `list` it finds the cards without it.
+- `approve` and `unapprove` always need `--reason`. `approve --user` records [your approval](#approval), and is refused without the permission.
 - `show` prints the version of the card, and a change must repeat it. If anyone changed the card after that, the change is refused, and the bot has to read the card again.
 - **Your choices stay.** After you move, start or stop a card, a bot can't move it out of that column. After you change its bot, a bot can't give it to another. It can comment and ask. A card that you only created is still open: an owner can move it or give it to another bot, until you do one of those.
 - A comment starts nothing. The bot of the card receives it with the next attempt, as information and with the name of who wrote it. When there are many, it receives the newest ones, up to 20,000 characters, and how many were left out.
@@ -728,7 +744,7 @@ After the `touch`, wait a few seconds and look again. If the time of the app cha
 
 ## Agents in programs.json
 
-If `jq` is not installed, add this to `~/.config/herdr-app/programs.json`:
+The script adds this to `~/.config/herdr-app/programs.json`, so that Devin and Droid appear in **New bot**. An entry that you changed stays as it is:
 
 ```json
 {"programs": {"devin": {"name": "Devin", "run": ["devin"]}, "droid": {"name": "Droid", "run": ["droid"]}}}

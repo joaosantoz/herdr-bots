@@ -36,10 +36,10 @@ test("an owner starts any card and another bot only its own, from the backlog an
   await make({ column: "todo" });
   await card({ bot: "reviewer" });
   const started = await start("planner", 1);
-  assert.deepEqual([started.code, started.stderr, started.stdout], [0, "", "Card 1 was started for writer, as task 1. Its version is now 4. You receive a message when it is done, fails or needs someone.\n"]);
+  assert.deepEqual([started.code, started.stderr, started.stdout], [0, "", "Card 1 was started for writer, as task 1. Its version is now 5. You receive a message when it is done, fails or needs someone.\n"]);
   assert.deepEqual([(await task(1)).state, (await task(1)).run_state, await lines(1)], ["doing", "waiting", ["planner created it", "planner started it"]]);
   await refused(await start("writer", 3), "Card 3 belongs to reviewer. Only a board owner can change it.", await total());
-  assert.equal((await start("writer", 2)).stdout, "Card 2 was started for writer, as task 2. Its version is now 5. You receive it when you finish what you are doing.\n");
+  assert.equal((await start("writer", 2)).stdout, "Card 2 was started for writer, as task 2. Its version is now 6. You receive it when you finish what you are doing.\n");
   assert.equal((await start("planner", 3)).code, 0);
 });
 

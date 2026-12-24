@@ -77,7 +77,7 @@ export async function readTasks() {
     (select parent.title from subtasks join delegations as origin on origin.id = delegation join tasks as parent on parent.id = origin.task
       where subtasks.task = tasks.id) as parent,
     coalesce((select skill from task_skills where task = tasks.id), '') as skill,
-    coalesce((select done_when from task_conditions where task = tasks.id), '') as done_when, coalesce(priority, '') as priority, coalesce(type, '') as type,
+    coalesce((select substr(done_when, 1, 400) from task_conditions where task = tasks.id), '') as done_when, coalesce(priority, '') as priority, coalesce(type, '') as type,
     moved.author as moved_by, moved.created_at as moved_at
   from tasks left join card_fields on card_fields.task = tasks.id left join task_runs as last on last.id = (select max(id) from task_runs where task = tasks.id)
     left join delegation_runs on delegation_runs.run = last.id left join delegations on delegations.id = delegation_runs.delegation
@@ -120,6 +120,7 @@ export async function createTask({ title, details, bot, skill = "", done_when = 
     insert into card_fields (task, priority, type) select max(id), ${priority}, ${type} from tasks where ${priority + type} <> '' having max(id) is not null;
     insert into epics (task) select max(id) from tasks where ${String(is_epic)} = 'true' having max(id) is not null;
     insert into task_changes (task, author_kind, field) select max(id), 'user', 'created' from tasks;
+    insert into task_changes (task, author_kind, field, value) select max(id), 'user', 'approval', 'user' from tasks where ${String(is_epic)} = 'false' having max(id) is not null;
     commit;`;
   announce();
 }
@@ -155,6 +156,23 @@ export async function changeTask(id, changes) {
     commit;`;
   announce();
   if (!changed) throw new Error("The bot has this task now. Stop it first");
+}
+
+export async function approveTask(id, seen) {
+  const [approved] = await query`
+    begin immediate;
+    insert into task_changes (task, author_kind, field, value) select tasks.id, 'user', 'approval', 'user' from tasks where tasks.id = ${String(id)}
+      and not exists (select 1 from task_changes as later where later.task = tasks.id and later.id > cast(${String(seen)} as integer) and later.field in ('title', 'details', 'done_when')) returning id;
+    commit;`;
+  announce();
+  if (!approved) throw new Error("The card changed after you opened it. Read it again, and then approve it");
+}
+
+export async function takeBackApproval(id) {
+  await query`
+    insert into task_changes (task, author_kind, field, value) select tasks.id, 'user', 'approval', 'none' from tasks where tasks.id = ${String(id)}
+      and (select value from task_changes as given where given.task = tasks.id and given.field = 'approval' order by given.id desc limit 1) <> 'none'`;
+  announce();
 }
 
 const readNeededResult = (id) => query`
