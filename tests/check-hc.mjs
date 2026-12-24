@@ -60,7 +60,11 @@ function realTerminal(address) {
 
 function check() {
   const list = realTerminals();
-  if (!list?.terminals?.length) return console.log("Skipped: the real hc wasn't found, didn't answer or has no terminal.");
+  if (!list || (Array.isArray(list.terminals) && !list.terminals.length)) return console.log("Skipped: the real hc wasn't found, didn't answer or has no terminal.");
+  if (!Array.isArray(list.terminals)) {
+    process.exitCode = 1;
+    return console.log('FAIL hc ls: the fake has "terminals", the real one doesn\'t');
+  }
   const opened = list.terminals.flatMap((terminal) => realTerminal(terminal.address));
   const problems = [
     ...compare("hc ls", listed(sample), known(list.terminals)),

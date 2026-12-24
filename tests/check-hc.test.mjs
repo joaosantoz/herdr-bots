@@ -12,8 +12,8 @@ after(() => rmSync(folder, { recursive: true, force: true }));
 const script = new URL("check-hc.mjs", import.meta.url).pathname;
 const terminal = { address: "secret-address", name: "secret-name", cwd: "/secret", state: "live", created_ms: 1, pid: 1 };
 
-function checkAgainst(ls, get) {
-  writeFileSync(`${folder}/ls.json`, JSON.stringify({ terminals: [ls] }));
+function checkAgainst(ls, get, answer = { terminals: [ls] }) {
+  writeFileSync(`${folder}/ls.json`, JSON.stringify(answer));
   writeFileSync(`${folder}/get.json`, JSON.stringify(get));
   writeFileSync(`${folder}/hc`, `#!/bin/sh\necho "$1" >> "${folder}/asked"\ncat "${folder}/$1.json"\n`);
   chmodSync(`${folder}/hc`, 0o755);
@@ -33,6 +33,12 @@ test("a field of the fake that the real hc doesn't have fails, with its name and
   assert.match(stdout, /FAIL hc ls: the fake has "agent"/);
   assert.match(stdout, /FAIL hc get: "created_ms" is number in the fake and string in the real one/);
   assert.doesNotMatch(stdout, /secret/);
+});
+
+test("a list without terminals is a failure, not a skip", () => {
+  const { status, stdout } = checkAgainst(listed(terminal), shown(terminal), { sessions: [] });
+  assert.equal(status, 1);
+  assert.match(stdout, /FAIL hc ls: the fake has "terminals"/);
 });
 
 test("without the real hc the check says that it was skipped", () => {
