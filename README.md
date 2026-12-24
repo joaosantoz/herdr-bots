@@ -95,7 +95,7 @@ A bot reads its `AGENTS.md` when it starts. If the file changes while the bot is
 If the terminal of a bot has text that you typed and did not send, a message would be pasted into it, and both would go out together. So the app sends nothing to that bot until you send or erase the text: room messages, tasks, news of cards and your direct messages, also from the phone. Then the queue goes on by itself, in order.
 
 - The room, the card and the direct message say why they wait, with **Open terminal**. The phone page says why too. The conversation of the bot says it too when something else waits, such as a change of model or the messages for a new agent.
-- The app reads the terminal just before it sends, and every 5 seconds while there is text. What you start to type in the last moment can still go out together with the message.
+- The app reads the terminal just before it sends, and every 5 seconds while there is text. What you start to type in the last moment can still go out together with the message. A text taller than the terminal counts too.
 - **A menu can hide the box where you type,** such as the ones of `/model`, `/cost` and `/status`. A message sent there is lost, and Enter can confirm the menu. So the app also waits when it can't see the box, and says so. Open the terminal and close the menu with Esc: the queue goes on in a few seconds.
 - **A Claude Code bot that is idle with a screen like that open shows Needs you,** about 10 seconds after the app sends a command such as `/config`. For a command that you type in the terminal, it takes up to 5 seconds for each idle bot, and 5 more. The app doesn't need to know the screen: it looks twice for the box, 5 seconds apart. The bot leaves **Needs you** by itself when the screen closes. You answer only in the terminal, and there is no **Continue anyway**. In a terminal with less than 10 lines, the app can't tell, so the bot stays as it is. The same happens in a terminal where the app hasn't seen the box yet, such as one that opens with a screen, or if a new version of Claude Code draws the box in another way.
 - A `!` alone in the box counts as text too: a message sent there would run as a command of the shell.
@@ -104,7 +104,7 @@ If the terminal of a bot has text that you typed and did not send, a message wou
 - After 1 minute without seeing the box, the Mac tells you, once in each wait, if the alerts are on.
 - **Stop** never erases that text. If the terminal can't be read at that moment, the message that you stopped can stay in it, and the next ones wait for it.
 - If a card ended without saying its result and you send the text, instead of erasing it, the card goes to **Needs you**: the bot moved on to your message.
-- Only in Claude Code: in Devin and Droid the app can't see that text.
+- Only in Claude Code: in Devin and Droid the app can't see that text. There, if you press **Stop** before the first answer, the app erases nothing. It tells you to look at the terminal, because the message that you stopped may be back in it.
 
 **Pasted text stays out of a hidden terminal.** Herdr gives a paste to the last terminal used when no text field has the keyboard, for example from a dictation app. In this layout that terminal can be hidden, so the app keeps a tab called **No terminal** as the active one. A text pasted at that moment goes nowhere: click the message field and paste again. The tab also appears in the main layout of Herdr. If you close it, the app makes it again.
 
@@ -559,9 +559,19 @@ Click the inbox icon at the top right of any view. The Inbox opens in a panel on
 - A bot whose [folder came back](#a-folder-that-comes-back) asks whether it is the same one.
 - Nothing is approved for you.
 
+### When a bot calls you
+
+Write your name in **Settings**, under **Your name**. When a bot writes `@` and that name in an answer, in a chat, a room or a card, the Inbox shows **dante needs you** with the paragraph that has it. A click opens the chat or the room at that message, or the card. The call also counts in the number, makes an alert and marks the bot in the list and on the phone.
+
+- It stays until you write in that chat or room, also from the terminal or the phone, or press **Done**. In a card, any change that you make to it also ends the call, such as moving it. Reading the message doesn't take it off.
+- Each bot has one call in each chat, room or card, the newest one.
+- The name counts in any capitals, but not inside code or a quote. Messages between bots, unfinished answers and what was written before you saved the name don't call you.
+- A bot that calls you is still free: messages, cards and changes of model reach it as before.
+- The name is one word and can't be the name of a bot. Empty turns the calls off.
+
 ### Alerts
 
-A macOS notification appears when a bot needs a permission or an answer, a screen in its terminal waits for you, a task needs you, a folder comes back, a room answer fails or a task finishes. Turn them off in **Settings**.
+A macOS notification appears when a bot needs a permission or an answer, a bot calls you, a screen in its terminal waits for you, a task needs you, a folder comes back, a room answer fails or a task finishes. Turn them off in **Settings**.
 
 - An alert says only which bot and what kind of thing, never the text of a message, command or file. Things that arrive together share one alert.
 - There is no alert for what is already on screen, for what was waiting when you opened this layout, or for a finished task of an epic. With the terminal of a bot in **Expand**, only that terminal is on screen: its permissions don't alert, everything else does, and new messages stay unread until you press **Back**.
@@ -734,7 +744,7 @@ It asks only `hc ls` and `hc get`, prints names of fields and never their values
 
 The tests need Node 22.16 or later and `sqlite3`. Most queries run in the SQLite of Node, which is faster, and `tests/database.test.mjs` compares its answers with the ones of the program. What Node does differently (`regexp`, `readfile` and `generate_series`) goes to the program by itself, and a test can ask for it with `world.usesProgram`. JSON from a subquery inside other JSON changes with the version of SQLite: put it in `json(...)`, as in `json((select json_group_array(...)))`. They install nothing, start no agent and use temporary folders instead of `~/botz`. The Herdr app is replaced by the small stand-ins in `tests/support`, so also open the app to check what a change looks like. To run one file: `node --test tests/rooms.test.mjs`.
 
-GitHub runs the whole suite on macOS for each pull request, for each new commit in it and for each commit on `main`, in two parts at the same time. The result is the check named **Tests** in the pull request, and a part that failed shows its tests in the log. On your computer, run only the files of what you changed. `herdr-app check` doesn't run on GitHub, because Herdr isn't there. To run one part as GitHub does: `./tests/run.sh --test-shard=1/2`.
+GitHub runs the whole suite on macOS for each pull request and for each new commit in it, in four parts at the same time. For a commit on `main` it runs in one part, so that a pull request doesn't wait for machines. The result is the check named **Tests** in the pull request, and a part that failed shows its tests in the log. On your computer, run only the files of what you changed. `herdr-app check` doesn't run on GitHub, because Herdr isn't there. To run one part as GitHub does: `./tests/run.sh --part=1/4`. The parts take about the same time, by the seconds of each file in `tests/file-times.txt`. A new file runs without being there. When the parts get uneven, copy the seconds that each log prints at its end.
 
 ## Status
 

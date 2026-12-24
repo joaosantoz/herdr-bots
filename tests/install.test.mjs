@@ -1,7 +1,7 @@
 import test, { afterEach, beforeEach } from "node:test";
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { execFileSync, spawn } from "node:child_process";
+import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -61,4 +61,34 @@ test("when the link can't be made, the script says so and finishes", () => {
 test("a folder that is not in the PATH is said", () => {
   assert.match(install({ PATH: `${programs}:/usr/bin:/bin` }), /\.local\/bin is not in your PATH/);
   assert.ok(existsSync(link));
+});
+
+test("a command that runs while a new version is installed runs only once, as it was", async () => {
+  const release = `${home}/release`;
+  execFileSync("/usr/bin/mkfifo", [release]);
+  cpSync(fileURLToPath(new URL("../mods", import.meta.url)), `${release}-source/mods`, { recursive: true });
+  cpSync(fileURLToPath(new URL("../layouts", import.meta.url)), `${release}-source/layouts`, { recursive: true });
+  cpSync(installer, `${release}-source/install.sh`);
+  const installVersion = (text) => {
+    writeFileSync(`${release}-source/mods/bots/command/bots`, text, { mode: 0o755 });
+    execFileSync("/bin/sh", [`${release}-source/install.sh`], { env: { HOME: home, PATH: `${programs}:/usr/bin:/bin` } });
+  };
+  const old = `#!/bin/sh\necho started\nread _ < "${release}"\n`;
+  installVersion(old);
+  const running = spawn(link, { env: { HOME: home, PATH: "/usr/bin:/bin" } });
+  let printed = "";
+  await new Promise((started) => running.stdout.on("data", (data) => {
+    printed += data;
+    started();
+  }));
+  installVersion(`${old}echo again\n`);
+  writeFileSync(release, "go\n");
+  await new Promise((ended) => running.on("close", ended));
+  assert.equal(printed, "started\n");
+  assert.match(readFileSync(link, "utf8"), /echo again/);
+  assert.equal(lstatSync(link).isSymbolicLink(), true);
+});
+
+test("the command ends with exit, so that nothing added to its file runs", () => {
+  assert.ok(readFileSync(new URL("../mods/bots/command/bots", import.meta.url), "utf8").endsWith("\nesac\nexit\n"));
 });

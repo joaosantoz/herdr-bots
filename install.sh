@@ -20,7 +20,12 @@ if [ ! -f "$target/mods/bots/.source" ]; then
 fi
 
 mkdir -p "$target/mods/bots" "$target/layouts"
-cp -R "$source_folder/mods/bots/." "$target/mods/bots/"
+for item in "$source_folder"/mods/bots/* "$source_folder"/mods/bots/.source; do
+  [ ! -e "$item" ] || [ "${item##*/}" = command ] || cp -R "$item" "$target/mods/bots/"
+done
+mkdir -p "$target/mods/bots/command"
+cp -p "$source_folder/mods/bots/command/bots" "$target/mods/bots/command/bots.new"
+mv -f "$target/mods/bots/command/bots.new" "$target/mods/bots/command/bots"
 cp "$source_folder/layouts/bots.json" "$target/layouts/bots.json"
 
 if command -v jq >/dev/null; then
