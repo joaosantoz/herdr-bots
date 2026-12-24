@@ -24,7 +24,7 @@ import { messageKeys, onScreen } from "./shortcuts.js";
 import { isFree, openTerminalOf, readBot, selectBot, selectedRoom, startBot } from "./team.js";
 import { inboxButton } from "./views.js";
 import { ignoredStopsIn, stopNotice, waysToStop } from "./stops.js";
-import { roomWaitOf, terminalNotice, waitsForText, wayToContinue } from "./waits.js";
+import { roomWaitOf, terminalNotice, waitsForUser, wayToContinue } from "./waits.js";
 import { namesOf, shownName } from "./names.js";
 
 const rowGap = 18;
@@ -342,7 +342,7 @@ export class RoomChat {
 
   pendingNotices(waiting, unanswered) {
     const blocked = waiting.filter((bot) => bot.status === "blocked").map((bot) => ({ id: waiting.indexOf(bot), name: bot.name, state: "waiting", draw: () => notice(`${shownName(bot.name)} needs you`, solidButton(`open-${bot.name}`, "Open").on_click(() => selectBot(bot.name))) }));
-    const withText = waiting.filter((bot) => isFree(bot) && waitsForText(bot.name)).map((bot) => ({ id: waiting.indexOf(bot), name: bot.name, state: "waiting", draw: () => notice(terminalNotice(bot.name), this.terminalButtons(bot)) }));
+    const withText = waiting.filter((bot) => isFree(bot) && waitsForUser(bot.name)).map((bot) => ({ id: waiting.indexOf(bot), name: bot.name, state: "waiting", draw: () => notice(terminalNotice(bot.name), this.terminalButtons(bot)) }));
     const ended = unanswered.map((delivery) => ({ id: delivery.id, name: delivery.bot, state: delivery.state, draw: () => notice(`${shownName(delivery.bot)} ${endings[delivery.state]}`, solidButton(`retry-${delivery.id}`, "Try again").on_click((_event, cx) => cx.spawn(() => changeDelivery(delivery.id, "waiting")))) }));
     return [...blocked, ...withText, ...ended];
   }
