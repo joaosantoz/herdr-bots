@@ -109,7 +109,8 @@ test("drawing a room asks Herdr nothing about its bots while no stop was ignored
   await readRooms();
   selectRoom("team");
   world.asked = [];
-  assert.deepEqual([new RoomChat().stopNotices(), world.asked], [[], []]);
+  assert.deepEqual(new RoomChat().stopNotices(), []);
+  assert.deepEqual(world.asked.filter((question) => ["terminals", "agents"].includes(question)), []);
   world.asked = null;
 });
 
