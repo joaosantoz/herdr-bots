@@ -2,6 +2,7 @@ import { div, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { checking, notify, openOverlay, props, settings, shared, theme, window } from "herdr";
 import { avatar } from "./avatar.js";
+import { markSeen } from "./finished-marks.js";
 import { worksIn } from "./places.js";
 import { chooseBot, chooseEpic, emptyMessage, filtered, showEverything } from "./board-filter.js";
 import { CardDrag, dropLine } from "./board-drag.js";
@@ -119,7 +120,10 @@ export const epicsInOrder = (epics) => epics.map(epicState).sort((first, second)
 
 const openDialog = (values) => openOverlay({ mod: "bots", kind: "dialog", width: 520, height: fittingHeight(600), props: { part: "task", ...values, botsRoot: props()?.botsRoot } });
 
-export const openTask = (id, showRequest = false) => openDialog({ task: id, showRequest });
+export const openTask = (id, showRequest = false) => {
+  markSeen(id);
+  return openDialog({ task: id, showRequest });
+};
 
 const editTask = (id) => openDialog({ task: id, edit: true });
 

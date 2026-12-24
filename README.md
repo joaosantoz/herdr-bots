@@ -502,6 +502,8 @@ A macOS notification appears when a bot needs a permission or an answer, a task 
 - Pressing an alert doesn't open the bot. Open the Inbox in Herdr.
 - The icon of Herdr on the Dock shows the same number as the Inbox, and nothing at zero. The number goes away when you turn the alerts off or change to another layout.
 
+Below what waits for you, **Finished** lists the cards that bots finished since you last saw them, the newest first, with the bot, the age and the start of the result. Opening a card takes it off the list, and **Clear** empties the list without changing any card. A card that opens again and finishes is back. The list starts with what finishes after the app first runs with it, leaves out the tasks of an epic, and doesn't count in the number of the Inbox or of the Dock.
+
 ## Settings
 
 The gear at the bottom of the list opens the settings. They belong to this computer, so home and work can differ.
