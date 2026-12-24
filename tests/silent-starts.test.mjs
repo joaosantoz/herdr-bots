@@ -18,6 +18,7 @@ let starts;
 let screen;
 let next;
 let failures;
+let labels;
 
 const project = () => `${world.home}/.claude/projects/${`${world.home}/botz/writer`.replace(/[^a-zA-Z0-9]/g, "-")}`;
 const background = () => ({ type: "user", timestamp: new Date(realNow() + 1000).toISOString(), toolUseResult: { backgroundTaskId: "b1" }, message: { content: [{ type: "tool_result", tool_use_id: "c1", content: "running" }] } });
@@ -39,6 +40,7 @@ beforeEach(async () => {
   screen = () => empty;
   next = "starting";
   failures = 0;
+  labels = [];
   starts = new SilentStarts();
   const begin = realNow();
   Date.now = () => begin + ahead;
@@ -50,13 +52,18 @@ beforeEach(async () => {
     notified: [],
     knownAgents: [{ key: "claude", installed: true, run: ["claude"] }],
     paint: () => ({ stdout: screen() }),
-    answerHc: ([name]) => {
+    answerHc: ([name, ...options]) => {
       if (name === "read") return { stdout: JSON.stringify({ text: screen() }) };
+      if (name === "ls" && options.includes("--label")) {
+        const label = options.at(-1);
+        return { stdout: JSON.stringify({ terminals: labels.filter((candidate) => candidate === label).map(() => ({})) }) };
+      }
       if (name === "ls") return { stdout: JSON.stringify({ terminals: world.bots.writer === "offline" ? [] : [{ state: "live", name: "writer", cwd: readBot("writer").folder, address: world.addresses.writer }] }) };
       if (name === "get") return { stdout: JSON.stringify({ created_ms: begin }) };
       if (name === "kill") world.bots.writer = "offline";
       if (name !== "run") return null;
       if (failures-- > 0) return { code: 1, stderr: "no space left" };
+      labels.push(options.find((option) => option.startsWith("herdr-bots.silent=")));
       world.addresses.writer = `t${did("run") + 1}`;
       world.bots.writer = next;
       return { stdout: JSON.stringify({ address: world.addresses.writer }) };
@@ -180,6 +187,7 @@ test("an app that reloads after the terminal closed opens the bot again, once", 
   assert.equal(did("run"), 1);
   world.shared["bots.silent"] = saved;
   world.bots.writer = "offline";
+  labels = [];
   starts = new SilentStarts();
   await pass(20);
   assert.deepEqual([did("kill"), did("run"), readBot("writer").status], [1, 2, "idle"]);
@@ -268,8 +276,34 @@ test("a terminal that opened while the app reloaded is not opened again when the
   assert.equal(did("run"), 1);
 });
 
+test("a terminal that opened and was closed while the app reloaded is not opened again", async () => {
+  await reloadDuring("run");
+  world.bots.writer = "offline";
+  await pass(10);
+  assert.equal(did("run"), 1);
+});
+
+test("a bot that the user started while the app finished a restart is not opened again when the user closes it", async () => {
+  await reloadDuring("run", () => Object.assign(world, { addresses: { writer: "t50" }, bots: { writer: "starting" }, hc: [] }));
+  labels = [];
+  world.shared["bots.held"] = { writer: { id: "start", until: Date.now() + 1500 } };
+  await pass(2);
+  world.bots.writer = "offline";
+  await pass(12);
+  assert.equal(did("run"), 0);
+});
+
+test("a second silent start with text in the box isn't solved by a restart", async () => {
+  await pass(16);
+  assert.equal(did("run"), 1);
+  screen = () => `${edge}\n❯ my text\n${edge}\n  auto mode on`;
+  await pass(20);
+  assert.equal(mayStillRestart(readBot("writer")), false);
+});
+
 test("a terminal that the app didn't close before it reloaded is not opened again when the user closes it", async () => {
   await reloadDuring("kill", () => {
+    labels = [];
     Object.assign(world, { addresses: { writer: "t1" }, bots: { writer: "starting" }, hc: [] });
     screen = () => `${edge}\n❯ my text\n${edge}\n  auto mode on`;
   });
@@ -281,7 +315,10 @@ test("a terminal that the app didn't close before it reloaded is not opened agai
 });
 
 test("an opening that the app left in the middle is forgotten after a short time", async () => {
-  await reloadDuring("run", () => Object.assign(world, { bots: { writer: "offline" }, hc: [] }));
+  await reloadDuring("run", () => {
+    Object.assign(world, { bots: { writer: "offline" }, hc: [] });
+    labels = [];
+  });
   ahead += 20000;
   await pass(60);
   assert.equal(did("run"), 0);
@@ -289,6 +326,7 @@ test("an opening that the app left in the middle is forgotten after a short time
 
 test("a terminal that still lives after a reload can be restarted once", async () => {
   await reloadDuring("kill", () => Object.assign(world, { addresses: { writer: "t1" }, bots: { writer: "starting" }, hc: [] }));
+  labels = [];
   next = "idle";
   await pass(40);
   assert.deepEqual([did("kill"), did("run"), readBot("writer").status], [1, 1, "idle"]);

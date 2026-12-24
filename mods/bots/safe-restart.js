@@ -18,7 +18,7 @@ async function listTerminals(options) {
 
 export const terminalOf = async (bot) => (await listTerminals([])).find((terminal) => terminal.state === "live" && terminal.name === bot.name && terminal.cwd === bot.folder) ?? null;
 
-const wasStarted = async (label) => (await listTerminals(["--all", "--label", label])).length > 0;
+export const wasStarted = async (label) => (await listTerminals(["--all", "--label", label])).length > 0;
 
 async function attempt(work) {
   try {

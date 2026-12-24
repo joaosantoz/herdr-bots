@@ -2,7 +2,7 @@ import { hc, notify, setShared, shared } from "herdr";
 import { whenFree } from "./bot-lock.js";
 import { readDraft } from "./draft.js";
 import { runsInBackground } from "./subagents.js";
-import { opened, terminalOf } from "./safe-restart.js";
+import { opened, terminalOf, wasStarted } from "./safe-restart.js";
 import { appearance, neverReported, readBot } from "./team.js";
 
 const timeToLookAgain = 5000;
@@ -22,6 +22,8 @@ const isStuck = (bot) => bot.agent === "claude" && bot.status === "blocked" && B
 
 const isOpening = (bot) => Boolean(silent()[bot.name]?.openingSince);
 
+const labelOf = (bot) => `herdr-bots.silent=${silent()[bot.name].openingSince}`;
+
 const isRecent = (time) => Math.abs(Date.now() - time) < timeToOpen;
 
 const seenIn = (bot) => (silent()[bot.name]?.address === bot.address ? silent()[bot.name] : null);
@@ -32,7 +34,7 @@ export function mayStillRestart(bot) {
   if (!isStuck(bot)) return false;
   const seen = seenIn(bot);
   if (seen?.draft === "unknown") return seen.looks < looksToAsk;
-  return !(seen?.draft === "none" && seen.restarted);
+  return !seen?.restarted;
 }
 
 export const silentNotice = (name) => `${name} is on, but the app can't see its state. Type /exit in its terminal, then press Start`;
@@ -53,6 +55,7 @@ export class SilentStarts {
 
   follow(bots, cx) {
     bots.filter((bot) => !["starting", "blocked", "offline", "unknown"].includes(bot.status)).forEach((bot) => keep(bot.name, null));
+    bots.filter((bot) => isOpening(bot) && bot.address && bot.address !== silent()[bot.name].address).forEach((bot) => keep(bot.name, { address: silent()[bot.name].address, restarted: true }));
     bots.filter((bot) => (isStuck(bot) || isOpening(bot)) && !this.looking.has(bot.name) && Date.now() >= (this.nextLook.get(bot.name) ?? 0)).forEach((bot) => {
       this.looking.add(bot.name);
       this.nextLook.set(bot.name, Date.now() + timeToLookAgain);
@@ -116,7 +119,7 @@ export class SilentStarts {
   async finish(bot) {
     const { address, openingSince } = silent()[bot.name];
     const terminal = await terminalOf(bot);
-    if (!terminal && isRecent(openingSince)) {
+    if (!terminal && isRecent(openingSince) && !(await wasStarted(labelOf(bot)))) {
       await this.open(bot);
       return;
     }
@@ -125,8 +128,9 @@ export class SilentStarts {
 
   async open(bot) {
     const { address: closed } = silent()[bot.name];
+    const label = labelOf(bot);
     const terminal = await terminalOf(bot);
-    const { value: address, problem } = terminal && terminal.address !== closed ? { value: terminal.address } : await opened(bot, null, closed);
+    const { value: address, problem } = terminal && terminal.address !== closed ? { value: terminal.address } : await opened(bot, label, closed);
     keep(bot.name, { address: closed, restarted: true });
     if (problem) throw new Error(problem);
     await appearance(bot.name, address);
