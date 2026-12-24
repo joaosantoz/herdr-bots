@@ -555,3 +555,76 @@ test("two updates at the same time leave the newest message on the screen", asyn
   await Promise.all([one, two]);
   assert.equal((shown.older.past ?? await latest()).at(-1).text, "Second");
 });
+
+async function liveAgain() {
+  save("one", [...talk(900), ...turns["300 calls"]()]);
+  const shown = screen(direct, await latest());
+  await shown.wheel(-1, false);
+  for (let turn = 0; turn < 60; turn += 1) await shown.wheel(520);
+  assert.ok(shown.older.isLive);
+  return shown;
+}
+
+const isDone = (work) => Promise.race([work.then(() => true), new Promise((resolve) => { setTimeout(() => resolve(false), 200); })]);
+const exits = {
+  "another chat": (shown) => shown.older.leave(),
+  "scrolling up": (shown) => shown.older.follow(true, () => shown.state.live, { ...shown.cx, spawn: () => {} }),
+};
+for (const [what, exit] of Object.entries(exits)) {
+  test(`a reading that never ends holds no update after ${what}`, async () => {
+    const shown = await liveAgain();
+    shown.older.reader.first = () => new Promise(() => {});
+    appendFileSync(pathOf("one"), `${reply("First")}\n`);
+    const waiting = shown.older.followLive(await latest());
+    assert.equal(await isDone(waiting), false);
+    exit(shown);
+    assert.deepEqual([await isDone(waiting), await isDone(shown.older.followLive(await latest()))], [true, true]);
+  });
+}
+
+test("a stuck reading of one conversation doesn't stop the next one from being followed", async () => {
+  const shown = await liveAgain();
+  shown.older.reader.first = () => new Promise(() => {});
+  appendFileSync(pathOf("one"), `${reply("First")}\n`);
+  shown.older.followLive(await latest());
+  await new Promise((resolve) => { setTimeout(resolve, 50); });
+  shown.older.leave();
+  shown.state.live = await latest();
+  shown.rows.goToEnd();
+  shown.settle();
+  await shown.wheel(-1, false);
+  for (let turn = 0; turn < 60; turn += 1) await shown.wheel(520, false);
+  appendFileSync(pathOf("one"), `${reply("Second")}\n`);
+  const live = await latest();
+  assert.equal(await isDone(shown.older.followLive(live)), true);
+  assert.equal((shown.older.past ?? live).at(-1).text, "Second");
+});
+
+for (const [View, item] of [[BotsChat, "chat"], [RoomChat, "room"]]) {
+  test(`Back to the latest lets a ${item} go on when a reading is stuck`, async () => {
+    save("one", talk(4));
+    await query`insert into rooms (name) values ('writer')`;
+    const view = new View();
+    view.init(host([]));
+    view.name = "writer";
+    await view.load("writer", host([]));
+    view.older.past = [];
+    view.older.beginLive();
+    view.older.canJoin = () => false;
+    view.older.catchUp = () => new Promise(() => {});
+    const waiting = view.load("writer", host([]));
+    assert.equal(await isDone(waiting), false);
+    view.showLatest(host([]));
+    assert.deepEqual([await isDone(waiting), await isDone(view.load("writer", host([])))], [true, true]);
+  });
+}
+
+test("a file that is gone when the user scrolls to the end returns to the latest and says why", async () => {
+  save("one", talk(1500));
+  const shown = screen(() => linesOf(bot), await readTranscript(bot, 400));
+  await upTo(shown, () => shown.older.past);
+  rmSync(pathOf("one"));
+  shown.state.live = [];
+  for (let turn = 0; turn < 150 && shown.older.past; turn += 1) await shown.wheel(520, false);
+  assert.deepEqual([shown.older.past, shown.older.error, world.notified.length], [null, null, 1]);
+});

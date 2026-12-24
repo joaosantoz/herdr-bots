@@ -19,7 +19,7 @@ export class OlderMessages {
   constructor(rows, readerOf) {
     this.rows = rows;
     this.readerOf = readerOf;
-    this.following = Promise.resolve();
+    this.stopFollowing = () => {};
     this.leave();
   }
 
@@ -30,7 +30,7 @@ export class OlderMessages {
     this.cursor = null;
     this.startId = null;
     this.wholeId = null;
-    this.isLive = false;
+    this.endLive();
     this.error = null;
     this.failedUp = true;
     this.turn = null;
@@ -55,7 +55,7 @@ export class OlderMessages {
   }
 
   follow(goesUp, live, cx) {
-    if (goesUp) this.isLive = false;
+    if (goesUp) this.endLive();
     if (this.isLive) return;
     if (this.turn || (this.error && goesUp === this.failedUp)) return;
     if (goesUp ? !this.needsOlder(live) : !this.past) return;
@@ -198,8 +198,9 @@ export class OlderMessages {
     if (!(await this.catchUp(live(), () => this.turn === turn))) return;
     cx.notify();
     await this.settle(cx);
-    this.isLive = this.turn === turn && this.past !== null && this.rows.isAtEnd();
-    if (!this.isLive || !this.hasNews(live())) return;
+    if (this.turn !== turn || this.past === null || !this.rows.isAtEnd()) return;
+    this.beginLive();
+    if (!this.hasNews(live())) return;
     await this.followLive(live());
     if (this.turn === turn && !this.holdsPosition()) this.rows.goToEnd();
   }
@@ -208,6 +209,7 @@ export class OlderMessages {
     const time = this.rows.rowsNear()[0]?.time ?? "";
     const { reader } = this;
     const { parts, cursor } = await this.readSince(reader, time, mostLines);
+    if (!parts.length) throw new ConversationChanged("The conversation is gone");
     const items = await reader.compose(parts, [], true);
     if (!isCurrent()) return false;
     if (!items.length || items[0].time > time) {
@@ -219,10 +221,24 @@ export class OlderMessages {
     return true;
   }
 
+  beginLive() {
+    this.isLive = true;
+    this.following = Promise.resolve();
+    this.stopped = new Promise((resolve) => {
+      this.stopFollowing = resolve;
+    });
+  }
+
+  endLive() {
+    this.isLive = false;
+    this.stopFollowing();
+  }
+
   async followLive(live) {
+    if (!this.isLive) return;
     this.newestLive = live;
     this.following = this.following.then(() => this.followOnce(live));
-    await this.following;
+    await Promise.race([this.following, this.stopped]);
   }
 
   async followOnce(live) {
