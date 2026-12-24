@@ -7,6 +7,7 @@ import { keepConversation } from "./support/conversations.mjs";
 const { world } = await import("herdr");
 const { texts } = await import("gpui-kit");
 const base = "../mods/bots/";
+const { AgentDialog } = await import(base + "agent.js");
 const { reasonFor } = await import(base + "alerts.js");
 const { noteFor } = await import(base + "board.js");
 const { hold, release } = await import(base + "bot-lock.js");
@@ -112,6 +113,17 @@ test("a screen that was there in only one look is not a screen that waits", asyn
   assert.equal(statusOf("writer"), "idle");
 });
 
+test("the two looks have to be one after the other", async () => {
+  screens.writer = setup;
+  await pass(1);
+  screens.writer = empty;
+  await pass(6);
+  screens.writer = setup;
+  const before = looks().filter((address) => address === "t1").length;
+  while (looks().filter((address) => address === "t1").length === before) await pass(1);
+  assert.equal(statusOf("writer"), "idle");
+});
+
 test("a bot that only finished, or has text not sent, needs nobody", async () => {
   screens = { writer: saved("wide-typed"), planner: saved("wide-tall") };
   await pass(60);
@@ -168,7 +180,7 @@ test("a bot that starts to work while it is read is not marked", async () => {
   world.onHc = ([name]) => {
     if (name === "read") world.bots.writer = "working";
   };
-  await pass(4);
+  await pass(3);
   world.bots.writer = "idle";
   assert.equal(statusOf("writer"), "idle");
 });
@@ -306,4 +318,39 @@ test("the result of a card that was ready before the screen opened is kept", asy
   world.shared["bots.hidden"] = { writer: { address: "t1", since: Date.now() } };
   await follow(courier, 3);
   assert.equal((await tasks.readTasks())[0].state, "done");
+});
+
+test("a card without a result waits for the screen to close before its one reminder", async () => {
+  const courier = await openCourier();
+  await works["a card"]();
+  await follow(courier, 4);
+  write("assistant", "All good");
+  world.bots.writer = "idle";
+  screens.writer = setup;
+  world.shared["bots.hidden"] = { writer: { address: "t1", since: Date.now() } };
+  await follow(courier, 30);
+  assert.deepEqual([sent().length, (await tasks.readTasks())[0].run_state], [1, "sent"]);
+  screens.writer = empty;
+  await follow(courier, 15);
+  assert.equal(sent().length, 2);
+});
+
+test("an open screen counts as the end of the work, and doesn't make the app read the first AGENTS.md again", async () => {
+  const courier = await openCourier();
+  await follow(courier, 2);
+  screens.writer = setup;
+  await follow(courier, 10);
+  const bot = readBot("writer");
+  assert.deepEqual([bot.hidesBox, courier.readers.get("writer")], [true, "t1"]);
+  const delivery = { kind: "room", id: 1 };
+  assert.equal(courier.isSettling(delivery, bot), true);
+  ahead += 600000;
+  assert.equal(courier.isSettling(delivery, bot), false);
+});
+
+test("changing the agent doesn't say that a question is dropped when only a screen is open", async () => {
+  screens.writer = setup;
+  await pass(8);
+  const dialog = Object.assign(new AgentDialog(), { agent: "claude", loading: true });
+  assert.equal(dialog.message(readBot("writer"), null), "writer restarts and continues the same conversation.");
 });
