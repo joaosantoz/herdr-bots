@@ -3,11 +3,13 @@ import { h_flex, v_flex } from "gpui-base";
 import { theme } from "herdr";
 import { avatar } from "./avatar.js";
 import { worksIn } from "./places.js";
-import { noteFor, openTask, stateLabel, waitsNote } from "./board.js";
+import { noteFor, openTask, shortened, stateLabel, waitsNote } from "./board.js";
 import { markdown } from "./pieces.js";
 import { columnOf } from "./tasks.js";
 import { readBot } from "./team.js";
 import { shownName } from "./names.js";
+
+const longestNote = 300;
 
 function section(label, content) {
   return v_flex()
@@ -47,7 +49,7 @@ function line({ id, index, bot, title, facts, alert, card = null }) {
 function taskLine(task, index) {
   const bot = readBot(task.bot);
   const note = task.state !== "done" && task.waits_for.length ? waitsNote(task) : noteFor(task, bot);
-  return line({ id: `part-${task.id}`, index, bot, card: task.id, title: task.title, facts: [shownName(bot.name), stateLabel(task, bot), note], alert: columnOf(task, bot) === "attention" })
+  return line({ id: `part-${task.id}`, index, bot, card: task.id, title: task.title, facts: [shownName(bot.name), stateLabel(task, bot), note && shortened(note, longestNote)], alert: columnOf(task, bot) === "attention" })
     .role("button")
     .cursor_pointer()
     .hover((style) => style.bg(theme().hover))

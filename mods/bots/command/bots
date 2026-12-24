@@ -694,6 +694,8 @@ why_it_waits="case wait when 'paused' then 'everything is paused. It goes out af
     when 'busy' then shown || ' is receiving something else'
     when 'text' then shown || ' has text not sent in its terminal'
     when 'unread' then 'the app can''t see the text box in the terminal of ' || shown
+    when 'folder' then 'the app can''t check the folder of ' || shown
+    when 'database' then 'the app can''t read its database'
     else 'the app can''t see the state of ' || shown end"
 
 shown_messages="(select *, $(shown_name receiver) as shown from bot_messages)"

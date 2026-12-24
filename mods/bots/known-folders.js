@@ -16,6 +16,9 @@ const firstReading = "";
 
 const longestCreation = 30000;
 
+const timeToShow = 8000;
+const timeToRenew = 5000;
+
 const creating = new HeldNames(longestCreation);
 
 const versions = new Map();
@@ -29,6 +32,28 @@ const folderOf = (name) => `${botsRoot()}/${name}`;
 export const unknownBots = () => shared("bots.unknown") ?? {};
 
 export const isUnknown = (name) => Object.hasOwn(unknownBots(), name);
+
+const unchecked = () => shared("bots.unchecked") ?? {};
+
+const timeLeft = (failure) => Math.max(0, (failure?.until ?? 0) - Date.now());
+
+export function uncheckedOf(name) {
+  const failure = unchecked()[name];
+  const left = timeLeft(failure);
+  return left > 0 && left <= timeToShow ? failure.what : null;
+}
+
+function showUnchecked(name, what) {
+  const { [name]: previous, ...others } = unchecked();
+  if (!what && !previous) return;
+  if (what && uncheckedOf(name) === what && timeLeft(previous) > timeToRenew) return;
+  setShared("bots.unchecked", what ? { ...others, [name]: { what, until: Date.now() + timeToShow } } : others);
+}
+
+function failedCheck(saved, places) {
+  if (!saved) return "database";
+  return places ? null : "folder";
+}
 
 function showUnknown(unknown) {
   if (JSON.stringify(unknown) !== JSON.stringify(unknownBots())) setShared("bots.unknown", unknown);
@@ -104,6 +129,7 @@ export async function isRecognized(name) {
   const before = versionOf(name);
   const [saved, places, birth] = await Promise.all([readSaved().catch(() => null), placesOf([folderOf(name)]), birthIdOf(folderOf(name))]);
   if (versionOf(name) !== before) return isRecognized(name);
+  showUnchecked(name, failedCheck(saved, places));
   if (!saved || !places) return false;
   if (!places[0]) return !isUnknown(name);
   if (isSame(saved.get(name), { place: places[0], birth })) return true;

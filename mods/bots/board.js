@@ -22,7 +22,7 @@ import { labelOfColumn } from "./task-history.js";
 import { columnOf, mostCheckReturns, isHeld, moveTask, opensBot, readTasks, startTask, stopTask, tasksVersion } from "./tasks.js";
 import { isFree, openTerminalOf, readBot, selectBot, startBot } from "./team.js";
 import { inboxButton, isShown } from "./views.js";
-import { waitOf, waitsForText, wayToContinue } from "./waits.js";
+import { checkWaitOf, waitOf, waitsForText, wayToContinue } from "./waits.js";
 import { shownName } from "./names.js";
 
 const widthForColumns = 940;
@@ -104,17 +104,19 @@ export function noteFor(task, bot) {
   if (bot.status === "offline" && !opensBot(task)) return `${shownName(bot.name)} is offline`;
   if (bot.status === "blocked") return `${shownName(bot.name)} needs you`;
   if (task.run_state === "waiting" && isPaused()) return "Paused. It is sent when you continue";
-  if (bot.status === "offline") return `Starting ${shownName(bot.name)}`;
+  if (bot.status === "offline") return checkWaitOf(bot.name) ?? `Starting ${shownName(bot.name)}`;
   const fixing = task.check_return ? `The check failed, trying again (${task.check_return} of ${mostCheckReturns}). ` : "";
   if (task.run_state === "sent" && isFree(bot) && !isChecking(task.id) && waitsForText(bot.name)) return waitOf(bot.name);
   if (task.run_state === "waiting") return `${fixing}${(isFree(bot) && waitOf(bot.name)) || `Waiting for ${shownName(bot.name)}`}`;
   return isChecking(task.id) ? "Running the check" : `${fixing}${bot.action ?? "Working"}`;
 }
 
+const longestEpicNote = 300;
+
 function epicState(epic) {
   const lead = readBot(epic.bot);
   const column = columnOf(epic, lead);
-  return { epic, lead, column, note: noteFor(epic, lead) ?? stateLabel(epic, lead), alert: column === "attention" || lacksBot(epic, lead) || Boolean(epic.skill_problem) };
+  return { epic, lead, column, note: shortened(noteFor(epic, lead) ?? stateLabel(epic, lead), longestEpicNote), alert: column === "attention" || lacksBot(epic, lead) || Boolean(epic.skill_problem) };
 }
 
 export const epicsInOrder = (epics) => epics.map(epicState).sort((first, second) => epicOrder.indexOf(first.column) - epicOrder.indexOf(second.column));

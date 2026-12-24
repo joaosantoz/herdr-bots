@@ -58,7 +58,7 @@ export function promptFor(run, request, instructions = ownInstructions(run, requ
     conditionIn(request),
     ...neededResults(request.needed_results ?? []),
     request.previous_reply && `Earlier result, from ${request.previous_bot}, a bot:\n${quoted(cleaned(shortened(request.previous_reply)))}`,
-    request.last_problem && `The last attempt did not end as done. The board says:\n${quoted(cleaned(request.last_problem))}\nLook at what was already done and continue from there instead of starting again.`,
+    request.last_problem && `The last attempt did not end as done. The board says:\n${quoted(cleaned(shortened(request.last_problem)))}\nLook at what was already done and continue from there instead of starting again.`,
     request.comment && `${request.commented_by === "user" ? "The user sent this task back with a comment" : "This task was sent back with a comment"}:\n${request.comment}`,
     commentsIn(request.comments ?? []),
     changedInstructions,
