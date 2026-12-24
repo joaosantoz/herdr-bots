@@ -3,6 +3,7 @@ import { h_flex, v_flex } from "gpui-base";
 import { setShared, theme } from "herdr";
 import { alertsAreOn } from "./alerts.js";
 import { awakeState, staysAwake } from "./keep-awake.js";
+import { tellInAnyMessage, tellsInAnyMessage } from "./message-hook.js";
 import { PhoneSettings } from "./phone-settings.js";
 import { centered, choiceButton } from "./pieces.js";
 import { readTone, tones } from "./tone.js";
@@ -18,7 +19,7 @@ function awakeLine() {
   return state === "awake" ? " It can sleep again within a minute." : "";
 }
 
-function preference(title, description, key, choices, selected) {
+function preference(title, description, key, choices, selected, change = (value) => setShared(key, value)) {
   const colors = theme();
   return centered(h_flex()
     .gap(24)
@@ -30,7 +31,7 @@ function preference(title, description, key, choices, selected) {
       .gap(4)
       .child(div().text_size(14).text_color(colors.foreground).child(title))
       .child(div().text_size(12).text_color(colors.muted).child(description)))
-    .child(h_flex().flex_none().gap(8).children(choices.map(({ id, label, value }) => choiceButton(id, label, value === selected, () => setShared(key, value)).role("button")))));
+    .child(h_flex().flex_none().gap(8).children(choices.map(({ id, label, value }) => choiceButton(id, label, value === selected, () => change(value)).role("button")))));
 }
 
 export class Preferences {
@@ -75,6 +76,14 @@ export class Preferences {
           "bots.keepAwake",
           onOrOff("awake"),
           staysAwake(),
+        ))
+        .child(preference(
+          "Changes to AGENTS.md in any message",
+          "A running Claude Code bot learns what changed in its AGENTS.md with the next message, also from its terminal or another bot. It adds a hook to .claude/settings.local.json in the folder of each bot. Off takes it out.",
+          "bots.changesInAnyMessage",
+          onOrOff("any-message"),
+          tellsInAnyMessage(),
+          tellInAnyMessage,
         ))
         .child(this.phone.render()));
   }

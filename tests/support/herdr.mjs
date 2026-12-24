@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { answerQuery, needsProgram } from "./database.mjs";
@@ -53,7 +53,7 @@ export const knownAgents = async () => world.knownAgents ?? [];
 export const openOverlay = (spec) => world.opened.push(spec);
 export const closeOverlay = (id) => world.closed.push(id);
 export const writeTextFile = async (path, text, expected) => world.writeTextFile?.(path, text, expected) ?? null;
-export const readTextFile = async (path) => readFileSync(path, "utf8");
+export const readTextFile = async (path) => (existsSync(path) ? readFileSync(path, "utf8") : null);
 export const watchFolder = () => world.watchFolder?.() ?? new Promise(() => {});
 export async function hc(args) {
   world.hc.push(args);
