@@ -41,7 +41,7 @@ export class DailyCopy {
     const { code, stdout, stderr } = await exec("perl", [`${appHome()}/mods/bots/daily-copy.pl`, `${botsRoot()}/bots.db`, folder, day, String(copiesKept)], { timeout: longestRun });
     if (code !== 0) throw new Error(stderr.trim() || "The copy stopped before the end");
     const [state, reason] = stdout.split("\n");
-    if (reason) notify({ title: "No older copy of bots.db was deleted", body: `${reason}. If this is right, delete the older copies in ${folder}`, level: "warning" });
+    if (reason) notify({ title: "No older copy of bots.db was deleted", body: `${reason}. The app deletes no copy in ${folder} until you delete the ones that cause this`, level: "warning" });
     return state === "done";
   }
 

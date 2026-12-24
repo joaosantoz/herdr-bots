@@ -12,7 +12,7 @@ const { DailyCopy } = await import("../mods/bots/daily-copy.js");
 const program = fileURLToPath(new URL("../mods/bots/daily-copy.pl", import.meta.url));
 const folder = () => `${appHome()}/bots-backups`;
 const database = () => `${world.home}/botz/bots.db`;
-const files = () => readdirSync(folder()).filter((name) => name !== ".lock").sort();
+const files = () => readdirSync(folder()).filter((name) => ![".lock", ".told"].includes(name)).sort();
 const inFolder = (name) => `${folder()}/${name}`;
 
 const run = (command, args, options = {}) => new Promise((resolve) => {
@@ -57,9 +57,9 @@ test("a second run of the same day changes nothing", async () => {
   assert.equal(await sqlite(inFolder("bots-2026-12-24.db"), "select count(*) from tasks"), "1");
 });
 
-async function older(day, cards = 1) {
+async function older(day, { cards = 0, messages = 0, bots = 0 } = {}) {
   mkdirSync(folder(), { recursive: true });
-  await sqlite(inFolder(`bots-${day}.db`), `create table tasks (id integer primary key); with recursive n(i) as (select 1 union all select i + 1 from n where i < ${cards}) insert into tasks select i from n`);
+  await sqlite(inFolder(`bots-${day}.db`), Object.entries({ tasks: cards, room_messages: messages, bot_messages: 0, bots }).map(([table, count]) => `create table ${table} (id); with recursive n(i) as (select 1 union all select i + 1 from n where i < ${count}) insert into ${table} select i from n where ${count} > 0;`).join(""));
 }
 
 test("it keeps the last 7 and deletes only its own older copies", async () => {
@@ -80,16 +80,41 @@ test("copies with a date after today, from a clock that had gone ahead, delete n
   assert.equal(files().length, 5);
 });
 
-test("a board with far fewer cards than an older copy deletes none, day after day", async () => {
-  await older("2026-12-20", 6);
-  await older("2026-12-21", 6);
-  for (const title of ["Two", "Three", "Four"]) await card({ title });
-  assert.equal((await copy("2026-12-22", 1)).stdout, "done\nbots-2026-12-21.db has 6 cards, and today bots.db has 4");
-  assert.equal((await copy("2026-12-23", 1)).stdout, "done\nbots-2026-12-21.db has 6 cards, and today bots.db has 4");
+for (const [kind, add, remove] of [
+  ["cards", "insert into tasks (title, details, bot, state) values ('More', '', 'writer', 'todo')", "delete from tasks"],
+  ["messages", "insert into bot_messages (sender, receiver, text) values ('writer', 'planner', 'Hello')", "delete from bot_messages"],
+  ["bots", "insert into bots select 'bot' || (count(*) + 1), 'claude' from bots", "delete from bots"],
+]) {
+  test(`with far fewer ${kind} than an older copy, none is deleted, and each drop is told once`, async () => {
+    const fill = async (count) => sqlite(database(), [remove, ...Array(count).fill(add)].join(";"));
+    const told = (from, to, day) => `done\nbots.db has far less than bots-2026-12-${day}.db: ${kind} from ${from} to ${to}. It can be on purpose, such as after you delete a large room`;
+    await older("2026-12-10", { [kind]: 10 });
+    await older("2026-12-11", { [kind]: 10 });
+    await fill(7);
+    assert.equal((await copy("2026-12-12", 1)).stdout, told(10, 7, 11));
+    assert.equal((await copy("2026-12-13", 1)).stdout, "done");
+    await fill(2);
+    assert.equal((await copy("2026-12-14", 1)).stdout, told(7, 2, 13));
+    assert.equal((await copy("2026-12-15", 1)).stdout, "done");
+    assert.equal(files().length, 6);
+    await fill(8);
+    assert.equal((await copy("2026-12-16", 1)).stdout, "done");
+    assert.deepEqual(files(), ["bots-2026-12-16.db"]);
+    assert.equal(existsSync(inFolder(".told")), false);
+  });
+}
+
+test("a folder or a link with the name of the day is refused, and none is deleted", async () => {
+  await older("2026-12-22");
+  await older("2026-12-23");
+  mkdirSync(inFolder("bots-2026-12-24.db"));
+  symlinkSync(inFolder("bots-2026-12-23.db"), inFolder("bots-2026-12-25.db"));
+  for (const day of ["2026-12-24", "2026-12-25"]) {
+    const failed = await copy(day, 1);
+    assert.equal(failed.code, 1);
+    assert.match(failed.stderr, /is in the way of the copy of today/);
+  }
   assert.equal(files().length, 4);
-  await card({ title: "Five" });
-  assert.equal((await copy("2026-12-24", 1)).stdout, "done");
-  assert.deepEqual(files(), ["bots-2026-12-24.db"]);
 });
 
 test("an older copy that can't be read deletes none", async () => {
@@ -193,13 +218,13 @@ test("the app copies once a day, warns once and tries again", async () => {
   assert.equal(runs(), 3);
   assert.equal(files().length, 1);
   await run("rm", [inFolder(files()[0])]);
-  await older("2020-01-01", 9);
+  await older("2020-01-01", { cards: 9 });
   copies.copied = "2020-01-01";
   await copies.follow();
   await copies.follow();
   assert.equal(runs(), 4);
   assert.equal(world.notified.length, 2);
-  assert.match(world.notified[1].body, /^bots-2020-01-01\.db has 9 cards, and today bots\.db has 1\. If this is right, delete the older copies in /);
+  assert.match(world.notified[1].body, /^bots\.db has far less than bots-2020-01-01\.db: cards from 9 to 1\. It can be on purpose, .* The app deletes no copy in .* until you delete the ones that cause this$/);
   assert.equal(copies.warned, false);
   world.programs = null;
 });
