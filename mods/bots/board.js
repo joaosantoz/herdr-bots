@@ -23,6 +23,7 @@ import { labelOfColumn } from "./task-history.js";
 import { columnOf, mostCheckReturns, isHeld, moveTask, opensBot, readTasks, startTask, stopTask, tasksVersion } from "./tasks.js";
 import { isFree, oncePerBot, openTerminalOf, selectBot, startBot } from "./team.js";
 import { inboxButton, isShown } from "./views.js";
+import { ignoredStopOfTask, stopNotice, waysToStop } from "./stops.js";
 import { waitOf, waitsForText, wayToContinue } from "./waits.js";
 import { shownName } from "./names.js";
 
@@ -96,6 +97,7 @@ const lacksBot = (task, bot) => isGone(bot.name) && (isNotStarted(task) || (task
 export function noteFor(task, bot) {
   if (lacksBot(task, bot)) return `${shownName(bot.name)} no longer exists`;
   if (task.skill_problem) return task.skill_problem;
+  if (ignoredStopOfTask(bot, task)) return stopNotice(bot.name);
   if (task.state !== "doing") return null;
   if (task.run_state === "planned") return noteForParts(task);
   if (task.run_state === "failed") return noteForFailure(task);
@@ -153,6 +155,7 @@ export function actionsFor(task, bot) {
   if (lacksBot(task, bot)) return [chooseOther, ...place, move("Mark done", "done"), ...(task.state === "doing" ? [move("Move to To do", "todo")] : [])];
   if (task.skill_problem && task.run_state === "waiting") return [chooseSkill, stop];
   if (task.skill_problem) return [chooseSkill, ...place, move("Mark done", "done")];
+  if (isNotStarted(task) && ignoredStopOfTask(bot, task)) return [...waysToStop(bot.name).map((way, index) => ({ ...way, main: index === 0 })), ...place, move("Mark done", "done")];
   if (isNotStarted(task)) return [...waysToBegin(task, start), ...place, move("Mark done", "done")];
   if (task.state === "done") return [sendBack, move("Move to To do", "todo")];
   if (task.run_state === "failed") return [start("Try again"), ...(task.unfinished_answer ? [sendBack] : []), move("Mark done", "done"), move("Move to To do", "todo")];

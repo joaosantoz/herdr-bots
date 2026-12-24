@@ -22,6 +22,7 @@ import { settingsButton } from "./settings.js";
 import { messageKeys, onScreen } from "./shortcuts.js";
 import { isFree, openTerminalOf, readBot, selectBot, selectedRoom, startBot } from "./team.js";
 import { inboxButton } from "./views.js";
+import { ignoredStopInRoom, stopNotice, waysToStop } from "./stops.js";
 import { roomWaitOf, terminalNotice, waitsForText, wayToContinue } from "./waits.js";
 import { namesOf, shownName } from "./names.js";
 
@@ -342,6 +343,15 @@ export class RoomChat {
     return [...blocked, ...withText, ...ended];
   }
 
+  stopNotices() {
+    return roomMembers(selectedRoom()).map(readBot).filter((bot) => ignoredStopInRoom(bot, selectedRoom())).map(({ name }) => {
+      const [again, open] = waysToStop(name);
+      return notice(stopNotice(name), h_flex().flex_none().gap(12).items_center()
+        .child(quietButton(`${open.id}-${name}`, open.label, () => open.press()))
+        .child(solidButton(`${again.id}-${name}`, again.label).on_click((_event, cx) => cx.spawn(() => again.press()))));
+    });
+  }
+
   offlineNotices(waiting) {
     const offline = waiting.filter((bot) => bot.status === "offline");
     if (!offline.length) return [];
@@ -350,9 +360,9 @@ export class RoomChat {
 
   notices(waiting, unanswered) {
     const pending = this.pendingNotices(waiting, unanswered);
-    if (pending.length > mostLooseNotices) return [...this.offlineNotices(waiting), ...this.joinedNotices(pending)];
+    if (pending.length > mostLooseNotices) return [...this.stopNotices(), ...this.offlineNotices(waiting), ...this.joinedNotices(pending)];
     this.isListOpen = false;
-    return [...this.offlineNotices(waiting), ...pending.map(({ draw }) => draw())];
+    return [...this.stopNotices(), ...this.offlineNotices(waiting), ...pending.map(({ draw }) => draw())];
   }
 
   joinedNotices(pending) {

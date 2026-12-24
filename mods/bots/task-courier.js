@@ -229,7 +229,7 @@ async function stop(run, bot, patient) {
   const running = reachable && busy && Boolean(turn?.current);
   const undecided = reachable && (!turn || (turn.current && !turn.items.length));
   if (!running && undecided && patient) return;
-  if (running) await interruptBot(bot, () => turn.items.at(-1) ?? turn.prompt);
+  if (running) await interruptBot(bot, () => turn.items.at(-1) ?? turn.prompt, { task: run.task });
   if (!turn?.items.length) await forgetDelivered(keyOf(run));
   await endStoppedRun(run.id);
 }
