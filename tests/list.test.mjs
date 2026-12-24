@@ -212,3 +212,12 @@ test("a bot that works or is free, and a room with a blocked bot, keep the last 
   const [, words] = draw().find("room-team").kids;
   assert.ok(all(words).some((node) => node.kids[0] === "b: x"));
 });
+test("in the row of a room, the bot that works there comes first", () => {
+  open([terminal("a", "idle"), terminal("b", "working"), terminal("c", "working")]);
+  list.rooms = [{ name: "team", members: ["a", "b", "c"], last: { sender: "", text: "x", time: at(3) } }];
+  store["bots.places"] = { b: { room: "other" }, c: { room: "team" } };
+  const pictures = () => all({ node: draw().find("room-team") }).map((node) => node.calls.id?.[0]).filter((id) => id?.startsWith("avatar-"));
+  assert.deepEqual(pictures(), ["avatar-c-26", "avatar-a-26"]);
+  store["bots.places"] = {};
+  assert.deepEqual(pictures(), ["avatar-a-26", "avatar-b-26"]);
+});

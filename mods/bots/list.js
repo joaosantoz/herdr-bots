@@ -6,6 +6,7 @@ import { plainPreview } from "./plain-text.js";
 import { AgentChanges } from "./agent-changes.js";
 import { Alerts } from "./alerts.js";
 import { avatar } from "./avatar.js";
+import { worksIn } from "./places.js";
 import { loadChoices } from "./choices.js";
 import { queryTogether } from "./database.js";
 import { compareConversations, conversationKey, isUnread, needsUser, togglePinned, updatedRead } from "./conversations.js";
@@ -54,13 +55,15 @@ const closedGroups = () => shared("bots.closedGroups") ?? [];
 
 const mainLayout = () => (layouts().includes("main-uso") ? "main-uso" : "main");
 
-function roomAvatar([first, second]) {
+function roomAvatar({ name, bots }) {
+  const [first, second] = bots.toSorted((left, right) => Number(worksIn(right, { room: name })) - Number(worksIn(left, { room: name })));
+  const picture = (bot) => avatar(bot, 26, undefined, worksIn(bot, { room: name }));
   return div()
     .relative()
     .size(40)
     .flex_none()
-    .child(div().absolute().left(0).top(0).child(avatar(first, 26)))
-    .child(div().absolute().left(14).top(14).child(avatar(second, 26)));
+    .child(div().absolute().left(0).top(0).child(picture(first)))
+    .child(div().absolute().left(14).top(14).child(picture(second)));
 }
 
 function footerButton(id) {
@@ -386,7 +389,7 @@ export class BotsList {
       .on_mouse_down("left", stopWindowDrag)
       .on_hover((hovered, cx) => this.hover(key, hovered, cx))
       .on_click(() => (bot.room ? selectRoom(bot.name) : selectBot(bot.name)))
-      .child(bot.room ? roomAvatar(bot.bots) : avatar(bot, 40))
+      .child(bot.room ? roomAvatar(bot) : avatar(bot, 40, undefined, worksIn(bot, "chat")))
       .child(v_flex()
         .flex_1()
         .min_w(0)

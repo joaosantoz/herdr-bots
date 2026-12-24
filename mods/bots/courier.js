@@ -17,6 +17,7 @@ import { StartNotices } from "./start-notices.js";
 import { needsConversation, readOpenConversations } from "./task-conversations.js";
 import { taskSteps } from "./task-courier.js";
 import { readOpenRuns, tasksVersion } from "./tasks.js";
+import { publishPlaces } from "./places.js";
 import { acceptNotes, currentNotes, savingInstruction } from "./team-notes.js";
 import { agentOf, interruptBot, isBusy, isFree, readBot } from "./team.js";
 import { readTone } from "./tone.js";
@@ -239,7 +240,9 @@ export class RoomCourier {
       this.stops = new Map(stopping.map((delivery) => [keyOf(delivery), this.stops.get(keyOf(delivery)) ?? Date.now()]));
       this.settled = new Map(open.map(keyOf).filter((key) => this.settled.has(key)).map((key) => [key, this.settled.get(key)]));
       const first = open.filter((delivery, index) => open.findIndex((candidate) => candidate.bot === delivery.bot) === index).map((delivery) => nextFor(delivery, open, this.conversations));
-      return first.filter((delivery) => !busy.includes(delivery.bot) && !this.notices.isResting(delivery.bot));
+      const next = first.filter((delivery) => !busy.includes(delivery.bot) && !this.notices.isResting(delivery.bot));
+      publishPlaces(open);
+      return next;
     } finally {
       this.running = false;
     }
