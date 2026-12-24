@@ -592,7 +592,9 @@ test("a search says its mode, and its domains are the ones on the card", async (
   assert.equal(await proof(saved("search-mode")), "partial");
   write(answers("two"), asks("WebSearch", { query: "green tea price", blocked_domains: ["c.com"] }, "three"));
   assert.equal(await proof(saved("search-blocked")), "whole");
-  write(answers("three"), asks("WebSearch", { query: "green tea price", mode: ["extended"] }, "four"));
+  write(answers("three"), asks("WebSearch", { query: "green tea price", allowed_domains: ["a.com"], blocked_domains: ["c.com"] }, "both"));
+  assert.equal(await proof(saved("search-blocked")), "partial");
+  write(answers("both"), asks("WebSearch", { query: "green tea price", mode: ["extended"] }, "four"));
   assert.equal(await proof(saved("search-mode")), "partial");
 });
 

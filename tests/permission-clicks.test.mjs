@@ -712,13 +712,98 @@ test("another request has to be read to the end again", async () => {
   assert.deepEqual([canClick(draw()), says(draw(), "12 more lines")], [false, true]);
 });
 
-test("the lines below open and then go down without leaving one out", async () => {
-  screen = () => request(Array.from({ length: 20 }, (_line, index) => `step ${index}`));
+test("the lines below open and then go down by what was on the screen, less two lines", async () => {
+  const { views, draw } = await longCard();
+  const next = () => {
+    press(draw(), "question-more", cx);
+    const mark = views.views.get("editor").mark;
+    measures.offset = mark + 20 - measures.viewport;
+    return mark;
+  };
+  measures.content = 900;
+  assert.deepEqual([next(), measures.items], [380, [3]]);
+  assert.ok(find(draw(), "question-mark"));
+  pass(50);
+  assert.equal(find(draw(), "question-mark"), undefined);
+  assert.deepEqual([next(), next(), next()], [560, 740, 880]);
+  assert.ok(canClick(draw()));
+});
+
+test("the card opens up to the window, also with zoom", async () => {
+  globalThis.window = { viewport_size: () => ({ height: 900 }) };
+  const { views, draw } = await longCard();
+  draw();
+  const height = () => views.look("editor", { asked: views.views.get("editor").asked, see() {} }, cx).height;
+  assert.equal(height(), 220);
+  press(draw(), "question-more", cx);
+  assert.deepEqual([height(), measures.items], [460, []]);
+  world.settings = { zoom: 1.2 };
+  assert.equal(height(), 310);
+  world.settings = {};
+  delete globalThis.window;
+});
+
+test("a new request is not measured by the size of the one before", async () => {
+  const { views, draw } = await openCard();
+  draw();
+  const seen = [];
+  const { below } = views.look("editor", { asked: { text: "other" }, see: () => seen.push("end") }, cx);
+  assert.deepEqual([below, seen], [null, []]);
+});
+
+test("an old drawing or a typed answer doesn't pass over the lines below", async () => {
+  screen = () => request(["ls"]).replace("3. No", "3. Type something.");
+  const { questions, draw } = await longCard();
+  draw();
+  let back = 0;
+  const bot = readBot("editor");
+  assert.ok(questions.asked(bot).options[2].free);
+  questions.answer(bot, questions.asked(bot), 0, null, cx, () => (back += 1));
+  await settle();
+  assert.deepEqual([enters, back, questions.freeOption(bot)], [0, 1, -1]);
+  measures.offset = 240;
+  draw();
+  assert.equal(questions.freeOption(bot), 2);
+});
+
+for (const [name, first, second] of [["with another id", ["one"], ["two"]], ["without an id", [undefined], [undefined]]]) {
+  test(`an equal request ${name} has to be read to the end again`, async () => {
+    screen = sameRequest(...first);
+    const { draw } = await longCard();
+    measures.offset = 240;
+    draw();
+    onEnter = () => (screen = sameRequest(...second));
+    click(draw());
+    await settle();
+    measures.offset = 0;
+    draw();
+    pass(1050);
+    assert.deepEqual([enters, canClick(draw()), says(draw(), "12 more lines")], [1, false, true]);
+  });
+}
+
+test("the end that was seen stays when the card of the same request is read again", async () => {
+  const { questions, draw } = await longCard();
+  measures.offset = 240;
+  draw();
+  measures.offset = 0;
+  questions.leave(readBot("editor"));
+  draw();
+  await settle();
+  draw();
+  pass(1050);
+  assert.ok(canClick(draw()));
+});
+
+test("a long question about trust waits for its end and never has Try again", async () => {
+  screen = () => [line, " Allow external CLAUDE.md file imports?", "", ...Array.from({ length: 22 }, (_file, index) => `   /bots/${index}.md`), "", " ❯ 1. Yes, allow external imports", "   2. No, disable external imports", "", " Esc to cancel"].join("\n");
+  onEnter = () => {};
   const { draw } = await longCard();
-  press(draw(), "question-more", cx);
-  assert.deepEqual(measures.items, []);
-  press(draw(), "question-more", cx);
-  assert.ok(measures.items[0] > 10 && measures.items[0] <= 20, `went to ${measures.items[0]}`);
+  assert.deepEqual([canClick(draw()), canClick(draw(), "option-1")], [false, true]);
+  measures.offset = 240;
+  click(draw());
+  await settle();
+  assert.deepEqual([enters, Boolean(find(draw(), "question-again")), canClick(draw())], [1, false, false]);
 });
 
 test("a measure that doesn't come opens the terminal, and one that comes late brings the options back", async () => {

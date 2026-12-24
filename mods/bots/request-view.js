@@ -9,11 +9,10 @@ const quickLooks = 20;
 const mostLooks = 80;
 const timeToLookSlowly = 1000;
 const overlap = 2;
-const widest = 300;
 
 const zoom = () => Number(settings().zoom) || 1;
 
-export const refuses = ({ label, description }) => /^(no|cancel|reject|deny)(,.*)?$/i.test(label.trim()) && !/\b(allow|yes|approve|accept|proceed)\b/i.test(`${label} ${description ?? ""}`);
+export const refuses = ({ label, description }) => /^(no|cancel|reject|deny)(,.*)?$/i.test(label.trim()) && !/\b(allow|yes|approve|accept|proceed|continue|without)\b/i.test(`${label} ${description ?? ""}`);
 
 function openHeight() {
   const available = globalThis.window?.viewport_size?.().height ?? 0;
@@ -26,13 +25,6 @@ function linesBelow(scroll) {
   if (!height) return null;
   const below = scroll.content_size().height - scroll.offset().y - height;
   return below > 1 ? Math.ceil(below / lineHeight) : 0;
-}
-
-function heightsOf(rows, total) {
-  const heights = (width) => rows.map((row) => Math.max(1, Math.ceil(row.length / width)));
-  const widths = Array.from({ length: widest }, (_width, index) => widest - index);
-  const width = widths.find((candidate) => heights(candidate).reduce((sum, height) => sum + height, 0) >= total) ?? 1;
-  return heights(width);
 }
 
 function timeToLook({ scroll, looks }) {
@@ -48,7 +40,7 @@ export class RequestViews {
   of(name, asked) {
     const known = this.views.get(name);
     if (known && known.asked === asked) return known;
-    const view = { asked, scroll: null, isOpen: false, looks: 0 };
+    const view = { asked, scroll: null, isOpen: false, looks: 0, mark: null };
     this.views.set(name, view);
     return view;
   }
@@ -68,6 +60,7 @@ export class RequestViews {
       height: view.isOpen ? openHeight() : closedHeight,
       isLate: below === null && view.looks >= quickLooks,
       lineHeight,
+      mark: view.mark,
       open: (cx) => this.open(view, cx),
       moved: (cx) => cx.notify(),
     };
@@ -84,19 +77,21 @@ export class RequestViews {
   }
 
   open(view, cx) {
-    if (view.isOpen) this.page(view);
+    if (view.isOpen || openHeight() === closedHeight) this.page(view);
     view.isOpen = true;
     cx.notify();
-    cx.timer.after(timeToMeasure, (cx) => cx.notify());
+    cx.timer.after(timeToMeasure, (cx) => {
+      view.mark = null;
+      cx.notify();
+    });
   }
 
-  page({ scroll, asked }) {
-    const rows = asked.text.split("\n");
-    const heights = heightsOf(rows, Math.round(scroll.content_size().height / lineHeight));
-    const shown = (scroll.offset().y + scroll.viewport_size().height) / lineHeight;
-    const limit = shown + Math.max(1, scroll.viewport_size().height / lineHeight - overlap);
-    const ends = heights.map((_height, index) => heights.slice(0, index + 1).reduce((sum, height) => sum + height, 0));
-    const next = ends.findIndex((end) => end > shown + 0.5);
-    scroll.scroll_to_item(Math.max(next, ends.findLastIndex((end) => end <= limit)));
+  page(view) {
+    const { scroll, asked } = view;
+    const height = scroll.viewport_size().height;
+    const last = scroll.content_size().height - lineHeight;
+    const next = scroll.offset().y + height + Math.max(lineHeight, height - overlap * lineHeight) - lineHeight;
+    view.mark = Math.max(0, Math.min(last, next));
+    scroll.scroll_to_item(asked.text.split("\n").length);
   }
 }

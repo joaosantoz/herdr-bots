@@ -55,9 +55,10 @@ function noticeOf(bot, { notice: told, tried, isPartial }, isLate, enabled, open
     .when(Boolean(openTerminal), (element) => element.child(quietButton("question-terminal", "Open terminal", openTerminal)))];
 }
 
-function linesOf(text, { scroll, height, lineHeight, moved }) {
+function linesOf(text, { scroll, height, lineHeight, mark, moved }) {
   return div()
     .id("question-text")
+    .relative()
     .max_h(height)
     .overflow_y_scroll()
     .when(Boolean(scroll), (element) => element.track_scroll(scroll))
@@ -65,7 +66,8 @@ function linesOf(text, { scroll, height, lineHeight, moved }) {
     .text_size(13)
     .line_height(`${lineHeight}px`)
     .text_color(theme().foreground)
-    .children(text.split("\n").map((line) => div().flex_none().child(line || " ")));
+    .children(text.split("\n").map((line) => div().flex_none().child(line || " ")))
+    .when(mark !== null, (element) => element.child(div().id("question-mark").absolute().left(0).top(mark).w(1).h(lineHeight)));
 }
 
 function moreBelow({ below, open }) {

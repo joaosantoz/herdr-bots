@@ -235,7 +235,8 @@ function hasName({ title, text }, { name }) {
 
 async function matching(bot, request) {
   const isApproval = request.dashes > 0 || Boolean(kindOf(request.title)) || asksToApprove.test(linesOf(request.text).at(-1));
-  if (!isApproval && (request.isQuestion || (bot.agent === "claude" && approvesNoCommand.test(request.title)))) return { tools: [], approves: false };
+  if (!isApproval && request.isQuestion) return { tools: [], approves: false };
+  if (!isApproval && bot.agent === "claude" && approvesNoCommand.test(request.title)) return { tools: [], approves: true };
   const open = (await readOpenTools(bot)).filter(({ name }) => !approvesNothing.includes(name));
   const asking = open.filter(({ name }) => asksThePerson.includes(name));
   const asked = asking.filter(({ input }) => isAsked(request, input));
