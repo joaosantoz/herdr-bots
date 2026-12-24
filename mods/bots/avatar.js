@@ -27,8 +27,8 @@ export function drawing(look, eyes, size) {
     .when(look.extra !== "none", (element) => element.child(layer(`extra-${look.extra}`, size, look.extra === mustache ? colors.background : colors.foreground)));
 }
 
-export function avatar(bot, size, look = lookOf(bot.name, readProfile(bot.name))) {
-  const motion = motionFor[bot.status];
+export function avatar(bot, size, look = lookOf(bot.name, readProfile(bot.name)), isWorkingHere = false) {
+  const motion = bot.status !== "working" || isWorkingHere ? motionFor[bot.status] : undefined;
   const figure = drawing(look, eyesFor[bot.status] ?? "open", size);
   return div()
     .id(`avatar-${bot.name}-${size}`)

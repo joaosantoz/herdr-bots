@@ -2,6 +2,7 @@ import { div, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { checking, notify, openOverlay, props, settings, shared, theme, window } from "herdr";
 import { avatar } from "./avatar.js";
+import { worksIn } from "./places.js";
 import { chooseBot, chooseEpic, emptyMessage, filtered, showEverything } from "./board-filter.js";
 import { CardDrag, dropLine } from "./board-drag.js";
 import { BoardWindow } from "./board-window.js";
@@ -306,7 +307,7 @@ export class Board {
           cx.stop_propagation();
           if (!this.drag.moved) selectBot(bot.name);
         })
-        .child(avatar(bot, 22))
+        .child(avatar(bot, 22, undefined, worksIn(bot, { card: task.id })))
         .child(div().min_w(0).truncate().text_size(12).child(bot.name)))
       .child(div().flex_none().text_size(11).text_color(colors.dim).child(ageOf(task.time)));
   }

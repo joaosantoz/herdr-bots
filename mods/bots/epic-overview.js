@@ -2,6 +2,7 @@ import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { theme } from "herdr";
 import { avatar } from "./avatar.js";
+import { worksIn } from "./places.js";
 import { noteFor, openTask, stateLabel, waitsNote } from "./board.js";
 import { markdown } from "./pieces.js";
 import { columnOf } from "./tasks.js";
@@ -20,7 +21,7 @@ function answerLabel({ state, unfinished_answer }) {
   return state === "done" ? "Final answer" : "Earlier answer";
 }
 
-function line({ id, index, bot, title, facts, alert }) {
+function line({ id, index, bot, title, facts, alert, card = null }) {
   const colors = theme();
   return h_flex()
     .id(id)
@@ -33,7 +34,7 @@ function line({ id, index, bot, title, facts, alert }) {
     .border(1)
     .border_color(colors.border)
     .child(div().w(16).flex_none().text_size(12).text_color(colors.dim).child(String(index + 1)))
-    .child(avatar(bot, 18))
+    .child(avatar(bot, 18, undefined, card !== null && worksIn(bot, { card })))
     .child(v_flex()
       .flex_1()
       .min_w(0)
@@ -45,7 +46,7 @@ function line({ id, index, bot, title, facts, alert }) {
 function taskLine(task, index) {
   const bot = readBot(task.bot);
   const note = task.state !== "done" && task.waits_for.length ? waitsNote(task) : noteFor(task, bot);
-  return line({ id: `part-${task.id}`, index, bot, title: task.title, facts: [bot.name, stateLabel(task, bot), note], alert: columnOf(task, bot) === "attention" })
+  return line({ id: `part-${task.id}`, index, bot, card: task.id, title: task.title, facts: [bot.name, stateLabel(task, bot), note], alert: columnOf(task, bot) === "attention" })
     .role("button")
     .cursor_pointer()
     .hover((style) => style.bg(theme().hover))
