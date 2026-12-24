@@ -20,7 +20,7 @@ const { Questions } = await import(base + "questions.js");
 const { ModelHistory } = await import(base + "model-history.js");
 const { createRoom, postMessage, readDeliveries } = await import(base + "rooms.js");
 const tasks = await import(base + "tasks.js");
-const { hasStopped, isBusy, isFree, readBot } = await import(base + "team.js");
+const { hasStopped, hiddenNotice, isBusy, isFree, readBot } = await import(base + "team.js");
 const { canSendTo } = await import(base + "unsent-text.js");
 const { wayToContinue } = await import(base + "waits.js");
 const { gather } = await import(base + "waiting.js");
@@ -386,4 +386,9 @@ test("changing the agent doesn't say that a question is dropped when only a scre
   await pass(8);
   const dialog = Object.assign(new AgentDialog(), { agent: "claude", loading: true });
   assert.equal(dialog.message(readBot("writer"), null), "writer restarts and continues the same conversation.");
+});
+
+test("the notice of an open screen uses the name that the user gave to the bot", () => {
+  world.shared["bots.names"] = { writer: "ana" };
+  assert.equal(hiddenNotice("writer"), "ana has a screen open in its terminal that waits for you");
 });

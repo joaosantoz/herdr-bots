@@ -7,6 +7,7 @@ import { noteFor, openTask, stateLabel, waitsNote } from "./board.js";
 import { markdown } from "./pieces.js";
 import { columnOf } from "./tasks.js";
 import { readBot } from "./team.js";
+import { shownName } from "./names.js";
 
 function section(label, content) {
   return v_flex()
@@ -46,7 +47,7 @@ function line({ id, index, bot, title, facts, alert, card = null }) {
 function taskLine(task, index) {
   const bot = readBot(task.bot);
   const note = task.state !== "done" && task.waits_for.length ? waitsNote(task) : noteFor(task, bot);
-  return line({ id: `part-${task.id}`, index, bot, card: task.id, title: task.title, facts: [bot.name, stateLabel(task, bot), note], alert: columnOf(task, bot) === "attention" })
+  return line({ id: `part-${task.id}`, index, bot, card: task.id, title: task.title, facts: [shownName(bot.name), stateLabel(task, bot), note], alert: columnOf(task, bot) === "attention" })
     .role("button")
     .cursor_pointer()
     .hover((style) => style.bg(theme().hover))
@@ -54,7 +55,7 @@ function taskLine(task, index) {
 }
 
 function plannedLine(planned, index) {
-  return line({ id: `planned-${index}`, index, bot: readBot(planned.bot), title: planned.title, facts: [planned.bot, planned.done_when && `Done when: ${planned.done_when}`], alert: false });
+  return line({ id: `planned-${index}`, index, bot: readBot(planned.bot), title: planned.title, facts: [shownName(planned.bot), planned.done_when && `Done when: ${planned.done_when}`], alert: false });
 }
 
 function status(epic, lead, buttons) {
@@ -68,7 +69,7 @@ function status(epic, lead, buttons) {
       .gap(8)
       .items_center()
       .child(avatar(lead, 22, undefined, worksIn(lead, { card: epic.id })))
-      .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(colors.muted).child(`Lead: ${lead.name}`))
+      .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(colors.muted).child(`Lead: ${shownName(lead.name)}`))
       .child(div().flex_none().text_size(12).text_color(colors.muted).child([stateLabel(epic, lead), progress].filter(Boolean).join(" · "))))
     .when(Boolean(note), (element) => element.child(div().text_size(12).text_color(columnOf(epic, lead) === "attention" ? colors.blocked : colors.muted).child(note ?? "")))
     .when(buttons.length > 0, (element) => element.child(h_flex().flex_wrap().gap(6).children(buttons)));

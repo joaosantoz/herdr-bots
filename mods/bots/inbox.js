@@ -17,6 +17,7 @@ import { RowWindow } from "./row-window.js";
 import { hiddenNotice, openTerminalOf, readBot, selectBot, selectRoom, startBot } from "./team.js";
 import { closeInbox, isInboxOpen } from "./views.js";
 import { Waiting } from "./waiting.js";
+import { shownName } from "./names.js";
 
 const usualItem = 130;
 const itemGap = 14;
@@ -26,14 +27,14 @@ async function retryAnswer(answer) {
   try {
     await changeDelivery(answer.id, "waiting");
   } catch (error) {
-    notify({ title: `Couldn't ask ${answer.bot} again`, body: error.message, level: "error" });
+    notify({ title: `Couldn't ask ${shownName(answer.bot)} again`, body: error.message, level: "error" });
   }
 }
 
 function answerActions(answer, bot) {
   const retry = { id: "retry", label: "Try again", main: bot.status !== "offline", press: () => retryAnswer(answer) };
   if (bot.status !== "offline") return [retry];
-  return [{ id: "start-bot", label: `Start ${bot.name}`, main: true, press: () => startBot(bot) }, retry];
+  return [{ id: "start-bot", label: `Start ${shownName(bot.name)}`, main: true, press: () => startBot(bot) }, retry];
 }
 
 function card(item, { origin, title, text, note, actions, open }) {
@@ -62,7 +63,7 @@ function card(item, { origin, title, text, note, actions, open }) {
 
 function taskCard(item) {
   const { task, bot } = item;
-  const plan = task.plan?.map((part) => `${part.bot}: ${part.title}`).join("\n");
+  const plan = task.plan?.map((part) => `${shownName(part.bot)}: ${part.title}`).join("\n");
   const answer = task.unfinished_answer && shortened(plainPreview(task.unfinished_answer), 110);
   return card(item, { origin: task.is_epic ? "Epic" : task.parent, title: shortened(task.title, 120), text: plan ?? answer, note: shortened(noteFor(task, bot) ?? "", 200), actions: actionsFor(task, bot), open: () => (task.plan ? openPlan(task) : openTask(task.id)) });
 }
@@ -70,16 +71,16 @@ function taskCard(item) {
 function answerCard(item) {
   const { answer, bot } = item;
   return card(item, {
-    title: `${bot.name} didn't answer in ${answer.room}`,
-    text: shortened(plainPreview(answer.sender ? `${answer.sender}: ${answer.text}` : answer.text), 110),
-    note: bot.status === "offline" ? `${bot.name} is offline` : null,
+    title: `${shownName(bot.name)} didn't answer in ${answer.room}`,
+    text: shortened(plainPreview(answer.sender ? `${shownName(answer.sender)}: ${answer.text}` : answer.text), 110),
+    note: bot.status === "offline" ? `${shownName(bot.name)} is offline` : null,
     actions: answerActions(answer, bot),
     open: () => selectRoom(answer.room),
   });
 }
 
 const returnedCard = (item) => card(item, {
-  title: `Is ${item.bot.name} the same bot or a new one?`,
+  title: `Is ${shownName(item.bot.name)} the same bot or a new one?`,
   text: whatHappens,
   actions: answersFor(item.bot.name),
   open: () => selectBot(item.bot.name),
@@ -116,7 +117,7 @@ function finishedCard(item) {
       .child(avatar(bot, 22))
       .child(div().flex_1().min_w(0).text_size(13).font_semibold().text_color(colors.foreground).child(shortened(task.title, 120)))
       .child(div().flex_none().text_size(11).text_color(colors.dim).child(ageOf(item.since))))
-    .child(div().min_w(0).text_size(11).text_color(colors.dim).child(bot.name))
+    .child(div().min_w(0).text_size(11).text_color(colors.dim).child(shownName(bot.name)))
     .when(Boolean(result), (element) => element.child(div().min_w(0).truncate().text_size(12).text_color(colors.muted).child(result)));
 }
 
@@ -205,7 +206,7 @@ export class Inbox {
     const open = () => selectBot(bot.name);
     if (bot.hidesBox) return v_flex().gap(8).child(notice(hiddenNotice(bot.name), solidButton(`terminal-${bot.name}`, "Open terminal").on_click(() => openTerminalOf(bot.name)))).children(tasks.map(heldTask));
     if (!question && this.questions.isUnknown(bot)) return v_flex().gap(8).child(notice(unknownNotice(bot.name), solidButton(`terminal-${bot.name}`, "Open terminal").on_click(() => openTerminalOf(bot.name)))).children(tasks.map(heldTask));
-    if (!question) return v_flex().gap(8).child(notice(`${bot.name} needs you`, solidButton(`open-${bot.name}`, "Open").on_click(open))).children(tasks.map(heldTask));
+    if (!question) return v_flex().gap(8).child(notice(`${shownName(bot.name)} needs you`, solidButton(`open-${bot.name}`, "Open").on_click(open))).children(tasks.map(heldTask));
     const free = !question.isPartial && question.options.some((option) => option.free);
     return v_flex()
       .gap(8)

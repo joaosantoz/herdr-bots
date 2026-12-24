@@ -7,6 +7,7 @@ import { isPaused } from "./pause.js";
 import { choiceButton, quietButton } from "./pieces.js";
 import { agentNames, hiddenNotice, isFree, openTerminalOf, shortTime } from "./team.js";
 import { waitOf, waitsForText, wayToContinue } from "./waits.js";
+import { shownName } from "./names.js";
 
 const changesShown = 5;
 const timeBetweenClicks = 1000;
@@ -24,16 +25,16 @@ function undoable(bot, changes) {
 }
 
 function progressOf(change, bot) {
-  if (change.state !== "waiting") return `${bot.name} is restarting with it.`;
+  if (change.state !== "waiting") return `${shownName(bot.name)} is restarting with it.`;
   if (isPaused()) return "Everything is paused, so it waits until you continue.";
-  if (bot.status === "offline") return `${bot.name} is off and uses it when it starts.`;
+  if (bot.status === "offline") return `${shownName(bot.name)} is off and uses it when it starts.`;
   if (bot.hidesBox) return `${hiddenNotice(bot.name)}. The change waits until it closes.`;
-  return (isFree(bot) && waitOf(bot.name)) || `It waits until ${bot.name} is free.`;
+  return (isFree(bot) && waitOf(bot.name)) || `It waits until ${shownName(bot.name)} is free.`;
 }
 
 function describe(change, time) {
   const colors = theme();
-  const author = change.author_kind === "user" ? "You" : change.author;
+  const author = change.author_kind === "user" ? "You" : shownName(change.author);
   return div().text_size(12).text_color(colors.muted).child([author, shortTime(time), change.reason].filter(Boolean).join(" · "));
 }
 
@@ -108,7 +109,7 @@ export class ModelHistory {
   ended(change, bot, last) {
     const colors = theme();
     const agent = change.agent === bot.agent ? "" : `${agentNames[change.agent] ?? change.agent} · `;
-    const problem = change.problem ? [div().text_size(12).text_color(colors.blocked).child(`${bot.name} didn't start: ${change.problem}`)] : [];
+    const problem = change.problem ? [div().text_size(12).text_color(colors.blocked).child(`${shownName(bot.name)} didn't start: ${change.problem}`)] : [];
     const undo = change.id === last?.id ? choiceButton("undo-model-change", "Undo", false, (cx) => this.press(() => undoChange(change), cx)) : null;
     return line(`model-change-${change.id}`, `${agent}${nameOf(change.previous_label)} to ${nameOf(change.label)}`, [describe(change, change.ended_at), ...problem], undo);
   }

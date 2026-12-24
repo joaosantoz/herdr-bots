@@ -61,7 +61,7 @@ export async function whileHeld(name, work) {
   const limit = Date.now() + longestWait;
   let turn = hold(name);
   while (!turn) {
-    if (Date.now() >= limit) throw new Error(`${name} is restarting or receiving a message. Try again in a moment`);
+    if (Date.now() >= limit) throw new Error("The bot is restarting or receiving a message. Try again in a moment");
     await exec("sleep", [String(pause)]);
     turn = hold(name);
   }

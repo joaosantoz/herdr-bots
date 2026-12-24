@@ -8,7 +8,7 @@ import { worksIn } from "./places.js";
 import { release } from "./bot-lock.js";
 import { BotMessages } from "./bot-messages.js";
 import { descriptionRequest } from "./description.js";
-import { canWrite, groupEvents, groupTitle, isCommand, isHeldByFailed, reserveBot, sendUnlessTextWaits } from "./direct-messages.js";
+import { canWrite, eventTitle, groupEvents, groupTitle, isCommand, isHeldByFailed, reserveBot, sendUnlessTextWaits } from "./direct-messages.js";
 import { chatDraft, giveBack, keepDraft, readDraft, saveDraft, timesForgotten } from "./drafts.js";
 import { FoundMessage, chooseFound } from "./found.js";
 import { nameWithTag } from "./group-view.js";
@@ -37,6 +37,7 @@ import { readTranscript, transcriptsChanged } from "./transcript.js";
 import { isHeldByText, terminalWait } from "./unsent-text.js";
 import { inboxButton } from "./views.js";
 import { terminalNotice, wayToContinue } from "./waits.js";
+import { shownName } from "./names.js";
 
 const transcriptLines = 400;
 
@@ -362,7 +363,7 @@ export class BotsChat {
     const items = await readTranscript(bot, transcriptLines).catch(() => []);
     await forgetOldBot(bot);
     forgetArrived(bot.name, items);
-    endDoubts(bot.name, overdue).forEach(() => notify({ title: `Your message to ${bot.name} may not have arrived`, body: "Herdr closed while it was going out", level: "error" }));
+    endDoubts(bot.name, overdue).forEach(() => notify({ title: `Your message to ${shownName(bot.name)} may not have arrived`, body: "Herdr closed while it was going out", level: "error" }));
     this.checked.delete(bot.name);
     cx.notify();
   }
@@ -409,7 +410,7 @@ export class BotsChat {
       return;
     }
     message.state = result.code === 0 ? "sent" : "failed";
-    if (message.state === "failed") notify({ title: `Your message to ${bot.name} may not have arrived`, body: result.stderr.trim(), level: "error" });
+    if (message.state === "failed") notify({ title: `Your message to ${shownName(bot.name)} may not have arrived`, body: result.stderr.trim(), level: "error" });
     if (message.state === "sent" && isCommand(message.text)) this.outgoing[bot.name] = this.outgoingOf(bot.name).filter((candidate) => candidate !== message);
     saveOutgoing();
     cx.notify();
@@ -470,7 +471,7 @@ export class BotsChat {
     ].filter(Boolean);
     return v_flex()
       .min_w(0)
-      .child(this.eventLine(item.id, item.title, extra, Boolean(item.detail)))
+      .child(this.eventLine(item.id, eventTitle(item), extra, Boolean(item.detail)))
       .when(this.expanded.has(item.id), (element) => element.child(div()
         .id(`detail-${item.id}`)
         .my(4)
@@ -589,7 +590,7 @@ export class BotsChat {
       .justify_center()
       .gap(14)
       .child(avatar(bot, 88, undefined, worksIn(bot, "chat")))
-      .child(div().text_size(16).font_semibold().text_color(colors.foreground).child(bot.name))
+      .child(div().text_size(16).font_semibold().text_color(colors.foreground).child(shownName(bot.name)))
       .when(Boolean(summary), (element) => element.child(div().max_w(420).text_center().text_size(13).text_color(colors.muted).child(summary ?? "")))
       .when(Boolean(description), (element) => element.child(div()
         .id("empty-description")
@@ -629,7 +630,7 @@ export class BotsChat {
 
   questionNotice(bot) {
     if (bot.hidesBox) return hiddenNotice(bot.name);
-    return this.questions.isUnknown(bot) ? unknownNotice(bot.name) : `${bot.name} needs you`;
+    return this.questions.isUnknown(bot) ? unknownNotice(bot.name) : `${shownName(bot.name)} needs you`;
   }
 
   blockedNotice(bot, question, view) {
@@ -690,7 +691,7 @@ export class BotsChat {
 
   footer(bot, question, view) {
     if (bot.status === "unknown") return askInChat(bot.name);
-    if (bot.status === "offline") return notice(`${bot.name} is offline`, solidButton("start", "Start").on_click((_event, cx) => cx.spawn(() => startBot(bot))));
+    if (bot.status === "offline") return notice(`${shownName(bot.name)} is offline`, solidButton("start", "Start").on_click((_event, cx) => cx.spawn(() => startBot(bot))));
     return v_flex()
       .gap(8)
       .when(Boolean(this.error), (element) => element.child(div().text_size(12).text_color(theme().blocked).child(`Couldn't read the conversation: ${this.error}`)))
@@ -730,7 +731,7 @@ export class BotsChat {
     const click = this.showProfile ? "Back to the conversation" : "Profile";
     return h_flex()
       .id("toggle-profile")
-      .min_w(Math.min(widthBesideName + widthOfLetter * bot.name.length, widestKept))
+      .min_w(Math.min(widthBesideName + widthOfLetter * shownName(bot.name).length, widestKept))
       .flex_shrink(1000)
       .ml(-6)
       .px(6)
@@ -740,12 +741,12 @@ export class BotsChat {
       .rounded(8)
       .cursor_pointer()
       .role("button")
-      .accessibility_label(`Profile of ${bot.name}`)
+      .accessibility_label(`Profile of ${shownName(bot.name)}`)
       .tooltip(role ? `${role}\n${click}` : click)
       .hover((style) => style.bg(colors.hover))
       .on_click((_event, cx) => this.toggleProfile(cx))
       .child(avatar(bot, 26, undefined, worksIn(bot, "chat")))
-      .child(nameWithTag(bot.name, div().min_w(0).truncate().text_size(15).font_semibold().text_color(colors.foreground).child(bot.name)))
+      .child(nameWithTag(bot.name, div().min_w(0).truncate().text_size(15).font_semibold().text_color(colors.foreground).child(shownName(bot.name))))
       .when(Boolean(role), (element) => element.child(div().min_w(0).flex_shrink(10000).truncate().text_size(12).text_color(colors.muted).child(role ?? "")));
   }
 

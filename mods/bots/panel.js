@@ -2,6 +2,7 @@ import { div, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { layout, props, run, setShared, shared, theme } from "herdr";
 import { readBot, selectedBot } from "./team.js";
+import { shownName } from "./names.js";
 
 function findNode(node, id) {
   if (node.id === id) return node;
@@ -49,7 +50,7 @@ export class BotsPanel {
       .pr(10)
       .items_center()
       .justify_between()
-      .child(div().text_size(13).font_semibold().text_color(colors.foreground).child(expanded && bot ? `${bot.name}'s computer` : "Computer"))
+      .child(div().text_size(13).font_semibold().text_color(colors.foreground).child(expanded && bot ? `${shownName(bot.name)}'s computer` : "Computer"))
       .child(div()
         .id("expand")
         .px(10)

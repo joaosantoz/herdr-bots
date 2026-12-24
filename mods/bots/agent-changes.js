@@ -1,5 +1,6 @@
 import { checking, exec, notify, setShared, shared } from "herdr";
 import { changeBot } from "./handoff.js";
+import { shownName } from "./names.js";
 import { readBot } from "./team.js";
 
 const pause = 0.1;
@@ -19,7 +20,7 @@ function forget(name) {
 }
 
 export async function requestChange({ name }, agent, choice) {
-  if (isOpen(changes()[name])) throw new Error(`${name} is already changing. Try again in a moment`);
+  if (isOpen(changes()[name])) throw new Error(`${shownName(name)} is already changing. Try again in a moment`);
   const id = `${Date.now()}-${Math.random()}`;
   keep(name, { id, agent, choice, state: "waiting" });
   while (isCurrent(name, id) && isOpen(changes()[name])) await exec("sleep", [String(pause)]);
@@ -38,7 +39,7 @@ async function apply(name, change) {
     await exec("sleep", [String(timeToShow)]);
     if (!isCurrent(name, change.id)) return;
     forget(name);
-    notify({ title: `Couldn't change ${name}`, body: error.message, level: "error" });
+    notify({ title: `Couldn't change ${shownName(name)}`, body: error.message, level: "error" });
   }
 }
 

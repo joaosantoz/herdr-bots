@@ -5,6 +5,7 @@ import { mayStillRestart } from "./silent-starts.js";
 import { readBot, selectedBot, selectedRoom } from "./team.js";
 import { unreadTerminals } from "./unsent-text.js";
 import { inboxCovers, isInboxOpen, isTerminalExpanded, openView } from "./views.js";
+import { shownName } from "./names.js";
 
 const timeToTell = 60000;
 const longestName = 40;
@@ -47,7 +48,7 @@ function isOnScreen({ kind, bot, answer }) {
 }
 
 function lineFor(item) {
-  return `${beginningOf(cleaned(item.bot.name).replace(/\s+/g, " "), longestName)} ${reasonFor(item)}`;
+  return `${beginningOf(cleaned(shownName(item.bot.name)).replace(/\s+/g, " "), longestName)} ${reasonFor(item)}`;
 }
 
 async function send(items) {

@@ -5,9 +5,10 @@ import { keepDraft, readDraft, saveDraft } from "./drafts.js";
 import { centered, messageField, quietButton, restoreText, roundButton } from "./pieces.js";
 import { addNote, changeNote, fittingNotes, notesVersion, readNotes, removeNote, restoreNote } from "./team-notes.js";
 import { shortTime } from "./team.js";
+import { shownName } from "./names.js";
 
 const originOf = ({ author, source, place, edited, time }) => [
-  author || "You",
+  shownName(author) || "You",
   shortTime(time),
   edited && "edited by you",
   author && `${source} ${place}`,
