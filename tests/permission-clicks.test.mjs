@@ -1,7 +1,7 @@
 import "./support/register.mjs";
 import test, { beforeEach, mock } from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 
 const { world } = await import("herdr");
 const { cutDrawing } = await import("./support/cut.mjs");
@@ -1410,4 +1410,55 @@ test("a typed answer goes out while the countdown runs", async () => {
 
 test("the draft of an answer stays when the countdown changes", () => {
   assert.equal(markOf(parseQuestion(counting("1:35"))), markOf(parseQuestion(counting("0:59"))));
+});
+
+async function openDroidCard(change = {}) {
+  const [folder, programs, path] = [`${world.home}/.factory/sessions/${`${world.home}/botz/editor`.replaceAll("/", "-")}`, `${world.home}/programs`, process.env.PATH];
+  world.shared["bots.agents"] = { editor: "droid" };
+  [folder, programs].forEach((place) => mkdirSync(place, { recursive: true }));
+  const tool = { type: "tool_use", id: "one", name: "Execute", input: { command: "touch made-by-test.txt", summary: "Create a test file", timeout: 60, riskLevel: "medium", ...change } };
+  writeFileSync(`${folder}/s.jsonl`, `${JSON.stringify({ type: "message", message: { role: "assistant", content: [tool] } })}\n`);
+  writeFileSync(`${programs}/screen`, `\x1b[2J${["Earlier words", "", "", "EXECUTE", "touch made-by-test.txt", "", "Allow this command?", "╭────────╮", "│\x1b[1m Yes, allow │", "│ No, cancel │", "╰────────╯", " ↑↓ navigate   Enter select"].join("\r\n")}`);
+  writeFileSync(`${programs}/hc`, `#!/bin/sh\nexec cat "${programs}/screen"\n`);
+  chmodSync(`${programs}/hc`, 0o755);
+  process.env.PATH = `${programs}:${path}`;
+  onEnter = () => writeFileSync(`${programs}/screen`, working);
+  return { ...(await openCard()), end: () => (process.env.PATH = path) };
+}
+
+test("Droid: the card shows the command, the summary and the risk, and one click approves it", async () => {
+  const { draw, end } = await openDroidCard();
+  try {
+    const card = draw();
+    for (const words of ["touch made-by-test.txt", 'Summary written by the bot: "Create a test file"', 'Risk level written by the bot: "medium"']) assert.ok(says(card, words), words);
+    click(card);
+    await settle();
+    assert.equal(enters, 1);
+  } finally {
+    end();
+  }
+});
+
+test("Droid: a field that the app doesn't know shows its name and value, without buttons", async () => {
+  const { draw, end } = await openDroidCard({ runAs: "root" });
+  try {
+    const card = draw();
+    assert.ok(says(find(card, "question-notice"), 'The app doesn\'t know a part of this request: runAs: "root". Answer in the terminal.'));
+    assert.deepEqual([find(card, "option-0"), Boolean(find(card, "question-terminal"))], [null, true]);
+  } finally {
+    end();
+  }
+});
+
+test("Droid: a long request can be approved only after it is read to its end", async () => {
+  Object.assign(measures, { viewport: 220, content: 460, offset: 0 });
+  const { draw, end } = await openDroidCard();
+  try {
+    assert.deepEqual([canClick(draw(), "option-0"), canClick(draw(), "option-1")], [false, true]);
+    measures.offset = 240;
+    draw();
+    assert.equal(canClick(draw(), "option-0"), true);
+  } finally {
+    end();
+  }
 });
