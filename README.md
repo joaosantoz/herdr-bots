@@ -672,6 +672,34 @@ It asks only `hc ls` and `hc get`, prints names of fields and never their values
 
 The tests need Node 22.16 or later and `sqlite3`. Most queries run in the SQLite of Node, which is faster, and `tests/database.test.mjs` compares its answers with the ones of the program. What Node does differently (`regexp`, `readfile` and `generate_series`) goes to the program by itself, and a test can ask for it with `world.usesProgram`. JSON from a subquery inside other JSON changes with the version of SQLite: put it in `json(...)`, as in `json((select json_group_array(...)))`. They install nothing, start no agent and use temporary folders instead of `~/botz`. The Herdr app is replaced by the small stand-ins in `tests/support`, so also open the app to check what a change looks like. To run one file: `node --test tests/rooms.test.mjs`.
 
+### Screen scenarios
+
+`tests/screen/run` opens the app on a virtual screen in a container, runs a scenario and prints one line with the result. It needs Docker. The first run builds the image, which needs the network. The scenarios run without it, and read `mods/` and `layouts/` without changing them. Nothing opens on your computer.
+
+```sh
+tests/screen/run conversation board inbox
+tests/screen/run -n 10 board
+```
+
+A scenario is a file in `tests/screen/scenarios`, with one command a line:
+
+| Command | What it does |
+|---|---|
+| `bot NAME...` | Creates bots |
+| `say BOT user\|assistant "TEXT" [MINUTES]` | Adds a message to the conversation of a bot |
+| `sql "..."` | Runs SQL on the database of the bots |
+| `open [VIEW] [BOT] [WIDTH HEIGHT]` | Opens the app |
+| `see TEXT`, `gone TEXT` | Waits until the text is, or is no longer, on the screen |
+| `click NAME [near TITLE]` | Clicks a button or a text by its name, or the one below a title |
+| `icon NAME` | Clicks an icon without text: `chat`, `team`, `board`, `settings`, `inbox` or `board-inbox` |
+| `paste TEXT`, `key KEY...` | Writes in the focused field, or presses keys |
+| `wheel TEXT up\|down [NOTCHES]`, `drag FROM TO` | Scrolls over a text, or drags from one text to another |
+| `shot NAME` | Keeps a picture, for a change that you have to see |
+| `errors` | Fails if the app has errors |
+
+The app gives the place of each button but not its name, so the name is read from the picture of the button. Other texts are read from the whole screen, which misses some. A command never clicks the most likely place. When a name is in two places, or in none, the scenario fails, says where it found it and keeps a picture. The places of the icons are for a window of 1300 by 900. To test another copy of the code, set `CODE` to its folder.
+
+
 ## Status
 
 | Agent | Conversation | Permissions in the conversation |

@@ -1,0 +1,29 @@
+#!/bin/sh
+# Runs screen scenarios in a container: tests/screen/run [-n TIMES] scenario...
+set -eu
+here=$(cd "$(dirname "$0")" && pwd)
+code=${CODE:-$(cd "$here/../.." && pwd)}
+image=herdr-bots-screen
+times=1
+[ "${1:-}" != -n ] || { times=$2; shift 2; }
+[ $# -gt 0 ] || { echo "Usage: tests/screen/run [-n TIMES] scenario..." >&2; exit 2; }
+docker image inspect "$image" >/dev/null 2>&1 || docker build -q -t "$image" -f "$here/Dockerfile" "$here" >/dev/null
+out=${OUT:-$(mktemp -d)}
+failed=0
+for turn in $(seq 1 "$times"); do
+  for scenario in "$@"; do
+    name=herdr-bots-screen-$$
+    docker run -d --name "$name" --network none --memory 3g --cpus 4 --pids-limit 1024 \
+      -v "$code/mods:/code/mods:ro" -v "$code/layouts:/code/layouts:ro" -v "$here:/screen:ro" "$image" >/dev/null
+    trap 'docker rm -f "$name" >/dev/null 2>&1' EXIT INT TERM
+    began=$(date +%s)
+    if docker exec "$name" python3 /screen/ui.py "/screen/scenarios/$scenario"; then result=passed; else result=FAILED; failed=1; fi
+    echo "$scenario $turn: $result in $(($(date +%s) - began)) s"
+    for picture in $(docker exec "$name" sh -c 'ls /tmp/pictures 2>/dev/null || true'); do
+      docker cp -q "$name:/tmp/pictures/$picture" "$out/$scenario-$turn-$picture"
+      echo "picture: $out/$scenario-$turn-$picture"
+    done
+    docker rm -f "$name" >/dev/null
+  done
+done
+exit $failed
