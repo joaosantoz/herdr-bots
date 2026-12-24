@@ -18,7 +18,7 @@ import { MemoryView } from "./memory.js";
 import { messageCard } from "./message-card.js";
 import { arcGap } from "./motions.js";
 import { endDoubts, forgetArrived, forgetOldBot, forgetOldSent, freeAbandoned, identify, namesInDoubt, namesWithSent, outgoingQueues, overdueDoubts, saveOutgoing } from "./outgoing.js";
-import { withCurrentNames } from "./labels.js";
+import { typedNames, withCurrentNames } from "./labels.js";
 import { bubble, centered, heightOfDay, heightOfTime, messageField, notice, quietButton, restoreText, roundButton, solidButton, submittedText, timed, timedReply } from "./pieces.js";
 import { messageKeys, onScreen } from "./shortcuts.js";
 import { ProfileView, describeButton } from "./profile.js";
@@ -344,7 +344,7 @@ export class BotsChat {
   }
 
   copy(item, cx) {
-    cx.write_to_clipboard(withCurrentNames(item.text));
+    cx.write_to_clipboard(item.kind === "reply" ? withCurrentNames(item.text) : typedNames(item.text));
     this.confirm(`copy-${item.id}`, cx);
   }
 

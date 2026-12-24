@@ -157,7 +157,7 @@ function tab(id, label, count, selected, press) {
   return button;
 }
 
-const originOf = ({ key, parent }) => [key, parent].filter(Boolean).join(" · ");
+const originOf = ({ key, marks = [], parent }) => [key, ...marks, parent].filter(Boolean).join(" · ");
 
 function cardRow(card) {
   const row = made("button", "card");

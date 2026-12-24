@@ -23,7 +23,7 @@ import { settingsButton } from "./settings.js";
 import { messageKeys, onScreen } from "./shortcuts.js";
 import { isFree, openTerminalOf, readBot, selectBot, selectedRoom, startBot } from "./team.js";
 import { inboxButton } from "./views.js";
-import { ignoredStopInRoom, stopNotice, waysToStop } from "./stops.js";
+import { ignoredStopsIn, stopNotice, waysToStop } from "./stops.js";
 import { roomWaitOf, terminalNotice, waitsForText, wayToContinue } from "./waits.js";
 import { namesOf, shownName } from "./names.js";
 
@@ -348,7 +348,7 @@ export class RoomChat {
   }
 
   stopNotices() {
-    return roomMembers(selectedRoom()).map(readBot).filter((bot) => ignoredStopInRoom(bot, selectedRoom())).map(({ name }) => {
+    return ignoredStopsIn(selectedRoom()).map((name) => {
       const [again, open] = waysToStop(name);
       return notice(stopNotice(name), h_flex().flex_none().gap(12).items_center()
         .child(quietButton(`${open.id}-${name}`, open.label, () => open.press()))

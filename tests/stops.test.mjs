@@ -13,7 +13,7 @@ const { boardFor } = await import(base + "phone-views.js");
 const { Questions } = await import(base + "questions.js");
 const { RoomChat } = await import(base + "room.js");
 const { createRoom, postMessage, readRooms, stopRoom } = await import(base + "rooms.js");
-const { followStops, ignoredStop, stopNotice } = await import(base + "stops.js");
+const { ignoredStop, stopNotice } = await import(base + "stops.js");
 const { createTask, readTasks, startTask, stopTask } = await import(base + "tasks.js");
 const { interruptBot, readBot, selectRoom } = await import(base + "team.js");
 
@@ -22,6 +22,7 @@ const called = (name) => world.hc.filter(([command]) => command === name);
 const notice = "writer didn't stop: it is still working";
 let outcome;
 let courier;
+let everySecond;
 let chat;
 
 function write(type, text) {
@@ -48,7 +49,7 @@ beforeEach(async () => {
   world.answerHc = answer;
   world.since = { writer: 1 };
   courier = new RoomCourier();
-  courier.init(cx);
+  courier.init({ ...cx, timer: { every: (time, work) => { if (time === 1000) everySecond = () => work(cx); } } });
   chat = new BotsChat();
   chat.init(cx, new Questions());
   chat.name = "writer";
@@ -104,6 +105,16 @@ test("the notice shows Open terminal", async () => {
   assert.ok(find(inChat()[0], "open-terminal"));
 });
 
+test("drawing a room asks Herdr nothing about its bots while no stop was ignored", async () => {
+  await createRoom("team", ["writer", "planner"]);
+  await readRooms();
+  selectRoom("team");
+  world.asked = [];
+  assert.deepEqual(new RoomChat().stopNotices(), []);
+  assert.deepEqual(world.asked.filter((question) => ["terminals", "agents"].includes(question)), []);
+  world.asked = null;
+});
+
 test("a stop that works shows nothing new", async () => {
   world.bots.writer = "working";
   outcome = "stopped";
@@ -122,7 +133,8 @@ test("the notice goes away when the bot stops late, and doesn't come back with i
   await stop();
   world.bots.writer = "idle";
   assert.deepEqual(inChat(), []);
-  followStops();
+  everySecond();
+  await settle();
   world.bots.writer = "working";
   assert.equal(ignoredStop(readBot("writer")), false);
 });

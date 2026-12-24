@@ -18,7 +18,7 @@ function markOf(bot) {
 
 export const ignoredStop = (bot) => Boolean(markOf(bot));
 
-export const ignoredStopInRoom = (bot, room) => markOf(bot)?.room === room;
+export const ignoredStopsIn = (room) => Object.keys(marks()).filter((name) => marks()[name].room === room && ignoredStop(readBot(name)));
 
 export const ignoredStopOfTask = (bot, task) => task.run_state === "stopped" && markOf(bot)?.task === task.id;
 

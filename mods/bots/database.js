@@ -1,4 +1,5 @@
 import { checking, exec } from "herdr";
+import { valuesInSql } from "./card-fields.js";
 import { botsRoot } from "./team.js";
 
 const schema = `
@@ -47,6 +48,9 @@ const schema = `
     select tasks.id as task, coalesce(number, tasks.id) as number, nullif(prefix, '') as prefix, nullif(prefix, '') || '-' || coalesce(number, tasks.id) as key,
       coalesce(nullif(prefix, '') || '-', '') || coalesce(number, tasks.id) as label
     from tasks left join card_numbers on card_numbers.task = tasks.id left join card_counts on card_counts.board = coalesce(card_numbers.board, '');
+  create table if not exists card_fields (task integer primary key, priority text not null default '', type text not null default '');
+  create trigger if not exists card_fields_end after delete on tasks begin delete from card_fields where task = old.id; end;
+  create view if not exists card_values as select column1 as field, column2 as value, column3 as label, column4 as position from (values ${valuesInSql});
   create table if not exists task_runs (id integer primary key autoincrement, task integer not null, bot text not null, state text not null,
     comment text not null, reply text, problem text, created_at text not null default (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')), sent_at text, ended_at text);
   create view if not exists busy_bots as
