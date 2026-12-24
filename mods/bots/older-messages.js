@@ -237,9 +237,10 @@ export class OlderMessages {
   async followLive(live) {
     if (this.past && !live.length) this.fail(new ConversationChanged("The conversation is gone"), false);
     if (!this.isLive) return;
+    const { stopped } = this;
     this.newestLive = live;
-    this.following = this.following.then(() => this.followOnce(live));
-    await Promise.race([this.following, this.stopped]);
+    this.following = this.following.then(() => (this.stopped === stopped ? this.followOnce(live) : undefined));
+    await Promise.race([this.following, stopped]);
   }
 
   async followOnce(live) {

@@ -643,3 +643,50 @@ test("an update that finds no conversation leaves the older messages and says wh
   await view.load("writer", host([]));
   assert.deepEqual([view.items, view.older.past, view.older.notices(() => view.items, () => {}).length, world.notified.length], [[], null, 0, 1]);
 });
+
+const waysBack = {
+  "leaving": async (shown) => {
+    shown.older.leave();
+    shown.state.live = await latest();
+    shown.rows.goToEnd();
+    shown.settle();
+    await shown.wheel(-1, false);
+  },
+  "scrolling up": (shown) => shown.wheel(-600, false),
+};
+for (const [what, goAway] of Object.entries(waysBack)) {
+  test(`updates that waited before ${what} don't hide the newest one after the return to the end`, async () => {
+    const shown = await liveAgain();
+    const { older } = shown;
+    const arrive = async (text) => {
+      appendFileSync(pathOf("one"), `${reply(text)}\n`);
+      return latest();
+    };
+    const { catchUp } = older;
+    let release;
+    older.catchUp = async (...given) => {
+      await new Promise((resolve) => { release = resolve; });
+      return catchUp.apply(older, given);
+    };
+    const old = [older.followLive(await arrive("First"))];
+    await new Promise((resolve) => { setTimeout(resolve, 20); });
+    old.push(older.followLive(await arrive("Second")));
+    delete older.catchUp;
+    shown.state.live = await latest();
+    await goAway(shown);
+    await Promise.all(old);
+    for (let turn = 0; turn < 60 && !older.isLive; turn += 1) await shown.wheel(520, false);
+    assert.ok(older.isLive);
+    const runs = [];
+    const { followOnce } = older;
+    older.followOnce = (live) => {
+      runs.push(live.at(-1).text);
+      return followOnce.call(older, live);
+    };
+    const live = await arrive("Third");
+    release();
+    await older.followLive(live);
+    await new Promise((resolve) => { setTimeout(resolve, 300); });
+    assert.deepEqual([runs, (older.past ?? live).at(-1).text], [["Third"], "Third"]);
+  });
+}
