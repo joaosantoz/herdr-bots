@@ -154,3 +154,18 @@ test("the lead of an epic dances on the card of the epic it is running", () => {
   publishPlaces([delivery("editor", "one", "2026-01-01T11:00:00.000Z")]);
   assert.equal(isDancing(), false);
 });
+
+test("a whole answer in a room writes the places twice: when it starts and when it ends", async () => {
+  let writes = 0;
+  world.shared = new Proxy(world.shared, { set: (target, key, value) => { writes += Number(key === "bots.places"); target[key] = value; return true; } });
+  await rooms.postMessage("one", "", "hi", 0, ["editor"]);
+  await courier.advance();
+  await courier.advance();
+  await courier.advance();
+  write("editor", "assistant", "hello");
+  world.bots.editor = "done";
+  await courier.advance();
+  await courier.advance();
+  assert.deepEqual(Object.values(await states()), ["answered"]);
+  assert.equal(writes, 2);
+});
