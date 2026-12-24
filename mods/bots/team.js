@@ -4,7 +4,7 @@ import { sentText } from "./quotes.js";
 import { whileHeld } from "./bot-lock.js";
 import { choiceOptions } from "./choices.js";
 import { query } from "./database.js";
-import { readDraft } from "./draft.js";
+import { canReadBox, readDraft } from "./draft.js";
 import { hasConversation } from "./transcript.js";
 import { isShown, showView } from "./views.js";
 import { shownName } from "./names.js";
@@ -220,6 +220,10 @@ export async function interruptBot(bot, lastItem) {
   if (draft !== "none") return;
   const last = lastItem();
   if (last?.kind !== "mine" && last?.kind !== "pending") return;
+  if (!canReadBox(bot)) {
+    notify({ title: `Look at the terminal of ${shownName(bot.name)}`, body: "The message that you stopped may be back in its text box. The app can't see that box, so it erased nothing. Erase the message there before you send another one." });
+    return;
+  }
   const lines = sentText(last).split("\n").reduce((total, line) => total + 2 + Math.ceil(line.length / 40), 0);
   await hc(["keys", "--json", "--", bot.address, ...Array(lines).fill("ctrl+u")]);
 }

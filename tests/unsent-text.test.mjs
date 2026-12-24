@@ -17,7 +17,7 @@ const { createRoom, postMessage, readDeliveries, stopRoom } = await import(base 
 const tasks = await import(base + "tasks.js");
 const { SafeRestart } = await import(base + "safe-restart.js");
 const { canSendTo, continueAnyway, isClear, isRestartAllowed } = await import(base + "unsent-text.js");
-const { readBot, selectRoom } = await import(base + "team.js");
+const { interruptBot, readBot, selectRoom } = await import(base + "team.js");
 const { requestStatus } = await import(base + "requests.js");
 const { unreadTerminals } = await import(base + "unsent-text.js");
 const { wayToContinue } = await import(base + "waits.js");
@@ -161,6 +161,27 @@ for (const [place, begin] of Object.entries(begins)) {
       assert.deepEqual([names.includes("interrupt"), names.includes("keys")], [true, erases]);
     });
   }
+}
+
+for (const agent of ["devin", "droid"]) {
+  const stopAfter = async (item) => {
+    Object.assign(world, { hc: [], notified: [] });
+    await interruptBot({ ...readBot("writer"), agent }, () => item);
+    return world.hc.map(([name]) => name);
+  };
+
+  test(`stopping ${agent} before the first answer erases nothing in its terminal, and says that the message may be there`, async () => {
+    for (const kind of ["mine", "pending"]) {
+      assert.deepEqual(await stopAfter({ kind, text: "stop" }), ["interrupt"]);
+      assert.deepEqual(world.notified.map(({ title }) => title), ["Look at the terminal of writer"]);
+      assert.match(world.notified[0].body, /erased nothing/);
+    }
+  });
+
+  test(`stopping ${agent} after it began to answer says nothing`, async () => {
+    assert.deepEqual(await stopAfter({ kind: "reply", text: "Half" }), ["interrupt"]);
+    assert.deepEqual(world.notified, []);
+  });
 }
 
 test("the queue of a bot goes on in order when the text is gone", async () => {
