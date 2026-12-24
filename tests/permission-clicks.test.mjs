@@ -1244,7 +1244,7 @@ test("a click whose question leaves the screen for a moment is never in doubt", 
   };
   click(draw());
   await settle();
-  assert.deepEqual([enters, says(draw(), "Which color?"), says(draw(), "can't tell")], [1, true, false]);
+  assert.deepEqual([enters, says(draw(), "Which color?"), says(draw(), "can't tell"), canClick(draw())], [1, true, false, false]);
 });
 
 test("the same words with another id after a typed answer are a new question", async () => {
@@ -1252,5 +1252,5 @@ test("the same words with another id after a typed answer are a new question", a
     let read = 0;
     screen = () => ((read += 1) === 1 ? working : colorAsked("two")());
   });
-  assert.deepEqual([says(draw(), "Which color?"), says(draw(), "can't tell")], [true, false]);
+  assert.deepEqual([says(draw(), "Which color?"), says(draw(), "can't tell"), noticeOf(draw())], [true, false, []]);
 });
