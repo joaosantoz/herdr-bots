@@ -213,12 +213,13 @@ export class RoomCourier {
   followRecords(cx) {
     const bots = Object.keys(shared("bots.agents") ?? {}).map(readBot).filter((bot) => bot.agent === "claude");
     const now = Date.now();
-    this.asking ??= new Map(bots.map((bot) => [bot.name, { folder: bot.folder, since: now }]));
-    bots.filter((bot) => bot.status === "blocked").forEach((bot) => this.asking.set(bot.name, { folder: bot.folder, since: now }));
-    [...this.asking].filter(([name, { since }]) => now - since >= timeToKeepRecords && !bots.some((bot) => bot.name === name && bot.status === "blocked")).forEach(([name, { folder, since }]) => {
-      this.asking.delete(name);
-      cx.spawn(() => removeRecordsBefore(folder, since));
-    });
+    this.quietSince ??= new Map();
+    bots.forEach((bot) => (bot.status === "blocked" || !this.quietSince.has(bot.name)) && this.quietSince.set(bot.name, now));
+    const quiet = bots.filter((bot) => bot.status !== "blocked" && now - this.quietSince.get(bot.name) >= timeToKeepRecords);
+    if (quiet.length && now - (this.sweptAt ?? 0) >= timeToKeepRecords) {
+      this.sweptAt = now;
+      cx.spawn(() => removeRecordsBefore(quiet.map((bot) => bot.folder), now - timeToKeepRecords));
+    }
     const folders = bots.map((bot) => bot.folder);
     if (!folders.length || this.listed === folders.join("\n")) return;
     this.listed = folders.join("\n");

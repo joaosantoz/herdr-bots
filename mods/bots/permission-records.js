@@ -20,8 +20,8 @@ unlink grep { time - (stat)[9] > 60 } glob("\Q$folder\E/*.tmp");`;
 
 const removeOlder = String.raw`
 use strict;
-my ($folder, $before) = @ARGV;
-unlink grep { m{/(\d+)-\d+-\d+\.(?:json|tmp)$} && $1 < $before } glob("\Q$folder\E/*");`;
+my $before = shift;
+unlink grep { m{/(\d+)-\d+-\d+\.(?:json|tmp)$} && $1 < $before } map { glob("\Q$_\E/*") } @ARGV;`;
 
 export const recordsFolder = (folder) => `${home()}/.herdr-bots/requests/${folder.replace(/[^a-zA-Z0-9]/g, "-")}`;
 
@@ -33,12 +33,13 @@ export const recordHook = (folder) => ({ type: "command", command: `perl ${inShe
 
 function parsedRecord(line) {
   const [path, time, process, session, ...rest] = line.split("\t");
+  const unreadable = { isUnreadable: true, process: Number(process) };
   try {
     const request = JSON.parse(rest.join("\t"));
     const isWhole = typeof request.tool_name === "string" && request.tool_input !== null && typeof request.tool_input === "object";
-    return isWhole ? { path, time: Number(time), process: Number(process), isCurrent: session === request.session_id, id: `record:${path.split("/").at(-1)}`, name: request.tool_name, input: request.tool_input } : null;
+    return isWhole ? { path, time: Number(time), process: Number(process), isCurrent: session === request.session_id, id: `record:${path.split("/").at(-1)}`, name: request.tool_name, input: request.tool_input } : unreadable;
   } catch {
-    return null;
+    return unreadable;
   }
 }
 
@@ -59,4 +60,4 @@ unlink grep { m{/(\d+)-\d+-\d+\.(?:json|tmp)$} && $1 < $before } map { glob("\Q$
 
 export const removeRecordsOfOthers = (folders, time) => exec("perl", ["-e", removeOthers, `${home()}/.herdr-bots/requests`, String(time), ...folders.map(recordsFolder)]);
 
-export const removeRecordsBefore = (folder, time) => exec("perl", ["-e", removeOlder, recordsFolder(folder), String(time)]);
+export const removeRecordsBefore = (folders, time) => exec("perl", ["-e", removeOlder, String(time), ...folders.map(recordsFolder)]);

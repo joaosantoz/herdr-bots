@@ -96,12 +96,57 @@ test("a record of another session, or of a process that ended, proves nothing an
   assert.equal(kept().length, 0);
 });
 
-test("a cut or unreadable record proves nothing and drops no other", async () => {
+test("while a record of the bot can't be read there are no buttons, also with an older one that fits", async () => {
   record();
   writeFileSync(`${records()}/${Date.now()}-${process.pid}-1.json`, '{"session_id":"s1","tool_na');
+  assert.equal((await proof()).proof, "partial");
+  assert.equal(kept().length, 2);
+});
+
+test("an unreadable record of another process, or a temporary one, changes nothing", async () => {
+  record();
+  writeFileSync(`${records()}/${Date.now()}-1-1.json`, "{");
   writeFileSync(`${records()}/${Date.now()}-${process.pid}-2.tmp`, payload({ command: "echo start && rm -rf other" }));
   assert.equal((await proof()).proof, "whole");
   assert.equal((await proof("echo start && rm -rf other")).proof, "partial");
+});
+
+test("with the setting off no record is read, and the card is as before", async () => {
+  record();
+  world.shared["bots.requestRecords"] = false;
+  const found = await proof();
+  assert.deepEqual([found.proof, found.isMissing], ["partial", undefined]);
+});
+
+test("an answer from before a record doesn't end it, also when an older record makes the app look back", async () => {
+  record({ command: "other" });
+  await new Promise((done) => setTimeout(done, 20));
+  asked({ command }, "old");
+  answered("old", 0);
+  await new Promise((done) => setTimeout(done, 20));
+  record();
+  assert.equal((await proof()).proof, "whole");
+});
+
+for (const [name, answer] of [
+  ["a time inside another object", (at) => ({ type: "user", extra: { timestamp: "2000-01-01T00:00:00Z" }, message: { content: [{ type: "tool_result", tool_use_id: "new" }] }, timestamp: at })],
+  ["no time at all", () => ({ type: "user", message: { content: [{ type: "tool_result", tool_use_id: "new" }] } })],
+]) {
+  test(`a record ends with an answer that has ${name}`, async () => {
+    record();
+    asked({ command }, "new");
+    line(answer(ago(-1)));
+    assert.equal((await proof()).proof, "partial");
+    assert.equal(kept().length, 0);
+  });
+}
+
+test("a record ends with its answer also when the line has the message last and two tools, one answered", async () => {
+  record();
+  line({ type: "assistant", timestamp: ago(1), message: { content: [{ type: "tool_use", id: "new", name: "Bash", input: { command } }, { type: "tool_use", id: "open", name: "Bash", input: { command: "ls" } }] } });
+  answered("new", -1);
+  assert.equal((await proof()).proof, "partial");
+  assert.equal(kept().length, 0);
 });
 
 for (const [name, second] of [["sandbox off", { dangerouslyDisableSandbox: true }], ["in the background", { run_in_background: true }], ["another line break", { command: "echo start &&\nrm -rf work" }]]) {
@@ -126,13 +171,13 @@ test("the same request twice keeps its buttons", async () => {
 
 test("only what is older than the answer is removed", async () => {
   record();
-  await removeRecordsBefore(folder(), Date.now() - 60000);
+  await removeRecordsBefore([folder()], Date.now() - 60000);
   assert.equal(kept().length, 1);
-  await removeRecordsBefore(folder(), Date.now() + 1000);
+  await removeRecordsBefore([folder()], Date.now() + 1000);
   assert.equal(kept().length, 0);
 });
 
-test("the app removes the records after the bot stopped waiting for some seconds, and when it opens", async (context) => {
+test("the app removes old records of a bot that doesn't wait, also one that it never saw waiting", async (context) => {
   let later = 0;
   const now = Date.now;
   context.mock.method(Date, "now", () => now() + later);
@@ -143,28 +188,21 @@ test("the app removes the records after the bot stopped waiting for some seconds
     courier.followRecords({ spawn: (work) => jobs.push(work()) });
     await Promise.all(jobs);
   };
-  const pause = () => new Promise((done) => setTimeout(done, 5));
-  record();
-  await pause();
   await tick();
-  await tick(6);
-  assert.equal(kept().length, 0);
-  world.bots.editor = "blocked";
-  await tick();
-  later = 0;
-  world.bots.editor = "working";
-  await tick(7);
-  assert.equal(kept().length, 0);
-  world.bots.editor = "blocked";
-  await tick(1);
-  later += 1000;
   record();
-  writeFileSync(`${records()}/${Date.now()}-${process.pid}-9.json`, payload({ command }));
-  world.bots.editor = "working";
-  await tick(1);
-  assert.equal(kept().length, 2);
-  await tick(6);
+  await tick(2);
   assert.equal(kept().length, 1);
+  await tick(6);
+  assert.equal(kept().length, 0);
+  world.bots.editor = "blocked";
+  record();
+  await tick(30);
+  assert.equal(kept().length, 1);
+  world.bots.editor = "working";
+  await tick(1);
+  assert.equal(kept().length, 1);
+  await tick(6);
+  assert.equal(kept().length, 0);
 });
 
 test("records of a bot that isn't there any more are removed", async () => {

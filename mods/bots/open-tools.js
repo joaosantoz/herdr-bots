@@ -2,7 +2,7 @@ import { exec, terminals } from "herdr";
 import { exists } from "fs/promises";
 import { readFrom } from "./database.js";
 import { devinDatabase } from "./devin.js";
-import { readRecords, removeRecords } from "./permission-records.js";
+import { readRecords, recordsAreOn, removeRecords } from "./permission-records.js";
 import { droidProject } from "./droid.js";
 import { projectFolder } from "./transcript.js";
 
@@ -29,10 +29,14 @@ for my $path (@sessions, $newest->(50, @helpers)) {
   seek $file, $size > $tail ? $size - $tail : 0, 0;
   <$file> if $size > $tail;
   while (my $line = <$file>) {
-    my ($at) = $since ? $line =~ /"timestamp":"([^"]+)"/ : ();
-    for my $id ($line =~ /"tool_use_id":"([^"]+)"/g) {
-      $answered{$id} = 1;
-      $ended{$id} = $at if $at && $at ge $since;
+    if (my @done = $line =~ /"tool_use_id":"([^"]+)"/g) {
+      my @times = $since ? $line =~ /"timestamp":"([^"\\]+)"/g : ();
+      my ($at) = reverse sort @times;
+      $at //= "9999-01-01T00:00:00Z";
+      for my $id (@done) {
+        $answered{$id} = 1;
+        $ended{$id} = $at if $since && $at ge $since;
+      }
     }
     next if index($line, '"type":"tool_use"') < 0;
     push @asked, length $line <= $longest ? $line : map { qq({"message":{"content":[{"type":"tool_use","id":"$_","name":"${tooLong}"}]}}) } $line =~ /"type":"tool_use","id":"([^"]+)"/g;
@@ -41,11 +45,9 @@ for my $path (@sessions, $newest->(50, @helpers)) {
 for my $line (@asked) {
   my @ids = $line =~ /"type":"tool_use","id":"([^"]+)"/g;
   chomp $line;
-  if (@ids && !grep { !$answered{$_} } @ids) {
-    my ($at) = sort grep { defined } @ended{@ids};
-    print qq({"endedAt":"$at","message":), $line =~ /"message":(\{.*\}),"[^"]+":/ ? $1 : "null", "}\n" if $at;
-    next;
-  }
+  my $ends = join ",", map { qq("$_":"$ended{$_}") } grep { $ended{$_} } @ids;
+  print qq({"ended":{$ends},"line":$line}\n) if $ends;
+  next if @ids && !grep { !$answered{$_} } @ids;
   print "$line\n";
 }
 print join("\n", "", map { qq("$_") } sort keys %answered), "\n";`;
@@ -73,8 +75,8 @@ async function readLines(folder, since = "") {
   const lines = output.stdout.split("\n").map(parsed).filter(Boolean);
   const answered = new Set(lines.filter((line) => typeof line === "string"));
   return {
-    open: lines.filter((line) => !line.endedAt).flatMap(toolsOf).filter(({ id }) => !answered.has(id)),
-    ended: lines.filter((line) => line.endedAt).flatMap((line) => toolsOf(line).map((tool) => ({ key: requestKey(tool), time: Date.parse(line.endedAt) }))),
+    open: lines.filter((line) => !line.ended).flatMap(toolsOf).filter(({ id }) => !answered.has(id)),
+    ended: lines.filter((entry) => entry.ended).flatMap(({ ended, line }) => toolsOf(line).filter((tool) => ended[tool.id]).map((tool) => ({ key: requestKey(tool), time: Date.parse(ended[tool.id]) }))),
   };
 }
 
@@ -82,7 +84,9 @@ const openInFiles = async (folder) => (await readLines(folder)).open;
 
 async function openInClaude({ folder, address }) {
   const process = terminals().find((terminal) => terminal.address === address)?.foreground?.pid;
-  const records = await readRecords(folder);
+  const found = recordsAreOn() ? await readRecords(folder) : [];
+  if (found.some((record) => record.isUnreadable && record.process === process)) throw new Error("A request of this bot can't be read");
+  const records = found.filter((record) => !record.isUnreadable);
   const since = records.length ? new Date(Math.min(...records.map(({ time }) => time))).toISOString() : "";
   const { open, ended } = await readLines(projectFolder(folder), since);
   const isOver = (record) => !record.isCurrent || ended.some(({ key, time }) => key === requestKey(record) && time >= record.time);

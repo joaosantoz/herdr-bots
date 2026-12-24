@@ -7,7 +7,7 @@ import { refuses } from "./request-view.js";
 import { prove, proveNow, unproven } from "./whole-request.js";
 import { shownName } from "./names.js";
 
-const timeToTryAgain = 2000;
+const timeToTryAgain = ({ tries }) => (tries > 3 ? 5000 : 2000);
 const timeToRead = 1000;
 const timeToRedraw = timeToRead + 50;
 
@@ -91,7 +91,7 @@ export class Questions {
     if (!entry.isMissing) entry.proof = null;
     if (!question) return;
     cx.spawn(async (cx) => {
-      entry.isProving = true;
+      Object.assign(entry, { isProving: true, tries: (entry.tries ?? 0) + 1 });
       const found = await prove(bot, question).catch(() => unproven);
       Object.assign(entry, { isProving: false, checkedAt: Date.now() });
       if (entry.question !== question) return;
@@ -103,7 +103,7 @@ export class Questions {
 
   replace(bot, entry, question, notice, cx) {
     if (entry.question) left.set(bot.address, { time: Date.now(), question: null });
-    Object.assign(entry, { question, countdown: undefined, place: {}, notice, tried: null, mustRead: true, readFrom: null, hasSeen: false, isUnknown: false });
+    Object.assign(entry, { question, countdown: undefined, place: {}, notice, tried: null, mustRead: true, readFrom: null, hasSeen: false, isUnknown: false, isMissing: false, tries: 0 });
     this.check(bot, entry, cx);
   }
 
@@ -216,7 +216,7 @@ export class Questions {
       if (!latest || isAnswering(bot) || entry.question !== question) return;
       if (isSame(latest, question)) {
         this.keepCountdown(entry, latest, cx);
-        if (entry.isMissing && !entry.isProving && Date.now() - entry.checkedAt >= timeToTryAgain) this.check(bot, entry, cx);
+        if (entry.isMissing && !entry.isProving && Date.now() - entry.checkedAt >= timeToTryAgain(entry)) this.check(bot, entry, cx);
         return;
       }
       this.replace(bot, entry, latest, question ? "changed" : null, cx);

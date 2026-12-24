@@ -1,5 +1,6 @@
 import { exec, home } from "herdr";
 import { readOpenTools, requestKey, tooLong } from "./open-tools.js";
+import { recordsAreOn } from "./permission-records.js";
 
 const attempts = 6;
 const largestFile = 400000;
@@ -279,6 +280,8 @@ function hasDroidName({ text }, { name, input }) {
   return filled(text).some((row) => [whole, `${whole}tool`].includes(wordsOf(row).toLowerCase()));
 }
 
+const missingFor = ({ agent }) => (agent === "claude" && recordsAreOn() ? { isMissing: true } : null);
+
 async function matching(bot, request) {
   const isApproval = request.dashes > 0 || Boolean(kindOf(request.title)) || asksToApprove.test(linesOf(request.text).at(-1));
   if (!isApproval && !request.isQuestion && bot.agent === "claude" && approvesNoCommand.test(request.title)) return { tools: [], approves: true };
@@ -295,7 +298,7 @@ async function matching(bot, request) {
   const tools = open.filter((tool) => !asking.includes(tool) && isKind(tool.name));
   const isDroid = bot.agent === "droid";
   const answerable = isDroid ? asking.filter(({ input }) => isOnlyQuestion(request, input)) : asking;
-  if (!tools.length) return !isApproval && answerable.length ? { tools: answerable, approves: false } : { isMissing: true };
+  if (!tools.length) return !isApproval && answerable.length ? { tools: answerable, approves: false } : missingFor(bot);
   const strange = await partsNotKnown(bot, request, tools);
   if (strange) return strange;
   if (tools.some((tool) => hidesPart(bot, request, tool))) return null;
