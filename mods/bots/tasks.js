@@ -76,10 +76,12 @@ export async function readTasks() {
     (select parent.title from subtasks join delegations as origin on origin.id = delegation join tasks as parent on parent.id = origin.task
       where subtasks.task = tasks.id) as parent,
     coalesce((select skill from task_skills where task = tasks.id), '') as skill,
-    coalesce((select done_when from task_conditions where task = tasks.id), '') as done_when
+    coalesce((select done_when from task_conditions where task = tasks.id), '') as done_when,
+    moved.author as moved_by, moved.created_at as moved_at
   from tasks left join task_runs as last on last.id = (select max(id) from task_runs where task = tasks.id)
-    left join delegation_runs on run = last.id left join delegations on delegations.id = delegation_runs.delegation
+    left join delegation_runs on delegation_runs.run = last.id left join delegations on delegations.id = delegation_runs.delegation
     left join card_places on card_places.task = tasks.id
+    left join task_changes as moved on tasks.state = 'done' and moved.id = (select max(id) from task_changes where task = tasks.id and field = 'column')
   order by coalesce(last.ended_at, tasks.created_at) desc, tasks.id desc`;
   return withSkillProblems(tasks.map((task) => ({ ...task, plan: JSON.parse(task.plan), trouble: JSON.parse(task.trouble), waits_for: JSON.parse(task.waits_for), is_epic: Boolean(task.is_epic) })));
 }
