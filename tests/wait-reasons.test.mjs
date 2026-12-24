@@ -5,7 +5,7 @@ import { appendFileSync, mkdirSync } from "node:fs";
 import { cleanUp, cx, prepare, settle } from "./support/command.mjs";
 import { keepConversation } from "./support/conversations.mjs";
 const { world } = await import("herdr");
-const { find, texts } = await import("gpui-kit");
+const { div, find, texts } = await import("gpui-kit");
 const base = "../mods/bots/";
 const { Alerts } = await import(base + "alerts.js");
 const { actionsFor, epicsInOrder, noteFor } = await import(base + "board.js");
@@ -241,4 +241,17 @@ test("other bots and the lists receive only a part of a huge reason", async () =
   assert.ok(epicsInOrder([epic])[0].note.length <= 301);
   const drawn = epicOverview({ epic, texts: {}, tasks: [{ ...epic, id: 2, is_epic: 0, parent_id: 1, parent: "Big" }], buttons: [], subagents: [] });
   assert.ok(texts(find(drawn, "part-2")).join("").length < 400);
+});
+
+test("an epic scrolls a huge reason, and keeps its buttons outside of it", () => {
+  const problem = `Couldn't start writer. ${"x".repeat(9000)}`;
+  const epic = { id: 1, bot: "writer", is_epic: 1, state: "doing", run_state: "failed", failed_attempts: 1, problem, title: "Big", waits_for: [] };
+  const drawn = epicOverview({ epic, texts: {}, tasks: [], buttons: [div().id("try-again").child("Try again")], subagents: [] });
+  const reason = find(drawn, "epic-reason");
+  assert.ok(texts(reason).join("").includes(problem));
+  const styles = Object.fromEntries(reason.node.calls);
+  assert.deepEqual(styles.max_h, [120]);
+  assert.ok(styles.overflow_y_scroll);
+  assert.ok(find(drawn, "try-again"));
+  assert.ok(!find(reason, "try-again"));
 });
