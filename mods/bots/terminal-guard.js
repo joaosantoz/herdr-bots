@@ -29,18 +29,20 @@ export function findNode(node, id) {
 const isInPanel = (address) => findNode(layout(), "computer")?.content.terminal === address;
 
 export function showTerminal(address) {
-  opened = { address, until: Date.now() + timeToOpen };
+  opened = { address, until: Date.now() + timeToOpen, isAsked: false };
   run("layout.show", { id: "panel" });
 }
 
 function focusOpened() {
   if (!opened || !isOpening(opened.address)) return;
   const focus = focused();
-  if (focus?.terminal === opened.address && !focus.pane) {
+  if (opened.isAsked && focus?.terminal === opened.address && !focus.pane) {
     opened = null;
     return;
   }
-  if (isInPanel(opened.address)) run("pane.focus", { terminal: opened.address });
+  if (!isInPanel(opened.address)) return;
+  opened = { ...opened, isAsked: true };
+  run("pane.focus", { terminal: opened.address });
 }
 
 export class TerminalGuard {

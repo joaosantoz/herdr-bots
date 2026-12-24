@@ -78,6 +78,17 @@ test("a terminal that the user opens gets the keyboard only when the panel has i
   assert.deepEqual(ranIn({ focused: { ...hidden, pane: null } }), []);
   assert.deepEqual(ranIn({ focused: null }), []);
 });
+test("each press of Open terminal gives the keyboard, also when Herdr still names that terminal as the focused one", () => {
+  Object.assign(world, { layout: panelWith("a1"), focused: { ...hidden, pane: null } });
+  const terminals = new TerminalGuard();
+  for (const press of [1, 2]) {
+    world.ran = [];
+    showTerminal("a1");
+    terminals.follow();
+    terminals.follow();
+    assert.deepEqual(world.ran, [["layout.show", { id: "panel" }], ["pane.focus", { terminal: "a1" }]], `press ${press}`);
+  }
+});
 test("while a terminal opens, another hidden one still loses the keyboard, and the wait has an end", () => {
   Object.assign(world, { spaces: withTabs(tab("t1"), guard), layout: {}, focused: { ...hidden, terminal: "a2" } });
   const terminals = new TerminalGuard();
