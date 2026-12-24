@@ -142,8 +142,10 @@ export class LatestMessages {
     const [items, birth] = await Promise.all([readTranscript(bot, linesRead), birthOf(bot.folder)]);
     await this.followCalls(bot, items.filter(since(birth)));
     const recent = [before, ...items.filter((found) => found.kind !== "event")].filter(Boolean).findLast(since(birth));
+    const reply = items.findLast((found) => found.kind === "reply" && since(birth)(found));
+    const answeredAt = reply?.time ?? (before && since(birth)(before) ? before.answeredAt : undefined);
     if (recent) this.older.delete(bot.name);
     if (!recent) this.older.set(bot.name, this.readingOfEarlier(bot, birth));
-    return { item: recent, isEmpty: items.every((found) => found.switched) };
+    return { item: recent && { ...recent, answeredAt }, isEmpty: items.every((found) => found.switched) };
   }
 }
