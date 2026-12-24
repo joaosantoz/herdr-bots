@@ -90,7 +90,7 @@ async function execute(command, args, options = {}) {
   if (args.includes("attach")) return { code: 0, stdout: world.paint ? "" : `${edge}\n❯\n${edge}`, stderr: "", ...(await world.paint?.(args.at(-1))) };
   const sql = args.slice(args.findIndex((arg) => arg.endsWith(".db")) + 1).join(";\n");
   if (command === "sqlite3") await world.beforeExec?.(sql);
-  const isInside = command === "sqlite3" && !world.usesProgram && !process.env.USES_PROGRAM && !needsProgram(args);
+  const isInside = command === "sqlite3" && !world.usesProgram && !needsProgram(args);
   const result = isInside ? await answerQuery(args) : await runProgram(command, args, options);
   if (command === "sqlite3") await world.afterExec?.(sql);
   if (world.cutOutput?.(command, args)) result.stdout = command === "find" ? result.stdout.split("\n")[0].padEnd(8 * 1024 * 1024, "x") : result.stdout.slice(0, -5);

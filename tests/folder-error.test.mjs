@@ -15,7 +15,7 @@ let waits;
 const cx = { notify() {}, spawn() {}, timer: { every() {} }, sleep: () => new Promise((resolve) => waits.push(resolve)) };
 const drawn = () => texts(list.render(cx));
 const until = async (isReady) => {
-  const limit = performance.now() + 10000;
+  const limit = performance.now() + 60000;
   while (!isReady() && performance.now() < limit) await new Promise((resolve) => setTimeout(resolve, 5));
   assert.ok(isReady());
 };

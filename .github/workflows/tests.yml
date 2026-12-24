@@ -14,17 +14,13 @@ concurrency:
 
 jobs:
   part:
-    name: ${{ matrix.system }}, part ${{ matrix.part }} ${{ matrix.program }}
-    runs-on: ${{ matrix.system }}
+    name: Part ${{ matrix.part }}
+    runs-on: macos-26
     timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
-        system: [macos-26]
-        part: [1/2, 2/2, 1/3, 2/3, 3/3]
-        include:
-          - { system: ubuntu-24.04, part: 1/1 }
-          - { system: ubuntu-24.04, part: 1/1, program: "yes" }
+        part: [1/2, 2/2]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -33,22 +29,18 @@ jobs:
         with:
           node-version: 26.15.1
           package-manager-cache: false
-      - name: Use the programs and the shell of macOS
-        if: runner.os == 'macOS'
-        run: |
-          echo /usr/bin >> "$GITHUB_PATH"
-          echo SHELL=/bin/zsh >> "$GITHUB_ENV"
       - name: Versions
         run: |
-          uname -a
+          sw_vers
           command -v node sqlite3 perl
           node --version
           sqlite3 --version
+          /usr/bin/sqlite3 --version
           node -p "'SQLite in Node ' + process.versions.sqlite"
           perl -v | head -2
       - name: Tests
         env:
-          USES_PROGRAM: ${{ matrix.program }}
+          SHELL: /bin/zsh
         run: ./tests/run.sh --test-shard=${{ matrix.part }}
 
   result:

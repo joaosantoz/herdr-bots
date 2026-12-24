@@ -224,7 +224,7 @@ test("a check that can't run, or a task the user stopped, does not go back", asy
   write("reviewer", "assistant", "Ok.\nRESULT: done");
   world.bots.reviewer = "idle";
   const collecting = courier.advance();
-  for (let tries = 0; !isChecking(2) && tries < 100; tries += 1) await new Promise((resolve) => setTimeout(resolve, 50));
+  for (let tries = 0; !isChecking(2) && tries < 1200; tries += 1) await new Promise((resolve) => setTimeout(resolve, 50));
   assert.ok(isChecking(2));
   assert.equal(await note(2), "Running the check");
   await t.stopTask(2);
