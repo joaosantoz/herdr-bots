@@ -6,7 +6,7 @@ import "./support/register.mjs";
 const { world } = await import("herdr");
 const base = "../mods/bots/";
 const { projectFolder, readAgent, readTranscript } = await import(base + "transcript.js");
-const { findSaved } = await import(base + "saved.js");
+const { findSaved, placeOf } = await import(base + "saved.js");
 
 let bot;
 let number = 0;
@@ -71,4 +71,17 @@ test("conversations that the app started for a card and a room still show", asyn
   writeFileSync(`${projectFolder(bot.folder)}/room.jsonl`, line("room", "[room team #1] zebra?", "cli"));
   conversation("side", "sdk-cli");
   assert.deepEqual((await readTranscript(bot, 60)).map((item) => item.title).toSorted(), ["Message from the room team", "Received the task Fix the zebra"]);
+});
+
+test("many side matches don't push what the user wrote out of the search", async () => {
+  conversation("typed", "cli", 60);
+  writeFileSync(`${projectFolder(bot.folder)}/side.jsonl`, Array.from({ length: 50 }, (_, index) => line(`side-${index}`, "zebra again", "sdk-cli")).join(""));
+  assert.deepEqual(await searched(), ["zebra from typed"]);
+});
+
+test("opening an item that is in no file never leads to a side conversation", async () => {
+  conversation("typed", "cli", 60);
+  conversation("side", "sdk-cli");
+  const place = await placeOf(bot.folder, { id: "switch-1", time: new Date(Date.now() + 60000).toISOString() });
+  assert.match(place.path, /typed\.jsonl$/);
 });

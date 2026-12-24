@@ -3,7 +3,7 @@ import { birthOf, since } from "./birth.js";
 import { findInDevin, readDevin } from "./devin.js";
 import { droidProject } from "./droid.js";
 import { bytePattern, matcher, sqlPatterns } from "./matching.js";
-import { withoutSideTalks } from "./side-talks.js";
+import { sideTalksIn } from "./side-talks.js";
 import { agentMark, foldedItems, hiddenPrompts, parsers, projectFolder } from "./transcript.js";
 
 const mostFound = 40;
@@ -11,13 +11,14 @@ const linesAround = 200;
 
 const findLines = String.raw`
 use strict;
-my ($limit, $folder, $hidden, $count, @projects) = @ARGV;
+my ($skipped, $limit, $folder, $hidden, $count, @projects) = @ARGV;
+my %skipped = map { $_ => 1 } split /\n/, $skipped;
 my @words = map { qr/$_/ } splice(@projects, 0, $count);
 my $value = qr/(?:[^"\\]++|\\.)*+/s;
 my @files;
 for my $project (@projects) {
   opendir(my $entries, $project) or next;
-  push @files, map { ["$project/$_", (stat "$project/$_")[9]] } grep { /\.jsonl$/ } readdir $entries;
+  push @files, map { ["$project/$_", (stat "$project/$_")[9]] } grep { /\.jsonl$/ && !$skipped{"$project/$_"} } readdir $entries;
 }
 @files = sort { $b->[1] <=> $a->[1] } @files;
 my @found;
@@ -87,11 +88,12 @@ for my $hit (@found) {
 
 const findPlace = String.raw`
 use strict;
-my ($folder, $time, $id, $entry, @projects) = @ARGV;
+my ($skipped, $folder, $time, $id, $entry, @projects) = @ARGV;
+my %skipped = map { $_ => 1 } split /\n/, $skipped;
 my ($closest, $place) = ("", "");
 for my $project (@projects) {
   opendir(my $entries, $project) or next;
-  for my $name (grep { /\.jsonl$/ } readdir $entries) {
+  for my $name (grep { /\.jsonl$/ && !$skipped{"$project/$_"} } readdir $entries) {
     open(my $file, "<", "$project/$name") or next;
     my $owned = 0;
     while (my $line = <$file>) {
@@ -158,23 +160,20 @@ function foundInLine(agent, output) {
   return parsers[agent]([output.slice(separator + 1)]).map((item) => ({ ...item, source: { agent, path, entry: entryId(item) } }));
 }
 
-async function findInFiles(agent, project, folder, words) {
+async function findInFiles(agent, project, folder, words, skipped = []) {
   const patterns = words.map(bytePattern);
-  const lines = await perl(findLines, [mostFound, JSON.stringify(folder).slice(1, -1), hiddenPrompts, patterns.length, ...patterns, project]);
+  const lines = await perl(findLines, [skipped.join("\n"), mostFound, JSON.stringify(folder).slice(1, -1), hiddenPrompts, patterns.length, ...patterns, project]);
   return lines.flatMap((line) => foundInLine(agent, line));
 }
 
 export async function findSaved(folder, words) {
   const { matches } = matcher(words);
   const found = await Promise.all([
-    findInFiles("claude", projectFolder(folder), folder, words),
+    sideTalksIn(projectFolder(folder)).then((skipped) => findInFiles("claude", projectFolder(folder), folder, words, skipped)),
     findInFiles("droid", droidProject(folder), folder, words),
     findInDevin(folder, sqlPatterns(words), hiddenPrompts, mostFound),
   ]);
-  const items = found.flat();
-  const shown = new Set(await withoutSideTalks(items.flatMap(({ source }) => (source?.agent === "claude" ? [source.path] : []))));
-  const own = items.filter(({ source }) => source?.agent !== "claude" || shown.has(source.path));
-  const messages = own.filter(since(await birthOf(folder))).filter((item) => isMessage(item) && matches(item.text));
+  const messages = found.flat().filter(since(await birthOf(folder))).filter((item) => isMessage(item) && matches(item.text));
   return [...new Map(messages.map((item) => [`${item.id} ${item.time}`, item])).values()];
 }
 
@@ -187,7 +186,7 @@ export async function placeOf(folder, { id, time }) {
   const [, session, node] = id.match(/^devin-(.+)-(\d+)$/) ?? [];
   if (session) return { agent: "devin", session, entry: Number(node) };
   const projects = { claude: projectFolder(folder), droid: droidProject(folder) };
-  const [found] = await perl(findPlace, [JSON.stringify(folder).slice(1, -1), time, id, id.replace(/-\d+$/, ""), ...Object.values(projects)]);
+  const [found] = await perl(findPlace, [(await sideTalksIn(projects.claude)).join("\n"), JSON.stringify(folder).slice(1, -1), time, id, id.replace(/-\d+$/, ""), ...Object.values(projects)]);
   if (!found) return null;
   const [path, entry] = found.split("\t");
   return { agent: path.startsWith(`${projects.droid}/`) ? "droid" : "claude", path, entry };

@@ -30,3 +30,11 @@ export async function withoutSideTalks(paths) {
   const side = new Set(verdicts.filter(([verdict]) => verdict === "side").map(([, path]) => path));
   return paths.filter((path) => !side.has(path));
 }
+
+export async function sideTalksIn(project) {
+  const listing = await exec("ls", [project]).catch(() => ({ code: 1 }));
+  if (listing.code !== 0) return [];
+  const paths = listing.stdout.split("\n").filter((name) => name.endsWith(".jsonl")).map((name) => `${project}/${name}`);
+  const shown = new Set(await withoutSideTalks(paths));
+  return paths.filter((path) => !shown.has(path));
+}
