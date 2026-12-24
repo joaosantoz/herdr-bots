@@ -146,6 +146,26 @@ test("a new work that began between two looks isn't taken for the one that was s
   assert.equal(ignoredStop(readBot("writer")), false);
 });
 
+test("a permission in the middle of the same work keeps the notice, until the bot stops", async () => {
+  const change = async (status, since) => {
+    world.bots.writer = status;
+    world.since.writer = since;
+    const before = inChat().length;
+    everySecond();
+    await settle();
+    return [before, inChat().length];
+  };
+  world.bots.writer = "working";
+  await stop();
+  assert.deepEqual(await change("blocked", 2), [1, 1]);
+  assert.deepEqual(await change("working", 3), [1, 1]);
+  assert.deepEqual(await change("working", 4), [0, 0]);
+  await stop();
+  assert.deepEqual(await change("blocked", 5), [1, 1]);
+  assert.deepEqual(await change("idle", 6), [0, 0]);
+  assert.deepEqual(await change("working", 7), [0, 0]);
+});
+
 test("the card that was stopped says that its bot goes on, also on the phone, until it stops", async () => {
   const task = await stopCard();
   const bot = readBot("writer");
