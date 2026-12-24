@@ -4,6 +4,7 @@ import { notify, run, settings, shared, theme } from "herdr";
 import { agentButton } from "./agent.js";
 import { withActions } from "./actions.js";
 import { avatar } from "./avatar.js";
+import { worksIn } from "./places.js";
 import { release } from "./bot-lock.js";
 import { BotMessages } from "./bot-messages.js";
 import { descriptionRequest } from "./description.js";
@@ -568,7 +569,7 @@ export class BotsChat {
     return centered(h_flex()
       .gap(10)
       .items_center()
-      .child(avatar(bot, 28))
+      .child(avatar(bot, 28, undefined, worksIn(bot, "chat")))
       .child(div().flex_1().min_w(0).truncate().text_size(13).text_color(colors.muted).child(bot.action ?? statusLabels[bot.status])));
   }
 
@@ -583,7 +584,7 @@ export class BotsChat {
       .items_center()
       .justify_center()
       .gap(14)
-      .child(avatar(bot, 88))
+      .child(avatar(bot, 88, undefined, worksIn(bot, "chat")))
       .child(div().text_size(16).font_semibold().text_color(colors.foreground).child(bot.name))
       .when(Boolean(summary), (element) => element.child(div().max_w(420).text_center().text_size(13).text_color(colors.muted).child(summary ?? "")))
       .when(Boolean(description), (element) => element.child(div()
@@ -729,7 +730,7 @@ export class BotsChat {
       .tooltip(role ? `${role}\n${click}` : click)
       .hover((style) => style.bg(colors.hover))
       .on_click((_event, cx) => this.toggleProfile(cx))
-      .child(avatar(bot, 26))
+      .child(avatar(bot, 26, undefined, worksIn(bot, "chat")))
       .child(div().min_w(0).truncate().text_size(15).font_semibold().text_color(colors.foreground).child(bot.name))
       .when(Boolean(role), (element) => element.child(div().min_w(0).flex_shrink(10000).truncate().text_size(12).text_color(colors.muted).child(role ?? "")));
   }

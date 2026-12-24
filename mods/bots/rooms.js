@@ -173,7 +173,7 @@ export const readDeliveries = (room) => query`
   order by id`;
 
 export const readOpenDeliveries = () => query`
-  select room_deliveries.id, 'room' as kind, bot, state, sent_at, depth, room_messages.created_at,
+  select room_deliveries.id, 'room' as kind, bot, state, sent_at, depth, room_messages.created_at, room_deliveries.room,
     (select json_group_array(room_members.bot) from room_members where room_members.room = room_deliveries.room) as members
   from room_deliveries join room_messages on room_messages.id = message_id
   where state in ('waiting', 'sending', 'sent', 'stopping') and (state <> 'waiting' or (bot not in (select bot from restarting_bots) and not exists (select 1 from delivery_pauses)))
