@@ -37,7 +37,7 @@ test("without an order the cards stay by date, and an order that the user chose 
   assert.equal(await t.placeTask(4, "todo", "todo", "after", 2), true);
   await both(["One", "Three", "Two", "Four"]);
   assert.deepEqual((await lines(1)).at(-1), "You changed its place in To do");
-  assert.deepEqual((await lines(2)).length, 1);
+  assert.deepEqual((await lines(2)).length, 2);
 });
 
 test("a card goes to another column in the chosen place, and one that arrives later enters at the end", async () => {
@@ -168,7 +168,7 @@ test("a held card has a place in To do, and others can be put around it", async 
 
 test("an owner orders any card and another bot only its own, with the version, in the history", async () => {
   const done = await order("planner", 1, "first");
-  assert.deepEqual([done.code, done.stdout], [0, "Card 1 is now number 1 in To do. Its version is now 5.\n"]);
+  assert.deepEqual([done.code, done.stdout], [0, "Card 1 is now number 1 in To do. Its version is now 9.\n"]);
   await order("planner", 4, "last");
   await order("planner", 2, "before", "3");
   await both(["One", "Two", "Three", "Four"]);

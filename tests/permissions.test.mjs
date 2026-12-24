@@ -49,14 +49,15 @@ beforeEach(async () => {
 });
 after(() => rmSync(world.home, { recursive: true, force: true }));
 
+const ofApproval = ["Record your approval", "writer can't record that you approved a card.", "Allow"];
 const ofModels = ["Change models", "writer can't change the model of a bot, not even its own.", "Allow"];
 
 test("the profile gives and takes the permission to manage the board, one bot at a time", async () => {
   const profile = openProfile("writer");
-  assert.deepEqual(profile.shown(), ["Permissions", "Manage the board", "writer can create cards for itself, and change and move only its own.", "Allow", ...ofModels]);
+  assert.deepEqual(profile.shown(), ["Permissions", "Manage the board", "writer can create cards for itself, and change and move only its own.", "Allow", ...ofModels, ...ofApproval]);
   await profile.click("permission-board");
   assert.deepEqual(await rows(), [{ bot: "writer", permission: "board" }]);
-  assert.deepEqual(profile.shown().slice(2), ["writer can create cards for any bot, and change, assign and move any card.", "Remove", ...ofModels]);
+  assert.deepEqual(profile.shown().slice(2), ["writer can create cards for any bot, and change, assign and move any card.", "Remove", ...ofModels, ...ofApproval]);
   assert.equal(openProfile("planner").shown().at(-1), "Allow");
   await profile.click("permission-board");
   assert.deepEqual(await rows(), []);
@@ -67,7 +68,7 @@ test("the permission to change models is another one, given and taken by itself"
   const profile = openProfile("writer");
   await profile.click("permission-models");
   assert.deepEqual(await rows(), [{ bot: "writer", permission: "models" }]);
-  assert.deepEqual(profile.shown().slice(-3), ["Change models", "writer can change the model and the thinking level of any bot that runs on Claude Code or Devin.", "Remove"]);
+  assert.deepEqual(profile.shown().slice(-6, -3), ["Change models", "writer can change the model and the thinking level of any bot that runs on Claude Code or Devin.", "Remove"]);
   assert.equal(hasPermission("writer", "board"), false);
   await profile.click("permission-models");
   assert.deepEqual(await rows(), []);

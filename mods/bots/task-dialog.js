@@ -3,6 +3,7 @@ import { Input, InputState, Textarea, TextareaState, h_flex, v_flex } from "gpui
 import { checking, closeOverlay, props, shared } from "herdr";
 import { actionButton, actionsFor, isGone, noteFor, shortened, stateLabel } from "./board.js";
 import { revealTask } from "./board-filter.js";
+import { approvalOf, describeApproval } from "./card-approval.js";
 import { cardFields, marksOf } from "./card-fields.js";
 import { withKey } from "./card-keys.js";
 import { directReports } from "./delegations.js";
@@ -17,7 +18,7 @@ import { runningNote, subagentsSection } from "./subagents-view.js";
 import { readSubagents, subagentsOf } from "./subagents.js";
 import { readHistory } from "./task-history.js";
 import { historySection } from "./task-history-view.js";
-import { changeTask, columnOf, createTask, deleteTask, isWithBot, readTask, readTasks, startTask, tasksVersion } from "./tasks.js";
+import { approveTask, changeTask, columnOf, createTask, deleteTask, isWithBot, readTask, readTasks, startTask, takeBackApproval, tasksVersion } from "./tasks.js";
 import { agentNames, readBot, selectedBot } from "./team.js";
 import { inShownOrder, shownName } from "./names.js";
 
@@ -501,6 +502,47 @@ export class TaskDialog {
     return [div().id("task-state").flex_none().text_size(12).text_color(card.skill_problem ? theme().blocked : theme().muted).child(line)];
   }
 
+  changeApproval(change, cx) {
+    if (this.saving) return;
+    this.saving = true;
+    this.error = null;
+    cx.notify();
+    cx.spawn(async (cx) => {
+      try {
+        await change();
+        await this.read();
+      } catch (error) {
+        this.error = error.message;
+      }
+      this.saving = false;
+      cx.notify();
+    });
+  }
+
+  approval() {
+    const card = this.card();
+    if (!card) return [];
+    const colors = theme();
+    const approval = approvalOf(this.history);
+    const { given, later } = approval ? describeApproval(approval) : {};
+    const isOpen = card.state !== "done";
+    const canApprove = isOpen && (!approval?.isOfUser || approval.changes.length > 0);
+    if (!approval && !canApprove) return [];
+    const approve = (cx) => this.changeApproval(() => approveTask(this.id, this.history.at(-1)?.id ?? 0), cx);
+    return [v_flex()
+      .id("task-approval")
+      .flex_none()
+      .gap(6)
+      .text_size(12)
+      .text_color(colors.muted)
+      .when(Boolean(given), (element) => element.child(div().child(given ?? "")))
+      .when(Boolean(later), (element) => element.child(div().text_color(colors.foreground).child(later ?? "")))
+      .child(h_flex()
+        .gap(14)
+        .when(canApprove, (element) => element.child(this.textButton("approve-task", approval?.isOfUser ? "Approve again" : "Approve", false, approve)))
+        .when(isOpen && Boolean(approval), (element) => element.child(this.textButton("take-back-approval", "Take back the approval", false, (cx) => this.changeApproval(() => takeBackApproval(this.id), cx)))))];
+  }
+
   cardButtons() {
     const card = this.card();
     if (!card) return [];
@@ -520,6 +562,7 @@ export class TaskDialog {
       .min_h(0)
       .gap(14)
       .children(this.state())
+      .children(this.approval())
       .child(div().id("task-result").flex_1().min_h(0).overflow_y_scroll().child(v_flex().gap(16).children(this.texts()).children(this.historySections())))
       .when(this.hasSubagents(), (element) => element.child(subagentsSection(this.subagents)))
       .when(Boolean(this.error), (element) => element.child(div().flex_none().text_size(12).text_color(colors.blocked).child(this.error ?? "")))
