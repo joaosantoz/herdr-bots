@@ -766,3 +766,23 @@ test("what didn't fit doesn't go to a bot that left the room in the meantime", a
   await rooms.changeDelivery(one.id, "passed");
   assert.equal((await callsLeft("bia")).length, 0);
 });
+
+for (const [end, isDue] of [["answered", false], ["failed", true]]) {
+  test(`a call that a newer delivery showed while it still waited is ${isDue ? "due again" : "done"} when that delivery ${isDue ? "fails" : "is answered"}`, async () => {
+    world.bots.bia = "offline";
+    await user("@bia, one", ["bia"]);
+    const [one] = await rooms.readOpenDeliveries();
+    await rooms.claimDelivery(one);
+    await rooms.changeDelivery(one.id, "failed");
+    await user("@bia, two", ["bia"]);
+    await rooms.changeDelivery(one.id, "waiting");
+    const two = (await rooms.readOpenDeliveries()).find(({ id }) => id !== one.id);
+    await rooms.claimDelivery(two);
+    const shown = (await rooms.readUnseen(two.id)).filter((message) => message.is_call).map(({ id }) => [id, 1]);
+    assert.equal(shown.length, 2);
+    await rooms.keepShown(two.id, shown, []);
+    await query`update room_deliveries set state = ${end} where id = ${String(two.id)}`;
+    await rooms.claimDelivery(one);
+    assert.equal((await rooms.readUnseen(one.id)).some((message) => message.is_own && !message.known), isDue);
+  });
+}
