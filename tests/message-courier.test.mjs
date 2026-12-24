@@ -285,10 +285,10 @@ test("a bot that starts waits, and one that stays silent after its restart recei
   await save("writer", "Hello");
   await pass(2);
   assert.deepEqual(await waits(), ["starting"]);
-  Object.assign(world.shared, { "bots.stuck": ["t1"], "bots.silent": { writer: { address: "t1", restarted: false } } });
+  Object.assign(world.shared, { "bots.stuck": ["t1"], "bots.silent": { writer: { address: "t1", restarted: false, draft: "none", looks: 1 } } });
   await pass(6);
   assert.deepEqual([sends(), await waits()], [[], ["starting"]]);
-  world.shared["bots.silent"] = { writer: { address: "t1", restarted: true } };
+  world.shared["bots.silent"] = { writer: { address: "t1", restarted: true, draft: "none", looks: 1 } };
   await pass(6);
   assert.equal(sends().length, 1);
 });

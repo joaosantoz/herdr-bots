@@ -49,7 +49,7 @@ Click **+** and give it a name.
 - **What does it do?** is optional. The app writes it as the job in the bot's `AGENTS.md`, and as **How other bots see it** in its profile.
 - Every new bot is told its own name, so it doesn't introduce itself as the agent that runs it. Bots that already exist don't change: add that line to their `AGENTS.md` if you want it.
 - Some agents ask something before they start, such as whether you trust the folder. If a bot doesn't finish starting in 10 seconds, it shows **Needs you**, and you answer in the conversation or in the terminal.
-- Sometimes Claude Code starts but doesn't tell Herdr its state. If its text box is empty and nothing runs, the app restarts the bot once, and the conversation continues. If it happens again, the conversation says so. Until the bot restarts, messages between it and other bots arrive without the name of who wrote them.
+- Sometimes Claude Code starts but doesn't tell Herdr its state. If its text box is empty and nothing runs, the app restarts the bot once, and the conversation continues. If it happens again, the conversation says so. When the app opened the terminal, messages from other bots carry the name of who wrote them, even before Claude Code tells its state.
 - A bot that you create in the app takes nothing from a deleted one that had its name: no role, description, look, manager, category, model, unsent text, pin or read mark. The app first keeps all that in the table `former_bots` of `bots.db`, with the name and the time, and if it can't, the bot isn't created. There is no screen to bring it back.
 - A new bot doesn't continue or show the conversation of a deleted one that had its name, and search doesn't find it there. The files of the agent stay on the computer. To know when it was born, the app writes a small hidden file in its folder, `.herdr-bot.json`. In a Git repository, the file shows as untracked.
   - The file goes with the folder, so a folder that you move or bring back from a backup shows its whole conversation. So does a bot without the file, or with one that can't be read, such as the bots you already have.
@@ -107,6 +107,7 @@ Click **+**, then **New room**.
 - A bot can call another with `@name`. The chain stops after a few answers.
 - The button at the top of a room renames it, changes its bots or deletes it. Deleting a room keeps the bots.
 - **Stop** interrupts only the bots that are answering in that room.
+- With 4 or more answers that need attention, the room shows one line with how many failed, were stopped or wait for you, and the bots. **Show** opens the list, with the same buttons, and **Hide** closes it.
 - If you stop a bot in its own conversation or terminal while it answers a room, the unfinished answer is not posted and calls no other bot. The room says that the bot was stopped, with **Try again**. With Devin, the app doesn't see the stop, so a text cut while it is being written may still be posted.
 - The message that calls a bot arrives whole, and so does your last message in the room, unless the bot already answered or passed after receiving it. The others are the newest that the bot has not seen, each one up to 6,000 characters. Up to 30 messages go in all, or 31 when yours is older than those. If something was left out, the bot is told how much.
 - The first message after the app opens [a new conversation](#tasks) also carries up to 10 of the latest messages that the bot already saw or wrote, marked as a record. Your last message in the room goes too, whole, even if it is older than those.
@@ -495,6 +496,7 @@ A macOS notification appears when a bot needs a permission or an answer, a task 
 
 - An alert says only which bot and what kind of thing, never the text of a message, command or file. Things that arrive together share one alert.
 - There is no alert for what is already on screen, for what was waiting when you opened this layout, or for a finished task of an epic. With the terminal of a bot in **Expand**, only that terminal is on screen: its permissions don't alert, everything else does, and new messages stay unread until you press **Back**.
+- When a bot starts and doesn't tell its state, the alert waits while the app can still solve it with a restart.
 - Alerts need Herdr open in the `bots` layout. The window can be hidden, minimized or covered. In another layout, or with Herdr closed, there are none, and what started in the meantime is only in the Inbox or on the board.
 - macOS shows them as coming from **Script Editor**, because mods can't send notifications as Herdr. If none appear, allow Script Editor in **System Settings > Notifications** and in your Focus.
 - Pressing an alert doesn't open the bot. Open the Inbox in Herdr.

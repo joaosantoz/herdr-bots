@@ -1,6 +1,7 @@
 import { exec, notify, shared, window } from "herdr";
 import { beginningOf, cleaned } from "./requests.js";
 import { roomMembers } from "./rooms.js";
+import { mayStillRestart } from "./silent-starts.js";
 import { readBot, selectedBot, selectedRoom } from "./team.js";
 import { unreadTerminals } from "./unsent-text.js";
 import { inboxCovers, isInboxOpen, isTerminalExpanded, openView } from "./views.js";
@@ -75,7 +76,7 @@ export class Alerts {
   follow(cx) {
     this.waiting.follow(cx);
     if (!this.waiting.loaded) return;
-    const items = [...this.waiting.items(), ...this.waiting.finished, ...longUnread()];
+    const items = [...this.waiting.items(), ...this.waiting.finished, ...longUnread()].filter((item) => item.kind !== "question" || !mayStillRestart(item.bot));
     this.known ??= new Set(items.filter((item) => !hasExactStart(item)).map(keyOf));
     const fresh = items.filter((item) => this.isNew(item));
     const missed = fresh.filter((item) => alertsAreOn() && !isOnScreen(item));

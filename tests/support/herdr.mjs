@@ -36,7 +36,7 @@ export const terminals = () =>
   Object.entries(world.bots)
     .filter(([, status]) => status !== "offline")
     .map(([name]) => inApp({ name, cwd: `${home()}/botz/${name}`, address: addressOf(name), pid: world.pids?.[name] ?? null, message: world.reports?.[name] ?? null }));
-export const agents = () => Object.entries(world.bots).map(([name, status]) => ({ address: addressOf(name), status, since: world.since?.[name] ?? null }));
+export const agents = () => Object.entries(world.bots).map(([name, status]) => ({ address: addressOf(name), status, app: world.apps?.[name] ?? null, since: world.since?.[name] ?? null }));
 export const setBadge = (text) => world.badges?.push(text);
 export const window = () => world.window ?? { visible: true };
 export const notify = (message) => world.notified.push(message);
