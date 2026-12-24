@@ -160,6 +160,12 @@ The profile shows the **MCP servers**, **Skills**, **Plugins** and **Connectors*
 
 Every message shows its time, in conversations, rooms and on the phone. A line divides the days, such as "Yesterday" or "Dec 20". On the Mac, keep the pointer on the time to see the full date.
 
+A chat opens with its latest messages. Scroll up to load the older ones, in chats and rooms, up to the first message.
+
+- **Back to the latest** returns to the newest messages. When a new one arrives while you read, the button says **See the new messages**, and what you read stays in its place.
+- The app keeps about the last 1,200 lines that you passed, so that a long conversation stays light. The others are loaded again when you go back to them.
+- If a part can't be loaded, the conversation says so, with **Try again**.
+
 On the Mac, an image that a bot writes in a message, such as `![chart](chart.png)`, shows its text and its path. An image from the internet shows a link, and nothing is loaded.
 
 A message that you write while the bot can't receive it waits, and goes out when the bot is ready. It also waits for [text left in the terminal](#text-left-in-a-terminal).
@@ -473,9 +479,10 @@ Click the inbox icon at the top right of any view. The Inbox opens in a panel on
 - Permissions and questions have the same card as in the conversation. Answer in either place.
 - The app answers only the request that the card shows. If the text, the command, the file, the options or their descriptions changed, it answers nothing, shows the new request with a notice, and the buttons wait one second so that you can read it. While the card is on the screen, it reads the terminal once a second, one card at a time.
 - **There is no button to approve what you can't read.** The card has buttons only when it shows the whole request: the app compares it with the one in the conversation of the bot. If a part is missing, such as the address of a link in a plan, if the request is taller than the terminal, or if a command has invisible characters, the card says it and offers only **Open terminal**. With Devin and Droid this proof was not tested in the real programs, so their permissions may have to be answered in the terminal.
-- The card also says what the terminal doesn't show: that a command runs in the background or until it is stopped, its time limit, and the whole name of a tool that was cut. If the request has something else that the card can't show, it has no buttons. It is the same for a tool whose card has another name than the one in the conversation.
+- The card also says what the terminal doesn't show: that a command runs in the background or until it is stopped, its time limit, the mode of a web search, and the whole name of a tool or of a notebook cell that was cut. If the request has something else that the card can't show, it has no buttons. It is the same for a tool whose card has another name than the one in the conversation.
 - The approval of a plan shows the whole plan. A question that the app can't read says so and offers **Open terminal**.
-- If the bot doesn't take the answer, the card says it. **Try again** reads the request again before it answers. The app never repeats an answer by itself.
+- **A long request has to be read to its end.** The card says how many lines are below, such as **12 more lines**. Click it, or press Enter on it, to open the card up to the size of the window, and then scroll. The options that approve wait until the last line was on the screen, in the chat or in the Inbox. A refusal, such as **No**, never waits. A request that fits is answered with one click, as before.
+- If the bot doesn't take the answer, the card says it. **Try again** reads the request again before it answers, and it is there only when the app can tell that it is the same request. An equal request that came after it is a new one: it has the notice and the buttons wait one second. The app never repeats an answer by itself.
 - Tasks and epics that need you keep their reason and actions. A problem appears once: as the task that has it, or as the epic when the epic is what waits, such as a plan to review. A task held by a question appears under that question.
 - Room answers that failed have **Try again**, until your next message in that room.
 - A bot whose [folder came back](#a-folder-that-comes-back) asks whether it is the same one.
@@ -640,6 +647,14 @@ Each bot is a folder in `~/botz`. The agent, the model, the category and the per
 ./tests/run.sh
 herdr-app check mods/bots
 ```
+
+The tests answer for `hc` with a fake one. To check that its fields have the names and types of the real one, on a computer with `hc`:
+
+```sh
+node tests/check-hc.mjs
+```
+
+It asks only `hc ls` and `hc get`, prints names of fields and never their values, and says that it was skipped without `hc`. It isn't part of the tests above. For `hc run`, `hc read` and the terminals of the app, which it can't ask, it compares with a list written in the script.
 
 The tests need Node 22.16 or later and `sqlite3`. Most queries run in the SQLite of Node, which is faster, and `tests/database.test.mjs` compares its answers with the ones of the program. What Node does differently (`regexp`, `readfile` and `generate_series`) goes to the program by itself, and a test can ask for it with `world.usesProgram`. JSON from a subquery inside other JSON changes with the version of SQLite: put it in `json(...)`, as in `json((select json_group_array(...)))`. They install nothing, start no agent and use temporary folders instead of `~/botz`. The Herdr app is replaced by the small stand-ins in `tests/support`, so also open the app to check what a change looks like. To run one file: `node --test tests/rooms.test.mjs`.
 

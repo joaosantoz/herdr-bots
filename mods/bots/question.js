@@ -167,15 +167,18 @@ async function press(bot, keys) {
   if (result.code !== 0) throw new Error(result.stderr.trim());
 }
 
-export async function answerQuestion(bot, question, index, text, isWhole = async () => true) {
+export async function answerQuestion(bot, question, index, text, proofNow = async () => "whole") {
   const current = await readQuestion(bot);
   if (!isSame(current, question)) return { outcome: "changed", question: await readSteady(bot) };
-  if (!(await isWhole())) return { outcome: "partial" };
   const distance = index - current.options.findIndex((option) => option.current);
   if (distance) await press(bot, Array(Math.abs(distance)).fill(distance > 0 ? "down" : "up"));
   const ready = await readUntil(bot, (latest) => !isSame(latest, question) || latest.options[index].current);
   if (!ready) return { outcome: "ignored", question };
   if (!isSame(ready.question, question)) return { outcome: "changed", question: await readSteady(bot) };
+  const proof = await proofNow();
+  if (proof !== "whole") return { outcome: proof, question: ready.question };
+  const last = await readQuestion(bot);
+  if (!isSame(last, question) || !last.options[index].current) return { outcome: "changed", question: await readSteady(bot) };
   if (!text) await press(bot, ["enter"]);
   if (text) {
     const result = await hc(["send", "--force", "--json", "--", bot.address, text]);
