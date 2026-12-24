@@ -1,4 +1,5 @@
 import { checking, exec } from "herdr";
+import { valuesInSql } from "./card-fields.js";
 import { botsRoot } from "./team.js";
 
 const schema = `
@@ -17,6 +18,8 @@ const schema = `
     created_at text not null default (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')));
   create table if not exists bot_profiles (bot text primary key, role text, description text, reports_to text, color text, body text, extra text);
   create table if not exists bot_categories (bot text primary key, category text not null);
+  create table if not exists bot_names (name text primary key collate nocase, bot text not null, state text not null check (state in ('current', 'old', 'left')));
+  create unique index if not exists current_bot_names on bot_names (bot) where state = 'current';
   create table if not exists former_bots (id integer primary key autoincrement, bot text not null, data text not null,
     created_at text not null default (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')));
   create table if not exists bot_folders (bot text primary key, place text not null, birth text);
@@ -34,6 +37,20 @@ const schema = `
   create view if not exists restarting_bots as select bot from changing_bots union all select bot from bot_conversations where state in ('restarting', 'starting');
   create table if not exists tasks (id integer primary key autoincrement, title text not null, details text not null, bot text not null, state text not null,
     created_at text not null default (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')));
+  create table if not exists card_counts (board text primary key, prefix text not null default '', last integer not null);
+  create table if not exists card_numbers (task integer primary key, board text not null default '', number integer not null, unique (board, number));
+  create trigger if not exists number_new_card after insert on tasks begin
+    insert into card_counts (board, last) select '', new.id - 1 where not exists (select 1 from card_counts where board = '');
+    update card_counts set last = last + 1 where board = '' and not exists (select 1 from card_numbers where task = new.id);
+    insert into card_numbers (task, number) select new.id, last from card_counts where board = '' and not exists (select 1 from card_numbers where task = new.id); end;
+  create trigger if not exists number_of_card_end after delete on tasks begin delete from card_numbers where task = old.id; end;
+  create view if not exists card_keys as
+    select tasks.id as task, coalesce(number, tasks.id) as number, nullif(prefix, '') as prefix, nullif(prefix, '') || '-' || coalesce(number, tasks.id) as key,
+      coalesce(nullif(prefix, '') || '-', '') || coalesce(number, tasks.id) as label
+    from tasks left join card_numbers on card_numbers.task = tasks.id left join card_counts on card_counts.board = coalesce(card_numbers.board, '');
+  create table if not exists card_fields (task integer primary key, priority text not null default '', type text not null default '');
+  create trigger if not exists card_fields_end after delete on tasks begin delete from card_fields where task = old.id; end;
+  create view if not exists card_values as select column1 as field, column2 as value, column3 as label, column4 as position from (values ${valuesInSql});
   create table if not exists task_runs (id integer primary key autoincrement, task integer not null, bot text not null, state text not null,
     comment text not null, reply text, problem text, created_at text not null default (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')), sent_at text, ended_at text);
   create view if not exists busy_bots as
@@ -103,6 +120,27 @@ const schema = `
     from bot_cards join tasks on tasks.id = bot_cards.task left join task_runs on task_runs.id = bot_cards.run
     where coalesce(task_runs.bot, tasks.bot) <> bot_cards.bot;
   create table if not exists delivery_pauses (id integer primary key check (id = 1), created_at text not null default (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')));
+  create table if not exists bot_messages (id integer primary key autoincrement, sender text not null, receiver text not null, text text not null,
+    state text not null default 'waiting', wait text, looked_at text, created_at text not null default (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')), sent_at text);
+  create index if not exists bot_messages_by_state on bot_messages (state, receiver, id);
+  create view if not exists waiting_work as
+    select bot, room_messages.created_at from room_deliveries join room_messages on room_messages.id = message_id where state = 'waiting'
+    union all select bot, created_at from task_runs where state = 'waiting' and task not in (select task from held_tasks);
+  create view if not exists messages_in_line as
+    select receiver as bot, created_at from bot_messages where state = 'waiting' and coalesce(looked_at, created_at) >= strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-15 seconds');
+  create table if not exists calls (id integer primary key autoincrement, bot text not null, place text not null check (place in ('chat', 'room', 'card')), target text not null,
+    message text not null, text text not null, created_at text not null default (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')), ended_at text);
+  create unique index if not exists called_messages on calls (bot, place, message);
+  create unique index if not exists open_calls on calls (bot, place, target) where ended_at is null;
+  create trigger if not exists calls_answered_in_room after insert on room_messages when new.sender = '' begin
+    update calls set ended_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') where place = 'room' and target = new.room and ended_at is null; end;
+  create trigger if not exists calls_answered_in_card after insert on task_changes when new.author_kind = 'user' begin
+    update calls set ended_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') where place = 'card' and target = cast(new.task as text) and ended_at is null; end;
+  create trigger if not exists calls_follow_room after update of name on rooms begin update calls set target = new.name where place = 'room' and target = old.name; end;
+  create trigger if not exists calls_end_with_room after delete on rooms begin delete from calls where place = 'room' and target = old.name; end;
+  create trigger if not exists calls_end_with_card after delete on tasks begin delete from calls where place = 'card' and target = cast(old.id as text); end;
+  create view if not exists occupied_bots as
+    select bot from busy_bots union all select receiver from bot_messages where state = 'sending';
   create table if not exists read_instructions (bot text primary key, reader text not null, text text not null, previous text, delivery text);
   create table if not exists team_notes (id integer primary key autoincrement, text text not null, fingerprint text not null, first_fingerprint text not null,
     author text not null, source text not null, place text not null, edited integer not null default 0,

@@ -1,10 +1,14 @@
+import { shownName } from "./names.js";
+
 const timeOf = (message) => Date.parse(message?.time) || 0;
 
 export const compactionEvent = (id, time) => ({ kind: "event", id, time, title: "Summarized the earlier conversation", changes: null, failed: false, detail: "", aside: true });
 
+export const titleOf = ({ name, room }) => (room ? name : shownName(name));
+
 export const conversationKey = ({ name, room }) => (room ? `#${name}` : name);
 
-export const needsUser = ({ status }) => status === "blocked" || status === "unknown";
+export const needsUser = ({ status, called }) => status === "blocked" || status === "unknown" || Boolean(called);
 
 export function compareConversations(first, second) {
   const blocked = (conversation) => Number(needsUser(conversation));
@@ -12,7 +16,7 @@ export function compareConversations(first, second) {
   return blocked(second) - blocked(first)
     || pinned(second) - pinned(first)
     || timeOf(second.last) - timeOf(first.last)
-    || first.name.localeCompare(second.name);
+    || titleOf(first).localeCompare(titleOf(second));
 }
 
 export const isUnread = (conversation, read) => Boolean(conversation.last?.received) && timeOf(conversation.last) > read[conversationKey(conversation)];

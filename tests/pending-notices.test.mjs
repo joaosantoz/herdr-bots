@@ -201,3 +201,33 @@ test("bots that wait keep the order of what they were asked, whatever holds them
   const lines = texts(find(view.render(cx), "pending-answers")).filter((text) => /needs you|text box/.test(text));
   assert.deepEqual(lines.map((line) => line.match(/editor|tester/)[0]), ["editor", "tester"]);
 });
+
+const scrollOfList = (view) => find(view.render(cx), "pending-answers").node.calls.find(([name]) => name === "track_scroll")[1][0];
+
+test("the list opens at its start after Hide, and Try again leaves it where it is", async () => {
+  await failed(5);
+  const view = await open();
+  press(view.render(cx), "toggle-pending", cx);
+  const first = scrollOfList(view);
+  press(view.render(cx), "retry-2", cx);
+  await settle();
+  await again(view);
+  assert.equal(scrollOfList(view), first);
+  press(view.render(cx), "toggle-pending", cx);
+  press(view.render(cx), "toggle-pending", cx);
+  assert.notEqual(scrollOfList(view), first);
+});
+
+test("another room starts with the list closed, and opening it starts at the top", async () => {
+  await failed(4);
+  await rooms.createRoom("two", ["editor"]);
+  const view = await open();
+  press(view.render(cx), "toggle-pending", cx);
+  const first = scrollOfList(view);
+  view.follow("two", cx);
+  assert.equal(view.isListOpen, false);
+  await settle();
+  await again(view);
+  press(view.render(cx), "toggle-pending", cx);
+  assert.notEqual(scrollOfList(view), first);
+});

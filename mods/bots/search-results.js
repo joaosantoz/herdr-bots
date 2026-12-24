@@ -1,13 +1,14 @@
 import { div, svg } from "gpui-kit";
 import { TextView, h_flex, v_flex } from "gpui-base";
-import { theme } from "herdr";
 import { avatar } from "./avatar.js";
 import { openTask } from "./board.js";
+import { theme } from "./drawing.js";
 import { chooseFound } from "./found.js";
 import { isSearchable, wordsIn } from "./matching.js";
 import { searchMessages } from "./search.js";
 import { readBot, selectBot, selectRoom, shortTime } from "./team.js";
 import { showView } from "./views.js";
+import { shownName } from "./names.js";
 
 const typingPause = 250;
 const hitsShown = 3;
@@ -174,7 +175,7 @@ export class SearchResults {
         .gap(8)
         .items_center()
         .child(this.mark(group))
-        .child(div().flex_1().min_w(0).truncate().text_size(12).font_semibold().text_color(theme().foreground).child(group.name)))
+        .child(div().flex_1().min_w(0).truncate().text_size(12).font_semibold().text_color(theme().foreground).child(group.kind === "bot" ? shownName(group.name) : group.name)))
       .children(shown.map((hit, index) => this.hit(group, hit, index)))
       .when(shown.length < group.hits.length, (element) => element.child(this.moreButton(group)));
   }

@@ -6,6 +6,8 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { cleanUp, prepare } from "./support/command.mjs";
 const { world } = await import("herdr");
 const { query } = await import("../mods/bots/database.js");
+const { shown, marked } = await import("./support/hc-shapes.mjs");
+const { CutRestarts } = await import("../mods/bots/cut-restarts.js");
 const { isSilent, mayStillRestart, SilentStarts } = await import("../mods/bots/silent-starts.js");
 const { followStarts, openTerminal, problemWithStart, readBot } = await import("../mods/bots/team.js");
 const { runsInBackground } = await import("../mods/bots/subagents.js");
@@ -19,6 +21,9 @@ let screen;
 let next;
 let failures;
 let labels;
+let cut;
+let marks;
+let closedAt;
 
 const project = () => `${world.home}/.claude/projects/${`${world.home}/botz/writer`.replace(/[^a-zA-Z0-9]/g, "-")}`;
 const background = () => ({ type: "user", timestamp: new Date(realNow() + 1000).toISOString(), toolUseResult: { backgroundTaskId: "b1" }, message: { content: [{ type: "tool_result", tool_use_id: "c1", content: "running" }] } });
@@ -29,6 +34,7 @@ async function pass(seconds) {
     ahead += 1000;
     followStarts(["writer"]);
     const work = [];
+    cut.follow({ spawn: (run) => work.push(run()) });
     starts.follow([readBot("writer")], { spawn: (run) => work.push(run()) });
     await Promise.all(work);
   }
@@ -42,6 +48,9 @@ beforeEach(async () => {
   failures = 0;
   labels = [];
   starts = new SilentStarts();
+  cut = new CutRestarts();
+  marks = {};
+  closedAt = null;
   const begin = realNow();
   Date.now = () => begin + ahead;
   Object.assign(world, {
@@ -59,11 +68,22 @@ beforeEach(async () => {
         return { stdout: JSON.stringify({ terminals: labels.filter((candidate) => candidate === label).map(() => ({})) }) };
       }
       if (name === "ls") return { stdout: JSON.stringify({ terminals: world.bots.writer === "offline" ? [] : [{ state: "live", name: "writer", cwd: readBot("writer").folder, address: world.addresses.writer }] }) };
-      if (name === "get") return { stdout: JSON.stringify({ created_ms: begin }) };
-      if (name === "kill") world.bots.writer = "offline";
+      if (name === "label") {
+        const [address, label] = options.slice(-2);
+        marks[address] = marked({ labels: marks[address] }, label.split("=")).labels;
+      }
+      if (name === "get") {
+        const address = options.at(-1);
+        const isLive = world.bots.writer !== "offline" && world.addresses.writer === address;
+        return { stdout: JSON.stringify(shown({ address, name: "writer", cwd: readBot("writer").folder, state: isLive ? "live" : "finished", created_ms: begin, finished_ms: isLive ? null : closedAt, labels: marks[address] })) };
+      }
+      if (name === "kill") {
+        world.bots.writer = "offline";
+        closedAt = Date.now();
+      }
       if (name !== "run") return null;
       if (failures-- > 0) return { code: 1, stderr: "no space left" };
-      labels.push(options.find((option) => option.startsWith("herdr-bots.silent=")));
+      labels.push(options.find((option) => option.startsWith("herdr-bots.start=")));
       world.addresses.writer = `t${did("run") + 1}`;
       world.bots.writer = next;
       return { stdout: JSON.stringify({ address: world.addresses.writer }) };
@@ -180,15 +200,16 @@ test("an app that reloads after the terminal closed opens the bot again, once", 
   let saved;
   const answer = world.answerHc;
   world.answerHc = (args) => {
-    if (args[0] === "run") saved ??= structuredClone(world.shared["bots.silent"]);
+    if (args[0] === "run") saved ??= structuredClone(world.shared);
     return answer(args);
   };
   while (!did("run")) await pass(1);
   assert.equal(did("run"), 1);
-  world.shared["bots.silent"] = saved;
+  Object.assign(world.shared, { "bots.silent": saved["bots.silent"], "bots.closings": saved["bots.closings"], "bots.held": {} });
   world.bots.writer = "offline";
   labels = [];
   starts = new SilentStarts();
+  cut = new CutRestarts();
   await pass(20);
   assert.deepEqual([did("kill"), did("run"), readBot("writer").status], [1, 2, "idle"]);
   world.bots.writer = "offline";
@@ -197,7 +218,7 @@ test("an app that reloads after the terminal closed opens the bot again, once", 
 });
 
 test("an app that reloads after the new terminal opened keeps that terminal", async () => {
-  Object.assign(world, { bots: { writer: "offline" }, shared: { ...world.shared, "bots.silent": { writer: { address: "t1", restarted: true, openingSince: Date.now() } } } });
+  Object.assign(world, { bots: { writer: "offline" }, shared: { ...world.shared, "bots.silent": { writer: { address: "t1", restarted: true } }, "bots.closings": { writer: { id: "1", address: "t1", label: "herdr-bots.start=1", time: Date.now(), place: "", birth: null } } } });
   const answer = world.answerHc;
   world.answerHc = (args) => (args[0] === "ls" ? { stdout: JSON.stringify({ terminals: [{ state: "live", name: "writer", cwd: readBot("writer").folder, address: "t2" }] }) } : answer(args));
   await pass(20);
@@ -256,14 +277,15 @@ const reloadDuring = async (name, change = () => {}) => {
   let saved;
   const answer = world.answerHc;
   world.answerHc = (args) => {
-    if (args[0] === name) saved ??= structuredClone(world.shared["bots.silent"]);
+    if (args[0] === name) saved ??= structuredClone(world.shared);
     return answer(args);
   };
   while (!did(name)) await pass(1);
   world.answerHc = answer;
-  world.shared["bots.silent"] = saved;
+  Object.assign(world.shared, { "bots.silent": saved["bots.silent"], "bots.closings": saved["bots.closings"], "bots.held": {} });
   change();
   starts = new SilentStarts();
+  cut = new CutRestarts();
 };
 
 test("a terminal that opened while the app reloaded is not opened again when the user closes it", async () => {
@@ -301,26 +323,49 @@ test("a second silent start with text in the box isn't solved by a restart", asy
   assert.equal(mayStillRestart(readBot("writer")), false);
 });
 
-test("a terminal that the app didn't close before it reloaded is not opened again when the user closes it", async () => {
-  await reloadDuring("kill", () => {
-    labels = [];
-    Object.assign(world, { addresses: { writer: "t1" }, bots: { writer: "starting" }, hc: [] });
-    screen = () => `${edge}\n❯ my text\n${edge}\n  auto mode on`;
+const backTo = (status) => {
+  labels = [];
+  Object.assign(world, { addresses: { writer: "t1" }, bots: { writer: status }, hc: [] });
+};
+
+test("a reload before the app marks the terminal: the bot that the user closes in the next second stays closed", async () => {
+  next = "idle";
+  await reloadDuring("label", () => {
+    marks = {};
+    backTo("offline");
   });
-  await pass(2);
-  assert.equal(did("kill"), 0);
-  world.bots.writer = "offline";
-  await pass(10);
-  assert.equal(did("run"), 0);
+  await pass(30);
+  assert.deepEqual([did("run"), world.shared["bots.closings"]], [0, {}]);
 });
 
-test("an opening that the app left in the middle is forgotten after a short time", async () => {
-  await reloadDuring("run", () => {
-    Object.assign(world, { bots: { writer: "offline" }, hc: [] });
-    labels = [];
-  });
-  ahead += 20000;
+test("a reload while the terminal closes opens the bot when it closed", async () => {
+  next = "idle";
+  await reloadDuring("kill", () => backTo("starting"));
+  await pass(2);
+  assert.equal(did("run"), 0);
+  world.bots.writer = "offline";
+  closedAt = Date.now();
+  await pass(10);
+  assert.deepEqual([did("kill"), did("run"), readBot("writer").status, world.shared["bots.closings"]], [0, 1, "idle", {}]);
+});
+
+test("the bot opens also when the app comes back much later", async () => {
+  next = "idle";
+  await reloadDuring("run", () => backTo("offline"));
+  ahead += 3600000;
   await pass(60);
+  assert.deepEqual([did("run"), readBot("writer").status, world.notified], [1, "idle", []]);
+});
+
+test("a close that never reached the terminal leaves no mark, and the user can close the bot", async () => {
+  await reloadDuring("kill", () => {
+    screen = () => `${edge}\n❯ my text\n${edge}\n  auto mode on`;
+    backTo("starting");
+  });
+  await pass(10);
+  assert.deepEqual([did("kill"), marks.t1, world.shared["bots.closings"]], [0, {}, {}]);
+  world.bots.writer = "offline";
+  await pass(30);
   assert.equal(did("run"), 0);
 });
 
@@ -349,6 +394,20 @@ test("a silent bot may still be solved by the restart until the second silent st
   assert.deepEqual([did("run"), mayStillRestart(readBot("writer"))], [1, false]);
 });
 
+for (const [what, before] of [["from the start", 0], ["typed after the first look", 1]]) {
+  test(`a silent bot with text not sent, ${what}, isn't held back from the alerts after two looks`, async () => {
+    const withText = () => `${edge}\n❯ my text\n${edge}\n  auto mode on`;
+    if (!before) screen = withText;
+    while (before && !world.shared["bots.silent"]?.writer) await pass(1);
+    screen = withText;
+    await pass(30);
+    assert.deepEqual([readBot("writer").status, mayStillRestart(readBot("writer")), did("kill")], ["blocked", false, 0]);
+    screen = () => empty;
+    await pass(20);
+    assert.equal(did("kill"), 1);
+  });
+}
+
 test("text typed in a silent bot keeps the reason in the conversation", async () => {
   await pass(120);
   screen = () => `${edge}\n❯ my text\n${edge}\n  auto mode on`;
@@ -369,7 +428,7 @@ test("a bot that tells its state while the app closes it is opened again", async
 
 test("two bots that restart at the same time have different labels", async () => {
   await reloadDuring("run", () => Object.assign(world, { bots: { writer: "offline" }, hc: [] }));
-  labels = labels.map((label) => label.replace("t1-", "t7-"));
+  labels = labels.map((label) => `${label}7`);
   await pass(10);
   assert.equal(did("run"), 1);
 });

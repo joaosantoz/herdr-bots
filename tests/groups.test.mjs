@@ -60,7 +60,7 @@ function openList() {
     version: 0,
     error: null,
     width: 264,
-    waiting: quiet,
+    waiting: { ...quiet, isCalled: () => false },
     changes: quiet,
     results: { isActive: () => false, render: () => [] },
     hovered: null,
@@ -98,6 +98,36 @@ test("a bot of a closed group that asks for a permission is seen at the top, onc
   assert.ok(list.ids().includes("category-of-ana"));
   world.bots.ana = "idle";
   assert.deepEqual(list.rows(), closed);
+});
+
+const lines = (drawn, bot) => find(drawn(), `bot-${bot}`).node.kids.at(-1).node.kids;
+
+test("the tag is on the first line of the row, after the name, and not on the second", async () => {
+  const long = "a very long message ".repeat(9);
+  await inEngineering("ana", "bia");
+  world.shared["bots.pinned"] = ["ana"];
+  world.bots.bia = "blocked";
+  world.shared["bots.read"] = { ana: 0 };
+  const { list, drawn } = openList();
+  list.last.ana = reply(9, long);
+  for (const bot of ["ana", "bia"]) {
+    const [first, second] = lines(drawn, bot);
+    assert.ok(find(first, `category-of-${bot}`));
+    assert.equal(find(second, `category-of-${bot}`), null);
+    assert.ok(texts(first).indexOf(bot) < texts(first).indexOf("Engineering"));
+  }
+  assert.ok(find(lines(drawn, "bia")[1], "needs-you-bia"));
+  assert.ok(find(lines(drawn, "ana")[1], "unread-ana"));
+  assert.ok(find(lines(drawn, "ana")[1], "pin-ana"));
+  assert.equal(lines(drawn, "davi").length, lines(drawn, "ana").length);
+  assert.equal(find(drawn(), "category-of-davi"), null);
+});
+
+test("a bot with a category and nothing to say has one line", async () => {
+  await inEngineering("ana", "bia");
+  const { list, drawn } = openList();
+  delete list.last.ana;
+  assert.equal(lines(drawn, "ana").length, 1);
 });
 
 test("a bot whose category is taken away goes back to the others", async () => {

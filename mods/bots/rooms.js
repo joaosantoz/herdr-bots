@@ -1,8 +1,10 @@
 import { setShared, shared } from "herdr";
+import { callIn } from "./calls.js";
 import { query } from "./database.js";
 import { quoteOf } from "./quotes.js";
 import { movedKey } from "./conversations.js";
-import { everyone } from "./mentions.js";
+import { calledNames, everyone } from "./mentions.js";
+import { namesOf } from "./names.js";
 import { selectBot, selectRoom, selectedRoom } from "./team.js";
 
 const previousStates = {
@@ -102,10 +104,10 @@ export async function stopRoom(name) {
   announce();
 }
 
-export function mentionedBots(text, members) {
-  const names = [...text.matchAll(/(?:^|[^\w@./-])@([\w-]+)/g)].map((match) => match[1].toLowerCase());
-  if (names.some((name) => everyone.includes(name) && !members.includes(name))) return members;
-  return members.filter((member) => names.includes(member.toLowerCase()));
+export function mentionedBots(text, members, { canCallAll = true } = {}) {
+  const names = calledNames(text);
+  if (canCallAll && names.some((name) => everyone.includes(name) && !members.includes(name))) return members;
+  return members.filter((member) => namesOf(member).some((name) => names.includes(name.toLowerCase())));
 }
 
 export function recipientsOf(text, members, messages, quote = null) {
@@ -140,6 +142,9 @@ export async function postAnswer(delivery, text, bots) {
       from room_deliveries as answered join room_members on room_members.room = answered.room
       where answered.id = ${String(delivery.id)} and answered.state in ('sending', 'sent')
         and room_members.bot in (select value from json_each(${JSON.stringify(bots)}));
+    create temp table called as select room, bot, ${callIn(text) ?? ""} as text from room_deliveries where id = ${String(delivery.id)} and state in ('sending', 'sent') and ${callIn(text) ?? ""} <> '';
+    update calls set ended_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') where place = 'room' and ended_at is null and (bot, target) in (select bot, room from called);
+    insert into calls (bot, place, target, message, text) select bot, 'room', room, (select max(id) from room_messages where room = called.room), text from called;
     update room_deliveries set state = 'answered' where id = ${String(delivery.id)} and state in ('sending', 'sent');
     commit;`;
   announce();
@@ -205,7 +210,8 @@ export const readUnseen = async (id) => withQuotes(await query`
 export async function claimDelivery(delivery) {
   const [claimed] = await query`
     update room_deliveries set state = 'sending', sent_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
-    where id = ${String(delivery.id)} and bot = ${delivery.bot} and state = 'waiting' and bot not in (select bot from busy_bots) and bot not in (select bot from restarting_bots) and not exists (select 1 from delivery_pauses) returning id`;
+    where id = ${String(delivery.id)} and bot = ${delivery.bot} and state = 'waiting' and bot not in (select bot from occupied_bots) and bot not in (select bot from restarting_bots) and not exists (select 1 from delivery_pauses)
+      and not exists (select 1 from messages_in_line join room_messages on room_messages.id = message_id where messages_in_line.bot = room_deliveries.bot and messages_in_line.created_at < room_messages.created_at) returning id`;
   announce();
   return Boolean(claimed);
 }

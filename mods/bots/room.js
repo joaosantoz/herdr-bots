@@ -1,13 +1,16 @@
 import { div } from "gpui-kit";
 import { ScrollHandle, TextareaState, h_flex, v_flex } from "gpui-base";
-import { notify, theme, settings } from "herdr";
+import { notify, settings } from "herdr";
 import { withActions } from "./actions.js";
 import { avatar } from "./avatar.js";
+import { theme } from "./drawing.js";
 import { worksIn } from "./places.js";
 import { keepDraft, readDraft, roomDraft, saveDraft } from "./drafts.js";
 import { FoundMessage, chooseFound } from "./found.js";
 import { nameWithTag } from "./group-view.js";
+import { isQuoted, withoutCode } from "./mentions.js";
 import { MentionMenu } from "./mention-menu.js";
+import { arcGap } from "./motions.js";
 import { isPaused } from "./pause.js";
 import { bubble, centered, heightOfDay, heightOfTime, markdown, messageField, notice, quietButton, restoreText, roundButton, solidButton, submittedText, timed, timeOf } from "./pieces.js";
 import { heightOfQuote, quoteInField, quoteInMessage, replyAction } from "./quote-view.js";
@@ -17,12 +20,14 @@ import { giveMessageBack, quoteOf, readQuote, saveQuote } from "./quotes.js";
 import { RowWindow, heightOfText } from "./row-window.js";
 import { changeDelivery, postMessage, readDeliveries, readMessages, readMessagesBefore, readMessagesNear, recipientsOf, roomChange, roomMembers, roomsVersion, stopRoom } from "./rooms.js";
 import { settingsButton } from "./settings.js";
+import { messageKeys, onScreen } from "./shortcuts.js";
 import { isFree, openTerminalOf, readBot, selectBot, selectedRoom, startBot } from "./team.js";
 import { inboxButton } from "./views.js";
+import { ignoredStopsIn, stopNotice, waysToStop } from "./stops.js";
 import { roomWaitOf, terminalNotice, waitsForText, wayToContinue } from "./waits.js";
+import { namesOf, shownName } from "./names.js";
 
 const rowGap = 18;
-const isQuoted = (line) => line.startsWith(">");
 const spaceAbove = 12;
 
 const heightOfMessage = (message, previous) => heightOfText(message.text) + heightOfQuote(message) + heightOfDay(message, previous) + (message.sender ? 0 : heightOfTime);
@@ -56,9 +61,14 @@ const shortestList = 70;
 const heightAroundList = 400;
 const listHeight = (roomHeight) => Math.min(tallestList, Math.max(shortestList, roomHeight - heightAroundList));
 
-const wordOf = (name) => new RegExp(`(?<![\\w@./-])${name}(?![\\w@-]|[./'’]\\w)`, "i");
+const isWord = (name) => /^[\w-]+$/.test(name);
 
-const idleLabel = (bot) => (isPaused() ? "Paused" : (isFree(bot) && roomWaitOf(bot.name)) || "Waiting");
+const wordOf = (name) => new RegExp(`(?<![\\w@./-])(?:${namesOf(name).filter(isWord).join("|")})(?![\\w@-]|[./'’]\\w)`, "i");
+
+function idleLabel(bot) {
+  if (bot.status === "unknown") return "Waiting for you to say if it is the same bot";
+  return isPaused() ? "Paused" : (isFree(bot) && roomWaitOf(bot.name)) || "Waiting";
+}
 
 export class RoomChat {
   init(cx) {
@@ -98,6 +108,7 @@ export class RoomChat {
       this.loaded = false;
       this.found.leave();
       this.older.leave();
+      this.isListOpen = false;
       this.error = null;
       this.opening = {};
       this.isFilled = false;
@@ -139,17 +150,20 @@ export class RoomChat {
 
   buttons(stoppable) {
     const text = this.message.value().trim();
+    if (stoppable) onScreen.stop = (cx) => this.stop(cx);
     return h_flex()
       .flex_none()
       .gap(6)
-      .when(stoppable, (element) => element.child(roundButton("stop", "Stop", true, (cx) => this.stop(cx))))
+      .when(stoppable, (element) => element.child(roundButton("stop", "Stop", true, (cx) => this.stop(cx), "Stop (⌘⇧.)")))
       .when(!stoppable || Boolean(text), (element) => element.child(roundButton("send", "Send", Boolean(text), (cx) => this.send(text, cx))));
   }
 
   mention(name, cx) {
     const lines = this.message.value().split("\n");
-    const place = lines.findIndex((line) => !isQuoted(line) && wordOf(name).test(line));
-    if (place >= 0) lines[place] = lines[place].replace(wordOf(name), `@${name}`);
+    const common = withoutCode(this.message.value()).split("\n");
+    const place = common.findIndex((line) => !isQuoted(line) && wordOf(name).test(line));
+    const found = common[place]?.match(wordOf(name));
+    if (found) lines[place] = `${lines[place].slice(0, found.index)}@${shownName(name)}${lines[place].slice(found.index + found[0].length)}`;
     restoreText(this.message, lines.join("\n"));
     this.mentions.restored();
     this.message.focus();
@@ -160,16 +174,16 @@ export class RoomChat {
     const text = this.message.value().trim();
     if (!text || !this.loaded || !members.length) return [];
     const received = recipientsOf(text, members, this.messages, readQuote(roomDraft(this.name)));
-    const written = text.split("\n").filter((line) => !isQuoted(line)).join("\n");
-    const named = members.filter((name) => !received.includes(name) && /^[\w-]+$/.test(name) && wordOf(name).test(written));
+    const written = withoutCode(text).split("\n").filter((line) => !isQuoted(line)).join("\n");
+    const named = members.filter((name) => !received.includes(name) && isWord(shownName(name)) && wordOf(name).test(written));
     return [h_flex()
       .id("recipients")
       .px(12)
       .gap(8)
       .flex_wrap()
       .items_center()
-      .child(div().min_w(0).text_size(12).text_color(theme().muted).child(`To ${received.join(", ")}`))
-      .children(named.map((name) => quietButton(`mention-${name}`, `Mention ${name}`, (cx) => this.mention(name, cx))))];
+      .child(div().min_w(0).text_size(12).text_color(theme().muted).child(`To ${received.map(shownName).join(", ")}`))
+      .children(named.map((name) => quietButton(`mention-${name}`, `Mention ${shownName(name)}`, (cx) => this.mention(name, cx))))];
   }
 
   atEnd() {
@@ -296,7 +310,7 @@ export class RoomChat {
         .child(h_flex()
           .gap(8)
           .items_center()
-          .child(nameWithTag(message.sender, div().min_w(0).truncate().text_size(12).font_semibold().text_color(theme().muted).child(message.sender)))
+          .child(nameWithTag(message.sender, div().min_w(0).truncate().text_size(12).font_semibold().text_color(theme().muted).child(shownName(message.sender))))
           .child(timeOf(message)))
         .child(markdown(`room-message-${message.id}`, message.text)));
   }
@@ -310,9 +324,10 @@ export class RoomChat {
     const label = bot.status === "working" ? bot.action ?? "Working" : idleLabel(bot);
     return centered(h_flex()
       .gap(10)
+      .py(arcGap)
       .items_center()
       .child(this.avatarOf(bot.name, 28))
-      .child(div().flex_1().min_w(0).truncate().text_size(13).text_color(theme().muted).child(`${bot.name} · ${label}`)));
+      .child(div().flex_1().min_w(0).truncate().text_size(13).text_color(theme().muted).child(`${shownName(bot.name)} · ${label}`)));
   }
 
   terminalButtons(bot) {
@@ -326,23 +341,32 @@ export class RoomChat {
   }
 
   pendingNotices(waiting, unanswered) {
-    const blocked = waiting.filter((bot) => bot.status === "blocked").map((bot) => ({ id: waiting.indexOf(bot), name: bot.name, state: "waiting", draw: () => notice(`${bot.name} needs you`, solidButton(`open-${bot.name}`, "Open").on_click(() => selectBot(bot.name))) }));
+    const blocked = waiting.filter((bot) => bot.status === "blocked").map((bot) => ({ id: waiting.indexOf(bot), name: bot.name, state: "waiting", draw: () => notice(`${shownName(bot.name)} needs you`, solidButton(`open-${bot.name}`, "Open").on_click(() => selectBot(bot.name))) }));
     const withText = waiting.filter((bot) => isFree(bot) && waitsForText(bot.name)).map((bot) => ({ id: waiting.indexOf(bot), name: bot.name, state: "waiting", draw: () => notice(terminalNotice(bot.name), this.terminalButtons(bot)) }));
-    const ended = unanswered.map((delivery) => ({ id: delivery.id, name: delivery.bot, state: delivery.state, draw: () => notice(`${delivery.bot} ${endings[delivery.state]}`, solidButton(`retry-${delivery.id}`, "Try again").on_click((_event, cx) => cx.spawn(() => changeDelivery(delivery.id, "waiting")))) }));
+    const ended = unanswered.map((delivery) => ({ id: delivery.id, name: delivery.bot, state: delivery.state, draw: () => notice(`${shownName(delivery.bot)} ${endings[delivery.state]}`, solidButton(`retry-${delivery.id}`, "Try again").on_click((_event, cx) => cx.spawn(() => changeDelivery(delivery.id, "waiting")))) }));
     return [...blocked, ...withText, ...ended];
+  }
+
+  stopNotices() {
+    return ignoredStopsIn(selectedRoom()).map((name) => {
+      const [again, open] = waysToStop(name);
+      return notice(stopNotice(name), h_flex().flex_none().gap(12).items_center()
+        .child(quietButton(`${open.id}-${name}`, open.label, () => open.press()))
+        .child(solidButton(`${again.id}-${name}`, again.label).on_click((_event, cx) => cx.spawn(() => again.press()))));
+    });
   }
 
   offlineNotices(waiting) {
     const offline = waiting.filter((bot) => bot.status === "offline");
     if (!offline.length) return [];
-    return [notice(`${offline.map((bot) => bot.name).join(", ")} ${offline.length === 1 ? "is" : "are"} offline`, solidButton("start-members", "Start").on_click((_event, cx) => cx.spawn(() => Promise.all(offline.map(startBot)))))];
+    return [notice(`${offline.map((bot) => shownName(bot.name)).join(", ")} ${offline.length === 1 ? "is" : "are"} offline`, solidButton("start-members", "Start").on_click((_event, cx) => cx.spawn(() => Promise.all(offline.map(startBot)))))];
   }
 
   notices(waiting, unanswered) {
     const pending = this.pendingNotices(waiting, unanswered);
-    if (pending.length > mostLooseNotices) return [...this.offlineNotices(waiting), ...this.joinedNotices(pending)];
+    if (pending.length > mostLooseNotices) return [...this.stopNotices(), ...this.offlineNotices(waiting), ...this.joinedNotices(pending)];
     this.isListOpen = false;
-    return [...this.offlineNotices(waiting), ...pending.map(({ draw }) => draw())];
+    return [...this.stopNotices(), ...this.offlineNotices(waiting), ...pending.map(({ draw }) => draw())];
   }
 
   joinedNotices(pending) {
@@ -350,12 +374,13 @@ export class RoomChat {
     const groups = [["failed", "failed"], ["interrupted", "stopped"], ["waiting", "waiting"]].map(([state, word]) => ({ word, found: pending.filter((entry) => entry.state === state).toSorted((first, second) => first.id - second.id) }));
     const ordered = groups.flatMap(({ found }) => found);
     const counts = groups.filter(({ found }) => found.length).map(({ word, found }) => `${found.length} ${word}`).join(", ");
-    const names = [...new Set(ordered.map(({ name }) => name))].join(", ");
+    const names = [...new Set(ordered.map(({ name }) => shownName(name)))].join(", ");
     const summary = v_flex()
       .child(`${pending.length} answers need attention: ${counts}`)
       .child(div().truncate().text_size(12).text_color(colors.muted).child(names));
     const toggle = solidButton("toggle-pending", this.isListOpen ? "Hide" : "Show").on_click((_event, cx) => {
       this.isListOpen = !this.isListOpen;
+      this.listScroll = ScrollHandle.new();
       cx.notify();
     });
     if (!this.isListOpen) return [notice(summary, toggle)];
@@ -433,7 +458,7 @@ export class RoomChat {
         .flex_none()
         .items_center()
         .child(div().min_w(0).truncate().text_size(15).font_semibold().text_color(colors.foreground).child(name))
-        .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(colors.muted).child(members.join(", ")))
+        .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(colors.muted).child(members.map(shownName).join(", ")))
         .child(h_flex().flex_none().gap(4).child(inboxButton()).child(settingsButton(name))))
       .child(this.loaded && !this.messages.length ? this.empty(members) : this.timeline(active))
       .child(centered(v_flex()
@@ -444,6 +469,6 @@ export class RoomChat {
         .children(notices)
         .children(quote ? [quoteInField(quote, (cx) => this.cancelQuote(cx))] : [])
         .children(this.recipients(members))
-        .child(this.mentions.render(messageField(this.message, true, this.buttons(open.length > 0))))).pt(12).pb(18));
+        .child(this.mentions.render(messageKeys(this.message, messageField(this.message, true, this.buttons(open.length > 0)))))).pt(12).pb(18));
   }
 }

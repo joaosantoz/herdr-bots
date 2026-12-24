@@ -1,13 +1,15 @@
 import { div } from "gpui-kit";
 import { Input, InputState, h_flex, v_flex } from "gpui-base";
-import { checking, closeOverlay, knownAgents, openOverlay, props, theme } from "herdr";
+import { checking, closeOverlay, knownAgents, openOverlay, props } from "herdr";
 import { requestChange } from "./agent-changes.js";
 import { readChoice, sameChoice } from "./choices.js";
 import { fittingHeight } from "./dialog-height.js";
+import { theme } from "./drawing.js";
 import { listModels } from "./models.js";
 import { choiceButton, solidButton } from "./pieces.js";
 import { agentNames, readBot } from "./team.js";
 import { limitWarning } from "./usage-view.js";
+import { shownName } from "./names.js";
 
 const searchableModels = 12;
 
@@ -35,11 +37,11 @@ export function agentButton(bot) {
 }
 
 function effectOf(bot, agent) {
-  if (bot.status === "offline") return `This is used the next time ${bot.name} starts.`;
-  if (bot.status === "working") return `This stops what ${bot.name} is doing now and restarts it.`;
-  if (bot.status === "blocked") return `This drops the question ${bot.name} is asking and restarts it.`;
-  if (agent !== bot.agent) return `${bot.name} restarts and keeps its memory, its rooms and the last messages.`;
-  return `${bot.name} restarts and continues the same conversation.`;
+  if (bot.status === "offline") return `This is used the next time ${shownName(bot.name)} starts.`;
+  if (bot.status === "working") return `This stops what ${shownName(bot.name)} is doing now and restarts it.`;
+  if (bot.status === "blocked" && !bot.hidesBox) return `This drops the question ${shownName(bot.name)} is asking and restarts it.`;
+  if (agent !== bot.agent) return `${shownName(bot.name)} restarts and keeps its memory, its rooms and the last messages.`;
+  return `${shownName(bot.name)} restarts and continues the same conversation.`;
 }
 
 export class AgentDialog {
@@ -173,7 +175,7 @@ export class AgentDialog {
       .p(20)
       .gap(14)
       .bg(colors.popover)
-      .child(div().flex_none().text_size(15).font_semibold().text_color(colors.foreground).child(`Agent for ${bot.name}`))
+      .child(div().flex_none().text_size(15).font_semibold().text_color(colors.foreground).child(`Agent for ${shownName(bot.name)}`))
       .child(this.section("Agent", h_flex().gap(8).flex_wrap().children(agents)))
       .child(this.modelSection())
       .when(model?.levels.length > 1, (element) => element.child(this.thinkingSection(model)))

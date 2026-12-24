@@ -1,12 +1,13 @@
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { theme } from "herdr";
 import { readChoice, sameChoice } from "./choices.js";
+import { theme } from "./drawing.js";
 import { cancelChange, readChanges, undoChange } from "./model-changes.js";
 import { isPaused } from "./pause.js";
 import { choiceButton, quietButton } from "./pieces.js";
-import { agentNames, isFree, openTerminalOf, shortTime } from "./team.js";
+import { agentNames, hiddenNotice, isFree, openTerminalOf, shortTime } from "./team.js";
 import { waitOf, waitsForText, wayToContinue } from "./waits.js";
+import { shownName } from "./names.js";
 
 const changesShown = 5;
 const timeBetweenClicks = 1000;
@@ -24,15 +25,17 @@ function undoable(bot, changes) {
 }
 
 function progressOf(change, bot) {
-  if (change.state !== "waiting") return `${bot.name} is restarting with it.`;
+  if (change.state !== "waiting") return `${shownName(bot.name)} is restarting with it.`;
+  if (bot.status === "unknown") return `It waits for you to say if ${shownName(bot.name)} is the same bot.`;
   if (isPaused()) return "Everything is paused, so it waits until you continue.";
-  if (bot.status === "offline") return `${bot.name} is off and uses it when it starts.`;
-  return (isFree(bot) && waitOf(bot.name)) || `It waits until ${bot.name} is free.`;
+  if (bot.status === "offline") return `${shownName(bot.name)} is off and uses it when it starts.`;
+  if (bot.hidesBox) return `${hiddenNotice(bot.name)}. The change waits until it closes.`;
+  return (isFree(bot) && waitOf(bot.name)) || `It waits until ${shownName(bot.name)} is free.`;
 }
 
 function describe(change, time) {
   const colors = theme();
-  const author = change.author_kind === "user" ? "You" : change.author;
+  const author = change.author_kind === "user" ? "You" : shownName(change.author);
   return div().text_size(12).text_color(colors.muted).child([author, shortTime(time), change.reason].filter(Boolean).join(" · "));
 }
 
@@ -98,7 +101,7 @@ export class ModelHistory {
     const progress = div().text_size(12).text_color(theme().muted).child(progressOf(change, bot));
     const cancel = change.state === "waiting" ? choiceButton("cancel-model-change", "Cancel", false, (cx) => this.press(() => cancelChange(change), cx)) : null;
     const way = change.state === "waiting" && isFree(bot) ? wayToContinue(bot.name) : null;
-    const open = change.state === "waiting" && isFree(bot) && waitsForText(bot.name) ? choiceButton("open-terminal", "Open terminal", false, () => openTerminalOf(bot.name)) : null;
+    const open = change.state === "waiting" && (bot.hidesBox || (isFree(bot) && waitsForText(bot.name))) ? choiceButton("open-terminal", "Open terminal", false, () => openTerminalOf(bot.name)) : null;
     const buttons = h_flex().gap(8).flex_wrap().children([open, way && choiceButton("continue-anyway", way.label, false, () => way.press())].filter(Boolean));
     const previous = change.state === "starting" ? change.previous_label : readChoice(bot.name, change.agent).label;
     return line("waiting-model-change", `${nameOf(previous)} to ${nameOf(change.label)}`, [describe(change, change.created_at), progress, ...(open ? [buttons] : [])], cancel);
@@ -107,7 +110,7 @@ export class ModelHistory {
   ended(change, bot, last) {
     const colors = theme();
     const agent = change.agent === bot.agent ? "" : `${agentNames[change.agent] ?? change.agent} · `;
-    const problem = change.problem ? [div().text_size(12).text_color(colors.blocked).child(`${bot.name} didn't start: ${change.problem}`)] : [];
+    const problem = change.problem ? [div().text_size(12).text_color(colors.blocked).child(`${shownName(bot.name)} didn't start: ${change.problem}`)] : [];
     const undo = change.id === last?.id ? choiceButton("undo-model-change", "Undo", false, (cx) => this.press(() => undoChange(change), cx)) : null;
     return line(`model-change-${change.id}`, `${agent}${nameOf(change.previous_label)} to ${nameOf(change.label)}`, [describe(change, change.ended_at), ...problem], undo);
   }

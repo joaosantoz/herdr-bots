@@ -98,6 +98,17 @@ def cut(image, box):
 
 
 def button_boxes():
+    from gi.repository import GLib
+
+    for _ in range(10):
+        try:
+            return read_button_boxes()
+        except GLib.GError:
+            time.sleep(0.2)
+    raise Doubt("the accessibility tree kept changing while it was read")
+
+
+def read_button_boxes():
     import pyatspi
 
     def nodes(node):

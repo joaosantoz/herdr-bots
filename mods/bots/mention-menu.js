@@ -1,8 +1,10 @@
 import { div } from "gpui-kit";
 import { ScrollHandle, h_flex, v_flex } from "gpui-base";
-import { theme } from "herdr";
 import { avatar } from "./avatar.js";
+import { theme } from "./drawing.js";
 import { activeMention, followDismissed, highlightedIndex, mentionOptions, mentionReplacement } from "./mentions.js";
+import { coversArcs } from "./motions.js";
+import { shownName } from "./names.js";
 import { readBot, statusLabels } from "./team.js";
 
 const avatarSize = 22;
@@ -35,7 +37,7 @@ export class MentionMenu {
     if (this.isAsRestored(value.slice(0, cursor) + value.slice(end), cursor)) return null;
     const mention = start === end ? activeMention(value, cursor) : null;
     if (!mention || mention.start === this.dismissed?.start) return null;
-    const options = mentionOptions(mention.query, this.members());
+    const options = mentionOptions(mention.query, this.members(), shownName);
     if (!options.length) return null;
     const key = `${mention.start} ${mention.query}`;
     const index = highlightedIndex(options, mention.query, this.chosen?.key === key ? this.chosen.name : null);
@@ -76,9 +78,9 @@ export class MentionMenu {
     this.refresh(cx);
   }
 
-  insert(current, name, cx) {
+  insert(current, shown, cx) {
     if (!current) return false;
-    const { range, text } = mentionReplacement(current.mention, current.cursor, name ?? current.options[current.index].name, this.message.value());
+    const { range, text } = mentionReplacement(current.mention, current.cursor, shown ?? current.options[current.index].shown, this.message.value());
     this.message.set_selected_range(range);
     this.message.replace(text);
     this.message.focus();
@@ -92,7 +94,7 @@ export class MentionMenu {
     return this.insert(this.current(insertedBreak), null, cx);
   }
 
-  row({ name, wholeRoom }, highlighted) {
+  row({ name, shown, wholeRoom }, highlighted) {
     const colors = theme();
     const bot = wholeRoom ? null : readBot(name);
     const picture = bot ? avatar(bot, avatarSize) : div().size(avatarSize).flex_none().flex().items_center().justify_center().text_size(14).text_color(colors.muted).child("@");
@@ -108,15 +110,15 @@ export class MentionMenu {
       .cursor_pointer()
       .when(highlighted, (element) => element.bg(colors.selected))
       .hover((style) => style.bg(colors.hover))
-      .on_click((_event, cx) => this.insert(this.current(), name, cx))
+      .on_click((_event, cx) => this.insert(this.current(), shown, cx))
       .child(picture)
-      .child(div().flex_1().min_w(0).truncate().text_size(13).text_color(colors.foreground).child(name))
+      .child(div().flex_1().min_w(0).truncate().text_size(13).text_color(colors.foreground).child(shown))
       .when(Boolean(detail) && !quietStatuses.includes(bot?.status), (element) => element.child(div().flex_none().text_size(11).text_color(colors.muted).child(detail ?? "")));
   }
 
   list({ options, index }) {
     const colors = theme();
-    return v_flex()
+    return coversArcs(v_flex())
       .id("mentions")
       .absolute()
       .left(0)

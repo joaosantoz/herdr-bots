@@ -1,9 +1,10 @@
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { theme } from "herdr";
+import { theme } from "./drawing.js";
 import { quietButton } from "./pieces.js";
 import { isAnswering } from "./questions.js";
 import { refuses } from "./request-view.js";
+import { shownName } from "./names.js";
 
 function optionButton(option, index, enabled, isHeld, answer) {
   const colors = theme();
@@ -41,7 +42,7 @@ const notices = {
   partial: "The app can't see the whole request. Read it and answer in the terminal.",
 };
 
-export const unknownNotice = (name) => `${name} asks something that the app can't read. Answer in the terminal`;
+export const unknownNotice = (name) => `${shownName(name)} asks something that the app can't read. Answer in the terminal`;
 
 function noticeOf(bot, { notice: told, tried, isPartial }, isLate, enabled, openTerminal, answer) {
   if (isAnswering(bot)) return [div().id("question-notice").text_size(12).text_color(theme().muted).child("Answering…")];
@@ -100,7 +101,7 @@ export function doubtCard(text, dismiss) {
 }
 
 export function questionCard(bot, question, view, link, openTerminal, answer) {
-  const { text, isReady, isPartial, approves, typed, notes = [] } = question;
+  const { text, isReady, isPartial, approves, typed, countdown, notes = [] } = question;
   const waits = approves && !question.hasSeen && view.below !== 0;
   const isHeld = (option) => waits && !refuses(option);
   const options = isPartial ? [] : question.options;
@@ -117,7 +118,7 @@ export function questionCard(bot, question, view, link, openTerminal, answer) {
     .child(h_flex()
       .justify_between()
       .items_center()
-      .child(div().text_size(13).font_semibold().text_color(colors.foreground).child(`${bot.name} needs you`))
+      .child(div().text_size(13).font_semibold().text_color(colors.foreground).child(`${shownName(bot.name)} needs you`))
       .child(div()
         .id("question-link")
         .cursor_pointer()
@@ -129,6 +130,7 @@ export function questionCard(bot, question, view, link, openTerminal, answer) {
     .child(linesOf(text, view))
     .children(approves ? moreBelow(view) : [])
     .when(notes.length > 0, (element) => element.child(div().id("question-notes").text_size(12).text_color(colors.muted).child(notes.join(" · "))))
+    .when(Boolean(countdown), (element) => element.child(div().id("question-countdown").text_size(12).text_color(colors.muted).child(`Claude Code blocks this request in ${countdown}`)))
     .children(noticeOf(bot, question, waits && view.isLate, enabled, openTerminal, answer))
     .when(Boolean(typed), (element) => element.child(typedAnswer(typed)))
     .child(v_flex().gap(6).children(options.map((option, index) => option.free || option.hidden ? null : optionButton(option, index, enabled && !isHeld(option), isHeld(option), answer)).filter(Boolean)))

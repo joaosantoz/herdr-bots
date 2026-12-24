@@ -1,5 +1,6 @@
-import { exec, hc } from "herdr";
+import { exec, hc, notify } from "herdr";
 import { hold, isHeld, isResting, release } from "./bot-lock.js";
+import { closeTerminal, closingOf, explainFate, fateOf, forgetClosing } from "./closings.js";
 import { awaitsHandoff } from "./handoff.js";
 import { isRecognized } from "./known-folders.js";
 import { runsInBackground } from "./subagents.js";
@@ -9,6 +10,7 @@ import { showWait } from "./waits.js";
 
 const timeToSettle = 5000;
 const timeToLookAgain = 5000;
+const mostSaves = 2;
 
 async function listTerminals(options) {
   const result = await hc(["ls", "--json", ...options]);
@@ -49,6 +51,7 @@ export class SafeRestart {
     this.looks = new Map();
     this.held = new Map();
     this.asked = new Map();
+    this.failedSaves = new Map();
   }
 
   follow(changes) {
@@ -100,6 +103,7 @@ export class SafeRestart {
   }
 
   async isReady(change, bot) {
+    if (closingOf(bot.name)) return false;
     if (bot.status === "offline") return true;
     if (isHeld(bot.name)) return false;
     if (!isFree(bot) || isResting(bot.name) || awaitsHandoff(bot.name)) {
@@ -144,37 +148,78 @@ export class SafeRestart {
       await this.returnToLine(claimed);
       return;
     }
-    const stopped = await hc(["kill", "--json", "--", terminal.address]);
-    if (stopped.code !== 0 && (await terminalOf(bot))) {
-      await this.giveUp(claimed, bot, stopped.stderr.trim());
+    const refusal = await closeTerminal({ ...bot, address: terminal.address }, { label: this.labelOf(claimed) });
+    if (refusal) {
+      await this.giveUp(claimed, bot, refusal);
       return;
     }
     await this.start(claimed, bot);
   }
 
+  async fateOf(change, bot, terminal) {
+    const closing = closingOf(bot.name);
+    if (closing?.label !== this.labelOf(change)) return "unknown";
+    return terminal && terminal.address !== closing.address ? "started" : fateOf(bot.name, closing);
+  }
+
   async resume(change, bot, terminal) {
-    if (terminal) {
-      await this.returnToLine(change);
+    const fate = await this.fateOf(change, bot, terminal);
+    if (fate === "closing") return;
+    if (fate === "closed") {
+      await this.start(change, bot);
       return;
     }
-    await this.start(change, bot);
+    if (this.failedSaves.has(change.id)) {
+      await this.giveUp(change, bot, this.failedSaves.get(change.id).problem);
+      return;
+    }
+    await this.returnToLine(change);
+    this.settle(change, bot.name, fate);
   }
 
   async start(change, bot) {
-    if (await this.saveBeforeStart(change, bot)) await this.open(change, bot);
+    const { problem } = await attempt(() => this.saveBeforeStart(change, bot));
+    if (!problem) {
+      await this.open(change, bot);
+      return;
+    }
+    const times = (this.failedSaves.get(change.id)?.times ?? 0) + 1;
+    this.failedSaves.set(change.id, { times, problem });
+    if (times < mostSaves) throw new Error(problem);
+    await this.openAsBefore(change, bot);
+    await this.giveUp(change, bot, problem);
   }
 
   async finish(change, bot, terminal) {
-    if (terminal || (await wasStarted(this.labelOf(change)))) {
-      await this.end(change, bot, null);
+    const fate = terminal || (await wasStarted(this.labelOf(change))) ? "started" : await this.fateOf(change, bot, terminal);
+    if (fate === "closing") return;
+    if (fate === "closed") {
+      await this.open(change, bot);
       return;
     }
-    await this.open(change, bot);
+    await this.end(change, bot, null);
+    this.settle(change, bot.name, fate === "unknown" ? "gone" : fate);
+  }
+
+  settle(change, name, fate) {
+    const closing = closingOf(name);
+    if (closing && closing.label !== this.labelOf(change)) return;
+    forgetClosing(name);
+    explainFate(name, fate);
+  }
+
+  async openAsBefore(change, bot) {
+    const { address, label } = closingOf(bot.name);
+    const { value, problem } = await opened(bot, label, address);
+    forgetClosing(bot.name);
+    if (problem) notify({ title: `Couldn't start ${bot.name}`, body: problem, level: "error" });
+    if (value) await appearance(bot.name, value);
   }
 
   async open(change, bot) {
     const { value: address, problem } = await opened(bot, this.labelOf(change), change.terminal);
     await this.end(change, bot, problem);
+    forgetClosing(bot.name);
     if (problem) return;
     this.looks.delete(bot.name);
     forgetClosedTerminal(bot.name, address);

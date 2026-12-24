@@ -5,6 +5,7 @@ import { readBot, selectedBot, selectedRoom } from "./team.js";
 import { isInboxOpen, isShown } from "./views.js";
 import { refuses } from "./request-view.js";
 import { prove, proveNow, unproven } from "./whole-request.js";
+import { shownName } from "./names.js";
 
 const timeToRead = 1000;
 const timeToRedraw = timeToRead + 50;
@@ -99,7 +100,7 @@ export class Questions {
 
   replace(bot, entry, question, notice, cx) {
     if (entry.question) left.set(bot.address, { time: Date.now(), question: null });
-    Object.assign(entry, { question, place: {}, notice, tried: null, mustRead: true, readFrom: null, hasSeen: false, isUnknown: false });
+    Object.assign(entry, { question, countdown: undefined, place: {}, notice, tried: null, mustRead: true, readFrom: null, hasSeen: false, isUnknown: false });
     this.check(bot, entry, cx);
   }
 
@@ -122,7 +123,7 @@ export class Questions {
       cx.timer.after(timeToRedraw, (cx) => this.redraw(cx));
     }
     const typed = sentTo(bot, entry.question);
-    return { ...entry.question, asked: entry.question, place: entry.place, approves: entry.approves, hasSeen: entry.hasSeen, see: (cx) => this.see(bot, entry, cx), notice: typed && entry.notice !== "ignored" ? "unsure" : entry.notice, notes: entry.notes, tried: entry.tried, typed, isPartial: entry.proof === "partial", isReady: this.isReady(entry) };
+    return { ...entry.question, asked: entry.question, countdown: entry.countdown === undefined ? entry.question.countdown : entry.countdown, place: entry.place, approves: entry.approves, hasSeen: entry.hasSeen, see: (cx) => this.see(bot, entry, cx), notice: typed && entry.notice !== "ignored" ? "unsure" : entry.notice, notes: entry.notes, tried: entry.tried, typed, isPartial: entry.proof === "partial", isReady: this.isReady(entry) };
   }
 
   see(bot, entry, cx) {
@@ -143,7 +144,7 @@ export class Questions {
   }
 
   follow(bot, cx, onRead) {
-    if (bot.status !== "blocked") {
+    if (bot.status !== "blocked" || bot.hidesBox) {
       this.leave(bot);
       seen.delete(bot.address);
       forgetTaken(bot);
@@ -191,7 +192,7 @@ export class Questions {
       forgetTaken(bot);
       if (kept.isTold || !answerInDoubt(bot)) return;
       sent.set(name, { ...kept, isTold: true });
-      notify({ title: `Can't tell if ${name} got your answer`, body: `Its terminal closed. What you wrote is in the chat with ${name}.`, level: "error" });
+      notify({ title: `Can't tell if ${shownName(name)} got your answer`, body: `Its terminal closed. What you wrote is in the chat with ${shownName(name)}.`, level: "error" });
       this.redraw(cx);
     });
   }
@@ -209,7 +210,11 @@ export class Questions {
         entry.isUnknown = true;
         this.redraw(cx);
       }
-      if (!latest || isAnswering(bot) || entry.question !== question || isSame(latest, question)) return;
+      if (!latest || isAnswering(bot) || entry.question !== question) return;
+      if (isSame(latest, question)) {
+        this.keepCountdown(entry, latest, cx);
+        return;
+      }
       this.replace(bot, entry, latest, question ? "changed" : null, cx);
       this.redraw(cx);
     } catch {
@@ -217,6 +222,12 @@ export class Questions {
     } finally {
       entry.reading = false;
     }
+  }
+
+  keepCountdown(entry, { countdown }, cx) {
+    if ((entry.countdown === undefined ? entry.question.countdown : entry.countdown) === countdown) return;
+    entry.countdown = countdown;
+    this.redraw(cx);
   }
 
   retry(name) {
@@ -268,7 +279,7 @@ export class Questions {
         if (!["answered", "unsure"].includes(result.outcome)) onFailure?.();
       } catch (error) {
         onFailure?.();
-        notify({ title: `Couldn't answer ${bot.name}`, body: error.message, level: "error" });
+        notify({ title: `Couldn't answer ${shownName(bot.name)}`, body: error.message, level: "error" });
       } finally {
         answering.delete(bot.address);
       }

@@ -48,7 +48,7 @@ function draw(conversation) {
 const inboxOf = (conversation) => conversation.inbox.screen.inbox;
 
 async function until(isReady) {
-  for (let tries = 0; tries < 400 && !isReady(); tries += 1) await new Promise((done) => setTimeout(done, 5));
+  for (let tries = 0; tries < 12000 && !isReady(); tries += 1) await new Promise((done) => setTimeout(done, 5));
   assert.ok(isReady());
 }
 

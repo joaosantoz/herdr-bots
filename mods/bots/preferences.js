@@ -1,12 +1,15 @@
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { setShared, theme } from "herdr";
+import { setShared } from "herdr";
 import { alertsAreOn } from "./alerts.js";
+import { theme } from "./drawing.js";
 import { awakeState, staysAwake } from "./keep-awake.js";
 import { tellInAnyMessage, tellsInAnyMessage } from "./message-hook.js";
+import { KeySettings } from "./key-settings.js";
 import { PhoneSettings } from "./phone-settings.js";
 import { centered, choiceButton } from "./pieces.js";
 import { readTone, tones } from "./tone.js";
+import { UserNameSetting } from "./user-name.js";
 import { inboxButton } from "./views.js";
 
 const awakeNow = { awake: "Keeping it awake now.", low: "The battery is below 20%, so it can sleep now.", failed: "macOS did not accept the request, so it can sleep. Trying again.", free: "Nothing needs it now, so it can sleep." };
@@ -36,10 +39,13 @@ function preference(title, description, key, choices, selected, change = (value)
 
 export class Preferences {
   constructor() {
+    this.keys = new KeySettings();
     this.phone = new PhoneSettings();
+    this.userName = new UserNameSetting();
   }
 
   init(cx) {
+    this.keys.init(cx);
     this.phone.init(cx);
   }
 
@@ -56,6 +62,7 @@ export class Preferences {
         .py(8)
         .gap(28)
         .overflow_y_scroll()
+        .child(this.userName.render())
         .child(preference(
           "How bots talk",
           "In rooms and tasks. Friendly bots greet, thank and joke, and use a few more tokens.",
@@ -85,6 +92,7 @@ export class Preferences {
           tellsInAnyMessage(),
           tellInAnyMessage,
         ))
+        .child(this.keys.render())
         .child(this.phone.render()));
   }
 }

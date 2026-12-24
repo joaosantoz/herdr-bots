@@ -1,16 +1,19 @@
 import { div, svg } from "gpui-kit";
 import { ScrollHandle, h_flex, v_flex } from "gpui-base";
-import { notify, settings, theme } from "herdr";
+import { notify, settings } from "herdr";
 import { avatar } from "./avatar.js";
 import { openRoomWith } from "./create.js";
+import { theme } from "./drawing.js";
 import { arrange, canReportTo, cardAt, cardSize, reportsOf } from "./hierarchy.js";
 import { currentManagers, openManager, saveManager, teamNames } from "./manager.js";
-import { readProfile } from "./profiles.js";
-import { botsRoot, readBot, selectBot, statusLabels } from "./team.js";
+import { coversArcs } from "./motions.js";
+import { drawnProfile } from "./profiles.js";
+import { botsRoot, drawnBot, selectBot, statusLabels } from "./team.js";
 import { quietButton } from "./pieces.js";
 import { openUsage } from "./usage-panel.js";
 import { isUnlisted, todayText } from "./usage-view.js";
 import { inboxButton } from "./views.js";
+import { inShownOrder, shownName } from "./names.js";
 
 const shortestDrag = 6;
 
@@ -114,7 +117,7 @@ export class TeamView {
       try {
         await saveManager(name, manager);
       } catch (error) {
-        notify({ title: `Couldn't move ${name}`, body: error.message, level: "error" });
+        notify({ title: `Couldn't move ${shownName(name)}`, body: error.message, level: "error" });
       }
       cx.notify();
     });
@@ -156,8 +159,8 @@ export class TeamView {
   botCard(card, managers) {
     const colors = theme();
     const { name } = card;
-    const bot = readBot(name);
-    const { role } = readProfile(name);
+    const bot = drawnBot(name);
+    const { role } = drawnProfile(name);
     const reports = reportsOf(managers, name);
     const usage = todayText(name);
     return this.frame(card)
@@ -173,7 +176,7 @@ export class TeamView {
         .flex_1()
         .min_w(0)
         .gap(1)
-        .child(div().truncate().text_size(13).font_semibold().text_color(colors.foreground).child(name))
+        .child(div().truncate().text_size(13).font_semibold().text_color(colors.foreground).child(shownName(name)))
         .when(Boolean(role), (element) => element.child(div().truncate().text_size(12).text_color(colors.muted).child(role ?? "")))
         .child(h_flex()
           .gap(6)
@@ -191,7 +194,7 @@ export class TeamView {
   draggedBot() {
     const colors = theme();
     const { name, point } = this.drag;
-    return h_flex()
+    return coversArcs(h_flex())
       .absolute()
       .left(point.x + 12)
       .top(point.y + 12)
@@ -205,8 +208,8 @@ export class TeamView {
       .bg(colors.popover)
       .text_size(12)
       .text_color(colors.foreground)
-      .child(avatar(readBot(name), 20))
-      .child(name);
+      .child(avatar(drawnBot(name), 20))
+      .child(shownName(name));
   }
 
   tree(managers) {
@@ -227,7 +230,7 @@ export class TeamView {
 
   render() {
     const colors = theme();
-    const managers = currentManagers();
+    const managers = currentManagers(teamNames().toSorted(inShownOrder));
     const empty = !Object.keys(managers).length;
     return v_flex()
       .size_full()

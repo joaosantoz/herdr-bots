@@ -1,6 +1,6 @@
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { theme } from "herdr";
+import { theme } from "./drawing.js";
 import { cleaned } from "./requests.js";
 import { runningCommandsOf, subagentsOf } from "./subagents.js";
 

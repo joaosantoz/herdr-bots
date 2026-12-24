@@ -25,22 +25,34 @@ export const world = {
 process.on("exit", () => rmSync(temporaryHome, { recursive: true, force: true }));
 export const home = () => world.home;
 export const appHome = () => `${world.home}/.config/herdr-app`;
-export const shared = (key) => world.shared[key];
+const asked = (question) => world.asked?.push(question);
+export const shared = (key) => {
+  asked(key);
+  return world.shared[key];
+};
 export const setShared = (key, value) => {
   world.shared[key] = structuredClone(value);
 };
 export const props = () => world.props;
 export const checking = () => false;
 const addressOf = (name) => world.addresses?.[name] ?? `t-${name}`;
-export const terminals = () =>
-  Object.entries(world.bots)
+export const terminals = () => {
+  asked("terminals");
+  return Object.entries(world.bots)
     .filter(([, status]) => status !== "offline")
     .map(([name]) => inApp({ name, cwd: `${home()}/botz/${name}`, address: addressOf(name), pid: world.pids?.[name] ?? null, message: world.reports?.[name] ?? null }));
-export const agents = () => Object.entries(world.bots).map(([name, status]) => ({ address: addressOf(name), status, app: world.apps?.[name] ?? null, since: world.since?.[name] ?? null }));
+};
+export const agents = () => {
+  asked("agents");
+  return Object.entries(world.bots).map(([name, status]) => ({ address: addressOf(name), status, app: world.apps?.[name] ?? null, since: world.since?.[name] ?? null }));
+};
 export const setBadge = (text) => world.badges?.push(text);
 export const window = () => world.window ?? { visible: true };
 export const notify = (message) => world.notified.push(message);
-export const theme = () => new Proxy({}, { get: (_target, key) => String(key) });
+export const theme = () => {
+  asked("theme");
+  return new Proxy({}, { get: (_target, key) => String(key) });
+};
 export const settings = () => world.settings ?? {};
 export const run = (name, args) => {
   world.ran?.push([name, args]);
@@ -48,7 +60,7 @@ export const run = (name, args) => {
 };
 export const spaces = () => world.spaces ?? [];
 export const focused = () => world.focused ?? null;
-export const layout = () => ({});
+export const layout = () => world.layout ?? {};
 export const knownAgents = async () => world.knownAgents ?? [];
 export const openOverlay = (spec) => world.opened.push(spec);
 export const closeOverlay = (id) => world.closed.push(id);
@@ -80,9 +92,12 @@ export async function whileRunning(work) {
 
 export const exec = (...given) => whileRunning(() => execute(...given));
 
+const claudeHelp = "  --effort <level>  Effort (low, high)\n  --model <model>  Model ('opus' or 'sonnet')\n  --version\n";
+
 async function execute(command, args, options = {}) {
   world.programs?.push([command, ...args]);
   if (command === "osascript") return world.osascript(args);
+  if (command === "claude") return { code: 0, stdout: claudeHelp, stderr: "" };
   if (command === "sleep" && world.sleep) return world.sleep(args);
   if (args.includes("attach")) return { code: 0, stdout: world.paint ? "" : `${edge}\n❯\n${edge}`, stderr: "", ...(await world.paint?.(args.at(-1))) };
   const sql = args.slice(args.findIndex((arg) => arg.endsWith(".db")) + 1).join(";\n");

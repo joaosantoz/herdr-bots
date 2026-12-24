@@ -123,6 +123,10 @@ function readAddress() {
   return { kind: tabs[kind] ? kind : "bots", name: "" };
 }
 
+const titleIn = (room) => (name) => room.titles?.[room.members.indexOf(name)] ?? name;
+
+const titleOf = (talk) => talk.title ?? talk.name;
+
 const statusOf = (bot) => (bot.needs ? capitalized(bot.needs) : bot.status === "working" && bot.action ? bot.action : statusLabels[bot.status] ?? bot.status);
 const statusClass = (bot) => `status ${bot.needs ? "needs" : bot.status}`;
 
@@ -131,10 +135,10 @@ function talkRow(kind, talk, status, last) {
   row.type = "button";
   const about = made("div", "about");
   const line = made("div", "line");
-  line.append(made("span", "name", talk.name), made("span", "time", talk.last ? shortTime(talk.last.time) : ""));
+  line.append(made("span", "name", titleOf(talk)), made("span", "time", talk.last ? shortTime(talk.last.time) : ""));
   about.append(line, status);
   if (talk.last) about.append(made("div", "preview", last));
-  row.append(made("span", "face", kind === "room" ? "#" : [...talk.name][0]?.toUpperCase() ?? ""), about);
+  row.append(made("span", "face", kind === "room" ? "#" : [...titleOf(talk)][0]?.toUpperCase() ?? ""), about);
   row.addEventListener("click", () => go(kind, talk.name));
   return row;
 }
@@ -153,10 +157,13 @@ function tab(id, label, count, selected, press) {
   return button;
 }
 
+const originOf = ({ key, marks = [], parent }) => [key, ...marks, parent].filter(Boolean).join(" · ");
+
 function cardRow(card) {
   const row = made("button", "card");
   row.type = "button";
-  if (card.parent) row.append(made("div", "parent", card.parent));
+  const origin = originOf(card);
+  if (origin) row.append(made("div", "parent", origin));
   const line = made("div", "line");
   line.append(made("span", "owner", card.bot), made("span", "time", card.age ?? ""));
   row.append(made("div", "card-title", card.title), line);
@@ -199,7 +206,8 @@ function drawCard() {
   if (!view) return [made("p", "empty", page.data.stopped ? "The card can't be read now." : "Loading the card")];
   if (view.missing) return [made("p", "empty", "This card no longer exists")];
   const card = made("div", "details");
-  if (view.parent) card.append(made("p", "parent", view.parent));
+  const origin = originOf(view);
+  if (origin) card.append(made("p", "parent", origin));
   card.append(made("h2", "card-name", view.title), made("p", "status", `${view.bot} · ${view.column}`));
   if (view.note) card.append(made("p", `note${view.alert ? " needs" : ""}`, view.note));
   if (view.answer) card.append(section(view.unfinished ? "Answer, not finished" : "Answer", view.answer));
@@ -218,6 +226,8 @@ function sendingLabel(message) {
   if (message.held) return "Waits for the message above, which may not have arrived";
   if (message.wait === "text") return "Waits for text not sent in the terminal of the bot, on the Mac";
   if (message.wait === "unread") return "Waits: can't see the text box in the terminal of the bot. A menu may be open there, on the Mac";
+  if (message.wait === "folder") return "Waits: the Mac can't check the folder of the bot. It tries again by itself";
+  if (message.wait === "database") return "Waits: the Mac can't read the app's database. It tries again by itself";
   if (message.state === "waiting") return message.room ? "Waiting for the app" : "Waiting for the bot";
   if (message.received) return "Received by the Mac";
   return page.connected ? "Sending to the Mac" : "Waiting for the connection";
@@ -344,9 +354,9 @@ function unavailableReason(bot) {
   if (page.data.stopped) return "You can write again when Herdr shows the bots layout.";
   if (bot.can_write) return "";
   if (page.open.kind === "room") return "This room has no bots.";
-  if (bot.status === "offline") return `${bot.name} is offline. Start it on the Mac.`;
-  if (bot.status === "unknown") return `Say on the Mac if ${bot.name} is the same bot or a new one.`;
-  return `${bot.name} is waiting for a permission or an answer. Give it on the Mac.`;
+  if (bot.status === "offline") return `${titleOf(bot)} is offline. Start it on the Mac.`;
+  if (bot.status === "unknown") return `Say on the Mac if ${titleOf(bot)} is the same bot or a new one.`;
+  return `${titleOf(bot)} is waiting for a permission or an answer. Give it on the Mac.`;
 }
 
 function warning() {
@@ -389,8 +399,8 @@ function draw() {
   element("back").hidden = !parents[kind];
   element("tabs").hidden = Boolean(parents[kind]);
   element("tabs").replaceChildren(...Object.entries(tabs).map(([id, label]) => tab(`tab-${id}`, label, null, id === kind, () => go(id))));
-  element("title").textContent = tabs[kind] ?? (kind === "card" ? "Card" : name);
-  show("subtitle", talk ? (kind === "room" ? talk.members.join(", ") : statusOf(talk)) : "");
+  element("title").textContent = tabs[kind] ?? (kind === "card" ? "Card" : titleOf(openTalk() ?? { name }));
+  show("subtitle", talk ? (kind === "room" ? talk.members.map(titleIn(talk)).join(", ") : statusOf(talk)) : "");
   element("composer").hidden = !talk;
   if (!page.data) return;
   if (isTalk() && talk) {
@@ -422,14 +432,14 @@ function draw() {
 function drawMentions() {
   const field = element("message");
   const mention = page.open.kind === "room" && document.activeElement === field ? activeMention(field.value, field.selectionStart) : null;
-  const options = mention ? mentionOptions(mention.query, openTalk()?.members ?? []) : [];
+  const options = mention ? mentionOptions(mention.query, openTalk()?.members ?? [], titleIn(openTalk())) : [];
   element("mentions").hidden = !options.length;
   element("mentions").replaceChildren(...options.map((option) => {
-    const button = made("button", "mention", `@${option.name}`);
+    const button = made("button", "mention", `@${option.shown}`);
     button.type = "button";
     if (option.wholeRoom) button.append(made("span", "count", "everyone in the room"));
     button.addEventListener("pointerdown", (event) => event.preventDefault());
-    button.addEventListener("click", () => choose(option.name));
+    button.addEventListener("click", () => choose(option.shown));
     return button;
   }));
 }

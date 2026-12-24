@@ -3,7 +3,7 @@ import { readDevinSince } from "./devin.js";
 import { droidSessions } from "./droid.js";
 import { isOpenAt } from "./subagents.js";
 import { hasEnding } from "./task-result.js";
-import { claudeTranscript, hiddenPrompts, isFromTerminal, parsers } from "./transcript.js";
+import { claudeTranscript, claudeTranscripts, hiddenPrompts, isFromTerminal, parsers } from "./transcript.js";
 
 const sentByMod = new RegExp(hiddenPrompts);
 
@@ -72,6 +72,29 @@ function startsAnotherTurn(item, previous, subagents) {
 export async function userWroteSince(agent, bot, since) {
   const items = (await readers[agent]?.(bot, since)) ?? [];
   return items.some((item) => item.kind === "mine" && Date.parse(item.time) >= since.getTime() && !sentByMod.test(item.text) && !isFromTerminal(item.text));
+}
+
+function withoutQueue(line) {
+  if (!line.includes('"type":"queue-operation"')) return line;
+  try {
+    const { operation, timestamp, content } = JSON.parse(line);
+    return operation === "enqueue" ? JSON.stringify({ type: "user", timestamp, message: { content } }) : "";
+  } catch {
+    return "";
+  }
+}
+
+async function linesWith(text, paths) {
+  if (!paths.length) return [];
+  const { code, stdout, stderr } = await exec("grep", ["-hF", "-e", text, "--", ...paths]);
+  if (code > 1 && !stdout) throw new Error(stderr.trim());
+  return stdout.split("\n").filter(Boolean).map(withoutQueue);
+}
+
+export async function messageArrived(agent, bot, { id, sent_at }) {
+  const since = new Date(Math.floor(Date.parse(sent_at) / 1000) * 1000);
+  const items = agent === "claude" ? parsers.claude(await linesWith(`message=\\"${id}\\"`, await claudeTranscripts(bot))) : ((await readers[agent]?.(bot, since)) ?? []);
+  return items.some((item) => item.message?.id === String(id) && Date.parse(item.time) >= since.getTime());
 }
 
 export async function readTurn(agent, bot, sentAt, isPrompt, subagents = []) {

@@ -16,6 +16,9 @@ const firstReading = "";
 
 const longestCreation = 30000;
 
+const timeToShow = 8000;
+const timeToRenew = 5000;
+
 const creating = new HeldNames(longestCreation);
 
 const versions = new Map();
@@ -29,6 +32,28 @@ const folderOf = (name) => `${botsRoot()}/${name}`;
 export const unknownBots = () => shared("bots.unknown") ?? {};
 
 export const isUnknown = (name) => Object.hasOwn(unknownBots(), name);
+
+const unchecked = () => shared("bots.unchecked") ?? {};
+
+const timeLeft = (failure) => Math.max(0, (failure?.until ?? 0) - Date.now());
+
+export function uncheckedOf(name) {
+  const failure = unchecked()[name];
+  const left = timeLeft(failure);
+  return left > 0 && left <= timeToShow ? failure.what : null;
+}
+
+function showUnchecked(name, what) {
+  const { [name]: previous, ...others } = unchecked();
+  if (!what && !previous) return;
+  if (what && uncheckedOf(name) === what && timeLeft(previous) > timeToRenew) return;
+  setShared("bots.unchecked", what ? { ...others, [name]: { what, until: Date.now() + timeToShow } } : others);
+}
+
+function failedCheck(saved, places) {
+  if (!saved) return "database";
+  return places ? null : "folder";
+}
 
 function showUnknown(unknown) {
   if (JSON.stringify(unknown) !== JSON.stringify(unknownBots())) setShared("bots.unknown", unknown);
@@ -51,6 +76,12 @@ export async function identityOf(folder) {
   return places?.[0].split(" ")[1] ?? null;
 }
 
+export async function readFolder(name) {
+  const [places, birth] = await Promise.all([placesOf([folderOf(name)]), birthIdOf(folderOf(name))]);
+  if (!places) throw new Error(`Couldn't read the folder of ${name}`);
+  return { place: places[0] || null, birth };
+}
+
 async function readFound(names) {
   const folders = names.map(folderOf);
   const [places, births] = await Promise.all([placesOf(folders), Promise.all(folders.map(birthIdOf))]);
@@ -60,6 +91,8 @@ async function readFound(names) {
 const readSaved = async () => new Map((await query`select bot, place, birth from bot_folders`).map((row) => [row.bot, row]));
 
 const isSame = (saved, { place, birth }) => !saved || saved.place === place || Boolean(birth && saved.birth === birth);
+
+export const isSameFolder = (saved, folder) => Boolean(folder.place) && isSame(saved, folder);
 
 const isSaved = (saved, { place, birth }) => saved?.place === place && saved.birth === birth;
 
@@ -96,6 +129,7 @@ export async function isRecognized(name) {
   const before = versionOf(name);
   const [saved, places, birth] = await Promise.all([readSaved().catch(() => null), placesOf([folderOf(name)]), birthIdOf(folderOf(name))]);
   if (versionOf(name) !== before) return isRecognized(name);
+  showUnchecked(name, failedCheck(saved, places));
   if (!saved || !places) return false;
   if (!places[0]) return !isUnknown(name);
   if (isSame(saved.get(name), { place: places[0], birth })) return true;
@@ -104,7 +138,7 @@ export async function isRecognized(name) {
 }
 
 export async function refuseUnknown(name) {
-  if (!(await isRecognized(name))) throw new Error(isUnknown(name) ? `Say first if ${name} is the same bot or a new one` : `Couldn't check the folder of ${name}`);
+  if (!(await isRecognized(name))) throw new Error(isUnknown(name) ? "Say first if it is the same bot or a new one" : "Couldn't check its folder");
 }
 
 export async function acceptFolders(names) {

@@ -1,12 +1,15 @@
 import { div, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { checking, notify, openOverlay, props, settings, shared, theme, window } from "herdr";
+import { checking, notify, openOverlay, props, settings, shared, window } from "herdr";
 import { avatar } from "./avatar.js";
+import { theme } from "./drawing.js";
 import { markSeen } from "./finished-marks.js";
 import { worksIn } from "./places.js";
-import { chooseBot, chooseEpic, emptyMessage, filtered, showEverything } from "./board-filter.js";
+import { chooseBot, chooseEpic, chooseValue, emptyMessage, filtered, showEverything } from "./board-filter.js";
 import { CardDrag, dropLine } from "./board-drag.js";
 import { BoardWindow } from "./board-window.js";
+import { cardFields, marksOf } from "./card-fields.js";
+import { withKey } from "./card-keys.js";
 import { delegateTask } from "./delegations.js";
 import { fittingHeight } from "./dialog-height.js";
 import { epicsRow } from "./epics-row.js";
@@ -20,9 +23,11 @@ import { runningNote } from "./subagents-view.js";
 import { isChecking } from "./task-check.js";
 import { labelOfColumn } from "./task-history.js";
 import { columnOf, mostCheckReturns, isHeld, moveTask, opensBot, readTasks, startTask, stopTask, tasksVersion } from "./tasks.js";
-import { isFree, openTerminalOf, readBot, selectBot, startBot } from "./team.js";
+import { isFree, oncePerBot, openTerminalOf, selectBot, startBot } from "./team.js";
 import { inboxButton, isShown } from "./views.js";
-import { waitOf, waitsForText, wayToContinue } from "./waits.js";
+import { ignoredStopOfTask, stopNotice, waysToStop } from "./stops.js";
+import { checkWaitOf, waitOf, waitsForText, wayToContinue } from "./waits.js";
+import { shownName } from "./names.js";
 
 const widthForColumns = 940;
 const cardsShown = 40;
@@ -52,8 +57,8 @@ export const hasOrder = (column) => ["backlog", "todo"].includes(column);
 
 const inPlace = (column, found) => (hasOrder(column) ? found.toSorted((first, second) => first.task.position - second.task.position) : found);
 
-export function groupsOf(tasks) {
-  const placed = tasks.map((task) => ({ task, bot: readBot(task.bot) }));
+export function groupsOf(tasks, botOf = oncePerBot()) {
+  const placed = tasks.map((task) => ({ task, bot: botOf(task.bot) }));
   return columns.map((column) => ({ column, found: inPlace(column.id, placed.filter(({ task, bot }) => columnOf(task, bot) === column.id)) }));
 }
 
@@ -77,7 +82,7 @@ const troubles = { failed: "didn't finish", stopped: "was stopped" };
 function noteForParts({ plan, trouble }) {
   if (plan) return "Plan ready to review";
   if (trouble?.unfinished) return `${trouble.unfinished}: ${trouble.title}`;
-  if (trouble) return `${trouble.bot} ${troubles[trouble.state] ?? "has to start"}: ${trouble.title}`;
+  if (trouble) return `${shownName(trouble.bot)} ${troubles[trouble.state] ?? "has to start"}: ${trouble.title}`;
   return "Waiting for its tasks";
 }
 
@@ -92,31 +97,34 @@ export const isGone = (name) => Boolean(shared("bots.agents")) && !Object.hasOwn
 const lacksBot = (task, bot) => isGone(bot.name) && (isNotStarted(task) || (task.state === "doing" && ["waiting", "failed"].includes(task.run_state)));
 
 export function noteFor(task, bot) {
-  if (lacksBot(task, bot)) return `${bot.name} no longer exists`;
+  if (lacksBot(task, bot)) return `${shownName(bot.name)} no longer exists`;
   if (task.skill_problem) return task.skill_problem;
+  if (ignoredStopOfTask(bot, task)) return stopNotice(bot.name);
   if (task.state !== "doing") return null;
   if (task.run_state === "planned") return noteForParts(task);
   if (task.run_state === "failed") return noteForFailure(task);
   if (task.run_state === "stopping") return "Stopping";
   if (isHeld(task)) return waitsNote(task);
-  if (bot.status === "unknown") return `Waits for you to say if ${bot.name} is the same bot`;
-  if (bot.status === "offline" && !opensBot(task)) return `${bot.name} is offline`;
-  if (bot.status === "blocked") return `${bot.name} needs you`;
+  if (bot.status === "unknown") return `Waits for you to say if ${shownName(bot.name)} is the same bot`;
+  if (bot.status === "offline" && !opensBot(task)) return `${shownName(bot.name)} is offline`;
+  if (bot.status === "blocked") return `${shownName(bot.name)} needs you`;
   if (task.run_state === "waiting" && isPaused()) return "Paused. It is sent when you continue";
-  if (bot.status === "offline") return `Starting ${bot.name}`;
+  if (bot.status === "offline") return checkWaitOf(bot.name) ?? `Starting ${shownName(bot.name)}`;
   const fixing = task.check_return ? `The check failed, trying again (${task.check_return} of ${mostCheckReturns}). ` : "";
   if (task.run_state === "sent" && isFree(bot) && !isChecking(task.id) && waitsForText(bot.name)) return waitOf(bot.name);
-  if (task.run_state === "waiting") return `${fixing}${(isFree(bot) && waitOf(bot.name)) || `Waiting for ${bot.name}`}`;
+  if (task.run_state === "waiting") return `${fixing}${(isFree(bot) && waitOf(bot.name)) || `Waiting for ${shownName(bot.name)}`}`;
   return isChecking(task.id) ? "Running the check" : `${fixing}${bot.action ?? "Working"}`;
 }
 
-function epicState(epic) {
-  const lead = readBot(epic.bot);
+const longestEpicNote = 300;
+
+function epicState(epic, botOf) {
+  const lead = botOf(epic.bot);
   const column = columnOf(epic, lead);
-  return { epic, lead, column, note: noteFor(epic, lead) ?? stateLabel(epic, lead), alert: column === "attention" || lacksBot(epic, lead) || Boolean(epic.skill_problem) };
+  return { epic, lead, column, note: shortened(noteFor(epic, lead) ?? stateLabel(epic, lead), longestEpicNote), alert: column === "attention" || lacksBot(epic, lead) || Boolean(epic.skill_problem) };
 }
 
-export const epicsInOrder = (epics) => epics.map(epicState).sort((first, second) => epicOrder.indexOf(first.column) - epicOrder.indexOf(second.column));
+export const epicsInOrder = (epics, botOf = oncePerBot()) => epics.map((epic) => epicState(epic, botOf)).sort((first, second) => epicOrder.indexOf(first.column) - epicOrder.indexOf(second.column));
 
 const openDialog = (values) => openOverlay({ mod: "bots", kind: "dialog", width: 520, height: fittingHeight(600), props: { part: "task", ...values, botsRoot: props()?.botsRoot } });
 
@@ -151,6 +159,7 @@ export function actionsFor(task, bot) {
   if (lacksBot(task, bot)) return [chooseOther, ...place, move("Mark done", "done"), ...(task.state === "doing" ? [move("Move to To do", "todo")] : [])];
   if (task.skill_problem && task.run_state === "waiting") return [chooseSkill, stop];
   if (task.skill_problem) return [chooseSkill, ...place, move("Mark done", "done")];
+  if (isNotStarted(task) && ignoredStopOfTask(bot, task)) return [...waysToStop(bot.name).map((way, index) => ({ ...way, main: index === 0 })), ...place, move("Mark done", "done")];
   if (isNotStarted(task)) return [...waysToBegin(task, start), ...place, move("Mark done", "done")];
   if (task.state === "done") return [sendBack, move("Move to To do", "todo")];
   if (task.run_state === "failed") return [start("Try again"), ...(task.unfinished_answer ? [sendBack] : []), move("Mark done", "done"), move("Move to To do", "todo")];
@@ -158,7 +167,7 @@ export function actionsFor(task, bot) {
   if (task.plan) return [{ id: "review-plan", label: "Review", main: true, press: () => openPlan(task) }, { ...stop, label: "Discard", confirms: `discard-${task.id}-${task.round}` }];
   if (task.run_state === "planned" || isHeld(task)) return [stop];
   if (bot.status === "blocked") return [{ id: "open", label: "Open", main: true, press: () => selectBot(bot.name) }, stop];
-  if (bot.status === "offline" && !opensBot(task)) return [{ id: "start-bot", label: `Start ${bot.name}`, main: true, press: () => startBot(bot) }, stop];
+  if (bot.status === "offline" && !opensBot(task)) return [{ id: "start-bot", label: `Start ${shownName(bot.name)}`, main: true, press: () => startBot(bot) }, stop];
   if (isFree(bot) && !isChecking(task.id) && waitsForText(bot.name)) return [{ id: "open-terminal", label: "Open terminal", main: true, press: () => openTerminalOf(bot.name) }, ...waysToContinue(bot), stop];
   return [stop];
 }
@@ -313,7 +322,7 @@ export class Board {
           if (!this.drag.moved) selectBot(bot.name);
         })
         .child(avatar(bot, 22, undefined, worksIn(bot, { card: task.id })))
-        .child(nameWithTag(bot.name, div().min_w(0).truncate().text_size(12).child(bot.name))))
+        .child(nameWithTag(bot.name, div().min_w(0).truncate().text_size(12).child(shownName(bot.name)))))
       .child(div().flex_none().text_size(11).text_color(colors.dim).child(ageOf(task.time)));
   }
 
@@ -338,6 +347,7 @@ export class Board {
     const actions = actionsFor(task, bot);
     const running = runningNote(task, bot);
     const line = this.drag.lineOn(column, task.id);
+    const origin = withKey(task, [...marksOf(task), task.parent].filter(Boolean).join(" · "));
     return v_flex()
       .relative()
       .id(`task-${task.id}`)
@@ -359,7 +369,7 @@ export class Board {
         if (!this.drag.moved) openTask(task.id);
       })
       .when(Boolean(line), (element) => element.child(dropLine(line)))
-      .when(Boolean(task.parent), (element) => element.child(div().min_w(0).truncate().text_size(11).text_color(colors.dim).child(task.parent ?? "")))
+      .when(Boolean(origin), (element) => element.child(div().min_w(0).truncate().text_size(11).text_color(colors.dim).child(origin)))
       .child(div().id("title").min_w(0).max_h(titleLines * titleLineHeight).overflow_hidden().line_height(`${titleLineHeight}px`).text_size(13).font_semibold().text_color(colors.foreground).child(shortened(task.title, this.longestTitle())))
       .child(this.botLine(task, bot))
       .when(Boolean(note), (element) => element.child(div().min_w(0).text_size(12).text_color(column === "attention" || task.skill_problem ? colors.blocked : colors.muted).child(shortened(note ?? "", 90))))
@@ -497,9 +507,9 @@ export class Board {
     return { ...state, buttons: [...actionsFor(epic, lead).filter((action) => action.main), open].map(actionButton) };
   }
 
-  epics({ epics, epic }) {
+  epics({ epics, epic }, botOf) {
     const limit = this.shown.epics ?? cardsShown;
-    const items = epicsInOrder(epics).map((state) => this.epicItem(state));
+    const items = epicsInOrder(epics, botOf).map((state) => this.epicItem(state));
     const more = quietButton("more-epics", "Show more", (cx) => {
       this.shown.epics = limit + cardsShown;
       cx.notify();
@@ -507,8 +517,24 @@ export class Board {
     return epicsRow(items.slice(0, limit), epic?.id, chooseEpic, items.length > limit ? [more] : []);
   }
 
-  bots({ epic, bot, names }) {
-    const choices = names.map((name) => choiceButton(`filter-${name}`, name, name === bot, () => chooseBot(name === bot ? null : name)).flex_none().role("button"));
+  values({ values, fields }) {
+    const rows = cardFields.map(({ field, choices }) => ({ field, shown: choices.filter(({ value }) => values[field].includes(value)) }));
+    return h_flex()
+      .id("field-filter")
+      .flex_none()
+      .px(18)
+      .pb(12)
+      .gap(18)
+      .items_center()
+      .overflow_x_scroll()
+      .children(rows.filter(({ shown }) => shown.length).map(({ field, shown }) => h_flex()
+        .flex_none()
+        .gap(6)
+        .children(shown.map(({ value, label }) => choiceButton(`filter-${field}-${value}`, label, fields[field] === value, () => chooseValue(field, fields[field] === value ? null : value)).flex_none().role("button")))));
+  }
+
+  bots({ epic, bot, names, hasFields }) {
+    const choices = names.map((name) => choiceButton(`filter-${name}`, shownName(name), name === bot, () => chooseBot(name === bot ? null : name)).flex_none().role("button"));
     return h_flex()
       .id("bot-filter")
       .flex_none()
@@ -519,16 +545,16 @@ export class Board {
       .overflow_x_scroll()
       .child(choiceButton("filter-everyone", "All bots", !bot, () => chooseBot(null)).flex_none().role("button"))
       .children(choices)
-      .when(Boolean(epic), (element) => element.child(quietButton("show-everything", "Show all tasks", showEverything).pl(6)));
+      .when(Boolean(epic) || hasFields, (element) => element.child(quietButton("show-everything", "Show all tasks", showEverything).pl(6)));
   }
 
-  groups() {
-    return groupsOf(filtered(this.tasks).tasks);
+  groups(botOf) {
+    return groupsOf(filtered(this.tasks).tasks, botOf);
   }
 
-  tasksOf(found) {
+  tasksOf(found, botOf) {
     if (!found.tasks.length) return div().flex_1().px(18).pt(20).text_center().text_size(13).text_color(theme().muted).child(emptyMessage(found));
-    const groups = this.groups();
+    const groups = this.groups(botOf);
     return this.width >= widthForColumns ? this.allColumns(groups) : this.oneColumn(groups);
   }
 
@@ -536,12 +562,14 @@ export class Board {
     if (!this.loaded) return div();
     if (!this.tasks.length) return this.empty();
     const found = filtered(this.tasks);
+    const botOf = oncePerBot();
     return v_flex()
       .flex_1()
       .min_h(0)
-      .when(found.epics.length > 0, (element) => element.child(this.epics(found)))
-      .when(found.names.length > 1 || Boolean(found.bot) || Boolean(found.epic), (element) => element.child(this.bots(found)))
-      .child(this.tasksOf(found));
+      .when(found.epics.length > 0, (element) => element.child(this.epics(found, botOf)))
+      .when(found.names.length > 1 || Boolean(found.bot) || Boolean(found.epic) || found.hasFields, (element) => element.child(this.bots(found)))
+      .when(Object.values(found.values).some((values) => values.length > 0), (element) => element.child(this.values(found)))
+      .child(this.tasksOf(found, botOf));
   }
 
   render(cx) {

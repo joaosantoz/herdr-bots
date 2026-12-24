@@ -118,6 +118,22 @@ test("subagents, other terminals, removed bots and quoted text are not bots", as
   await messages.refresh(start);
   assert.deepEqual(brief(messages.receivedBy("writer")), ["reviewer > writer: From the bot"]);
 });
+test("one look at a conversation asks the app the same number of times, with few or many messages", async () => {
+  const asksWith = async (size) => {
+    save("writer", ...Array.from({ length: size }, (_, index) => terminal(index, "t1 planner", `Message ${index}`)));
+    await messages.refresh(start);
+    const { shared, bots } = world;
+    let asks = 0;
+    const counting = (value) => new Proxy(value, { get: (target, key) => (key === "bots.agents" ? ((asks += 1), target[key]) : target[key]), ownKeys: (target) => ((asks += 1), Reflect.ownKeys(target)) });
+    Object.assign(world, { shared: counting(shared), bots: counting(bots) });
+    const placed = messages.placedIn("writer", [{ id: "first", kind: "mine", text: "Start", time: start }]);
+    Object.assign(world, { shared, bots });
+    return [placed.length, asks];
+  };
+  const [few, asksForFew] = await asksWith(2);
+  const [many, asksForMany] = await asksWith(200);
+  assert.deepEqual([few, many, asksForMany], [3, 201, asksForFew]);
+});
 test("a bot that uses Droid also receives messages", async () => {
   const folder = droidProject(`${world.home}/botz/writer`);
   mkdirSync(folder, { recursive: true });

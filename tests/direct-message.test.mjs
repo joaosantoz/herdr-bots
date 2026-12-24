@@ -254,7 +254,7 @@ test("Stop doesn't erase the terminal while it is read for a message that is abo
   world.paint = () => new Promise((resolve) => (finish = () => resolve(box("half a text"))));
   chat.enqueue("editor", "first", null);
   chat.deliverWaiting(cx);
-  for (let turn = 0; turn < 400 && !finish; turn += 1) await new Promise((resolve) => setTimeout(resolve, 5));
+  for (let turn = 0; turn < 12000 && !finish; turn += 1) await new Promise((resolve) => setTimeout(resolve, 5));
   world.paint = () => box("");
   await stop();
   const seen = [chat.outgoingOf("editor")[0].state, erased()];

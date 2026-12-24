@@ -1,9 +1,11 @@
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { theme } from "herdr";
 import { avatar } from "./avatar.js";
+import { withKey } from "./card-keys.js";
+import { theme } from "./drawing.js";
 import { nameWithTag } from "./group-view.js";
 import { worksIn } from "./places.js";
+import { shownName } from "./names.js";
 
 function epicCard({ epic, lead, note, alert, buttons }, chosen, choose) {
   const colors = theme();
@@ -18,11 +20,11 @@ function epicCard({ epic, lead, note, alert, buttons }, chosen, choose) {
     .border_color(chosen ? colors.foreground : colors.border)
     .bg(chosen ? colors.selected : colors.surface)
     .role("button")
-    .accessibility_label(chosen ? `${epic.title}, chosen` : epic.title)
+    .accessibility_label(chosen ? `${withKey(epic, epic.title)}, chosen` : withKey(epic, epic.title))
     .cursor_pointer()
     .hover((style) => style.bg(colors.raised))
     .on_click(() => choose(chosen ? null : epic.id))
-    .child(div().id("epic-title").min_w(0).truncate().tooltip(epic.title).text_size(13).font_semibold().text_color(colors.foreground).child(epic.title))
+    .child(div().id("epic-title").min_w(0).truncate().tooltip(withKey(epic, epic.title)).text_size(13).font_semibold().text_color(colors.foreground).child(withKey(epic, epic.title)))
     .child(h_flex()
       .gap(8)
       .items_center()
@@ -30,7 +32,7 @@ function epicCard({ epic, lead, note, alert, buttons }, chosen, choose) {
       .child(h_flex()
         .flex_1()
         .min_w(0)
-        .child(nameWithTag(lead.name, div().min_w(0).truncate().text_size(12).text_color(colors.muted).child(lead.name))))
+        .child(nameWithTag(lead.name, div().min_w(0).truncate().text_size(12).text_color(colors.muted).child(shownName(lead.name)))))
       .when(epic.parts > 0, (element) => element.child(div().flex_none().text_size(11).text_color(colors.muted).child(`${epic.parts_done} of ${epic.parts}`))))
     .child(div().id("epic-note").min_w(0).truncate().tooltip(note).text_size(12).text_color(alert ? colors.blocked : colors.muted).child(note))
     .child(h_flex().mt_auto().gap(6).children(buttons));

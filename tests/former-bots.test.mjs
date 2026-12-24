@@ -245,7 +245,8 @@ test("the note for the memory of the old bot doesn't return while the new one op
 test("what changes while the old data is being kept isn't lost", async () => {
   const other = quoteOf({ id: "2", time: "2026-12-23T11:00:00.000Z", text: "Another" }, "eva");
   rmSync(folder("eva"), { recursive: true });
-  world.beforeExec = () => {
+  world.beforeExec = (sql) => {
+    if (!sql.includes("insert into former_bots")) return;
     world.beforeExec = null;
     saveDraft(chatDraft("eva"), "written meanwhile");
     saveQuote(chatDraft("eva"), other);
@@ -258,7 +259,8 @@ test("what changes while the old data is being kept isn't lost", async () => {
 });
 
 test("a bot pinned while there was nothing to keep stays pinned", async () => {
-  world.beforeExec = () => {
+  world.beforeExec = (sql) => {
+    if (!sql.includes("insert into former_bots")) return;
     world.beforeExec = null;
     world.shared["bots.pinned"] = ["ana", "dan"];
   };

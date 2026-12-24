@@ -209,7 +209,7 @@ test("a bot neither moves a card that the user placed nor passes another card ov
 test("only a card that waits in Backlog or To do is ordered, beside one of the same column", async () => {
   await t.moveTask(4, "todo", "backlog");
   await refused(await order("planner", 1, "before", "4"), "Card 4 is not in To do with card 1.", await total());
-  await refused(await order("planner", 1, "before", "99"), "Card 99 is not in To do with card 1.", await total());
+  await refused(await order("planner", 1, "before", "99"), "Card 99 was not found.", await total());
   await refused(await order("planner", 1, "before", "1"), "Choose another card to compare with card 1.", await total());
   await t.moveTask(3, "todo", "done");
   await refused(await order("planner", 3, "first"), "Card 3 is not waiting in the backlog or in To do, so its place can't be changed.", await total());

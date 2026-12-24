@@ -1,10 +1,13 @@
 import { div } from "gpui-kit";
 import { Input, InputState, Textarea, TextareaState, h_flex, v_flex } from "gpui-base";
-import { checking, closeOverlay, props, shared, theme } from "herdr";
+import { checking, closeOverlay, props, shared } from "herdr";
 import { actionButton, actionsFor, isGone, noteFor, shortened, stateLabel } from "./board.js";
-import { revealTaskOf } from "./board-filter.js";
+import { revealTask } from "./board-filter.js";
+import { cardFields, marksOf } from "./card-fields.js";
+import { withKey } from "./card-keys.js";
 import { directReports } from "./delegations.js";
 import { keepDraft, readDraft, replaceDraft, saveDraft } from "./drafts.js";
+import { theme } from "./drawing.js";
 import { epicOverview } from "./epic-overview.js";
 import { choiceButton, markdown, messageField, restoreText, roundButton, solidButton, submittedText } from "./pieces.js";
 import { skillChoices } from "./skill-choices.js";
@@ -16,16 +19,17 @@ import { readHistory } from "./task-history.js";
 import { historySection } from "./task-history-view.js";
 import { changeTask, columnOf, createTask, deleteTask, isWithBot, readTask, readTasks, startTask, tasksVersion } from "./tasks.js";
 import { agentNames, readBot, selectedBot } from "./team.js";
+import { inShownOrder, shownName } from "./names.js";
 
 const kinds = [{ id: "task", label: "Task" }, { id: "epic", label: "Epic" }];
 const longestTeam = 160;
 const tallestReason = 120;
 
-const botNames = () => Object.keys(shared("bots.agents") ?? {}).sort((first, second) => first.localeCompare(second));
+const botNames = () => Object.keys(shared("bots.agents") ?? {}).sort(inShownOrder);
 
 const textFields = ["title", "details", "done_when"];
 const checkFields = ["check_command", "check_folder"];
-const emptyCard = { title: "", details: "", done_when: "", skill: "", check_command: "", check_folder: "" };
+const emptyCard = { title: "", details: "", done_when: "", skill: "", priority: "", type: "", check_command: "", check_folder: "" };
 
 export class TaskDialog {
   init(cx) {
@@ -41,6 +45,7 @@ export class TaskDialog {
     this.names = botNames();
     this.bot = this.names.includes(selectedBot()) ? selectedBot() : this.names[0] ?? null;
     this.skill = "";
+    this.fields = { priority: "", type: "" };
     this.skills = null;
     this.editing = this.id === null;
     this.error = null;
@@ -142,6 +147,7 @@ export class TaskDialog {
     Object.entries(fields).filter(([field]) => field in values).forEach(([field, state]) => write(state, values[field]));
     this.bot = values.bot ?? this.bot;
     this.skill = values.skill ?? this.skill;
+    this.fields = Object.fromEntries(cardFields.map(({ field }) => [field, values[field] ?? this.fields[field]]));
   }
 
   draftKey() {
@@ -269,6 +275,7 @@ export class TaskDialog {
       done_when: this.condition.value().trim(),
       bot: this.bot,
       skill: this.skill,
+      ...this.fields,
       check_command: command,
       check_folder: command && this.folder.value().trim(),
     };
@@ -287,12 +294,13 @@ export class TaskDialog {
 
   async create(task) {
     await createTask({ ...task, is_epic: this.isEpic });
-    if (!this.isEpic) revealTaskOf(task.bot);
+    if (!this.isEpic) revealTask(task);
   }
 
   chooseKind(kind, cx) {
     this.isEpic = kind === "epic";
     this.skill = "";
+    this.fields = { priority: "", type: "" };
     this.edited(cx);
   }
 
@@ -359,23 +367,23 @@ export class TaskDialog {
 
   hint() {
     if (this.error) return this.error;
-    if (this.task && isWithBot(this.task)) return `${this.task.bot} has this ${this.isEpic ? "epic" : "task"} now. Stop it to change it.`;
+    if (this.task && isWithBot(this.task)) return `${shownName(this.task.bot)} has this ${this.isEpic ? "epic" : "task"} now. Stop it to change it.`;
     if (!this.names.length) return "Create a bot first";
-    if (isGone(this.bot)) return this.reason().includes(`${this.bot} no longer exists`) ? "Choose another bot." : `${this.bot} no longer exists. Choose another bot.`;
+    if (isGone(this.bot)) return this.reason().includes(`${shownName(this.bot)} no longer exists`) ? "Choose another bot." : `${shownName(this.bot)} no longer exists. Choose another bot.`;
     if (this.skillProblem()) return this.reason().includes(this.skillProblem()) ? "Choose another or None." : `${this.skillProblem()}. Choose another or None.`;
     return this.notice || (this.isEpic ? this.team() : "");
   }
 
   team() {
-    const reports = directReports(this.bot);
-    if (!reports.length) return `No bot reports to ${this.bot}, so it plans tasks for itself.`;
-    return shortened(`Team: ${[this.bot, ...reports].join(", ")}`, longestTeam);
+    const reports = directReports(this.bot).toSorted(inShownOrder);
+    if (!reports.length) return `No bot reports to ${shownName(this.bot)}, so it plans tasks for itself.`;
+    return shortened(`Team: ${[this.bot, ...reports].map(shownName).join(", ")}`, longestTeam);
   }
 
   form() {
     const colors = theme();
     const field = () => div().flex_none().px(12).py(8).rounded(9).bg(colors.raised).text_size(14).text_color(colors.foreground);
-    const choices = this.names.map((name) => choiceButton(`bot-${name}`, name, name === this.bot, (cx) => {
+    const choices = this.names.map((name) => choiceButton(`bot-${name}`, shownName(name), name === this.bot, (cx) => {
       this.bot = name;
       this.loadSkills(cx);
       this.edited(cx);
@@ -404,6 +412,7 @@ export class TaskDialog {
         .when(Boolean(this.command.value().trim()), (element) => element.child(field().child(Input.new(this.folder).w_full()))))
       .when(this.isEpic, (element) => element.child(div().flex_none().text_size(12).text_color(colors.muted).child("Lead")))
       .child(h_flex().id("task-bots").flex_none().flex_wrap().gap(8).children(choices))
+      .children(this.isEpic ? [] : cardFields.map((given) => this.fieldSection(given)))
       .when(Boolean(this.skills) && (!this.isEpic || Boolean(this.task?.skill)), (element) => element.child(this.skillSection()))
       .when(this.hasSubagents(), (element) => element.child(subagentsSection(this.subagents)))
       .children(this.historySections());
@@ -418,6 +427,18 @@ export class TaskDialog {
         .items_center()
         .child(div().flex_1().min_w(0).text_size(12).text_color(alert ? colors.blocked : colors.muted).child(this.hint()))
         .child(solidButton("save-task", this.id === null ? "Create" : "Save").opacity(this.ready() ? 1 : 0.4).on_click((_event, cx) => this.save(cx))));
+  }
+
+  fieldSection({ field, label, choices }) {
+    const buttons = [{ value: "", label: "None" }, ...choices].map((choice) => choiceButton(`${field}-${choice.value || "none"}`, choice.label, this.fields[field] === choice.value, (cx) => {
+      this.fields = { ...this.fields, [field]: choice.value };
+      this.edited(cx);
+    }).role("button"));
+    return v_flex()
+      .flex_none()
+      .gap(8)
+      .child(div().text_size(12).text_color(theme().muted).child(label))
+      .child(h_flex().id(`task-${field}`).flex_wrap().gap(8).children(buttons));
   }
 
   skillSection() {
@@ -476,7 +497,7 @@ export class TaskDialog {
     const column = columnOf(card, bot);
     const note = column !== "attention" && noteFor(card, bot);
     const running = card.state === "doing" && runningNote(card, bot);
-    const line = [stateLabel(card, bot), card.bot, note, running].filter(Boolean).join(" · ");
+    const line = [stateLabel(card, bot), shownName(card.bot), ...marksOf(card), note, running].filter(Boolean).join(" · ");
     return [div().id("task-state").flex_none().text_size(12).text_color(card.skill_problem ? theme().blocked : theme().muted).child(line)];
   }
 
@@ -542,8 +563,8 @@ export class TaskDialog {
   label() {
     const kind = this.isEpic ? "epic" : "task";
     if (this.id === null) return `New ${kind}`;
-    if (this.editing) return `Edit ${kind}`;
-    return this.task?.title ?? "";
+    if (this.editing) return withKey(this.task, `Edit ${kind}`);
+    return this.task ? withKey(this.task, this.task.title) : "";
   }
 
   reason() {

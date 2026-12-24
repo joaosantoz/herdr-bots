@@ -69,6 +69,7 @@ const cx = {
   spawn() {},
 };
 let follows = 0;
+let called = [];
 const list = Object.assign(new BotsList(), {
   names: ["a", "b"],
   last: {},
@@ -76,7 +77,7 @@ const list = Object.assign(new BotsList(), {
   version: 0,
   error: null,
   width: 264,
-  waiting: { follow() {}, items: () => [] },
+  waiting: { follow() {}, items: () => [], isCalled: (place, name) => called.includes(`${place} ${name}`) },
   changes: {
     follow() {
       follows += 1;
@@ -192,6 +193,18 @@ test("a bot that waits for the user says so in its row, with the reason", () => 
   assert.deepEqual(secondLine("a"), { label: "Needs you in blocked", text: "Permission to run my_script.sh", color: "muted" });
   assert.deepEqual(secondLine("b"), { label: "Needs you in blocked", text: "", color: "muted" });
 });
+test("a bot that called the user says so in its row, and so does the room where it called", () => {
+  open([terminal("a", "idle"), terminal("b", "idle")]);
+  called = ["chat a", "room team"];
+  list.rooms = [{ name: "team", members: ["a", "b"], last: { sender: "b", text: "x", time: at(3) } }];
+  assert.deepEqual(secondLine("a"), { label: "Needs you in blocked", text: "hi", color: "muted" });
+  assert.equal(secondLine("b").label, undefined);
+  assert.ok(draw().find("needs-you-team"));
+  open([terminal("b", "idle")]);
+  assert.deepEqual(secondLine("a"), { label: "Needs you in blocked", text: "Offline", color: "muted" });
+  called = [];
+  list.rooms = [];
+});
 test("a bot that is off says Offline, also before its first message", () => {
   open([terminal("b", "idle")], { a: reply(1) });
   assert.deepEqual(secondLine("a"), { label: undefined, text: "Offline", color: "muted" });
@@ -220,4 +233,18 @@ test("in the row of a room, the bot that works there comes first", () => {
   assert.deepEqual(pictures(), ["avatar-c-26", "avatar-a-26"]);
   store["bots.places"] = {};
   assert.deepEqual(pictures(), ["avatar-a-26", "avatar-b-26"]);
+});
+test("one arc turns around the whole picture of a room, and a bot that needs the user comes before one that works", () => {
+  const arcs = () => all({ node: draw().find("room-team") }).filter((node) => node.calls.spin).map((node) => [node.calls.size[0], node.calls.text_color[0]]);
+  open([terminal("a", "working"), terminal("b", "working")]);
+  list.rooms = [{ name: "team", members: ["a", "b"], last: { sender: "", text: "x", time: at(3) } }];
+  store["bots.places"] = { a: { room: "team" }, b: { room: "team" } };
+  assert.deepEqual(arcs(), [[46, "working"]]);
+  open([terminal("a", "working"), terminal("b", "blocked", "Permission")]);
+  list.rooms = [{ name: "team", members: ["a", "b"], last: { sender: "", text: "x", time: at(3) } }];
+  assert.deepEqual(arcs(), [[46, "blocked"]]);
+  store["bots.places"] = {};
+  open([terminal("a", "working"), terminal("b", "idle")]);
+  list.rooms = [{ name: "team", members: ["a", "b"], last: { sender: "", text: "x", time: at(3) } }];
+  assert.deepEqual(arcs(), []);
 });

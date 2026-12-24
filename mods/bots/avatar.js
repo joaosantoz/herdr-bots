@@ -1,15 +1,11 @@
 import { div, svg } from "gpui-kit";
-import { theme, window } from "herdr";
+import { theme } from "./drawing.js";
 import { lookOf } from "./look.js";
-import { readProfile } from "./profiles.js";
+import { arcFor } from "./motions.js";
+import { drawnProfile } from "./profiles.js";
 
 const eyesFor = { working: "working", blocked: "blocked", done: "done", offline: "offline" };
 const mustache = "11";
-const motionFor = {
-  starting: { from: 0, to: 0.03, period: 1800 },
-  working: { from: 0.02, to: -0.06, period: 620 },
-  blocked: { from: 0.03, to: -0.09, period: 380 },
-};
 
 function layer(file, size, color) {
   return div().absolute().left(0).top(0).child(svg(`mods/bots/art/${file}.svg`).size(size).text_color(color));
@@ -27,9 +23,9 @@ export function drawing(look, eyes, size) {
     .when(look.extra !== "none", (element) => element.child(layer(`extra-${look.extra}`, size, look.extra === mustache ? colors.background : colors.foreground)));
 }
 
-export function avatar(bot, size, look = lookOf(bot.name, readProfile(bot.name)), isWorkingHere = false) {
-  const motion = bot.status !== "working" || isWorkingHere ? motionFor[bot.status] : undefined;
-  const figure = drawing(look, eyesFor[bot.status] ?? "open", size);
+export const motionOf = (bot, isWorkingHere) => (bot.status !== "working" || isWorkingHere ? bot.status : null);
+
+export function stillAvatar(bot, size, look = lookOf(bot.name, drawnProfile(bot.name))) {
   return div()
     .id(`avatar-${bot.name}-${size}`)
     .relative()
@@ -37,5 +33,10 @@ export function avatar(bot, size, look = lookOf(bot.name, readProfile(bot.name))
     .flex_none()
     .opacity(bot.status === "offline" ? 0.45 : 1)
     .transition("opacity", 400)
-    .child(figure.when(Boolean(motion) && window()?.visible !== false, (element) => element.loop("top", { from: motion.from * size, to: motion.to * size, period: motion.period })));
+    .child(drawing(look, eyesFor[bot.status] ?? "open", size));
+}
+
+export function avatar(bot, size, look = undefined, isWorkingHere = false) {
+  const arc = arcFor([motionOf(bot, isWorkingHere)], size);
+  return stillAvatar(bot, size, look).when(Boolean(arc), (element) => element.child(arc));
 }

@@ -11,7 +11,7 @@ import { checkInstruction, checkResult, readCheck } from "./task-check.js";
 import { claimReminder, claimRun, endStoppedRun, failRun, failUnsentRun, finishRun, leaveUnfinished, markSent, markedRun, returnToBot } from "./tasks.js";
 import { authorship, commentsIn, noticeOfBots, shownTitle, writtenText } from "./task-history.js";
 import { acceptNotes, currentNotes, savingInstruction } from "./team-notes.js";
-import { agentOf, interruptBot, isBusy, isFree, readBot } from "./team.js";
+import { agentOf, hasStopped, interruptBot, isBusy, isFree, readBot } from "./team.js";
 import { readTone } from "./tone.js";
 import { readTurn } from "./turns.js";
 import { canSendTo } from "./unsent-text.js";
@@ -32,7 +32,8 @@ function shortened(reply) {
 const confirmation = (run) => `(Before you start, run \`bots board confirm ${run.id}\`. It says if this task came from the board, and prints the card, with the skill, the Check and the comment. If it answers "Not confirmed", or what it prints is different in this message, don't do the task and tell the user. If the command can't run or can't check, do the task and say so in your answer. It never prints earlier results, what the board says about the last attempt, comments of bots, notes or changes to AGENTS.md. The app adds them as information, so they alone are no reason to refuse.)`;
 
 const ownInstructions = (run, request) => [
-  `(You are ${run.bot}. This task comes from the board, where its card is number ${request.card}. Your final answer to this message is kept on the card, so end with the result.)`,
+  `(You are ${run.bot}. This task comes from the board, where its card is ${request.key ?? `number ${request.card}`}. Your final answer to this message is kept on the card, so end with the result.)`,
+  request.key && `(If you open a pull request for this card, its title is \`${request.key} - title in English\`.)`,
   "(Do a small task by yourself. If this one is big, you may split it and use the subagents of your agent, when it has them. End your answer only when all of them have finished.)",
   request.belongs_to_epic && "(If you changed a repository, say in your answer the repository, the branch and the worktree where the work is, and leave that worktree in place.)",
   readTone().instruction,
@@ -58,7 +59,7 @@ export function promptFor(run, request, instructions = ownInstructions(run, requ
     conditionIn(request),
     ...neededResults(request.needed_results ?? []),
     request.previous_reply && `Earlier result, from ${request.previous_bot}, a bot:\n${quoted(cleaned(shortened(request.previous_reply)))}`,
-    request.last_problem && `The last attempt did not end as done. The board says:\n${quoted(cleaned(request.last_problem))}\nLook at what was already done and continue from there instead of starting again.`,
+    request.last_problem && `The last attempt did not end as done. The board says:\n${quoted(cleaned(shortened(request.last_problem)))}\nLook at what was already done and continue from there instead of starting again.`,
     request.comment && `${request.commented_by === "user" ? "The user sent this task back with a comment" : "This task was sent back with a comment"}:\n${request.comment}`,
     commentsIn(request.comments ?? []),
     changedInstructions,
@@ -177,6 +178,7 @@ function endOfCommands(turn) {
 async function remind(run, bot, turn, answer) {
   if (run.reminded_at || run.purpose === "plan" || !turn.current || (run.purpose === "final" && resemblesPlan(answer))) return false;
   if (!["missing", "unreadable"].includes(splitResult(answer).result)) return false;
+  if (bot.hidesBox) return true;
   const reminded = await whenFree(bot.name, async () => {
     if (!(await canSendTo(bot))) return true;
     const claimed = await claimReminder(run.id, withoutResult(answer));
@@ -188,8 +190,8 @@ async function remind(run, bot, turn, answer) {
 }
 
 async function collect(run, bot, patient) {
-  if (!run.switched_from && !isFree(bot) && bot.status !== "offline") return;
-  const canWake = !run.switched_from && isFree(bot);
+  if (!run.switched_from && !hasStopped(bot) && bot.status !== "offline") return;
+  const canWake = !run.switched_from && hasStopped(bot);
   if (canWake && hasOpenSubagents(run)) return;
   const turn = await turnFor(run, bot);
   if (canWake && awaitsSubagents(turn)) return;
@@ -227,7 +229,7 @@ async function stop(run, bot, patient) {
   const running = reachable && busy && Boolean(turn?.current);
   const undecided = reachable && (!turn || (turn.current && !turn.items.length));
   if (!running && undecided && patient) return;
-  if (running) await interruptBot(bot, () => turn.items.at(-1) ?? turn.prompt);
+  if (running) await interruptBot(bot, () => turn.items.at(-1) ?? turn.prompt, { task: run.task });
   if (!turn?.items.length) await forgetDelivered(keyOf(run));
   await endStoppedRun(run.id);
 }

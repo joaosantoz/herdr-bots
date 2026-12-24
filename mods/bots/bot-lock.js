@@ -19,19 +19,19 @@ function extend(turn) {
   setShared("bots.held", { ...held(), [turn.name]: { id: turn.id, until: Date.now() + lease } });
 }
 
-async function renew(turn) {
-  const limit = Date.now() + longestHold;
+async function renew(turn, longest) {
+  const limit = Date.now() + longest;
   while (isCurrent(turn) && Date.now() < limit) {
     await exec("sleep", [String(timeToRenew)]);
     if (isCurrent(turn) && Date.now() < limit) extend(turn);
   }
 }
 
-export function hold(name) {
+export function hold(name, longest = longestHold) {
   if (isHeld(name)) return null;
   const turn = { name, id: `${Date.now()}-${Math.random()}` };
   extend(turn);
-  renew(turn);
+  renew(turn, longest);
   return turn;
 }
 
@@ -61,7 +61,7 @@ export async function whileHeld(name, work) {
   const limit = Date.now() + longestWait;
   let turn = hold(name);
   while (!turn) {
-    if (Date.now() >= limit) throw new Error(`${name} is restarting or receiving a message. Try again in a moment`);
+    if (Date.now() >= limit) throw new Error("The bot is restarting or receiving a message. Try again in a moment");
     await exec("sleep", [String(pause)]);
     turn = hold(name);
   }

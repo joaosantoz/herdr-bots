@@ -1,10 +1,13 @@
 import { div, svg } from "gpui-kit";
 import { ScrollHandle, TextareaState, h_flex, v_flex } from "gpui-base";
-import { notify, theme } from "herdr";
+import { notify } from "herdr";
 import { answerDraft, keepDraft, readDraft, saveDraft, timesForgotten } from "./drafts.js";
 import { avatar } from "./avatar.js";
+import { endCall } from "./calls.js";
+import { theme } from "./drawing.js";
 import { clearFinished, unseenOf } from "./finished-marks.js";
 import { actionButton, actionsFor, ageOf, noteFor, openTask, shortened, stopAction } from "./board.js";
+import { withKey } from "./card-keys.js";
 import { plainPreview } from "./plain-text.js";
 import { centered, choiceButton, messageField, notice, roundButton, solidButton, submittedText, restoreText } from "./pieces.js";
 import { openPlan } from "./plan-dialog.js";
@@ -12,12 +15,15 @@ import { questionCard, unknownNotice } from "./question-card.js";
 import { markOf } from "./questions.js";
 import { answersFor, whatHappens } from "./returning-view.js";
 import { RequestViews } from "./request-view.js";
+import { chooseFound } from "./found.js";
 import { changeDelivery } from "./rooms.js";
 import { RowWindow } from "./row-window.js";
-import { openTerminalOf, readBot, selectBot, selectRoom, startBot } from "./team.js";
-import { closeInbox, isInboxOpen } from "./views.js";
+import { hiddenNotice, oncePerBot, openTerminalOf, selectBot, selectRoom, startBot } from "./team.js";
+import { closeInbox, isInboxOpen, showView } from "./views.js";
 import { Waiting } from "./waiting.js";
+import { shownName } from "./names.js";
 
+const longestCall = 600;
 const usualItem = 130;
 const itemGap = 14;
 const spaceAbove = 4;
@@ -26,14 +32,14 @@ async function retryAnswer(answer) {
   try {
     await changeDelivery(answer.id, "waiting");
   } catch (error) {
-    notify({ title: `Couldn't ask ${answer.bot} again`, body: error.message, level: "error" });
+    notify({ title: `Couldn't ask ${shownName(answer.bot)} again`, body: error.message, level: "error" });
   }
 }
 
 function answerActions(answer, bot) {
   const retry = { id: "retry", label: "Try again", main: bot.status !== "offline", press: () => retryAnswer(answer) };
   if (bot.status !== "offline") return [retry];
-  return [{ id: "start-bot", label: `Start ${bot.name}`, main: true, press: () => startBot(bot) }, retry];
+  return [{ id: "start-bot", label: `Start ${shownName(bot.name)}`, main: true, press: () => startBot(bot) }, retry];
 }
 
 function card(item, { origin, title, text, note, actions, open }) {
@@ -62,24 +68,60 @@ function card(item, { origin, title, text, note, actions, open }) {
 
 function taskCard(item) {
   const { task, bot } = item;
-  const plan = task.plan?.map((part) => `${part.bot}: ${part.title}`).join("\n");
+  const plan = task.plan?.map((part) => `${shownName(part.bot)}: ${part.title}`).join("\n");
   const answer = task.unfinished_answer && shortened(plainPreview(task.unfinished_answer), 110);
-  return card(item, { origin: task.is_epic ? "Epic" : task.parent, title: shortened(task.title, 120), text: plan ?? answer, note: shortened(noteFor(task, bot) ?? "", 200), actions: actionsFor(task, bot), open: () => (task.plan ? openPlan(task) : openTask(task.id)) });
+  return card(item, { origin: withKey(task, task.is_epic ? "Epic" : task.parent), title: shortened(task.title, 120), text: plan ?? answer, note: shortened(noteFor(task, bot) ?? "", 200), actions: actionsFor(task, bot), open: () => (task.plan ? openPlan(task) : openTask(task.id)) });
 }
 
 function answerCard(item) {
   const { answer, bot } = item;
   return card(item, {
-    title: `${bot.name} didn't answer in ${answer.room}`,
-    text: shortened(plainPreview(answer.sender ? `${answer.sender}: ${answer.text}` : answer.text), 110),
-    note: bot.status === "offline" ? `${bot.name} is offline` : null,
+    title: `${shownName(bot.name)} didn't answer in ${answer.room}`,
+    text: shortened(plainPreview(answer.sender ? `${shownName(answer.sender)}: ${answer.text}` : answer.text), 110),
+    note: bot.status === "offline" ? `${shownName(bot.name)} is offline` : null,
     actions: answerActions(answer, bot),
     open: () => selectRoom(answer.room),
   });
 }
 
+const callOpeners = {
+  chat: ({ bot, message, since }) => {
+    chooseFound(bot, { id: message, time: since });
+    selectBot(bot);
+  },
+  room: ({ target, message, since }) => {
+    chooseFound(`#${target}`, { id: message, time: since });
+    selectRoom(target);
+  },
+  card: ({ target }) => {
+    showView("board");
+    openTask(Number(target));
+  },
+};
+
+const placeOfCall = { chat: () => null, room: ({ target }) => `Room ${target}`, card: ({ card: label }) => label };
+
+async function finishCall({ id, bot }) {
+  try {
+    await endCall(id);
+  } catch (error) {
+    notify({ title: `Couldn't take the call of ${shownName(bot)} off the Inbox`, body: error.message, level: "error" });
+  }
+}
+
+const callCard = (item) => card(item, {
+  origin: placeOfCall[item.call.place](item.call),
+  title: `${shownName(item.bot.name)} needs you`,
+  text: shortened(plainPreview(item.call.text, longestCall + 1), longestCall),
+  actions: [
+    { id: `open-call-${item.call.id}`, label: "Open", main: true, press: () => callOpeners[item.call.place](item.call) },
+    { id: `done-call-${item.call.id}`, label: "Done", press: () => finishCall(item.call) },
+  ],
+  open: () => callOpeners[item.call.place](item.call),
+});
+
 const returnedCard = (item) => card(item, {
-  title: `Is ${item.bot.name} the same bot or a new one?`,
+  title: `Is ${shownName(item.bot.name)} the same bot or a new one?`,
   text: whatHappens,
   actions: answersFor(item.bot.name),
   open: () => selectBot(item.bot.name),
@@ -97,9 +139,9 @@ function finishedHeader({ listed }) {
 }
 
 function finishedCard(item) {
-  const { task, bot } = item;
+  const { task, bot, isMoved } = item;
   const colors = theme();
-  const result = plainPreview((task.reply ?? "").replace(/!\[[^\]]*\]\([^)]*\)/g, "")).replace(/\s+/g, " ").trim();
+  const result = isMoved ? "" : plainPreview((task.reply ?? "").replace(/!\[[^\]]*\]\([^)]*\)/g, "")).replace(/\s+/g, " ").trim();
   return v_flex()
     .id(item.id)
     .w_full()
@@ -116,12 +158,13 @@ function finishedCard(item) {
       .child(avatar(bot, 22))
       .child(div().flex_1().min_w(0).text_size(13).font_semibold().text_color(colors.foreground).child(shortened(task.title, 120)))
       .child(div().flex_none().text_size(11).text_color(colors.dim).child(ageOf(item.since))))
-    .child(div().min_w(0).text_size(11).text_color(colors.dim).child(bot.name))
+    .child(div().min_w(0).text_size(11).text_color(colors.dim).child(withKey(task, isMoved ? `Moved to Done by ${shownName(bot.name)}` : shownName(bot.name))))
     .when(Boolean(result), (element) => element.child(div().min_w(0).truncate().text_size(12).text_color(colors.muted).child(result)));
 }
 
 function withFinished(waiting, finished) {
-  const listed = unseenOf(finished).map((item) => ({ ...item, bot: readBot(item.bot.name) }));
+  const botOf = oncePerBot();
+  const listed = unseenOf(finished).map((item) => ({ ...item, bot: botOf(item.bot.name) }));
   if (!listed.length) return waiting;
   return [...waiting, { kind: "finished-header", id: "finished-header", listed }, ...listed];
 }
@@ -144,7 +187,7 @@ function heldTask(task) {
       .tooltip("Open the task")
       .hover((style) => style.text_color(colors.foreground))
       .on_click(() => openTask(task.id))
-      .child(task.title))
+      .child(withKey(task, task.title)))
     .child(actionButton(stopAction(task)));
 }
 
@@ -203,8 +246,9 @@ export class Inbox {
   questionItem({ bot, tasks }, cx) {
     const question = this.withKeptAnswer(bot.name, this.questions.follow(bot, cx));
     const open = () => selectBot(bot.name);
+    if (bot.hidesBox) return v_flex().gap(8).child(notice(hiddenNotice(bot.name), solidButton(`terminal-${bot.name}`, "Open terminal").on_click(() => openTerminalOf(bot.name)))).children(tasks.map(heldTask));
     if (!question && this.questions.isUnknown(bot)) return v_flex().gap(8).child(notice(unknownNotice(bot.name), solidButton(`terminal-${bot.name}`, "Open terminal").on_click(() => openTerminalOf(bot.name)))).children(tasks.map(heldTask));
-    if (!question) return v_flex().gap(8).child(notice(`${bot.name} needs you`, solidButton(`open-${bot.name}`, "Open").on_click(open))).children(tasks.map(heldTask));
+    if (!question) return v_flex().gap(8).child(notice(`${shownName(bot.name)} needs you`, solidButton(`open-${bot.name}`, "Open").on_click(open))).children(tasks.map(heldTask));
     const free = !question.isPartial && question.options.some((option) => option.free);
     return v_flex()
       .gap(8)
@@ -278,6 +322,7 @@ export class Inbox {
 
   item(item, cx) {
     if (item.kind === "question") return this.questionItem(item, cx);
+    if (item.kind === "call") return callCard(item);
     if (item.kind === "returned") return returnedCard(item);
     if (item.kind === "finished-header") return finishedHeader(item);
     if (item.kind === "finished") return finishedCard(item);
@@ -338,6 +383,6 @@ export class Inbox {
           .on_click(closeInbox)
           .child(svg("mods/workspace-chrome/x.svg").size(14).text_color(colors.muted))))
       .when(Boolean(this.waiting.error), (element) => element.child(div().px(18).pb(8).flex_none().text_size(12).text_color(colors.blocked).child(this.waiting.error ?? "")))
-      .child(this.body(withFinished(this.waiting.items(), this.waiting.finished), cx));
+      .child(this.body(withFinished(this.waiting.items(), [...this.waiting.finished, ...this.waiting.moved]), cx));
   }
 }

@@ -1,6 +1,7 @@
 import { div, svg } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { setShared, shared, theme, window } from "herdr";
+import { setShared, shared, window } from "herdr";
+import { theme } from "./drawing.js";
 
 export const views = [
   { id: "chat", label: "Conversations", icon: "mods/workspace-chrome/square-pen.svg" },
@@ -79,7 +80,7 @@ export function inboxButton() {
     .cursor_pointer()
     .role("button")
     .accessibility_label(count ? `Inbox, ${count} waiting` : "Inbox")
-    .tooltip("Inbox")
+    .tooltip("Inbox (⌘⇧I)")
     .when(isInboxOpen(), (element) => element.bg(colors.selected))
     .hover((style) => style.bg(colors.hover))
     .on_click(toggleInbox)
@@ -97,7 +98,7 @@ export function viewButtons() {
     .cursor_pointer()
     .role("button")
     .accessibility_label(view.label)
-    .tooltip(view.label)
+    .tooltip(view.id === "board" ? `${view.label} (⌘⇧O)` : view.label)
     .bg(openView() === view.id ? colors.selected : colors.chrome)
     .hover((style) => style.bg(colors.hover))
     .on_mouse_down("left", (_event, cx) => cx.stop_propagation())

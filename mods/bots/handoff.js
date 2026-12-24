@@ -1,6 +1,7 @@
 import { hc, notify, setShared, shared } from "herdr";
 import { whileHeld } from "./bot-lock.js";
 import { readChoice, sameChoice } from "./choices.js";
+import { closeTerminal, closingOf, endOfClosing, forgetClosing } from "./closings.js";
 import { query } from "./database.js";
 import { refuseUnknown } from "./known-folders.js";
 import { saveChoiceOfUser } from "./model-changes.js";
@@ -10,6 +11,7 @@ import { failRunsOf } from "./tasks.js";
 import { agentNames, isBusy, readBot, restartBot, saveAgent } from "./team.js";
 import { readAgent, readTranscript } from "./transcript.js";
 import { canSendTo, isHeldByText } from "./unsent-text.js";
+import { shownName } from "./names.js";
 
 const longestHistory = 12000;
 const longestMessage = 2000;
@@ -30,21 +32,36 @@ async function switchAgent(bot, agent, fresh) {
   setShared("bots.handoffs", { ...handoffs(), [bot.name]: { previous: bot.agent, fresh } });
 }
 
-async function change(bot, agent, choice) {
-  await refuseUnknown(bot.name);
-  if (bot.status === "working") await hc(["interrupt", "--json", "--", bot.address]);
-  if (bot.address) {
-    const stopped = await hc(["kill", "--json", "--", bot.address]);
-    if (stopped.code !== 0) throw new Error(stopped.stderr.trim());
-  }
+async function save(bot, agent, choice) {
   const fresh = agent === "droid" && !sameChoice(choice, readChoice(bot.name, agent));
   await saveChoiceOfUser(bot.name, agent, choice);
   if (fresh || agent !== bot.agent) await switchAgent(bot, agent, fresh);
-  if (isBusy(bot)) await Promise.all([failDeliveriesOf(bot.name), failRunsOf(bot.name)]);
-  if (bot.address) await restartBot({ ...bot, agent, address: null });
 }
 
-export const changeBot = ({ name }, agent, choice) => whileHeld(name, () => change(readBot(name), agent, choice));
+async function reopen(bot) {
+  await restartBot({ ...bot, address: null }, closingOf(bot.name)?.label);
+  forgetClosing(bot.name);
+}
+
+async function change(bot, agent, choice) {
+  await refuseUnknown(bot.name);
+  if (bot.status === "working") await hc(["interrupt", "--json", "--", bot.address]);
+  const problem = bot.address && (await closeTerminal(bot, { choice: { ...choice, agent } }));
+  if (problem) throw new Error(problem);
+  try {
+    await save(bot, agent, choice);
+  } catch (error) {
+    if (bot.address) await reopen(bot);
+    throw error;
+  }
+  if (isBusy(bot)) await Promise.all([failDeliveriesOf(bot.name), failRunsOf(bot.name)]);
+  if (bot.address) await reopen({ ...bot, agent });
+}
+
+export async function changeBot({ name }, agent, choice) {
+  await endOfClosing(name);
+  await whileHeld(name, () => change(readBot(name), agent, choice));
+}
 
 function historyLine(bot, item) {
   if (item.kind === "event") return `(${item.title}${item.failed ? ": failed" : ""})`;
@@ -87,7 +104,7 @@ export async function deliverHandoff(bot) {
       if (result.code !== 0) throw new Error(result.stderr.trim());
     }
   } catch (error) {
-    notify({ title: `${bot.name} may not have received the last messages`, body: error.message, level: "error" });
+    notify({ title: `${shownName(bot.name)} may not have received the last messages`, body: error.message, level: "error" });
   }
   finish(bot.name);
 }

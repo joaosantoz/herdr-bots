@@ -91,6 +91,20 @@ test("each agent's question alerts once, names only bot and kind", async () => {
   await ticks(alerts);
   assert.equal(sent.length, 4);
 });
+test("a screen that waits in a terminal alerts once, and not beside the notice of the same terminal", async () => {
+  const alerts = await start();
+  alerts.startedAt = Date.now() - 200000;
+  const since = Date.now() + 5;
+  Object.assign(world, { addresses: { editor: "t1" } });
+  Object.assign(world.shared, {
+    "bots.hidden": { editor: { address: "t1", since } },
+    "bots.texts": { editor: { address: "t1", hasText: false, looks: 3, since: Date.now() - 100000, until: Date.now() + 30000, nextLook: Date.now() + 5000 } },
+  });
+  await ticks(alerts, 5);
+  world.addresses = null;
+  assert.deepEqual(sent.map(([, body]) => body), ["editor has a screen open in its terminal that waits for you"]);
+});
+
 test("arrivals together share one alert, long lists are cut", async () => {
   const alerts = await start();
   block("editor");

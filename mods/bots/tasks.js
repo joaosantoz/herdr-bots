@@ -1,4 +1,6 @@
 import { checking, setShared, shared } from "herdr";
+import { callIn } from "./calls.js";
+import { refuseUnknownValues } from "./card-fields.js";
 import { query } from "./database.js";
 import { readSkills, skillProblem } from "./skills.js";
 import { readBot } from "./team.js";
@@ -49,7 +51,7 @@ async function withSkillProblems(tasks) {
 
 export async function readTasks() {
   const tasks = await query`
-  select tasks.id, title, substr(details, 1, 400) as details, tasks.bot, tasks.state, tasks.created_at as time, last.state as run_state, last.problem,
+  select tasks.id, (select key from card_keys where card_keys.task = tasks.id) as key, title, substr(details, 1, 400) as details, tasks.bot, tasks.state, tasks.created_at as time, last.state as run_state, last.problem,
     coalesce(last.ended_at, last.created_at, tasks.created_at) as since,
     (select substr(reply, 1, 400) from kept_answers where task = tasks.id order by id desc limit 1) as reply,
     case when last.state = 'failed' then substr(last.reply, 1, 400) end as unfinished_answer,
@@ -75,26 +77,30 @@ export async function readTasks() {
     (select parent.title from subtasks join delegations as origin on origin.id = delegation join tasks as parent on parent.id = origin.task
       where subtasks.task = tasks.id) as parent,
     coalesce((select skill from task_skills where task = tasks.id), '') as skill,
-    coalesce((select done_when from task_conditions where task = tasks.id), '') as done_when
-  from tasks left join task_runs as last on last.id = (select max(id) from task_runs where task = tasks.id)
-    left join delegation_runs on run = last.id left join delegations on delegations.id = delegation_runs.delegation
+    coalesce((select done_when from task_conditions where task = tasks.id), '') as done_when, coalesce(priority, '') as priority, coalesce(type, '') as type,
+    moved.author as moved_by, moved.created_at as moved_at
+  from tasks left join card_fields on card_fields.task = tasks.id left join task_runs as last on last.id = (select max(id) from task_runs where task = tasks.id)
+    left join delegation_runs on delegation_runs.run = last.id left join delegations on delegations.id = delegation_runs.delegation
     left join card_places on card_places.task = tasks.id
+    left join task_changes as moved on tasks.state = 'done' and moved.id = (select max(id) from task_changes where task = tasks.id and field = 'column')
   order by coalesce(last.ended_at, tasks.created_at) desc, tasks.id desc`;
   return withSkillProblems(tasks.map((task) => ({ ...task, plan: JSON.parse(task.plan), trouble: JSON.parse(task.trouble), waits_for: JSON.parse(task.waits_for), is_epic: Boolean(task.is_epic) })));
 }
 
 export async function readLastChange() {
-  const [{ last }] = await query`select (select coalesce(max(id), 0) from task_changes) || ' ' || (select coalesce(max(id), 0) from model_changes) as last`;
+  const [last] = await query`select (select coalesce(max(id), 0) from task_changes) || ' ' || (select coalesce(max(id), 0) from model_changes) as work,
+    (select coalesce(max(id), 0) from bot_messages) as message`;
   return last;
 }
 
 export async function readTask(id) {
   const [task] = await query`
-    select tasks.id, title, details, tasks.bot, tasks.state, last.state as run_state, last.problem,
+    select tasks.id, (select key from card_keys where card_keys.task = tasks.id) as key, title, details, tasks.bot, tasks.state, last.state as run_state, last.problem,
       (select reply from kept_answers where task = tasks.id order by id desc limit 1) as reply,
       case when last.state = 'failed' then last.reply end as unfinished_answer,
       coalesce((select skill from task_skills where task = tasks.id), '') as skill,
       coalesce((select done_when from task_conditions where task = tasks.id), '') as done_when,
+      coalesce((select priority from card_fields where task = tasks.id), '') as priority, coalesce((select type from card_fields where task = tasks.id), '') as type,
       coalesce((select command from task_checks where task = tasks.id), '') as check_command,
       coalesce((select folder from task_checks where task = tasks.id), '') as check_folder
     from tasks left join task_runs as last on last.id = (select max(id) from task_runs where task = tasks.id)
@@ -103,13 +109,15 @@ export async function readTask(id) {
   return task;
 }
 
-export async function createTask({ title, details, bot, skill = "", done_when = "", check_command = "", check_folder = "", is_epic = false }) {
+export async function createTask({ title, details, bot, skill = "", done_when = "", check_command = "", check_folder = "", priority = "", type = "", is_epic = false }) {
+  refuseUnknownValues({ priority, type });
   await query`
     begin immediate;
     insert into tasks (title, details, bot, state) values (${title}, ${details}, ${bot}, 'todo');
     insert into task_skills (task, skill) values (last_insert_rowid(), ${skill});
     insert into task_conditions (task, done_when) select max(id), ${done_when} from tasks;
     insert into task_checks (task, command, folder) select max(id), ${check_command}, ${check_folder} from tasks where ${check_command} <> '' having max(id) is not null;
+    insert into card_fields (task, priority, type) select max(id), ${priority}, ${type} from tasks where ${priority + type} <> '' having max(id) is not null;
     insert into epics (task) select max(id) from tasks where ${String(is_epic)} = 'true' having max(id) is not null;
     insert into task_changes (task, author_kind, field) select max(id), 'user', 'created' from tasks;
     commit;`;
@@ -117,15 +125,17 @@ export async function createTask({ title, details, bot, skill = "", done_when = 
 }
 
 export async function changeTask(id, changes) {
+  refuseUnknownValues(changes);
   const [changed] = await query`
     begin immediate;
     create temp table free as select id from tasks where id = ${String(id)}
       and not exists (select 1 from task_runs where task = tasks.id and state in ('sending', 'sent', 'stopping', 'planned'));
     create temp table edited as
-      with card as (select tasks.*, coalesce(skill, '') as skill, coalesce(done_when, '') as done_when, coalesce(command, '') as check_command, coalesce(folder, '') as check_folder
-        from tasks left join task_skills on task_skills.task = id left join task_conditions on task_conditions.task = id left join task_checks on task_checks.task = id where id in free)
+      with card as (select tasks.*, coalesce(skill, '') as skill, coalesce(done_when, '') as done_when, coalesce(command, '') as check_command, coalesce(folder, '') as check_folder,
+          coalesce(priority, '') as priority, coalesce(type, '') as type
+        from tasks left join task_skills on task_skills.task = id left join task_conditions on task_conditions.task = id left join task_checks on task_checks.task = id left join card_fields on card_fields.task = id where id in free)
       select card.id as task, key as field, value,
-        case key when 'title' then title when 'details' then details when 'bot' then bot when 'skill' then skill when 'done_when' then done_when when 'check_command' then check_command when 'check_folder' then check_folder end as previous
+        case key when 'title' then title when 'details' then details when 'bot' then bot when 'skill' then skill when 'done_when' then done_when when 'check_command' then check_command when 'check_folder' then check_folder when 'priority' then priority when 'type' then card.type end as previous
       from card, json_each(${JSON.stringify(changes)});
     delete from edited where previous = value;
     insert into task_changes (task, author_kind, field, previous, value) select task, 'user', field, previous, value from edited;
@@ -138,6 +148,9 @@ export async function changeTask(id, changes) {
     update task_checks set command = coalesce((select value from edited where field = 'check_command'), command), folder = coalesce((select value from edited where field = 'check_folder'), folder)
       where task in (select task from edited);
     delete from task_checks where command = '' and task in (select task from edited);
+    insert or ignore into card_fields (task) select distinct task from edited where field in ('priority', 'type');
+    update card_fields set priority = coalesce((select value from edited where field = 'priority'), priority), type = coalesce((select value from edited where field = 'type'), type)
+      where task in (select task from edited);
     select id from free;
     commit;`;
   announce();
@@ -275,12 +288,13 @@ export async function canBeSent(id) {
 export async function claimRun(run) {
   const [claimed] = await query`
     update task_runs set state = 'sending', sent_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
-    where id = ${String(run.id)} and bot = ${run.bot} and state = 'waiting' and bot not in (select bot from busy_bots) and bot not in (select bot from restarting_bots) and task not in (select task from held_tasks)
-      and not exists (select 1 from delivery_pauses) returning id`;
+    where id = ${String(run.id)} and bot = ${run.bot} and state = 'waiting' and bot not in (select bot from occupied_bots) and bot not in (select bot from restarting_bots) and task not in (select task from held_tasks)
+      and not exists (select 1 from delivery_pauses)
+      and not exists (select 1 from messages_in_line where messages_in_line.bot = task_runs.bot and messages_in_line.created_at < task_runs.created_at) returning id`;
   if (!claimed) return null;
   announce();
   const [request] = await query`
-    select tasks.id as card, title, details, current.comment, previous.bot as previous_bot, previous.reply as previous_reply,
+    select (select label from card_keys where card_keys.task = tasks.id) as card, (select key from card_keys where card_keys.task = tasks.id) as key, title, details, current.comment, previous.bot as previous_bot, previous.reply as previous_reply,
       (select problem from task_runs where task = tasks.id and id < current.id and sent_at is not null
         and (state in ('answered', 'delegated') or problem is not null) order by id desc limit 1) as last_problem,
       coalesce((select skill from task_skills where task = tasks.id), '') as skill,
@@ -326,6 +340,9 @@ export async function finishRun(id, reply) {
     begin immediate;
     insert into task_changes (task, author_kind, field, previous, value, run) select task, 'app', 'column', 'doing', 'done', id from task_runs where id = ${String(id)} and state in ('sending', 'sent', 'stopping');
     update tasks set state = 'done' where id = (select task from task_runs where id = ${String(id)} and state in ('sending', 'sent', 'stopping'));
+    create temp table called as select task, bot, ${callIn(reply) ?? ""} as text from task_runs where id = ${String(id)} and state in ('sending', 'sent') and ${callIn(reply) ?? ""} <> '';
+    update calls set ended_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') where place = 'card' and ended_at is null and (bot, target) in (select bot, cast(task as text) from called);
+    insert or ignore into calls (bot, place, target, message, text) select bot, 'card', cast(task as text), ${String(id)}, text from called;
     update task_runs set state = 'answered', reply = ${reply}, ended_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
       where id = ${String(id)} and state in ('sending', 'sent', 'stopping');
     commit;`;
@@ -342,6 +359,9 @@ export async function leaveUnfinished(id, reply, problem) {
     insert into task_changes (task, author_kind, field, previous, value, note, run)
       select task, 'app', 'column', 'doing', 'attention', ${problem}, id from task_runs where id = ${String(id)} and state in ('sending', 'sent');
     update tasks set state = 'todo' where id = (select task from task_runs where id = ${String(id)} and state = 'stopping');
+    create temp table called as select task, bot, ${callIn(reply) ?? ""} as text from task_runs where id = ${String(id)} and state in ('sending', 'sent') and ${callIn(reply) ?? ""} <> '';
+    update calls set ended_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') where place = 'card' and ended_at is null and (bot, target) in (select bot, cast(task as text) from called);
+    insert or ignore into calls (bot, place, target, message, text) select bot, 'card', cast(task as text), ${String(id)}, text from called;
     update task_runs set state = case state when 'stopping' then 'stopped' else 'failed' end, reply = ${reply}, problem = ${problem},
       ended_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') where id = ${String(id)} and state in ('sending', 'sent', 'stopping');
     commit;`;

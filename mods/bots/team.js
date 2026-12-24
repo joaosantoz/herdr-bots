@@ -1,14 +1,19 @@
 import { agents, exec, hc, home, knownAgents, notify, props, run, setShared, shared, terminals, window } from "herdr";
+import { drawnAgents, drawnTerminals } from "./drawing.js";
 import { isUnknown, refuseUnknown } from "./known-folders.js";
 import { sentText } from "./quotes.js";
 import { whileHeld } from "./bot-lock.js";
 import { choiceOptions } from "./choices.js";
 import { query } from "./database.js";
-import { readDraft } from "./draft.js";
+import { canReadBox, readDraft } from "./draft.js";
 import { hasConversation } from "./transcript.js";
 import { isShown, showView } from "./views.js";
+import { shownName } from "./names.js";
+import { showTerminal } from "./terminal-guard.js";
+import { forgetStop, markStillWorking } from "./stops.js";
 
 const mostLooks = 25;
+const secondsToStop = 5;
 
 export const statusLabels = {
   working: "Working",
@@ -49,34 +54,48 @@ export const selectBot = (name) => select(name);
 
 export function openTerminalOf(name) {
   selectBot(name);
-  run("layout.show", { id: "panel" });
+  showTerminal(readBot(name).address);
 }
 
-const agentAt = (address) => agents().find((candidate) => candidate.address === address);
+const agentAt = (address, known) => known.find((candidate) => candidate.address === address);
 
 const starter = "herdr-bots";
 const stateThenProgram = `printf '\\033]7501;state=working:app=${starter}\\033\\\\'; exec "$@"`;
 
-function reportedBy(terminal) {
-  const agent = agentAt(terminal.address);
+function reportedBy(terminal, agent) {
   return agent?.app === starter ? "starting" : (agent?.status ?? terminal.status ?? "starting");
 }
 
-export const neverReported = (address) => terminals().some((terminal) => terminal.state === "live" && terminal.address === address && reportedBy(terminal) === "starting");
+export const neverReported = (address) => terminals().some((terminal) => terminal.state === "live" && terminal.address === address && reportedBy(terminal, agentAt(address, agents())) === "starting");
 
-export function readBot(name) {
+function botAmong(name, terminalsNow, agentsNow) {
   const folder = `${botsRoot()}/${name}`;
-  const terminal = terminals().find((candidate) => candidate.state === "live" && candidate.name === name && candidate.cwd === folder);
+  const terminal = terminalsNow().find((candidate) => candidate.state === "live" && candidate.name === name && candidate.cwd === folder);
   const savedAgent = shared("bots.agents")?.[name] ?? "claude";
   if (isUnknown(name)) return { name, folder, agent: savedAgent, address: terminal?.address ?? null, status: "unknown", since: null, action: null };
   if (!terminal) return { name, folder, agent: savedAgent, address: null, status: "offline", since: null, action: null };
-  const agent = agentAt(terminal.address);
-  const reported = reportedBy(terminal);
+  const agent = agentAt(terminal.address, agentsNow());
+  const reported = reportedBy(terminal, agent);
   const action = terminal.report?.msg ?? null;
   const rests = savedAgent === "claude" && reported === "working" && onlyWaits.test(action ?? "");
   const isStuck = shared("bots.stuck")?.includes(terminal.address);
   const status = { error: "blocked", working: rests ? "idle" : "working", starting: isStuck ? "blocked" : "starting" }[reported] ?? reported;
+  const hidden = shared("bots.hidden")?.[name];
+  const hidesBox = savedAgent === "claude" && isFree({ status }) && hidden?.address === terminal.address;
+  if (hidesBox) return { name, folder, agent: savedAgent, address: terminal.address, status: "blocked", since: hidden.since, action: "A screen in its terminal waits for you", hidesBox };
   return { name, folder, agent: savedAgent, address: terminal.address, status, since: agent?.since ?? null, action };
+}
+
+export const readBot = (name) => botAmong(name, terminals, agents);
+
+export const drawnBot = (name) => botAmong(name, drawnTerminals, drawnAgents);
+
+export function oncePerBot(known = []) {
+  const read = new Map(known.map((bot) => [bot.name, bot]));
+  return (name) => {
+    if (!read.has(name)) read.set(name, readBot(name));
+    return read.get(name);
+  };
 }
 
 export const hasTerminal = (name) => terminals().some((terminal) => terminal.state === "live" && terminal.name === name);
@@ -92,7 +111,11 @@ export function followStarts(names) {
 
 export const isFree = (bot) => bot.status === "idle" || bot.status === "done";
 
-export const isBusy = (bot) => bot.status === "working" || bot.status === "blocked";
+export const hasStopped = (bot) => isFree(bot) || Boolean(bot.hidesBox);
+
+export const isBusy = (bot) => bot.status === "working" || (bot.status === "blocked" && !bot.hidesBox);
+
+export const hiddenNotice = (name) => `${shownName(name)} has a screen open in its terminal that waits for you`;
 
 export const writesSilently = (bot) => bot.agent === "devin" && bot.status === "working" && window()?.visible !== false;
 
@@ -156,7 +179,7 @@ export async function openTerminal(bot, label = null) {
 
 export async function explainEarlyExit(bot, address) {
   const exit = await earlyExit(address);
-  if (exit) notify({ title: `${bot.name} closed right after starting`, body: exit.reason, level: "error" });
+  if (exit) notify({ title: `${shownName(bot.name)} closed right after starting`, body: exit.reason, level: "error" });
 }
 
 export async function problemWithStart(bot) {
@@ -172,13 +195,13 @@ export async function appearance(name, address) {
   for (let look = 0; look < mostLooks && readBot(name).address !== address; look += 1) await exec("sleep", ["0.2"]);
 }
 
-export async function restartBot(bot) {
+export async function restartBot(bot, label = null) {
   try {
-    const address = await openTerminal(bot);
+    const address = await openTerminal(bot, label);
     explainEarlyExit(bot, address);
     await appearance(bot.name, address);
   } catch (error) {
-    notify({ title: `Couldn't start ${bot.name}`, body: error.message, level: "error" });
+    notify({ title: `Couldn't start ${shownName(bot.name)}`, body: error.message, level: "error" });
   }
 }
 
@@ -189,20 +212,34 @@ export async function startBot(bot) {
       if (!readBot(bot.name).address) await restartBot(bot);
     });
   } catch (error) {
-    notify({ title: `Couldn't start ${bot.name}`, body: error.message, level: "error" });
+    notify({ title: `Couldn't start ${shownName(bot.name)}`, body: error.message, level: "error" });
   }
 }
 
-export async function interruptBot(bot, lastItem) {
+function goesOn(name, { stdout }) {
+  const { outcome } = JSON.parse(stdout || "{}");
+  return ["still_working", "unknown"].includes(outcome) && isBusy(readBot(name));
+}
+
+export async function interruptBot(bot, lastItem, place = {}) {
   const draft = await readDraft(bot);
-  const result = await hc(["interrupt", "--json", "--", bot.address]);
+  const result = await hc(["interrupt", "--json", "--timeout", String(secondsToStop), "--", bot.address]);
   if (result.code !== 0) {
-    notify({ title: `Couldn't stop ${bot.name}`, body: result.stderr.trim(), level: "error" });
+    notify({ title: `Couldn't stop ${shownName(bot.name)}`, body: result.stderr.trim(), level: "error" });
     return;
   }
+  if (goesOn(bot.name, result)) {
+    markStillWorking(readBot(bot.name), place);
+    return;
+  }
+  forgetStop(bot.name);
   if (draft !== "none") return;
   const last = lastItem();
   if (last?.kind !== "mine" && last?.kind !== "pending") return;
+  if (!canReadBox(bot)) {
+    notify({ title: `Look at the terminal of ${shownName(bot.name)}`, body: "The message that you stopped may be back in its text box. The app can't see that box, so it erased nothing. Erase the message there before you send another one." });
+    return;
+  }
   const lines = sentText(last).split("\n").reduce((total, line) => total + 2 + Math.ceil(line.length / 40), 0);
   await hc(["keys", "--json", "--", bot.address, ...Array(lines).fill("ctrl+u")]);
 }

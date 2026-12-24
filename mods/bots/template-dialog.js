@@ -1,12 +1,14 @@
 import { div } from "gpui-kit";
 import { Input, InputState, Textarea, TextareaState, h_flex, v_flex } from "gpui-base";
-import { closeOverlay, openOverlay, props, theme } from "herdr";
+import { closeOverlay, openOverlay, props } from "herdr";
 import { AgentPicker } from "./agent-picker.js";
 import { createBot, folderName } from "./create.js";
 import { fittingHeight } from "./dialog-height.js";
+import { theme } from "./drawing.js";
 import { openCreate } from "./list.js";
 import { choiceButton, solidButton } from "./pieces.js";
 import { deleteTemplate, readSource, readTemplate, renameTemplate, saveTemplate } from "./templates.js";
+import { shownName } from "./names.js";
 
 const open = (values) => openOverlay({ mod: "bots", kind: "dialog", width: 480, height: fittingHeight(520), props: { ...values, botsRoot: props()?.botsRoot } });
 
@@ -150,7 +152,7 @@ export class SaveTemplateDialog extends SourceDialog {
   }
 
   render() {
-    return dialog(`Save ${this.bot} as template`, [], [
+    return dialog(`Save ${shownName(this.bot)} as template`, [], [
       field(Input.new(this.name)),
       div().flex_none().text_size(12).text_color(theme().muted).child("AGENTS.md"),
       div().flex_1().min_h(0).child(instructionsField(this.instructions)),
@@ -287,7 +289,7 @@ export class StartFromDialog extends SourceDialog {
   }
 
   title() {
-    return this.template ? `New bot from ${this.template}` : `Duplicate ${this.bot}`;
+    return this.template ? `New bot from ${this.template}` : `Duplicate ${shownName(this.bot)}`;
   }
 
   render() {

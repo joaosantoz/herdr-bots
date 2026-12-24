@@ -139,20 +139,19 @@ test("after the app opens again, the place comes from the database", async () =>
   assert.deepEqual(where("editor"), [false, true, false, false]);
 });
 
-test("the lead of an epic dances on the card of the epic it is running", () => {
+test("the lead of an epic moves on the card of the epic it is running", () => {
   world.bots.editor = "working";
   const items = [{ epic: { id: 7, title: "Epic", parts: 0 }, lead: readBot("editor"), note: "", buttons: [] }];
-  const isDancing = () => {
+  const isMoving = () => {
     const nodes = [];
     const walk = (element) => element?.node && (nodes.push(element.node), element.node.kids.forEach(walk));
     walk(epicsRow(items, null, () => {}, []));
-    const avatar = nodes.find((node) => JSON.stringify(node.calls).includes("avatar-editor"));
-    return JSON.stringify(avatar.kids.map((kid) => kid.node.calls)).includes("loop");
+    return nodes.some((node) => node.calls.some(([name]) => name === "spin"));
   };
   publishPlaces([run("editor", 7, "2026-01-01T10:00:00.000Z")]);
-  assert.equal(isDancing(), true);
+  assert.equal(isMoving(), true);
   publishPlaces([delivery("editor", "one", "2026-01-01T11:00:00.000Z")]);
-  assert.equal(isDancing(), false);
+  assert.equal(isMoving(), false);
 });
 
 test("a whole answer in a room writes the places twice: when it starts and when it ends", async () => {

@@ -1,13 +1,15 @@
 import "./support/register.mjs";
 import test, { beforeEach, mock } from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 
 const { world } = await import("herdr");
-const { Questions, answerInDoubt, dismissAnswer } = await import("../mods/bots/questions.js");
+const { cutDrawing } = await import("./support/cut.mjs");
+const { parseQuestion } = await import("../mods/bots/question.js");
+const { Questions, answerInDoubt, dismissAnswer, markOf } = await import("../mods/bots/questions.js");
 const { questionCard } = await import("../mods/bots/question-card.js");
 const { RequestViews, refuses } = await import("../mods/bots/request-view.js");
-const { readBot } = await import("../mods/bots/team.js");
+const { drawnBot, readBot } = await import("../mods/bots/team.js");
 const { BotsChat } = await import("../mods/bots/chat.js");
 const { answerDraft, forgetDraft } = await import("../mods/bots/drafts.js");
 const { find, press, texts, measures } = await import("gpui-kit");
@@ -120,6 +122,21 @@ test("one click answers a request that didn't change", async () => {
   click(draw());
   await settle();
   assert.deepEqual([enters, world.notified], [1, []]);
+});
+
+test("right after a cut drawing, a permission asks for the bot of now", async () => {
+  const { draw } = await openCard();
+  draw();
+  cutDrawing(() => drawnBot("editor"));
+  const before = reads;
+  world.bots.editor = "idle";
+  await readShown();
+  assert.equal(reads, before);
+  world.bots.editor = "blocked";
+  cutDrawing(() => drawnBot("editor"));
+  click(draw());
+  await settle();
+  assert.equal(enters, 1);
 });
 
 test("the card waits for the text to end, and one click answers", async () => {
@@ -1253,4 +1270,144 @@ test("the same words with another id after a typed answer are a new question", a
     screen = () => ((read += 1) === 1 ? working : colorAsked("two")());
   });
   assert.deepEqual([says(draw(), "Which color?"), says(draw(), "can't tell"), noticeOf(draw())], [true, false, []]);
+});
+
+const savedCountdown = readFileSync(new URL("./screens/countdown.txt", import.meta.url), "utf8");
+const countedCommand = "rm -rf out; mkdir out && cp -R src out/a\npython3 - <<'E'\nprint('done')\nE";
+const countdownLine = (time) => ` ⚠ Claude Code will automatically block this request in ${time}, to avoid holding up an unattended session`;
+const counting = (time) => savedCountdown.replace(countdownLine("1:35"), time ? countdownLine(time) : "");
+const savedCommand = () => saveTool(countedCommand, "Bash", { command: countedCommand, description: "Copy the sources and check them" });
+const timeOf = (second) => `1:${String(59 - second).padStart(2, "0")}`;
+
+test("a countdown inside the request keeps the card, what was read of it, and the click", async () => {
+  savedCommand();
+  let second = 0;
+  screen = () => counting(timeOf(second));
+  Object.assign(measures, { viewport: 100, content: 200, offset: 0 });
+  const { draw, questions } = await openCard();
+  const first = questions.asked(readBot("editor"));
+  measures.offset = 100;
+  draw();
+  measures.offset = 0;
+  await readShown();
+  for (second = 1; second < 6; second += 1) {
+    pass(1000);
+    const drawn = redrawn;
+    await readShown();
+    const card = draw();
+    assert.equal(redrawn, drawn + 1);
+    assert.deepEqual([noticeOf(card), canClick(card), texts(find(card, "question-countdown"))], [[], true, [`Claude Code blocks this request in ${timeOf(second)}`]]);
+  }
+  assert.equal(questions.asked(readBot("editor")), first);
+  assert.ok(!texts(find(draw(), "question-text")).join("\n").includes("automatically block"));
+  screen = () => counting(timeOf((second += 1) % 50));
+  onEnter = () => (screen = () => working);
+  click(draw());
+  await settle();
+  assert.deepEqual([enters, world.notified], [1, []]);
+});
+
+test("a countdown that comes late or goes away is not another request", async () => {
+  savedCommand();
+  let time = null;
+  screen = () => counting(time);
+  const { draw } = await openCard();
+  assert.equal(find(draw(), "question-countdown"), null);
+  for (time of ["2:00", null]) {
+    pass(1000);
+    await readShown();
+    assert.deepEqual([noticeOf(draw()), Boolean(find(draw(), "question-countdown"))], [[], Boolean(time)]);
+  }
+});
+
+test("a click at the end of the countdown answers nothing", async () => {
+  savedCommand();
+  screen = () => counting("0:01");
+  const { draw } = await openCard();
+  const card = draw();
+  screen = () => working;
+  click(card);
+  await settle();
+  assert.equal(enters, 0);
+});
+
+test("another command under the same countdown is another request", async () => {
+  savedCommand();
+  screen = () => counting("1:30");
+  const { draw } = await openCard();
+  assert.ok(canClick(draw()));
+  const card = draw();
+  const other = countedCommand.replace("src out/a", "src out/b");
+  saveTool(other, "Bash", { command: other });
+  screen = () => counting("1:29").replace("src out/a", "src out/b");
+  click(card);
+  await settle();
+  assert.deepEqual([enters, noticeOf(draw())], [0, [changed]]);
+});
+
+test("the words of the countdown inside the command are part of the command", () => {
+  const command = (time, last = "1:35") => counting(last).replace(" │ E", ` │ E\n${countdownLine(time)}`);
+  const [first, second, same] = [command("1:35"), command("1:34"), command("1:35", "1:20")].map(parseQuestion);
+  assert.notEqual(first.signature, second.signature);
+  assert.equal(first.signature, same.signature);
+  assert.ok(first.text.includes(countdownLine("1:35").trim()));
+  assert.ok(first.request.inside.includes(countdownLine("1:35").trim()));
+  const alone = parseQuestion(command("1:35", null));
+  assert.deepEqual([alone.countdown, alone.text.includes(countdownLine("1:35").trim())], [null, true]);
+});
+
+test("of two equal lines only the last one is the countdown", () => {
+  const { countdown, text } = parseQuestion(savedCountdown.replace(countdownLine("1:35"), `${countdownLine("9:99")}\n${countdownLine("1:35")}`));
+  assert.deepEqual([countdown, text.includes("9:99"), text.includes("1:35")], ["1:35", true, false]);
+});
+
+test("the card of another request shows its own countdown at once", async () => {
+  savedCommand();
+  screen = () => counting("1:30");
+  const { draw } = await openCard();
+  screen = () => counting("1:29");
+  await readShown();
+  screen = () => counting("2:00").replace("src out/a", "src out/b");
+  await readShown();
+  assert.deepEqual(texts(find(draw(), "question-countdown")), ["Claude Code blocks this request in 2:00"]);
+});
+
+for (const [name, change] of [
+  ["with other words", (text) => text.replace("unattended session", "unattended session now")],
+  ["with words before it", (text) => text.replace("⚠ Claude", "Also ⚠ Claude")],
+  ["with something else in the place of the time", (text) => text.replace("1:35", "rm -rf")],
+]) {
+  test(`a line like the countdown ${name} stays in the request`, () => {
+    const { text, countdown } = parseQuestion(change(savedCountdown));
+    assert.deepEqual([countdown, text.includes("automatically block")], [null, true]);
+  });
+}
+
+test("a countdown that wraps in a narrow terminal is found whole", () => {
+  const wrapped = savedCountdown.replace("in 1:35, to avoid", "in\n 1:35, to avoid");
+  assert.deepEqual([parseQuestion(wrapped).countdown, parseQuestion(wrapped).signature], ["1:35", parseQuestion(savedCountdown).signature]);
+});
+
+test("a typed answer goes out while the countdown runs", async () => {
+  savedCommand();
+  let second = 0;
+  let isMoved = false;
+  screen = () => {
+    const text = counting(timeOf((second += 1) % 50)).replace("2. No", "2. Type something");
+    return isMoved ? text.replace("❯ 1.", "  1.").replace("  2.", "❯ 2.") : text;
+  };
+  const { draw, questions } = await openCard();
+  draw();
+  const bot = readBot("editor");
+  world.onHc = ([command]) => {
+    if (command === "keys") isMoved = true;
+    if (command === "send") screen = () => working;
+  };
+  questions.answer(bot, questions.follow(bot, cx), 1, "Use another folder", cx);
+  await settle();
+  assert.deepEqual([world.hc.filter(([command]) => command === "send").length, questions.follow(bot, cx)?.typed ?? null], [1, null]);
+});
+
+test("the draft of an answer stays when the countdown changes", () => {
+  assert.equal(markOf(parseQuestion(counting("1:35"))), markOf(parseQuestion(counting("0:59"))));
 });

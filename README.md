@@ -56,6 +56,7 @@ Click **+** and give it a name.
   - If you delete a bot, talk to a new one with its name and then put the old folder back, the two conversations mix: the agents save both under the same path.
 - If a terminal with the name is still open, the app asks you to close it before it creates the bot. Without that, the new bot would take the agent of the old one.
 - A folder that comes back in another way, made by you or by Bot Resources, may be [the same bot or a new one](#a-folder-that-comes-back). The app asks.
+- If the folder of the bots can't be read for a moment, the list keeps the bots, says **Couldn't open** with the path, and tries again by itself. Nothing is taken as deleted. When reading or watching for changes fails, the top of the list says why, and the tries slow down to one every 30 seconds.
 - To change the job later, edit `AGENTS.md`. A bot that is running receives [what changed](#changes-to-agentsmd). The profile is separate, and the bot itself doesn't receive it.
 
 ### A folder that comes back
@@ -84,6 +85,7 @@ A bot reads its `AGENTS.md` when it starts. If the file changes while the bot is
 - Only the session in the terminal of the bot gets the changes. If you run `claude` by hand in the same folder, it gets nothing, and the changes still wait for the bot.
 - A change can arrive twice if the database gets stuck while the app notes that it was delivered, if a task or room message is sent at the same moment as another message, or because Claude Code itself tells the bot about the first change after a start.
 - A change can get lost if another hook of yours blocks the message, or if you stop a task or room message before the answer and another message brought a newer change in the meantime.
+- If two changes went in two messages in a row and you stop the bot before it answers, only the second change comes back. If the database is stuck when you press Esc, the change doesn't come back.
 - To remove the hook from every bot, turn off **Changes to AGENTS.md in any message** in the [settings](#settings). Do it before you remove the app. The file is written again in the format of the app: the spaces and line breaks can change, and a number above 2^53 is rounded. It is deleted if nothing else is in it, also when it was yours and empty (`{}`). While it is off, Claude Code bots get the changes only with a task or a room message.
 - If `.claude/settings.local.json` is a link to another file, the app doesn't change it and tells you. That bot gets the changes only with a task or a room message.
 - It works for the bot's own `AGENTS.md`, up to 100 KB. Changes to `CLAUDE.md`, `MEMORY.md` and shared files are not sent.
@@ -93,15 +95,18 @@ A bot reads its `AGENTS.md` when it starts. If the file changes while the bot is
 If the terminal of a bot has text that you typed and did not send, a message would be pasted into it, and both would go out together. So the app sends nothing to that bot until you send or erase the text: room messages, tasks, news of cards and your direct messages, also from the phone. Then the queue goes on by itself, in order.
 
 - The room, the card and the direct message say why they wait, with **Open terminal**. The phone page says why too. The conversation of the bot says it too when something else waits, such as a change of model or the messages for a new agent.
-- The app reads the terminal just before it sends, and every 5 seconds while there is text. What you start to type in the last moment can still go out together with the message.
+- The app reads the terminal just before it sends, and every 5 seconds while there is text. What you start to type in the last moment can still go out together with the message. A text taller than the terminal counts too.
 - **A menu can hide the box where you type,** such as the ones of `/model`, `/cost` and `/status`. A message sent there is lost, and Enter can confirm the menu. So the app also waits when it can't see the box, and says so. Open the terminal and close the menu with Esc: the queue goes on in a few seconds.
+- **A Claude Code bot that is idle with a screen like that open shows Needs you,** about 10 seconds after the app sends a command such as `/config`. For a command that you type in the terminal, it takes up to 5 seconds for each idle bot, and 5 more. The app doesn't need to know the screen: it looks twice for the box, 5 seconds apart. The bot leaves **Needs you** by itself when the screen closes. You answer only in the terminal, and there is no **Continue anyway**. In a terminal with less than 10 lines, the app can't tell, so the bot stays as it is. The same happens in a terminal where the app hasn't seen the box yet, such as one that opens with a screen, or if a new version of Claude Code draws the box in another way.
 - A `!` alone in the box counts as text too: a message sent there would run as a command of the shell.
 - Only the box with its sign, `❯` or `!`, counts as the place where you type. So a permission request on the screen holds the message too, also when the bot hasn't said yet that it waits for you.
 - **Continue anyway** sends without seeing the box for 30 seconds. It ends before that if the app can read that terminal again, or if the app closes. What still waits after that says why again. When the bot has to restart, the button is **Restart and lose any text**, and your messages wait for the new terminal. Neither is there if the app had already seen text in that terminal.
+- If the app can't check the folder of the bot or read its own database, what waits says so. The app tries again by itself.
 - After 1 minute without seeing the box, the Mac tells you, once in each wait, if the alerts are on.
 - **Stop** never erases that text. If the terminal can't be read at that moment, the message that you stopped can stay in it, and the next ones wait for it.
 - If a card ended without saying its result and you send the text, instead of erasing it, the card goes to **Needs you**: the bot moved on to your message.
-- Only in Claude Code: in Devin and Droid the app can't see that text.
+- Only in Claude Code: in Devin and Droid the app can't see that text. There, if you press **Stop** before the first answer, the app erases nothing. It tells you to look at the terminal, because the message that you stopped may be back in it.
+- If a bot goes on working for 5 seconds after **Stop**, its chat says so, and so does the room or the card where you stopped it. **Stop again** and **Open terminal** are there. The notice goes away when the bot stops, and the app doesn't press anything else by itself.
 
 **Pasted text stays out of a hidden terminal.** Herdr gives a paste to the last terminal used when no text field has the keyboard, for example from a dictation app. In this layout that terminal can be hidden, so the app keeps a tab called **No terminal** as the active one. A text pasted at that moment goes nowhere: click the message field and paste again. The tab also appears in the main layout of Herdr. If you close it, the app makes it again.
 
@@ -109,10 +114,11 @@ If the terminal of a bot has text that you typed and did not send, a message wou
 
 Click **+**, then **New room**.
 
-- `@name` calls one bot, and `@everyone` calls them all.
+- `@name` calls one bot, and `@everyone` calls them all. After `@`, the list finds a bot by its name and by its folder.
 - While you write, the line above the field says who will receive the message. If you write the name of a member without `@`, **Mention** next to it adds the `@` for you, and only that bot and the ones you named with `@` receive it.
 - Without a mention, only one bot answers: the last one that spoke, or the first member.
 - A bot can call another with `@name`. The chain stops after a few answers.
+- To name a bot without calling it, write `@@name`. `@name` inside code, a link or a line that starts with `>` calls nobody. A code block that doesn't close, or a lone backtick, counts as common text, so an `@name` after it calls.
 - The button at the top of a room renames it, changes its bots or deletes it. Deleting a room keeps the bots.
 - **Stop** interrupts only the bots that are answering in that room.
 - With 4 or more answers that need attention, the room shows one line with how many failed, were stopped or wait for you, and the bots. **Show** opens the list, with the same buttons, and **Hide** closes it.
@@ -126,6 +132,12 @@ Click **+**, then **New room**.
 
 Press the name of a bot at the top of its conversation.
 
+- **Name** is shown everywhere in place of the name of the folder, and `@name` calls the bot by it. It is one word of up to 32 letters without accents, numbers and hyphens. Clear the field to go back to the folder.
+  - The folder doesn't change, and neither does the name of its terminal: `hc` still uses the folder. In a room, the bots read both, such as `poppy (folder bot-resources)`. A message that a named bot sends to another carries `name="poppy"` in its `<hc>` tag.
+  - The folder and the old names still call the bot. A name that a bot used can't be given to another one, not even after the bot is deleted.
+  - If you make a folder with the name of another bot, the folder wins, and that bot shows its own folder until yours goes away.
+  - When the app asks if [a folder that came back](#a-folder-that-comes-back) is the same bot, the bot shows its folder until you answer. **Same bot** gives the name back. **New bot** doesn't, and nobody else can use it.
+  - In the messages, cards, notes and memory, `@name` of a bot is a label with its name of today, also in old messages, and a click opens the bot. The saved text doesn't change. **Copy** gives the name of today as plain text. Code, links, e-mail addresses and the names of deleted bots stay as they were written. Outside a room, a mention calls nobody.
 - **Role** is a short label, shown next to the name.
 - **How other bots see it** says what the bot does and when to call it. The other bots read it in rooms, and its manager reads it before splitting a task. They receive the first 400 characters, as information and not as orders.
 - While **How other bots see it** is empty, the app uses the section with that title in the bot's `AGENTS.md`, such as `## How other bots see it`, up to the next heading. Bot Resources writes it in every new bot. The text in the profile always wins.
@@ -134,7 +146,7 @@ Press the name of a bot at the top of its conversation.
 
 ### Categories
 
-Write a category in the profile of a bot, or choose one that another bot has, then **Save**. The list then groups the bots, and each bot shows its category in a tag. The tag is also next to its name at the top of the chat, in the messages of rooms and on the cards of the board. Where the two don't fit, only the name appears. **None** takes it away.
+Write a category in the profile of a bot, or choose one that another bot has, then **Save**. The list then groups the bots, and each bot shows its category in a tag next to its name. The tag is also next to the name at the top of the chat, in the messages of rooms and on the cards of the board. Where the two don't fit, only the name appears. **None** takes it away.
 
 - At the top come the bots that wait for a permission or an answer, then the pinned ones. They don't repeat in their group. After them come **Rooms**, the categories in alphabetical order, and the bots with **No category**.
 - Click the title of a group to close or open it. A closed group shows a dot when a bot in it has an unread message, and its title is marked when the open conversation is in it. Herdr remembers what you closed.
@@ -164,6 +176,20 @@ The profile shows the **MCP servers**, **Skills**, **Plugins** and **Connectors*
 - **Devin and Droid plugins:** Devin's documentation doesn't say where they are kept, and Droid's files don't tell if one is installed, so an enabled one is Unknown.
 - With a list of allowed servers in the settings of Claude Code, or a rule by command or address, the servers are Unknown.
 - The app can't know the rules of an organization, the options given when an agent starts, a settings folder moved with `CLAUDE_CONFIG_DIR`, or whether a server answers. For a bot inside a larger Git repository or in a Git worktree, it doesn't say what is on.
+
+## Keys
+
+| Keys | What it does |
+|---|---|
+| `⌘⇧↑` `⌘⇧↓` | Opens the chat above or below in the list, rooms included. Closed groups are skipped |
+| `⌘⇧F` | Goes to the search at the top of the list |
+| `⌘⇧I` | Opens or closes the Inbox |
+| `⌘⇧O` | Opens the board |
+| `⌘⇧.` | Stops the open bot or room, when its **Stop** button is on the screen |
+
+In the message field, `⌘⇧↑` and `⌘⇧↓` change the chat only while the field is empty. With text in it, they select to the start or the end, and your draft stays with its chat. In the other text fields, these two and `⌘⇧.` leave the chat alone.
+
+The keys work while a part of this layout has the keyboard. With the focus in a terminal, none of them does anything. Right after the app starts, click anywhere in it first if nothing has the keyboard.
 
 ## Your messages to a bot
 
@@ -218,6 +244,31 @@ When one bot writes to another, both conversations show a card with who wrote, w
 - The text is shown as it was written, without formatting. A long one shows the first three lines, and **Show more** opens the rest.
 - A message from a terminal or a subagent that is not one of your bots stays as a single line, **Message from**.
 - This works for bots that receive messages in Claude Code or Droid.
+
+### Sending a message from a bot
+
+A bot writes to another one with `bots message`, from its own terminal:
+
+```sh
+bots message iris "The tests of the login pass now"
+bots message iris,nilo < report.txt
+bots message list
+bots message cancel 12
+```
+
+- The command saves the message, and the app delivers it while Herdr shows the `bots` layout. The app writes the name of the sender, so the bot that receives it always knows who wrote.
+- **It never joins a message to your text.** If the terminal of the other bot has text you didn't send, a question open or [a text box the app can't see](#text-left-in-a-terminal), the message waits. The app reads the text box only in Claude Code.
+- A bot that is working receives the message in the middle of its work. During a room answer, the message waits for the end of it. What you wrote in the chat goes first.
+- The command waits up to 10 seconds and says if the message was delivered or why it waits. A message that waits goes out later by itself, also after a restart of the bot or of Herdr. While everything is paused, it waits for **Continue**.
+- `list` prints the messages of that bot that didn't go out yet, and `cancel` takes back one that still waits.
+- If nobody delivers, for example because Herdr shows another layout, the command says so and ends with exit code 3. The message stays saved.
+- While a message is going out, no room message, card or change of model enters the same terminal. If you are typing there at that moment, Herdr can hold the message for as long as its `draft_wait` says.
+- When the app doesn't know if a message arrived, it doesn't send it again. The sender receives a message about it.
+- The names must be exact, with the same capitals. A wrong name in the list sends nothing to anyone. The name of the folder, the name you gave the bot and its old names all work.
+- A message has at most 50,000 characters, without control characters.
+- `bots.db` keeps every message, also the delivered ones, and nothing deletes them. Each one takes about the size of its text.
+- `hc send` still works, without these checks. A bot needs it for a terminal that is not a bot, or for an emergency while everything is paused.
+- To let a bot use the command without asking you, in Claude Code, add `Bash(bots message *)` as shown in [The bots command](#the-bots-command).
 
 ## Search
 
@@ -313,11 +364,28 @@ Click the board icon at the foot of the list, then **+** to write a **Task** or 
 - With Claude Code, a command or a monitor left running in the background also counts as work, but only until the bot says `done` or `needs you`. A server that never stops doesn't hold a finished task. The card says how many commands are running, and the app waits at most 30 minutes after the last thing the bot wrote.
 - With Droid and Devin, the app doesn't know yet how a background subagent is recorded. It lists none, and the card can move before a subagent ends.
 - Waiting tasks and room messages are sent, and answers collected, only while Herdr shows the `bots` layout. In another layout a bot finishes what it already received, and the rest continues when you come back.
-- When Claude Code or Droid stops with its own error, such as a reached limit, the card shows that error as the reason. It is never kept as the answer.
+- When Claude Code or Droid stops with its own error, such as a reached limit, the card shows that error as the reason. It is never kept as the answer. The chat shows it too.
 - **Stop** interrupts the bot and returns the card to **To do**.
 - A task that waits for other tasks stays in **To do** and says which ones.
 - While a card is open, something else can change it. **Save** writes only the fields you changed. The command and the folder of a **Check** count as one field.
 - If the bot of a card no longer exists, the card says so and lets you choose another.
+
+### Keys of the cards
+
+In [Settings](#settings), write a prefix, such as `GUILD`, and press **Save**. Card 96 is then `GUILD-96` on the board, in its window, in the Inbox, on the phone and in `bots board`, and the search finds it by the key. Without a prefix, the board shows no numbers.
+
+- The prefix has 2 to 10 letters and numbers and starts with a letter. The app keeps it in capital letters.
+- The cards that you already have keep their number. A new card gets the next one, and the number of a deleted card is never used again.
+- The message of a task has the key, and tells the bot that the title of its pull request is `GUILD-96 - title in English`. The app doesn't check the title.
+- A new prefix changes the key of every card. Pull requests that already use the old one keep it, and `bots board` stops accepting it.
+
+### Priority and type
+
+**Edit** has two optional fields. The priority is Urgent, High, Medium or Low. The type is Bug, Feature, Improvement, Task, Discovery or Tech debt. A discovery ends in a document or an answer, not in code.
+
+- The card shows them in small text above the title, also on the phone. A card without them looks the same as before.
+- They don't move the card: the order of the column still says what comes first.
+- The history says who changed them.
 
 ### Pause all
 
@@ -348,6 +416,7 @@ A bot reads and changes the board from its terminal. The app shows the change in
 
 ```sh
 bots board list --column backlog --bot iris
+bots board list --column todo --bot iris --type bug
 bots board show 12
 bots board create --title "Fix the login" --details "The button does nothing" --done-when "It opens" --bot iris --column todo
 bots board edit 12 --version 40 --title "Fix the login page"
@@ -361,6 +430,8 @@ bots board confirm 57
 ```
 
 - A new card enters the backlog and belongs to the bot that creates it, unless the command says otherwise.
+- A card is its number, such as `12`, or its [key](#keys-of-the-cards), such as `GUILD-12`. A key with another prefix is refused.
+- `create`, `edit` and `list` take `--priority` and `--type`, with the values that `bots board help` prints. `none` leaves the field empty, and in `list` it finds the cards without it.
 - `show` prints the version of the card, and a change must repeat it. If anyone changed the card after that, the change is refused, and the bot has to read the card again.
 - **Your choices stay.** After you move, start or stop a card, a bot can't move it out of that column. After you change its bot, a bot can't give it to another. It can comment and ask. A card that you only created is still open: an owner can move it or give it to another bot, until you do one of those.
 - A comment starts nothing. The bot of the card receives it with the next attempt, as information and with the name of who wrote it. When there are many, it receives the newest ones, up to 20,000 characters, and how many were left out.
@@ -379,8 +450,8 @@ bots board confirm 57
 - A bot can have 8 cards that it started and are still open, in Doing or **Needs you**.
 - A bot starts at most 20 cards in a day, by the calendar of the Mac. New attempts that it asks for count, also after the card ends or is deleted. The ones that the app makes after a **Check** that failed don't.
 - The app checks all of this and starts the card in one step, so two starts at the same time can't pass a limit.
-- If the bot of a card that a bot started is offline, the app turns it on and sends the task. If it doesn't start, the card moves to **Needs you** with the reason. The app never does this for a card that only you started: there, **Start** turns the bot on.
-- The bot that started a card receives a short message when the card is done, fails or needs someone. A bot that waits for you counts after 1 minute. The message has the number, the title and the beginning of the answer, as a quote with the name of who wrote it. Several arrive as one message.
+- If the bot of a card that a bot started is offline, the app turns it on and sends the task. If it doesn't start, the card moves to **Needs you** with the whole reason, up to 10,000 characters. If the app cuts it, the card says so. The app never does this for a card that only you started: there, **Start** turns the bot on.
+- The bot that started a card receives a short message when the card is done, fails or needs someone. A bot that waits for you counts after 1 minute. The message has the number or the key, the title and the beginning of the answer, as a quote with the name of who wrote it. Several arrive as one message.
 - That message is not a task, and it starts with `[board notice]`. It comes when the bot is free, once for each result, and what the bot answers goes to no other bot. In the conversation it is one line. A bot that starts its own card receives none. While everything is paused or the bot is offline, it waits, and the app doesn't turn a bot on for it.
 - If you stop the card or take it out of Doing, no message is sent. If a card failed and you try it again, the bot that started it still receives the result. A card that you send back from Done is yours, so it receives nothing more.
 - The command says when the task has to wait, because everything is paused, another card comes first or Herdr shows another layout.
@@ -411,10 +482,10 @@ For the other agents, see how each one allows a command.
 Epics are in a row above the columns, with the ones that need you first. Each one shows its lead, how many tasks are done and what it waits for. The columns have only tasks, and a task of an epic shows the name of the epic.
 
 - Press an epic to see only its tasks. Press it again to see them all.
-- Choose a bot above the columns to see only its tasks. It works together with the chosen epic, and **Show all tasks** clears both.
+- Choose a bot above the columns to see only its tasks. Below the bots are the priorities and the types that the tasks have, and you can choose one of each. All the choices work together, and **Show all tasks** clears them.
 - The choice stays when you leave the board. Creating a task clears what would hide it.
 - **Details** opens the epic: objective, **Done when**, lead, progress, answer, and its tasks in order with bot, state and what each one waits for. Review the plan, stop, try again, send back, mark done, edit or delete it there.
-- An epic has no skill of its own.
+- An epic has no skill, priority or type of its own.
 - Epics made before with **Delegate** appear in the row too.
 
 ### Subagents
@@ -491,6 +562,7 @@ Click the inbox icon at the top right of any view. The Inbox opens in a panel on
 - The card also says what the terminal doesn't show: that a command runs in the background or until it is stopped, its time limit, the mode of a web search, and the whole name of a tool or of a notebook cell that was cut. If the request has something else that the card can't show, it has no buttons. It is the same for a tool whose card has another name than the one in the conversation.
 - The approval of a plan shows the whole plan. A question that the app can't read says so and offers **Open terminal**.
 - **A long request has to be read to its end.** The card says how many lines are below, such as **12 more lines**. Click it, or press Enter on it, to open the card up to the size of the window, and then scroll. The options that approve wait until the last line was on the screen, in the chat or in the Inbox. A refusal, such as **No**, never waits. A request that fits is answered with one click, as before.
+- Claude Code can block a request by itself after some time. The card shows how much time is left.
 - If you type an answer and the terminal doesn't show that the bot took it, the card says that the app can't tell. It shows what you wrote, with **Copy**, and doesn't put it back in the field, so that you don't send it twice. If the terminal closes first, the app tells you and keeps the text in the chat with the bot until you press **Dismiss**. If the app stops seeing the whole request before it sends, the text also stays in view to be copied.
 - If the bot doesn't take the answer, the card says it. **Try again** reads the request again before it answers, and it is there only when the app can tell that it is the same request. An equal request that came after it is a new one: it has the notice and the buttons wait one second. The app never repeats an answer by itself.
 - Tasks and epics that need you keep their reason and actions. A problem appears once: as the task that has it, or as the epic when the epic is what waits, such as a plan to review. A task held by a question appears under that question.
@@ -498,19 +570,29 @@ Click the inbox icon at the top right of any view. The Inbox opens in a panel on
 - A bot whose [folder came back](#a-folder-that-comes-back) asks whether it is the same one.
 - Nothing is approved for you.
 
+### When a bot calls you
+
+Write your name in **Settings**, under **Your name**. When a bot writes `@` and that name in an answer, in a chat, a room or a card, the Inbox shows **dante needs you** with the paragraph that has it. A click opens the chat or the room at that message, or the card. The call also counts in the number, makes an alert and marks the bot in the list and on the phone.
+
+- It stays until you write in that chat or room, also from the terminal or the phone, or press **Done**. In a card, any change that you make to it also ends the call, such as moving it. Reading the message doesn't take it off.
+- Each bot has one call in each chat, room or card, the newest one.
+- The name counts in any capitals, but not inside code or a quote. Messages between bots, unfinished answers and what was written before you saved the name don't call you.
+- A bot that calls you is still free: messages, cards and changes of model reach it as before.
+- The name is one word and can't be the name of a bot. Empty turns the calls off.
+
 ### Alerts
 
-A macOS notification appears when a bot needs a permission or an answer, a task needs you, a folder comes back, a room answer fails or a task finishes. Turn them off in **Settings**.
+A macOS notification appears when a bot needs a permission or an answer, a bot calls you, a screen in its terminal waits for you, a task needs you, a folder comes back, a room answer fails or a task finishes. Turn them off in **Settings**.
 
 - An alert says only which bot and what kind of thing, never the text of a message, command or file. Things that arrive together share one alert.
 - There is no alert for what is already on screen, for what was waiting when you opened this layout, or for a finished task of an epic. With the terminal of a bot in **Expand**, only that terminal is on screen: its permissions don't alert, everything else does, and new messages stay unread until you press **Back**.
-- When a bot starts and doesn't tell its state, the alert waits while the app can still solve it with a restart.
+- When a bot starts and doesn't tell its state, the alert waits while the app can still solve it with a restart. With text that you did not send in its terminal, it waits only for two looks, because the app doesn't restart it then.
 - Alerts need Herdr open in the `bots` layout. The window can be hidden, minimized or covered. In another layout, or with Herdr closed, there are none, and what started in the meantime is only in the Inbox or on the board.
 - macOS shows them as coming from **Script Editor**, because mods can't send notifications as Herdr. If none appear, allow Script Editor in **System Settings > Notifications** and in your Focus.
 - Pressing an alert doesn't open the bot. Open the Inbox in Herdr.
 - The icon of Herdr on the Dock shows the same number as the Inbox, and nothing at zero. The number goes away when you turn the alerts off or change to another layout.
 
-Below what waits for you, **Finished** lists the cards that bots finished since you last saw them, the newest first, with the bot, the age and the start of the result. Opening a card takes it off the list, and **Clear** empties the list without changing any card. A card that opens again and finishes is back. The list starts with what finishes after the app first runs with it, leaves out the tasks of an epic, and doesn't count in the number of the Inbox or of the Dock.
+Below what waits for you, **Finished** lists the cards that bots finished since you last saw them, the newest first, with the bot, the age and the start of the result. Opening a card takes it off the list, and **Clear** empties the list without changing any card. A card that opens again and finishes is back. It also lists the cards that a bot moved to Done, with who moved them. These make no alert, and one that you move yourself isn't there. The list starts with what finishes after the app first runs with it, leaves out the tasks of an epic, and doesn't count in the number of the Inbox or of the Dock.
 
 ## Settings
 
@@ -519,6 +601,7 @@ The gear at the bottom of the list opens the settings. They belong to this compu
 - **How bots talk:** **To the point** saves tokens and leaves out greetings and thanks. **Friendly** lets bots greet, thank and joke in rooms and tasks. One-to-one conversations send only your text, so there the tone comes from the `AGENTS.md` of the bot.
 - **Alerts:** macOS notifications and the number on the Dock, on or off.
 - **Keep the Mac awake:** on or off. See [below](#keep-the-mac-awake).
+- **Prefix of the cards:** gives each card a key, such as `GUILD-96`. See [Keys of the cards](#keys-of-the-cards).
 - **Changes to AGENTS.md in any message:** on or off. See [Changes to AGENTS.md](#changes-to-agentsmd).
 - **Phone page:** talk to your bots from a phone on the same Wi-Fi. It comes off. See [Phone](#phone).
 
@@ -653,7 +736,7 @@ If `jq` is not installed, add this to `~/.config/herdr-app/programs.json`:
 
 ## Data
 
-Each bot is a folder in `~/botz`. The agent, the model, the category and the permissions chosen for each one, the changes of model, the rooms, the tasks, the pause, the team notes, the number of each folder and the version of `AGENTS.md` that each running bot knows are stored in `~/botz/bots.db`. The model for Droid is also written to `~/botz/.droid`, because Droid reads it from a file. The mod reads the conversations that agents save on this computer and never changes them.
+Each bot is a folder in `~/botz`. The agent, the model, the category and the permissions chosen for each one, the changes of model, the rooms, the tasks, the pause, the team notes, the number of each folder, the names of bots that are not their folders and the version of `AGENTS.md` that each running bot knows are stored in `~/botz/bots.db`. The model for Droid is also written to `~/botz/.droid`, because Droid reads it from a file. The mod reads the conversations that agents save on this computer and never changes them.
 
 ## Tests
 
@@ -671,6 +754,8 @@ node tests/check-hc.mjs
 It asks only `hc ls` and `hc get`, prints names of fields and never their values, and says that it was skipped without `hc`. It isn't part of the tests above. For `hc run`, `hc read` and the terminals of the app, which it can't ask, it compares with a list written in the script.
 
 The tests need Node 22.16 or later and `sqlite3`. Most queries run in the SQLite of Node, which is faster, and `tests/database.test.mjs` compares its answers with the ones of the program. What Node does differently (`regexp`, `readfile` and `generate_series`) goes to the program by itself, and a test can ask for it with `world.usesProgram`. JSON from a subquery inside other JSON changes with the version of SQLite: put it in `json(...)`, as in `json((select json_group_array(...)))`. They install nothing, start no agent and use temporary folders instead of `~/botz`. The Herdr app is replaced by the small stand-ins in `tests/support`, so also open the app to check what a change looks like. To run one file: `node --test tests/rooms.test.mjs`.
+
+GitHub runs the whole suite on macOS for each pull request and for each new commit in it, in four parts at the same time. For a commit on `main` it runs in one part, so that a pull request doesn't wait for machines. It doesn't run the tests when a pull request already passed with exactly the same files, and a newer commit on `main` stops the run of the older one. The result is the check named **Tests** in the pull request, and a part that failed shows its tests in the log. On your computer, run only the files of what you changed. `herdr-app check` doesn't run on GitHub, because Herdr isn't there. To run one part as GitHub does: `./tests/run.sh --part=1/4`. The parts take about the same time, by the seconds of each file in `tests/file-times.txt`. A new file runs without being there. When the parts get uneven, copy the seconds that each log prints at its end.
 
 ### Screen scenarios
 
@@ -698,7 +783,6 @@ A scenario is a file in `tests/screen/scenarios`, with one command a line:
 | `errors` | Fails if the app has errors |
 
 The app gives the place of each button but not its name, so the name is read from the picture of the button. Other texts are read from the whole screen, which misses some. A command never clicks the most likely place. When a name is in two places, or in none, the scenario fails, says where it found it and keeps a picture. The places of the icons are for a window of 1300 by 900. To test another copy of the code, set `CODE` to its folder.
-
 
 ## Status
 
