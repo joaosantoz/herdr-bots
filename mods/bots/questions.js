@@ -144,7 +144,7 @@ export class Questions {
   }
 
   follow(bot, cx, onRead) {
-    if (bot.status !== "blocked") {
+    if (bot.status !== "blocked" || bot.hidesBox) {
       this.leave(bot);
       seen.delete(bot.address);
       forgetTaken(bot);

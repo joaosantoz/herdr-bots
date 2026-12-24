@@ -29,7 +29,7 @@ import { OlderMessages, aboveIn, heightOfStart, startOfConversation, withSign } 
 import { answerInDoubt, dismissAnswer } from "./questions.js";
 import { messageRequest } from "./requests.js";
 import { placeOf, readNear } from "./saved.js";
-import { botsRoot, interruptBot, isFree, memoryPath, readBot, selectedBot, startBot, statusLabels, writesSilently } from "./team.js";
+import { botsRoot, hiddenNotice, interruptBot, isFree, memoryPath, readBot, selectedBot, startBot, statusLabels, writesSilently } from "./team.js";
 import { RequestViews } from "./request-view.js";
 import { isSilent, silentNotice } from "./silent-starts.js";
 import { showTerminal } from "./terminal-guard.js";
@@ -629,6 +629,7 @@ export class BotsChat {
   }
 
   questionNotice(bot) {
+    if (bot.hidesBox) return hiddenNotice(bot.name);
     return this.questions.isUnknown(bot) ? unknownNotice(bot.name) : `${shownName(bot.name)} needs you`;
   }
 
