@@ -17,9 +17,9 @@ const { promptFor } = await import(base + "task-courier.js");
 const { Board } = await import(base + "board.js");
 const { TaskDialog } = await import(base + "task-dialog.js");
 const { boardFor, cardFor } = await import(base + "phone-views.js");
-const { noticeFor } = await import(base + "start-notices.js");
 const { Inbox } = await import(base + "inbox.js");
 const { epicsRow } = await import(base + "epics-row.js");
+const { RoomCourier } = await import(base + "courier.js");
 const { searchMessages } = await import(base + "search.js");
 
 beforeEach(prepare);
@@ -221,7 +221,7 @@ test("the prefix is checked and saved in capital letters, with a notice about th
   settings.init(cx);
   await settle();
   const shown = () => texts(settings.render()).join("\n");
-  for (const wrong of ["G", "1AB", "TOO-LONG", "ABCDEFGHIJK", "AÇÃO"]) {
+  for (const wrong of ["G", "1AB", "TOO-LONG", "ABCDEFGHIJK", "AÇÃO", "ß1", "ſa"]) {
     settings.prefix.type(wrong, cx);
     assert.match(shown(), /Use 2 to 10 letters and numbers/, wrong);
     assert.equal(find(settings.render(), "save-prefix"), null, wrong);
@@ -236,9 +236,32 @@ test("the prefix is checked and saved in capital letters, with a notice about th
   assert.match(shown(), /Pull requests that already use GUILD keep it/);
 });
 
-test("the notice to the bot that started a card names it by the key", async () => {
+test("the notice to the bot that started a card names it by the key, not by the id", async () => {
   await apart();
-  assert.match(noticeFor([{ card: "GUILD-1", worker: "writer", reason: "done", title: "Second", reply: "x".repeat(2000), answered_by: "writer" }]), /Card GUILD-1 is done[\s\S]*`bots board show GUILD-1`/);
+  await as("planner", ["start", "1", ...(await read(2))]);
+  await query`update task_runs set state = 'sent', sent_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')`;
+  await t.finishRun(1, "x".repeat(2000));
+  const courier = new RoomCourier();
+  courier.init(cx);
+  await courier.advance();
+  const notice = world.hc.find(([name, , , address]) => name === "send" && address === "t-planner").at(-1);
+  assert.match(notice, /Card GUILD-1 is done[\s\S]*`bots board show GUILD-1`/);
+});
+
+test("a card that waits for another names it by the key, in show and in start", async () => {
+  await apart();
+  await query`insert into task_needs (task, needs) values (2, 1), (2, 3)`;
+  assert.match((await as("planner", ["show", "1"])).stdout, /\nWaits for: GUILD-101, GUILD-2\n/);
+  assert.match((await as("planner", ["start", "1", ...(await read(2))])).stdout, / It waits for other cards first: GUILD-101, GUILD-2\./);
+});
+
+testBoth("an insert or replace in the cards keeps the prefix, the count and the numbers", async () => {
+  await apart();
+  const replace = (id) => query`insert or replace into tasks (id, title, details, bot, state) values (${String(id)}, 'Replaced', '', 'writer', 'todo')`;
+  await replace(2);
+  await replace(4);
+  await card();
+  assert.deepEqual(await keys(), ["GUILD-101", "GUILD-1", "GUILD-2", "GUILD-102", "GUILD-103"]);
 });
 
 test("the row of epics shows the key", async () => {

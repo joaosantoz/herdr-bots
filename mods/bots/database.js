@@ -39,9 +39,9 @@ const schema = `
   create table if not exists card_counts (board text primary key, prefix text not null default '', last integer not null);
   create table if not exists card_numbers (task integer primary key, board text not null default '', number integer not null, unique (board, number));
   create trigger if not exists number_new_card after insert on tasks begin
-    insert or ignore into card_counts (board, last) values ('', new.id - 1);
-    update card_counts set last = last + 1 where board = '';
-    insert into card_numbers (task, number) select new.id, last from card_counts where board = ''; end;
+    insert into card_counts (board, last) select '', new.id - 1 where not exists (select 1 from card_counts where board = '');
+    update card_counts set last = last + 1 where board = '' and not exists (select 1 from card_numbers where task = new.id);
+    insert into card_numbers (task, number) select new.id, last from card_counts where board = '' and not exists (select 1 from card_numbers where task = new.id); end;
   create trigger if not exists number_of_card_end after delete on tasks begin delete from card_numbers where task = old.id; end;
   create view if not exists card_keys as
     select tasks.id as task, coalesce(number, tasks.id) as number, nullif(prefix, '') as prefix, nullif(prefix, '') || '-' || coalesce(number, tasks.id) as key,

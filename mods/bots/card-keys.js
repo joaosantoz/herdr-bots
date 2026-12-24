@@ -1,13 +1,14 @@
 import { query } from "./database.js";
 
-const validPrefix = /^[A-Z][A-Z0-9]{1,9}$/;
+const validPrefix = /^[A-Za-z][A-Za-z0-9]{1,9}$/;
 
 export const withKey = ({ key }, text) => [key, text].filter(Boolean).join(" · ");
 
 export const prefixFrom = (text) => text.trim().toUpperCase();
 
-export function problemWithPrefix(prefix) {
-  if (!prefix || validPrefix.test(prefix)) return null;
+export function problemWithPrefix(text) {
+  const typed = text.trim();
+  if (!typed || validPrefix.test(typed)) return null;
   return "Use 2 to 10 letters and numbers, without accents, and start with a letter";
 }
 
@@ -16,13 +17,13 @@ export async function readPrefix() {
   return saved?.prefix ?? "";
 }
 
-export async function savePrefix(prefix) {
-  const problem = problemWithPrefix(prefix);
+export async function savePrefix(text) {
+  const problem = problemWithPrefix(text);
   if (problem) throw new Error(problem);
   await query`
     begin immediate;
     insert or ignore into card_counts (board, last) values ('', coalesce((select seq from sqlite_sequence where name = 'tasks'), 0));
-    update card_counts set prefix = ${prefix} where board = '';
+    update card_counts set prefix = ${prefixFrom(text)} where board = '';
     commit;`;
 }
 

@@ -41,17 +41,18 @@ export class KeySettings {
   }
 
   canSave() {
-    return this.loaded && !this.saving && this.wanted() !== this.saved && !problemWithPrefix(this.wanted());
+    return this.loaded && !this.saving && this.wanted() !== this.saved && !problemWithPrefix(this.prefix.value());
   }
 
   save(cx) {
     if (!this.canSave()) return;
-    const prefix = this.wanted();
+    const text = this.prefix.value();
+    const prefix = prefixFrom(text);
     this.saving = true;
     this.error = null;
     cx.spawn(async (cx) => {
       try {
-        await savePrefix(prefix);
+        await savePrefix(text);
         this.saved = prefix;
         this.prefix.set_value(prefix);
         announce();
@@ -66,7 +67,7 @@ export class KeySettings {
 
   notice() {
     const colors = theme();
-    const problem = this.error ?? problemWithPrefix(this.wanted());
+    const problem = this.error ?? problemWithPrefix(this.prefix.value());
     if (problem) return small(problem, colors.blocked);
     if (!this.loaded || this.wanted() === this.saved || !this.saved) return null;
     return small(`The key of every card changes. Pull requests that already use ${this.saved} keep it, and bots board stops accepting it.`);
