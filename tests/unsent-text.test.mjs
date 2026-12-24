@@ -17,7 +17,7 @@ const { createRoom, postMessage, readDeliveries, stopRoom } = await import(base 
 const tasks = await import(base + "tasks.js");
 const { SafeRestart } = await import(base + "safe-restart.js");
 const { canSendTo, continueAnyway, isClear, isRestartAllowed } = await import(base + "unsent-text.js");
-const { readBot, selectRoom } = await import(base + "team.js");
+const { interruptBot, readBot, selectRoom } = await import(base + "team.js");
 const { requestStatus } = await import(base + "requests.js");
 const { unreadTerminals } = await import(base + "unsent-text.js");
 const { wayToContinue } = await import(base + "waits.js");
@@ -161,6 +161,27 @@ for (const [place, begin] of Object.entries(begins)) {
       assert.deepEqual([names.includes("interrupt"), names.includes("keys")], [true, erases]);
     });
   }
+}
+
+for (const agent of ["devin", "droid"]) {
+  const stopAfter = async (item) => {
+    Object.assign(world, { hc: [], notified: [] });
+    await interruptBot({ ...readBot("writer"), agent }, () => item);
+    return world.hc.map(([name]) => name);
+  };
+
+  test(`stopping ${agent} before the first answer erases nothing in its terminal, and says that the message may be there`, async () => {
+    for (const kind of ["mine", "pending"]) {
+      assert.deepEqual(await stopAfter({ kind, text: "stop" }), ["interrupt"]);
+      assert.deepEqual(world.notified.map(({ title }) => title), ["Look at the terminal of writer"]);
+      assert.match(world.notified[0].body, /erased nothing/);
+    }
+  });
+
+  test(`stopping ${agent} after it began to answer says nothing`, async () => {
+    assert.deepEqual(await stopAfter({ kind: "reply", text: "Half" }), ["interrupt"]);
+    assert.deepEqual(world.notified, []);
+  });
 }
 
 test("the queue of a bot goes on in order when the text is gone", async () => {
@@ -539,4 +560,34 @@ test("the reading ends when the box arrives, also in two parts, and doesn't wait
   const screen = execFileSync("perl", ["-e", watch, "sh", program], { encoding: "utf8" });
   assert.match(screen, /> half\n─{20}/);
   assert.ok(realNow() - start < 5000);
+});
+
+const scrolled = (arrow, count, width) => `\x1b[0m\x1b[38;2;136;136;136m─── ${arrow} ${count} more ${"─".repeat(width - 13)}\x1b[0m`;
+const plainEdge = (width) => `\x1b[0m\x1b[38;2;136;136;136m${"─".repeat(width)}\x1b[0m`;
+const tallBoxes = (width) => ({
+  "at its end": [scrolled("↑", 94, width), "  line 94", "  the end ", plainEdge(width)],
+  "in its middle": [scrolled("↑", 43, width), "  line 43", "  line 44", scrolled("↓", 51, width)],
+  "at its start": [plainEdge(width), "❯\u00a0line 0 ", "  line 1", scrolled("↓", 94, width)],
+  "at its start, with only empty lines in sight": [plainEdge(width), "❯\u00a0 ", "  ", scrolled("↓", 94, width)],
+  "with only empty lines in sight": [scrolled("↑", 43, width), "  ", "  ", scrolled("↓", 51, width)],
+});
+
+for (const place of Object.keys(tallBoxes(20))) {
+  test(`a draft taller than the screen, ${place}, holds the message as text not sent, without Continue anyway`, async () => {
+    for (const width of [20, 40, 120]) assert.ok(draftIn(["⏺ Done", ...tallBoxes(width)[place], "  ⏵⏵ auto mode on"].join("\r\n")));
+    world.paint = () => ({ stdout: ["⏺ Done", ...tallBoxes(60)[place], "  ⏵⏵ auto mode on"].join("\r\n") });
+    await createRoom("team", ["writer", "planner"]);
+    await postMessage("team", "", "Hi", 0, ["writer"]);
+    for (let look = 0; look < 6; look += 1) await advance(6);
+    assert.deepEqual(sent(), []);
+    assert.equal(roomFor([], await readDeliveries("team"), []).activity[0].text, `writer · ${waiting.replace("the terminal of writer", "its terminal")}`);
+    assert.equal(wayToContinue("writer"), null);
+    type("");
+    await advance(6);
+    assert.deepEqual(firstLines(), ["[room team #1]"]);
+  });
+}
+
+test("a line of the conversation that looks like the edge of a tall box doesn't hide an empty box", () => {
+  assert.equal(draftIn(["─── ↑ 94 more ─────────", "⏺ Done", plainEdge(60), "❯\u00a0", plainEdge(60)].join("\n")), "");
 });

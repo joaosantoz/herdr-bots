@@ -60,7 +60,7 @@ function openList() {
     version: 0,
     error: null,
     width: 264,
-    waiting: quiet,
+    waiting: { ...quiet, isCalled: () => false },
     changes: quiet,
     results: { isActive: () => false, render: () => [] },
     hovered: null,

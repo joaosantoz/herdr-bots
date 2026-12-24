@@ -48,11 +48,12 @@ const widthForLayoutName = 250;
 const stopWindowDrag = (_event, cx) => cx.stop_propagation();
 
 
-function noticeOf({ room, status, action }) {
-  if (room) return null;
-  if (status === "offline") return { text: statusLabels.offline };
+function noticeOf({ room, status, action, called }) {
+  if (room) return called ? { label: statusLabels.blocked } : null;
+  if (status === "offline") return { ...(called && { label: statusLabels.blocked }), text: statusLabels.offline };
   if (status === "blocked") return { label: statusLabels.blocked, text: (action ?? "").replace(/\s+/g, " ") };
   if (needsUser({ status })) return { text: statusLabels[status], alert: true };
+  if (called) return { label: statusLabels.blocked };
   return null;
 }
 
@@ -354,6 +355,7 @@ export class BotsList {
       room: true,
       pinned: isPinned(conversationKey({ name, room: true })),
       status: blocked ? "blocked" : "idle",
+      called: this.waiting.isCalled("room", name),
       action: members.map(shownName).join(", "),
       last: { ...(preview || { time: last.time, text: members.map(shownName).join(", ") }), received: Boolean(last.sender) },
     };
@@ -361,7 +363,7 @@ export class BotsList {
 
   bot(name) {
     const last = this.last[name];
-    return { ...readBot(name), category: readProfile(name).category, pinned: isPinned(conversationKey({ name })), last: last && { ...last, received: last.kind === "reply" } };
+    return { ...readBot(name), called: this.waiting.isCalled("chat", name), category: readProfile(name).category, pinned: isPinned(conversationKey({ name })), last: last && { ...last, received: last.kind === "reply" } };
   }
 
   readTimes(conversations) {
