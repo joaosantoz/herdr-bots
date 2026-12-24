@@ -16,9 +16,9 @@ async function listTerminals(options) {
   return JSON.parse(result.stdout).terminals;
 }
 
-const terminalOf = async (bot) => (await listTerminals([])).find((terminal) => terminal.state === "live" && terminal.name === bot.name && terminal.cwd === bot.folder) ?? null;
+export const terminalOf = async (bot) => (await listTerminals([])).find((terminal) => terminal.state === "live" && terminal.name === bot.name && terminal.cwd === bot.folder) ?? null;
 
-const wasStarted = async (label) => (await listTerminals(["--all", "--label", label])).length > 0;
+export const wasStarted = async (label) => (await listTerminals(["--all", "--label", label])).length > 0;
 
 async function attempt(work) {
   try {
@@ -33,7 +33,7 @@ async function openedAt(address) {
   return Number.isFinite(value) ? value : null;
 }
 
-async function opened(bot, label, closed) {
+export async function opened(bot, label, closed) {
   const first = await attempt(() => openTerminal(bot, label));
   if (!first.problem) return first;
   await exec("sleep", ["1"]);

@@ -63,7 +63,8 @@ test("the bot of a card that a bot started is turned on once, receives the task 
   later(3);
   await courier.advance();
   await courier.advance();
-  assert.deepEqual(called("run"), [["run", "--json", "--bg", "--no-parent", "--name", "writer", "--cwd", `${world.home}/botz/writer`, "--label", "herdr.space=bots", "--", "claude"]]);
+  const [asked] = called("run");
+  assert.deepEqual([called("run").length, asked.slice(0, 13), asked.slice(-2)], [1, ["run", "--json", "--bg", "--no-parent", "--name", "writer", "--cwd", `${world.home}/botz/writer`, "--label", "herdr.space=bots", "--", "sh", "-c"], ["--", "claude"]]);
   assert.equal(called("send").length, 0);
   world.bots.writer = "idle";
   await courier.advance();

@@ -54,7 +54,13 @@ export function openTerminalOf(name) {
 
 const agentAt = (address) => agents().find((candidate) => candidate.address === address);
 
-const reportedBy = (terminal) => agentAt(terminal.address)?.status ?? terminal.status ?? "starting";
+const starter = "herdr-bots";
+const stateThenProgram = `printf '\\033]7501;state=working:app=${starter}\\033\\\\'; exec "$@"`;
+
+function reportedBy(terminal) {
+  const agent = agentAt(terminal.address);
+  return agent?.app === starter ? "starting" : (agent?.status ?? terminal.status ?? "starting");
+}
 
 export const neverReported = (address) => terminals().some((terminal) => terminal.state === "live" && terminal.address === address && reportedBy(terminal) === "starting");
 
@@ -117,7 +123,7 @@ export async function loadAgents(names, read = query) {
   if (JSON.stringify(agents) !== JSON.stringify(shared("bots.agents"))) setShared("bots.agents", agents);
 }
 
-export async function commandFor(bot) {
+async function programFor(bot) {
   await refuseUnknown(bot.name);
   const installed = (await knownAgents()).filter((agent) => agent.installed);
   const wanted = await agentOf(bot.name);
@@ -126,8 +132,10 @@ export async function commandFor(bot) {
   const flags = continueFlags[agent.key];
   const fresh = shared("bots.handoffs")?.[bot.name]?.fresh;
   const continues = flags && !fresh && (await hasConversation(agent.key, bot));
-  return [...agent.run, ...(continues ? flags : []), ...(await choiceOptions(bot.name, agent.key))];
+  return { agent: agent.key, command: [...agent.run, ...(continues ? flags : []), ...(await choiceOptions(bot.name, agent.key))] };
 }
+
+export const commandFor = async (bot) => (await programFor(bot)).command;
 
 export async function earlyExit(address) {
   await hc(["wait", "--json", "--timeout", "10", "--", address]);
@@ -139,8 +147,9 @@ export async function earlyExit(address) {
 }
 
 export async function openTerminal(bot, label = null) {
-  const command = await commandFor(bot);
-  const result = await hc(["run", "--json", "--bg", "--no-parent", "--name", bot.name, "--cwd", bot.folder, "--label", "herdr.space=bots", ...(label ? ["--label", label] : []), "--", ...command]);
+  const { agent, command } = await programFor(bot);
+  const first = agent === "claude" ? ["sh", "-c", stateThenProgram, "--"] : [];
+  const result = await hc(["run", "--json", "--bg", "--no-parent", "--name", bot.name, "--cwd", bot.folder, "--label", "herdr.space=bots", ...(label ? ["--label", label] : []), "--", ...first, ...command]);
   if (result.code !== 0) throw new Error(result.stderr.trim());
   return JSON.parse(result.stdout).address;
 }
