@@ -120,8 +120,8 @@ export function recipientsOf(text, members, messages, quote = null) {
 }
 
 export function inCalledOrder(text, bots) {
-  const places = new Map([...text.matchAll(/(?:^|[^\w@./-])@([\w-]+)/g)].map((match) => [match[1].toLowerCase(), match.index]).toReversed());
-  const placeOf = (bot) => Math.min(...namesOf(bot).map((name) => places.get(name.toLowerCase()) ?? Infinity));
+  const written = calledNames(text);
+  const placeOf = (bot) => Math.min(...namesOf(bot).map((name) => written.indexOf(name.toLowerCase())).filter((place) => place >= 0));
   return bots.toSorted((first, second) => (placeOf(first) === placeOf(second) ? 0 : placeOf(first) - placeOf(second)));
 }
 

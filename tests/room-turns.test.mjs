@@ -91,7 +91,7 @@ test("three bots answer one at a time, and each one receives the answers that ca
 });
 
 test("the order is the one of the @ in the message", async () => {
-  const text = "@caio and then @ana, and @bia";
+  const text = "run `ask @bia`, @caio and then @ana, and @bia";
   await user(text, rooms.mentionedBots(text, names));
   await pass();
   await answer("caio", "one");
