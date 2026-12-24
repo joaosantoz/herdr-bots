@@ -16,6 +16,7 @@ import { ConversationChanged } from "./older-lines.js";
 import { OlderMessages, aboveIn, heightOfStart, startOfConversation, withSign } from "./older-messages.js";
 import { giveMessageBack, quoteOf, readQuote, saveQuote } from "./quotes.js";
 import { RowWindow, heightOfText } from "./row-window.js";
+import { turnLines } from "./room-turns.js";
 import { changeDelivery, postMessage, readDeliveries, readMessages, readMessagesBefore, readMessagesNear, recipientsOf, roomChange, roomMembers, roomsVersion, stopRoom } from "./rooms.js";
 import { settingsButton } from "./settings.js";
 import { isFree, openTerminalOf, readBot, selectBot, selectedRoom, startBot } from "./team.js";
@@ -57,6 +58,8 @@ const tallestList = 200;
 const shortestList = 70;
 const heightAroundList = 400;
 const listHeight = (roomHeight) => Math.min(tallestList, Math.max(shortestList, roomHeight - heightAroundList));
+
+const turnLine = (line, index) => div().id(`turn-${index}`).min_w(0).text_size(12).text_color(theme().muted).child(line);
 
 const isWord = (name) => /^[\w-]+$/.test(name);
 
@@ -426,7 +429,7 @@ export class RoomChat {
     const waiting = [...new Set(open.map((delivery) => delivery.bot))].map(readBot);
     const active = waiting.filter((bot) => !["offline", "blocked"].includes(bot.status));
     const unanswered = this.deliveries.filter((delivery) => endings[delivery.state]);
-    const notices = this.notices(waiting, unanswered);
+    const notices = [...this.notices(waiting, unanswered), ...turnLines(this.deliveries).map((line, index) => turnLine(line, index))];
     this.keepEndVisible(notices.length + (this.isListOpen ? this.deliveries.length : 0));
     const quote = readQuote(roomDraft(name));
     return v_flex()

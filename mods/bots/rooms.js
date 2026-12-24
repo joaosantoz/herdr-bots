@@ -6,6 +6,8 @@ import { everyone } from "./mentions.js";
 import { namesOf } from "./names.js";
 import { selectBot, selectRoom, selectedRoom } from "./team.js";
 
+export const longestTurn = 120000;
+
 const previousStates = {
   waiting: ["failed", "interrupted"],
   sent: ["sending"],
@@ -117,16 +119,35 @@ export function recipientsOf(text, members, messages, quote = null) {
   return [last?.sender ?? members[0]];
 }
 
+export function inCalledOrder(text, bots) {
+  const places = new Map([...text.matchAll(/(?:^|[^\w@./-])@([\w-]+)/g)].map((match) => [match[1].toLowerCase(), match.index]).toReversed());
+  const placeOf = (bot) => Math.min(...namesOf(bot).map((name) => places.get(name.toLowerCase()) ?? Infinity));
+  return bots.toSorted((first, second) => (placeOf(first) === placeOf(second) ? 0 : placeOf(first) - placeOf(second)));
+}
+
 export async function postMessage(room, sender, text, depth, bots, quote = null) {
   const [posted] = await query`
     begin immediate;
-    insert into room_messages (room, sender, text, depth) select name, ${sender}, ${text}, ${String(depth)} from rooms where name = ${room} returning id;
+    insert into room_messages (room, sender, text, depth) select name, ${sender}, ${text}, ${String(depth)} from rooms where name = ${room};
+    create temp table posted as select max(id) as id, room from room_messages where room = ${room} and exists (select 1 from rooms where name = ${room}) group by room;
     insert into room_quotes (message_id, quoted_id)
       select (select max(id) from room_messages where room = ${room}), id from room_messages where room = ${room} and id = ${quote?.id ?? ""};
-    insert into room_deliveries (room, bot, message_id, state)
-      select room, bot, (select max(id) from room_messages where room = ${room}), 'waiting' from room_members
-      where room = ${room} and bot in (select value from json_each(${JSON.stringify(bots)}));
-    commit;`;
+    create temp table called as select value as bot, key as place from json_each(${JSON.stringify(inCalledOrder(text, bots))}), posted
+      where exists (select 1 from room_members where room_members.room = posted.room and room_members.bot = value);
+    create temp table joined as select min(id) as delivery, bot from room_deliveries
+      where room = (select room from posted) and state = 'waiting' and bot in (select bot from called) group by bot;
+    insert or ignore into room_turns (delivery, turn, first_message, place) select id, message_id, message_id, 0 from room_deliveries where id in (select delivery from joined);
+    create temp table turns as select distinct turn from room_turns where delivery in (select delivery from joined);
+    create temp table chosen as select coalesce((select min(turn) from turns), id) as turn, id as message, room, (select coalesce(max(place), 0) from room_turns where turn in (select turn from turns)) as last from posted;
+    update room_turns set turn = (select turn from chosen) where turn in (select turn from turns);
+    update room_deliveries set message_id = (select message from chosen) where id in (select delivery from joined);
+    insert into room_deliveries (room, bot, message_id, state) select room, bot, message, 'waiting' from called, chosen where bot not in (select bot from joined) order by place;
+    insert into room_turns (delivery, turn, first_message, place)
+      select room_deliveries.id, chosen.turn, message, called.place + 1 + last
+      from chosen join room_deliveries on message_id = message and room_deliveries.room = chosen.room and state = 'waiting' join called on called.bot = room_deliveries.bot
+      where room_deliveries.bot not in (select bot from joined);
+    commit;
+    select id from posted;`;
   if (!posted) throw new Error("This room no longer exists");
   announce();
 }
@@ -136,11 +157,23 @@ export async function postAnswer(delivery, text, bots) {
     begin immediate;
     insert into room_messages (room, sender, text, depth)
       select room, bot, ${text}, ${String(delivery.depth + 1)} from room_deliveries where id = ${String(delivery.id)} and state in ('sending', 'sent');
-    insert into room_deliveries (room, bot, message_id, state)
-      select room_members.room, room_members.bot, (select max(id) from room_messages where room = room_members.room), 'waiting'
-      from room_deliveries as answered join room_members on room_members.room = answered.room
-      where answered.id = ${String(delivery.id)} and answered.state in ('sending', 'sent')
-        and room_members.bot in (select value from json_each(${JSON.stringify(bots)}));
+    create temp table posted as select (select max(id) from room_messages where room = room_deliveries.room) as id, room from room_deliveries where id = ${String(delivery.id)} and state in ('sending', 'sent');
+    create temp table called as select value as bot, key as place from json_each(${JSON.stringify(inCalledOrder(text, bots))}), posted
+      where exists (select 1 from room_members where room_members.room = posted.room and room_members.bot = value);
+    create temp table joined as select min(id) as delivery, bot from room_deliveries
+      where room = (select room from posted) and state = 'waiting' and bot in (select bot from called) group by bot;
+    insert or ignore into room_turns (delivery, turn, first_message, place) select id, message_id, message_id, 0 from room_deliveries where id in (select delivery from joined);
+    create temp table turns as select distinct turn from room_turns where delivery in (select delivery from joined)
+      union select turn from room_turns where delivery = ${String(delivery.id)} and exists (select 1 from called)
+        and exists (select 1 from room_line where room_line.turn = room_turns.turn and room_line.state = 'waiting');
+    create temp table chosen as select coalesce((select min(turn) from turns), id) as turn, id as message, room, (select coalesce(max(place), 0) from room_turns where turn in (select turn from turns)) as last from posted;
+    update room_turns set turn = (select turn from chosen) where turn in (select turn from turns);
+    update room_deliveries set message_id = (select message from chosen) where id in (select delivery from joined);
+    insert into room_deliveries (room, bot, message_id, state) select room, bot, message, 'waiting' from called, chosen where bot not in (select bot from joined) order by place;
+    insert into room_turns (delivery, turn, first_message, place)
+      select room_deliveries.id, chosen.turn, message, called.place + 1 + last
+      from chosen join room_deliveries on message_id = message and room_deliveries.room = chosen.room and state = 'waiting' join called on called.bot = room_deliveries.bot
+      where room_deliveries.bot not in (select bot from joined);
     update room_deliveries set state = 'answered' where id = ${String(delivery.id)} and state in ('sending', 'sent');
     commit;`;
   announce();
@@ -168,46 +201,57 @@ export const readMessagesNear = async (room, id) => withQuotes(await query`
   order by room_messages.id`);
 
 export const readDeliveries = (room) => query`
-  select id, bot, state from room_deliveries
+  select id, bot, state, turn, place, sent_at from room_line
   where room = ${room} and (state in ('waiting', 'sending', 'sent')
     or (state in ('failed', 'interrupted') and message_id >= (select max(id) from room_messages where room = ${room} and sender = '')))
   order by id`;
 
 export const readOpenDeliveries = () => query`
-  select room_deliveries.id, 'room' as kind, bot, state, sent_at, depth, room_messages.created_at, room_deliveries.room,
-    (select json_group_array(room_members.bot) from room_members where room_members.room = room_deliveries.room) as members
-  from room_deliveries join room_messages on room_messages.id = message_id
+  select id, 'room' as kind, bot, state, sent_at, depth, created_at, room, turn, place,
+    (select json_group_array(room_members.bot) from room_members where room_members.room = room_line.room) as members
+  from room_line
   where state in ('waiting', 'sending', 'sent', 'stopping') and (state <> 'waiting' or (bot not in (select bot from restarting_bots) and not exists (select 1 from delivery_pauses)))
-  order by state <> 'stopping', state = 'waiting', room_deliveries.id`;
+  order by state <> 'stopping', state = 'waiting', id`;
 
 export const readUnseen = async (id) => withQuotes(await query`
   with current as materialized (
-    select *, coalesce((select max(message_id) from room_deliveries as earlier
+    select *, coalesce((select max(read_to) from room_line as earlier
         where earlier.room = delivery.room and earlier.bot = delivery.bot and earlier.state in ('answered', 'passed') and earlier.id < delivery.id), 0) as seen,
-      (select max(id) from room_messages where room = delivery.room and sender = '' and id <= delivery.message_id) as users_last,
+      (select max(id) from room_messages where room = delivery.room and sender = '' and id <= delivery.read_to) as users_last,
+      (select max(id) from room_messages where room = delivery.room and sender = '' and id <= delivery.first_message) as users_first,
       exists (select 1 from bot_conversations as opening where opening.bot = delivery.bot and opening.state <> 'failed' and not exists (
         select 1 from room_deliveries as earlier where earlier.room = delivery.room and earlier.bot = delivery.bot and earlier.state in ('answered', 'passed')
           and earlier.id < delivery.id and earlier.sent_at >= opening.created_at)) as is_new
-    from room_deliveries as delivery where id = ${String(id)} and state = 'sending'
+    from room_line as delivery where id = ${String(id)} and state = 'sending'
   ),
   found as (
     select room_messages.id, sender, text, current.room, count(*) over () as total, sender = current.bot or room_messages.id <= seen as known,
-      room_messages.id = users_last as is_users_last,
+      room_messages.id in (users_last, users_first) as is_users_last, room_messages.id = first_message as is_first, room_messages.id = message_id as is_asked,
       row_number() over (order by room_messages.id desc) as place,
       (select json_group_array(bot) from room_members where room_members.room = current.room) as members
     from current join room_messages on room_messages.room = current.room
-    where room_messages.id <= current.message_id and (is_new or (sender <> current.bot and room_messages.id > seen))
+    where room_messages.id <= current.read_to and (is_new or (sender <> current.bot and room_messages.id > seen))
   )
   select shown.*, quoted.id as quoted_id, quoted.sender as quoted_sender, substr(quoted.text, 1, 6100) as quoted_text, length(quoted.text) > 6100 as quoted_is_cut, quoted.created_at as quoted_time
   from (select *, row_number() over (partition by known order by id desc) as place_in_part from found) as shown
   left join room_quotes on message_id = shown.id left join room_messages as quoted on quoted.id = quoted_id
-  where (place <= 30 and (not known or place_in_part <= 10)) or is_users_last order by shown.id`);
+  where (place <= 30 and (not known or place_in_part <= 10)) or is_users_last or is_first or is_asked order by shown.id`);
 
-export async function claimDelivery(delivery) {
+export async function claimDelivery(delivery, absent = []) {
   const [claimed] = await query`
-    update room_deliveries set state = 'sending', sent_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+    begin immediate;
+    create temp table claimed as select id, message_id, room from room_deliveries
     where id = ${String(delivery.id)} and bot = ${delivery.bot} and state = 'waiting' and bot not in (select bot from occupied_bots) and bot not in (select bot from restarting_bots) and not exists (select 1 from delivery_pauses)
-      and not exists (select 1 from messages_in_line join room_messages on room_messages.id = message_id where messages_in_line.bot = room_deliveries.bot and messages_in_line.created_at < room_messages.created_at) returning id`;
+      and not exists (select 1 from messages_in_line join room_line on room_line.id = room_deliveries.id where messages_in_line.bot = room_deliveries.bot and messages_in_line.created_at < room_line.created_at)
+      and not exists (select 1 from room_line as own join room_line as other on other.turn = own.turn and other.room = own.room
+        where own.id = room_deliveries.id and other.id <> own.id and other.state in ('sending', 'sent') and other.bot not in (select value from json_each(${JSON.stringify(absent)}))
+          and other.sent_at > strftime('%Y-%m-%dT%H:%M:%fZ', 'now', ${`-${longestTurn / 1000} seconds`}));
+    update room_deliveries set state = 'sending', sent_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') where id in (select id from claimed);
+    insert into room_turns (delivery, turn, first_message, place, read_to)
+      select id, message_id, message_id, 0, (select max(id) from room_messages where room = claimed.room) from claimed where true
+      on conflict (delivery) do update set read_to = excluded.read_to;
+    commit;
+    select id from claimed;`;
   announce();
   return Boolean(claimed);
 }
