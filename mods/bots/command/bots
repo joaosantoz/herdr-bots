@@ -99,7 +99,10 @@ HELP
 }
 
 text_value() {
-  printf "cast(x'%s' as text)" "$(printf '%s' "$1" | od -An -v -tx1 | tr -d ' \n')"
+  bytes=$(printf '%s' "$1" | od -An -v -tx1 | tr -d ' \n')
+  LC_ALL=C
+  [ "${#bytes}" -eq $((${#1} * 2)) ] || bytes=unreadable
+  printf "cast(x'%s' as text)" "$bytes"
 }
 
 read_json() {

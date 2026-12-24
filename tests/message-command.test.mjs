@@ -2,7 +2,7 @@ import "./support/register.mjs";
 import test, { after, afterEach, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { cleanUp, command, environment, folder, openTerminals, prepare, run, showLayout } from "./support/command.mjs";
 const { world } = await import("herdr");
 const source = "../mods/bots/";
@@ -195,7 +195,8 @@ test("a text that is empty, too long or has control characters is refused", asyn
 test("a long text with accents and emoji is accepted wherever they fall, also with 50,000 characters, and broken bytes are refused", async () => {
   const texts = ["ç", "€", "🙂"].flatMap((sign) => [1020, 1021, 1022, 1023, 1024].map((before) => `${"a".repeat(before)}${sign}${"é".repeat(1500)}${sign}`));
   const all = [...texts, "ã".repeat(50000)];
-  await Promise.all(all.map((text) => message(["writer", text], quickly())));
+  const answers = await Promise.all(all.map((text) => message(["writer", text], quickly())));
+  assert.deepEqual(answers.filter(({ stdout }) => !stdout.startsWith("Saved as message ")).map(({ code, stderr }) => ({ code, stderr })), []);
   assert.deepEqual((await saved()).map(({ text }) => text).toSorted(), all.toSorted());
   await query`delete from bot_messages`;
   for (const bytes of ["\\303\\050", "\\355\\240\\200", "\\364\\220\\200\\200", "\\342\\202"]) {
@@ -205,6 +206,24 @@ test("a long text with accents and emoji is accepted wherever they fall, also wi
   }
   assert.deepEqual(await saved(), []);
 });
+
+for (const program of ["od", "tr"]) {
+  test(`when ${program} fails, no message is saved without its text, its sender or its receiver, and the command says that it failed`, async () => {
+    const path = quickly().PATH;
+    const calls = `${folder()}/calls`;
+    writeFileSync(`${folder()}/quick/${program}`, `#!/bin/sh\necho >> "${calls}-$TURN"\n[ "$(wc -l < "${calls}-$TURN")" -ne "$TURN" ] || exit 1\nexec /usr/bin/${program} "$@"\n`);
+    chmodSync(`${folder()}/quick/${program}`, 0o755);
+    const send = (turn) => message(["writer", `Text ${turn}`], { PATH: path, TURN: String(turn) });
+    await send(0);
+    const turns = Array.from({ length: readFileSync(`${calls}-0`, "utf8").length }, (_, index) => index + 1);
+    const answers = await Promise.all(turns.map(send));
+    const rows = (await saved()).filter(({ text }) => text !== "Text 0");
+    const accepted = turns.filter((turn) => [0, 3].includes(answers[turn - 1].code));
+    assert.deepEqual(rows.map(({ sender, receiver, text }) => [sender, receiver, text]).toSorted(), rows.map(({ text }) => ["planner", "writer", text]).toSorted());
+    assert.deepEqual(accepted.filter((turn) => !rows.some(({ text }) => text === `Text ${turn}`)), []);
+    assert.ok(answers.some(({ stderr }) => stderr.startsWith("Couldn't save the message: ")));
+  });
+}
 
 test("a send that fails doesn't say that it was delivered", async () => {
   world.failedHc = "send";
