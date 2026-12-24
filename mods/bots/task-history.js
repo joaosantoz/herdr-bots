@@ -11,7 +11,7 @@ const shownValues = ["title", "bot", "skill", ...cardFields.map(({ field }) => f
 export const labelOfColumn = (column) => columnLabels[column];
 
 export const readHistory = (task) => query`
-  select id, author_kind, author, field, substr(previous, 1, 400) as previous, substr(value, 1, 400) as value, case field when 'comment' then note else substr(note, 1, 400) end as note, created_at as time from task_changes where task = ${String(task)} order by id`;
+  select author_kind, author, field, substr(previous, 1, 400) as previous, substr(value, 1, 400) as value, case field when 'comment' then note else substr(note, 1, 400) end as note, created_at as time from task_changes where task = ${String(task)} order by id`;
 
 const nameOf = ({ author_kind, author }) => ({ user: "You", app: "The app" })[author_kind] ?? shownName(author);
 
