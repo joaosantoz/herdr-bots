@@ -1,5 +1,5 @@
 import "./support/register.mjs";
-import test, { after, beforeEach } from "node:test";
+import test, { after, afterEach, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { chmodSync, mkdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
@@ -12,7 +12,10 @@ const root = () => `${world.home}/botz`;
 const warning = () => `Couldn't open ${root()}`;
 let list;
 let waits;
-const cx = { notify() {}, spawn() {}, timer: { every() {} }, sleep: () => new Promise((resolve) => waits.push(resolve)) };
+let cx;
+const contextWith = (queue) => ({ notify() {}, spawn() {}, timer: { every() {} }, sleep: () => new Promise((resolve) => queue.push(resolve)) });
+const never = () => new Promise(() => {});
+const retire = (old) => ["persist", "folderChange", "loadFolder", "loadMessages"].forEach((step) => (old[step] = never));
 const drawn = () => texts(list.render(cx));
 const until = async (isReady) => {
   const limit = performance.now() + 10000;
@@ -27,10 +30,12 @@ beforeEach(async () => {
   await query`insert into bot_permissions (bot, permission) values ('writer', 'board')`;
   await query`insert into bot_profiles (bot, role) values ('writer', 'Author')`;
   waits = [];
+  cx = contextWith(waits);
   list = new BotsList();
   list.init(cx);
   await list.load(cx);
 });
+afterEach(() => retire(list));
 after(() => rmSync(world.home, { recursive: true, force: true }));
 
 async function unreadable(run) {
@@ -114,9 +119,10 @@ const corrupt = async (run) => {
 test("a database that keeps failing warns once, says why on top and waits longer each time", async () => {
   list.prepare = async () => {};
   const times = [];
+  const queue = waits;
   const sleep = async (time) => {
     times.push(time);
-    await new Promise((resolve) => waits.push(resolve));
+    await new Promise((resolve) => queue.push(resolve));
   };
   await corrupt(async () => {
     list.followFolders({ ...cx, sleep });
