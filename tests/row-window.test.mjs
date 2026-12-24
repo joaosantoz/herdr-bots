@@ -41,6 +41,8 @@ function reveal(place) {
   return Math.max(scroll.y, place.end - scroll.view);
 }
 
+const holdIn = ({ start }) => ({ start: start + window.into, end: start + window.into + scroll.view });
+
 function idsOf(part) {
   const next = window.next.groups.flat().find(({ first }) => first > part.first)?.first ?? rows.length;
   return rows.slice(part.first, next).map((row) => row.id);
@@ -56,7 +58,7 @@ function rowsIn({ ids, start, end, full }) {
   });
 }
 
-const elementsOf = ([above, asked, below]) => [above.node.kids, window.next.groups[1].length ? [asked] : [], below.node.kids];
+const elementsOf = ([above, _hold, asked, below]) => [above.node.kids, window.next.groups[1].length ? [asked] : [], below.node.kids];
 
 function layOut(heights = () => real, rounded = (value) => value, tell = (told) => told()) {
   window.choose(rows);
@@ -76,7 +78,7 @@ function layOut(heights = () => real, rounded = (value) => value, tell = (told) 
   const ending = rounded(end + window.next.gap);
   scroll.height = Math.max(scroll.view, end);
   const asked = scroll.asked.splice(0).at(-1);
-  if (asked !== undefined) scroll.y = reveal({ 1: groups[1][0], 3: { start: ending, end: ending + 1 } }[asked]);
+  if (asked !== undefined) scroll.y = reveal({ 1: window.into === null ? null : holdIn(groups[1][0]), 2: groups[1][0], 4: { start: ending, end: ending + 1 } }[asked]);
   scroll.y = Math.min(scroll.y, scroll.height - scroll.view);
   return groups.flat().flatMap(rowsIn);
 }
@@ -466,7 +468,7 @@ test("a found row is still asked for while Herdr did not scroll to it", () => {
   window.advance();
   window.choose(rows);
   window.finish();
-  assert.deepEqual(scroll.asked, [1]);
+  assert.deepEqual(scroll.asked, [2]);
   assert.deepEqual(idsOf(window.next.groups[1][0]), [50]);
   assert.ok(onScreen(layOut()).some((place) => place.id === 50));
   assert.ok(onScreen(settle()).some((place) => place.id === 50));
@@ -484,7 +486,7 @@ test("the end is still asked for while Herdr did not scroll to it", () => {
   window.advance();
   window.choose(rows);
   window.finish();
-  assert.deepEqual(scroll.asked, [3]);
+  assert.deepEqual(scroll.asked, [4]);
   assert.equal(onScreen(settle()).at(-1).id, 200);
 });
 
@@ -1223,7 +1225,53 @@ test("the Inbox has an element after its last item, so that it can be asked to g
   inbox.init(host, {});
   inbox.waiting.items = () => list(1, 60).map(({ id }) => ({ kind: "answer", id: `answer-${id}`, bot: { name: "writer", status: "offline" }, since: 0, answer: { id, room: "team", text: "hi" } }));
   const { kids } = find(inbox.render(host), "inbox-items").node;
-  assert.equal(kids.length, 4);
-  assert.ok(!isFull(kids[3]));
+  assert.equal(kids.length, 5);
+  assert.ok(!isFull(kids[4]));
   assert.ok(kids[0].node.kids.length < 20);
 });
+
+for (const [where, from, wheel] of [["at the very start", 0, 0], ["a little below the start", 0, 130], ["in the middle", 60, 0]]) {
+  for (const count of [3, 40, 200]) {
+    test(`${count} older rows come in above without moving the text, ${where}`, () => {
+      rows = list(1, 120);
+      window.goTo(from);
+      settle();
+      window.followScroll(cx);
+      scroll.y += wheel;
+      const before = settle();
+      const [seen] = onScreen(before);
+      const top = topOf(before, seen.id);
+      rows = [...list(-count + 1, 0), ...rows];
+      window.keepPlace();
+      for (let turn = 0; turn < 30; turn += 1) {
+        const places = layOut();
+        assert.ok(Math.abs(topOf(places, seen.id) - top) <= 1, `turn ${turn}: from ${top} to ${topOf(places, seen.id)}`);
+        window.advance();
+      }
+      assert.equal(window.aim, null);
+    });
+  }
+}
+
+test("rows that come in above without being asked to keep the place still show at the start", () => {
+  rows = list(1, 120);
+  window.goTo(0);
+  settle();
+  rows = [...list(-3, 0), ...rows];
+  assert.ok(onScreen(settle())[0].id < 1);
+});
+
+for (const [where, ask] of [["the end", () => window.goToEnd()], ["a row", () => window.goTo(150)]]) {
+  test(`a request for ${where} that Herdr never serves stops asking for drawings`, () => {
+    window.goTo(0);
+    settle();
+    ask();
+    scroll.scroll_to_item = () => {};
+    let drawings = 0;
+    do {
+      layOut();
+      drawings += 1;
+    } while (window.advance() && drawings < 500);
+    assert.ok(drawings < 100, `${drawings} drawings`);
+  });
+}
