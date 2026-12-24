@@ -28,7 +28,7 @@ let awake;
 const lines = () => (existsSync(`${power}/awake`) ? readFileSync(`${power}/awake`, "utf8").trim().split("\n") : []);
 
 async function asked(count) {
-  for (let turn = 0; turn < 500 && lines().length < count; turn += 1) await new Promise((resolve) => setTimeout(resolve, 10));
+  for (let turn = 0; turn < 6000 && lines().length < count; turn += 1) await new Promise((resolve) => setTimeout(resolve, 10));
   await new Promise((resolve) => setTimeout(resolve, 50));
   return lines();
 }
