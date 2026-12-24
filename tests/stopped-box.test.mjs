@@ -11,14 +11,15 @@ const { BotsChat } = await import(base + "chat.js");
 const { changeBot } = await import(base + "handoff.js");
 const { RoomCourier } = await import(base + "courier.js");
 const { query } = await import(base + "database.js");
+const { reserveBot, sendUnlessTextWaits } = await import(base + "direct-messages.js");
 const { MessageCourier } = await import(base + "message-courier.js");
 const { Questions } = await import(base + "questions.js");
 const { waysToStop } = await import(base + "stops.js");
 const { requestStatus } = await import(base + "requests.js");
 const { createRoom, postMessage } = await import(base + "rooms.js");
 const { createTask, readTasks, startTask } = await import(base + "tasks.js");
-const { interruptBot, readBot, saveAgent } = await import(base + "team.js");
-const { mayHoldStopped } = await import(base + "unsent-text.js");
+const { interruptBot, pressStop, readBot, saveAgent } = await import(base + "team.js");
+const { canSendTo, mayHoldStopped } = await import(base + "unsent-text.js");
 const { roomWaitOf, waitOf, wayToContinue } = await import(base + "waits.js");
 
 const realNow = Date.now;
@@ -140,6 +141,17 @@ for (const agent of ["devin", "droid"]) {
     wayToContinue("writer").press();
     await stop(agent, { kind: "reply", text: "Half" });
     assert.equal(mayHoldStopped("writer"), true);
+  });
+
+  test(`${agent}: a stop while the app checks the box keeps the message from going out`, async () => {
+    await saveAgent("writer", agent);
+    world.bots.writer = "working";
+    assert.equal(await canSendTo(readBot("writer")), true);
+    const checking = canSendTo(readBot("writer"));
+    const sending = sendUnlessTextWaits(reserveBot("writer"), "Hello");
+    assert.equal(mayHoldStopped("writer"), false);
+    await pressStop(readBot("writer"));
+    assert.deepEqual([await checking, await sending, sent()], [false, null, []]);
   });
 
   test(`${agent}: Stop again holds the box after the button`, async () => {

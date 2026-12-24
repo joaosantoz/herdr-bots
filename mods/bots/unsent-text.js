@@ -75,7 +75,7 @@ export const isClear = async (bot, purpose) => recordReading(bot, await readDraf
 
 const isClosing = (bot) => Boolean(bot.address) && closingOf(bot.name)?.address === bot.address;
 
-export const canSendTo = async (bot) => !isClosing(bot) && !isHeldByText(bot.name) && (await isRecognized(bot.name)) && isClear(bot, "send");
+export const canSendTo = async (bot) => !isClosing(bot) && !isHeldByText(bot.name) && (await isRecognized(bot.name)) && (await isClear(bot, "send")) && !mayHoldStopped(bot.name);
 
 const isUnread = (seen, purpose) => isFresh(seen) && !mayHaveText(seen) && seen.looks >= looksToShow && !allows(seen, purpose);
 
