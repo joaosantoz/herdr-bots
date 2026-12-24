@@ -19,7 +19,7 @@ import { OlderMessages, aboveIn, heightOfStart, startOfConversation, withSign } 
 import { giveMessageBack, quoteOf, readQuote, saveQuote } from "./quotes.js";
 import { RowWindow, heightOfText } from "./row-window.js";
 import { turnLines } from "./room-turns.js";
-import { changeDelivery, postMessage, readDeliveries, readMessages, readMessagesBefore, readMessagesNear, recipientsOf, roomChange, roomMembers, roomsVersion, stopRoom } from "./rooms.js";
+import { changeDelivery, ignoredCall, postMessage, readDeliveries, readMessages, readMessagesBefore, readMessagesNear, recipientsOf, roomChange, roomMembers, roomsVersion, stopRoom } from "./rooms.js";
 import { settingsButton } from "./settings.js";
 import { messageKeys, onScreen } from "./shortcuts.js";
 import { isFree, openTerminalOf, readBot, selectBot, selectedRoom, startBot } from "./team.js";
@@ -30,8 +30,11 @@ import { namesOf, shownName } from "./names.js";
 
 const rowGap = 18;
 const spaceAbove = 12;
+const heightOfIgnoredCall = 22;
 
-const heightOfMessage = (message, previous) => heightOfText(message.text) + heightOfQuote(message) + heightOfDay(message, previous) + (message.sender ? 0 : heightOfTime);
+const heightOfIgnored = ({ ignored = [] }) => heightOfIgnoredCall * ignored.length;
+
+const heightOfMessage = (message, previous) => heightOfText(message.text) + heightOfIgnored(message) + heightOfQuote(message) + heightOfDay(message, previous) + (message.sender ? 0 : heightOfTime);
 
 const heightOfRow = (message, previous) => (message.kind === "start" ? heightOfStart : heightOfMessage(message, previous));
 
@@ -63,6 +66,8 @@ const heightAroundList = 400;
 const listHeight = (roomHeight) => Math.min(tallestList, Math.max(shortestList, roomHeight - heightAroundList));
 
 const turnLine = (line, index) => div().id(`turn-${index}`).min_w(0).text_size(12).text_color(theme().muted).child(line);
+
+const ignoredLine = (bot) => div().min_w(0).text_size(12).text_color(theme().muted).child(ignoredCall(bot));
 
 const isWord = (name) => /^[\w-]+$/.test(name);
 
@@ -315,7 +320,8 @@ export class RoomChat {
           .items_center()
           .child(nameWithTag(message.sender, div().min_w(0).truncate().text_size(12).font_semibold().text_color(theme().muted).child(shownName(message.sender))))
           .child(timeOf(message)))
-        .child(markdown(`room-message-${message.id}`, message.text)));
+        .child(markdown(`room-message-${message.id}`, message.text))
+        .children((message.ignored ?? []).map(ignoredLine)));
   }
 
   avatarOf(name, size) {

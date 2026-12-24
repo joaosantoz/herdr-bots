@@ -9,6 +9,7 @@ const rooms = await import(source + "rooms.js");
 const { query } = await import(source + "database.js");
 const { RoomCourier } = await import(source + "courier.js");
 const { RoomChat } = await import(source + "room.js");
+const { roomFor, roomItems } = await import(source + "phone-views.js");
 const { readDraft, saveDraft } = await import(source + "drafts.js");
 const { RoomSettings } = await import(source + "settings.js");
 const { selectRoom } = await import(source + "team.js");
@@ -790,4 +791,59 @@ test("the dialog removes a member without a folder, renames, and deletes on the 
   await settle();
   assert.equal((await query`select name from rooms where name = 'new-name'`).length, 0);
   assert.equal(world.shared["bots.selected"], "editor");
+});
+
+const ignoredCall = (name) => `${name} wasn't called: the bots called each other too many times in a row.`;
+
+async function linesInRoom() {
+  const chat = new RoomChat();
+  chat.init(cx);
+  chat.render(cx);
+  await settle();
+  return texts(chat.render(cx)).filter((text) => text.includes("wasn't called"));
+}
+
+const linesOnPhone = async () => roomFor(roomItems(await rooms.readMessages("one")), [], []).items.flatMap(({ ignored }) => ignored ?? []);
+
+async function answerAfterThreeCalls(text) {
+  await rooms.changeRoom("one", "one", ["editor", "reviewer", "tester"]);
+  await rooms.postMessage("one", "", "Start", 0, ["editor"]);
+  await answerFrom("editor", "First, @reviewer");
+  await answerFrom("reviewer", "Second, @editor");
+  await answerFrom("editor", "Third, @reviewer");
+  assert.deepEqual([Object.keys(await states()).length, await linesInRoom(), await linesOnPhone()], [4, [], []]);
+  await answerFrom("reviewer", text);
+}
+
+test("the room and the phone say who the fourth answer in a row didn't call, and nothing is delivered", async () => {
+  await answerAfterThreeCalls("Fourth, @editor and @tester");
+  assert.deepEqual(await states(), { 1: "answered", 2: "answered", 3: "answered", 4: "answered" });
+  const expected = [ignoredCall("editor"), ignoredCall("tester")];
+  assert.deepEqual(await linesInRoom(), expected);
+  assert.deepEqual(await linesOnPhone(), expected);
+  world.shared["bots.names"] = { tester: "poppy" };
+  assert.deepEqual(await linesInRoom(), [ignoredCall("editor"), ignoredCall("poppy")]);
+});
+
+for (const [note, text] of [["no name", "Fourth, all done"], ["only its author", "Fourth, by @reviewer"], ["a name in code", "Fourth, `@editor`"], ["a name without calling", "Fourth, @@editor"], ["the whole room", "Fourth, @everyone"]]) {
+  test(`a fourth answer with ${note} shows no ignored call`, async () => {
+    await answerAfterThreeCalls(text);
+    assert.equal((await messages()).at(-1).text, text);
+    assert.deepEqual([await linesInRoom(), await linesOnPhone()], [[], []]);
+  });
+}
+
+test("a message of the user starts the count of calls again", async () => {
+  await answerAfterThreeCalls("Fourth, @editor");
+  await rooms.postMessage("one", "", "@editor go on", 0, ["editor"]);
+  await answerFrom("editor", "Again, @tester");
+  assert.deepEqual(await states(), { 1: "answered", 2: "answered", 3: "answered", 4: "answered", 5: "answered", 6: "waiting" });
+  assert.deepEqual(await linesInRoom(), [ignoredCall("editor")]);
+});
+
+test("an older message still says who it didn't call", async () => {
+  await answerAfterThreeCalls("Fourth, @editor");
+  const [before] = await rooms.readMessagesBefore("one", "", 1);
+  const near = await rooms.readMessagesNear("one", before.id);
+  assert.deepEqual([before.ignored, near.at(-1).ignored], [["editor"], ["editor"]]);
 });

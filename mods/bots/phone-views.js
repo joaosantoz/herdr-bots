@@ -9,6 +9,7 @@ import { labelOfColumn } from "./task-history.js";
 import { columnOf } from "./tasks.js";
 import { isFree, readBot } from "./team.js";
 import { turnLines } from "./room-turns.js";
+import { ignoredCall } from "./rooms.js";
 import { uncheckedOf } from "./known-folders.js";
 import { terminalWait } from "./unsent-text.js";
 import { roomWaitOf } from "./waits.js";
@@ -91,7 +92,7 @@ export function conversationFor(items, outgoing) {
   return { older: kept.length < shown.length, items: kept.map(withNames), outgoing: outgoingFor(outgoing) };
 }
 
-export const roomItems = (messages) => messages.map(({ id, sender, text, time, quote }) => ({ kind: sender ? "reply" : "mine", id, sender: shownName(sender), text, time, ...quoteFor({ quote }) }));
+export const roomItems = (messages) => messages.map(({ id, sender, text, time, quote, ignored }) => ({ kind: sender ? "reply" : "mine", id, sender: shownName(sender), text, time, ...quoteFor({ quote }), ...(ignored && { ignored: ignored.map(ignoredCall) }) }));
 
 const isOver = ({ state }) => ["failed", "interrupted"].includes(state);
 
