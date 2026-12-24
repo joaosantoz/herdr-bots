@@ -21,3 +21,9 @@ test("Mention offers only names that are outside the quoted lines", () => {
   written.mention("scout", { notify() {} });
   assert.equal(written.message.value(), "> scout: hi\n\nask @scout");
 });
+
+test("Mention skips a name inside code", () => {
+  const room = roomWith("run `scout --all`\n```\nscout\n```\nthen ask scout");
+  room.mention("scout", { notify() {} });
+  assert.equal(room.message.value(), "run `scout --all`\n```\nscout\n```\nthen ask @scout");
+});

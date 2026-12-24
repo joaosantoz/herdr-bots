@@ -1,9 +1,10 @@
 import { div, svg } from "gpui-kit";
 import { ScrollHandle, TextareaState, h_flex, v_flex } from "gpui-base";
-import { notify, run, settings, shared, theme } from "herdr";
+import { notify, run, settings, shared } from "herdr";
 import { agentButton } from "./agent.js";
 import { withActions } from "./actions.js";
 import { avatar } from "./avatar.js";
+import { theme } from "./drawing.js";
 import { worksIn } from "./places.js";
 import { release } from "./bot-lock.js";
 import { BotMessages } from "./bot-messages.js";
@@ -17,11 +18,11 @@ import { MemoryView } from "./memory.js";
 import { messageCard } from "./message-card.js";
 import { arcGap } from "./motions.js";
 import { endDoubts, forgetArrived, forgetOldBot, forgetOldSent, freeAbandoned, identify, namesInDoubt, namesWithSent, outgoingQueues, overdueDoubts, saveOutgoing } from "./outgoing.js";
-import { withCurrentNames } from "./labels.js";
+import { typedNames, withCurrentNames } from "./labels.js";
 import { bubble, centered, heightOfDay, heightOfTime, messageField, notice, quietButton, restoreText, roundButton, solidButton, submittedText, timed, timedReply } from "./pieces.js";
 import { messageKeys, onScreen } from "./shortcuts.js";
 import { ProfileView, describeButton } from "./profile.js";
-import { readDescribed, readProfile } from "./profiles.js";
+import { drawnProfile, readDescribed } from "./profiles.js";
 import { askInChat } from "./returning-view.js";
 import { RowWindow, heightOfText } from "./row-window.js";
 import { heightOfQuote, quoteInField, quoteInMessage, replyAction } from "./quote-view.js";
@@ -39,6 +40,7 @@ import { showTerminal } from "./terminal-guard.js";
 import { nextChange, readTranscript, transcriptsChanged } from "./transcript.js";
 import { isHeldByText, terminalWait } from "./unsent-text.js";
 import { inboxButton } from "./views.js";
+import { ignoredStop, stopNotice, waysToStop } from "./stops.js";
 import { terminalNotice, wayToContinue } from "./waits.js";
 import { shownName } from "./names.js";
 
@@ -342,7 +344,7 @@ export class BotsChat {
   }
 
   copy(item, cx) {
-    cx.write_to_clipboard(withCurrentNames(item.text));
+    cx.write_to_clipboard(item.kind === "reply" ? withCurrentNames(item.text) : typedNames(item.text));
     this.confirm(`copy-${item.id}`, cx);
   }
 
@@ -678,6 +680,14 @@ export class BotsChat {
     cx.notify();
   }
 
+  stopNotices(bot) {
+    if (!ignoredStop(bot)) return [];
+    const [again, open] = waysToStop(bot.name);
+    return [notice(stopNotice(bot.name), h_flex().flex_none().gap(12).items_center()
+      .child(quietButton(open.id, open.label, () => open.press()))
+      .child(solidButton(again.id, again.label).on_click((_event, cx) => cx.spawn(() => again.press()))))];
+  }
+
   terminalNotices(bot) {
     const text = this.noticeOf(bot);
     this.noticed = text ? bot.name : null;
@@ -723,6 +733,7 @@ export class BotsChat {
       .gap(8)
       .when(Boolean(this.error), (element) => element.child(div().text_size(12).text_color(theme().blocked).child(`Couldn't read the conversation: ${this.error}`)))
       .when(bot.status === "blocked", (element) => element.child(this.blockedNotice(bot, question, view)))
+      .children(this.stopNotices(bot))
       .children(this.terminalNotices(bot))
       .child(this.composer(bot));
   }
@@ -754,7 +765,7 @@ export class BotsChat {
 
   profileButton(bot) {
     const colors = theme();
-    const { role } = readProfile(bot.name);
+    const { role } = drawnProfile(bot.name);
     const click = this.showProfile ? "Back to the conversation" : "Profile";
     return h_flex()
       .id("toggle-profile")

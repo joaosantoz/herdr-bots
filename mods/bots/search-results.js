@@ -1,8 +1,8 @@
 import { div, svg } from "gpui-kit";
 import { TextView, h_flex, v_flex } from "gpui-base";
-import { theme } from "herdr";
 import { avatar } from "./avatar.js";
 import { openTask } from "./board.js";
+import { theme } from "./drawing.js";
 import { chooseFound } from "./found.js";
 import { isSearchable, wordsIn } from "./matching.js";
 import { searchMessages } from "./search.js";

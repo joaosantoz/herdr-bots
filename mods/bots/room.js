@@ -1,8 +1,9 @@
 import { div } from "gpui-kit";
 import { ScrollHandle, TextareaState, h_flex, v_flex } from "gpui-base";
-import { notify, theme, settings } from "herdr";
+import { notify, settings } from "herdr";
 import { withActions } from "./actions.js";
 import { avatar } from "./avatar.js";
+import { theme } from "./drawing.js";
 import { worksIn } from "./places.js";
 import { keepDraft, readDraft, roomDraft, saveDraft } from "./drafts.js";
 import { FoundMessage, chooseFound } from "./found.js";
@@ -23,6 +24,7 @@ import { settingsButton } from "./settings.js";
 import { messageKeys, onScreen } from "./shortcuts.js";
 import { isFree, openTerminalOf, readBot, selectBot, selectedRoom, startBot } from "./team.js";
 import { inboxButton } from "./views.js";
+import { ignoredStopsIn, stopNotice, waysToStop } from "./stops.js";
 import { roomWaitOf, terminalNotice, waitsForText, wayToContinue } from "./waits.js";
 import { namesOf, shownName } from "./names.js";
 
@@ -348,6 +350,15 @@ export class RoomChat {
     return [...blocked, ...withText, ...ended];
   }
 
+  stopNotices() {
+    return ignoredStopsIn(selectedRoom()).map((name) => {
+      const [again, open] = waysToStop(name);
+      return notice(stopNotice(name), h_flex().flex_none().gap(12).items_center()
+        .child(quietButton(`${open.id}-${name}`, open.label, () => open.press()))
+        .child(solidButton(`${again.id}-${name}`, again.label).on_click((_event, cx) => cx.spawn(() => again.press()))));
+    });
+  }
+
   offlineNotices(waiting) {
     const offline = waiting.filter((bot) => bot.status === "offline");
     if (!offline.length) return [];
@@ -356,9 +367,9 @@ export class RoomChat {
 
   notices(waiting, unanswered) {
     const pending = this.pendingNotices(waiting, unanswered);
-    if (pending.length > mostLooseNotices) return [...this.offlineNotices(waiting), ...this.joinedNotices(pending)];
+    if (pending.length > mostLooseNotices) return [...this.stopNotices(), ...this.offlineNotices(waiting), ...this.joinedNotices(pending)];
     this.isListOpen = false;
-    return [...this.offlineNotices(waiting), ...pending.map(({ draw }) => draw())];
+    return [...this.stopNotices(), ...this.offlineNotices(waiting), ...pending.map(({ draw }) => draw())];
   }
 
   joinedNotices(pending) {

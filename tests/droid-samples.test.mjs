@@ -4,6 +4,8 @@ import assert from "node:assert/strict";
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 
 const { world } = await import("herdr");
+const { linesOf: olderLinesOf } = await import("../mods/bots/older-lines.js");
+const { query } = await import("../mods/bots/database.js");
 const { droidProject, readDroidLines } = await import("../mods/bots/droid.js");
 const { readOpenTools } = await import("../mods/bots/open-tools.js");
 const { parseBoxedQuestion } = await import("../mods/bots/question.js");
@@ -45,6 +47,52 @@ test("a command that Droid 1.41.0 refused ends as a problem", () => {
   const [command, , ending] = items.slice(-3);
   assert.deepEqual([command.title, command.failed], ["Create a test file", true]);
   assert.deepEqual([ending.title, ending.problem], ["Droid stopped: permission rejected", true]);
+});
+
+const endings = (items) => items.filter(({ problem }) => problem).map(({ title }) => title);
+const changed = (lines, type, change) => lines.map((line) => (JSON.parse(line).type === type ? JSON.stringify({ ...JSON.parse(line), ...change }) : line));
+
+for (const [reason, title] of [["permission_rejected", "Droid stopped: permission rejected"], ["model_usage_exhausted", "Droid stopped: model usage exhausted"]]) {
+  test(`the chat shows once that a turn of Droid ended with ${reason}, as the card does`, async () => {
+    const lines = changed(linesOf("refused"), "agent_turn_outcome", { reason });
+    keep(lines);
+    const inChat = parsers.droid(await readDroidLines(folder(), 50));
+    assert.deepEqual(endings(inChat), [title]);
+    assert.deepEqual(inChat, parsers.droid(lines));
+  });
+}
+
+test("an error that Droid also writes as a notice appears once in the chat", async () => {
+  const lines = linesOf("refused");
+  const place = lines.findIndex((line) => JSON.parse(line).type === "agent_turn_outcome");
+  const notice = JSON.stringify({ type: "message", id: "notice", timestamp: "2026-12-24T10:00:00.000Z", message: { role: "user", systemNotice: true, content: [{ type: "text", text: "The limit was reached" }] } });
+  keep(lines.toSpliced(place, 0, notice));
+  assert.deepEqual(endings(parsers.droid(await readDroidLines(folder(), 50))), ["The limit was reached"]);
+});
+
+test("an ending without an error shows nothing new in the chat", async () => {
+  for (const name of ["answer", "command"]) {
+    keep(linesOf(name));
+    assert.deepEqual(endings(parsers.droid(await readDroidLines(folder(), 50))), []);
+  }
+});
+
+test("the ending of an old turn stays with its last message, wherever the page is cut", async () => {
+  const turns = [1, 2, 3].flatMap((turn) => linesOf("refused").slice(2).map((line) => line.replaceAll('"id-', `"turn${turn}-`)));
+  mkdirSync(folder(), { recursive: true });
+  await query`insert into bots (name, agent) values ('editor', 'droid')`;
+  keep(turns);
+  const older = olderLinesOf(bot());
+  for (const size of [1, 2, 3, 5]) {
+    let cursor = await older.first();
+    const found = [];
+    while (!older.isStart(cursor)) {
+      const part = await older.read(cursor, size);
+      found.push(...endings(parsers.droid(part.content.lines)));
+      cursor = part.next;
+    }
+    assert.equal(found.length, 3, `pages of ${size}`);
+  }
 });
 
 test("Droid 1.41.0 writes no ending when its program is stopped in a turn", () => {

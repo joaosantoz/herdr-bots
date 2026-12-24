@@ -1,4 +1,5 @@
 import { View } from "gpui-kit";
+import { whileDrawing } from "./drawing.js";
 import { Inbox } from "./inbox.js";
 import { Steady, retryInterval } from "./steady.js";
 import { isInboxOpen } from "./views.js";
@@ -28,6 +29,6 @@ export const inboxPanel = (questions) => class extends View {
   }
 
   render(cx) {
-    return this.screen.render(cx);
+    return whileDrawing(() => this.screen.render(cx));
   }
 };

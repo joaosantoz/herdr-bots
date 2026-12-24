@@ -1,8 +1,9 @@
 import { div, svg } from "gpui-kit";
 import { Input, InputState, h_flex, v_flex } from "gpui-base";
 import { readdir } from "fs/promises";
-import { closeOverlay, openOverlay, props, theme } from "herdr";
+import { closeOverlay, openOverlay, props } from "herdr";
 import { fewestMembers, folderName, form, mostMembers } from "./create.js";
+import { theme } from "./drawing.js";
 import { choiceButton } from "./pieces.js";
 import { moveDraft, roomDraft } from "./drafts.js";
 import { quoteKey } from "./quotes.js";

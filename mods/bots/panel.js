@@ -1,6 +1,7 @@
 import { div, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { layout, props, run, setShared, shared, theme } from "herdr";
+import { layout, props, run, setShared, shared } from "herdr";
+import { theme } from "./drawing.js";
 import { readBot, selectedBot } from "./team.js";
 import { shownName } from "./names.js";
 import { findNode } from "./terminal-guard.js";

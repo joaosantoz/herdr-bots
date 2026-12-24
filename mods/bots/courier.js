@@ -24,6 +24,7 @@ import { readOpenRuns, tasksVersion } from "./tasks.js";
 import { publishPlaces } from "./places.js";
 import { RoomTurns, absentBots } from "./room-turns.js";
 import { acceptNotes, currentNotes, savingInstruction } from "./team-notes.js";
+import { followStops } from "./stops.js";
 import { agentOf, hasStopped, interruptBot, isBusy, isFree, readBot } from "./team.js";
 import { readTone } from "./tone.js";
 import { readTurn } from "./turns.js";
@@ -192,7 +193,7 @@ async function stop(delivery, bot, patient) {
   const running = Boolean(turn?.current) && isBusy(readBot(bot.name));
   const undecided = bot.address && (!turn || (turn.current && !turn.items.length));
   if (!running && undecided && patient) return;
-  if (running) await interruptBot(bot, () => turn.items.at(-1) ?? turn.prompt);
+  if (running) await interruptBot(bot, () => turn.items.at(-1) ?? turn.prompt, { room: delivery.room });
   if (!turn?.items.length) await forgetDelivered(keyOf(delivery));
   await changeDelivery(delivery.id, "stopped");
 }
@@ -235,6 +236,7 @@ export class RoomCourier {
     cx.timer.every(1000, (cx) => {
       this.followHandoffs(cx);
       this.followStarts(cx);
+      followStops();
       this.messages.follow(cx);
       if (this.running || this.isIdle()) return;
       this.running = true;

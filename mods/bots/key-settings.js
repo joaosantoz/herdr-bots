@@ -1,7 +1,8 @@
 import { div } from "gpui-kit";
 import { Input, InputState, h_flex, v_flex } from "gpui-base";
-import { checking, theme } from "herdr";
+import { checking } from "herdr";
 import { prefixFrom, problemWithPrefix, readPrefix, savePrefix } from "./card-keys.js";
+import { theme } from "./drawing.js";
 import { centered, choiceButton } from "./pieces.js";
 import { announce } from "./tasks.js";
 

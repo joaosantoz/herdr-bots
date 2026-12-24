@@ -1,11 +1,12 @@
+import { cardFields, labelOf } from "./card-fields.js";
 import { query } from "./database.js";
 import { cleaned, quoted } from "./requests.js";
 import { shownName } from "./names.js";
 
 const columnLabels = { backlog: "Backlog", todo: "To do", doing: "Doing", attention: "Needs you", done: "Done" };
-const fieldLabels = { title: "title", details: "details", done_when: "Done when", check_command: "check", check_folder: "check", bot: "bot", skill: "skill" };
+const fieldLabels = { title: "title", details: "details", done_when: "Done when", check_command: "check", check_folder: "check", bot: "bot", skill: "skill", priority: "priority", type: "type" };
 const longestComments = 20000;
-const shownValues = ["title", "bot", "skill"];
+const shownValues = ["title", "bot", "skill", ...cardFields.map(({ field }) => field)];
 
 export const labelOfColumn = (column) => columnLabels[column];
 
@@ -31,7 +32,7 @@ function editedFields(changes) {
   const [{ field, previous, value }] = changes;
   const labels = labelsOf(changes.map((change) => change.field));
   if (labels.length > 1 || !shownValues.includes(field)) return `the ${listed(labels)}`;
-  const shown = (saved) => (field === "bot" ? shownName(saved) : saved) || "none";
+  const shown = (saved) => (field === "bot" ? shownName(saved) : labelOf(field, saved)) || "none";
   const origin = previous === null ? "" : ` from ${shown(previous)}`;
   return `the ${listed(labels)}${origin} to ${shown(value)}`;
 }

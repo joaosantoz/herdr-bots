@@ -1,7 +1,7 @@
 import { div, svg } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { theme } from "herdr";
-import { readProfile } from "./profiles.js";
+import { theme } from "./drawing.js";
+import { drawnProfile } from "./profiles.js";
 
 const widestBesideName = 120;
 const heightOfName = 22;
@@ -24,7 +24,7 @@ export function categoryTag(name, category) {
 }
 
 export function nameWithTag(name, text) {
-  const { category } = readProfile(name);
+  const { category } = drawnProfile(name);
   if (!category) return text;
   return h_flex()
     .h(heightOfName)
