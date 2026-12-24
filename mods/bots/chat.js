@@ -21,10 +21,11 @@ import { askInChat } from "./returning-view.js";
 import { RowWindow, heightOfText } from "./row-window.js";
 import { heightOfQuote, quoteInField, quoteInMessage, replyAction } from "./quote-view.js";
 import { quoteOf, readQuote, saveQuote, sentText } from "./quotes.js";
-import { questionCard } from "./question-card.js";
+import { questionCard, unknownNotice } from "./question-card.js";
 import { messageRequest } from "./requests.js";
 import { placeOf, readNear } from "./saved.js";
 import { botsRoot, interruptBot, isFree, memoryPath, readBot, selectedBot, startBot, statusLabels, writesSilently } from "./team.js";
+import { RequestViews } from "./request-view.js";
 import { isSilent, silentNotice } from "./silent-starts.js";
 import { showTerminal } from "./terminal-guard.js";
 import { readTranscript, transcriptsChanged } from "./transcript.js";
@@ -47,9 +48,14 @@ const waitsToGo = (message) => ["waiting", "sending"].includes(message.state);
 
 const terminalReasons = { text: "Waits for text not sent in the terminal", unread: "Waits: can't see the text box in the terminal. A menu may be open there" };
 
+const widthBesideName = 46;
+const widthOfLetter = 8;
+const widestKept = 150;
+
 export class BotsChat {
   init(cx, questions, isOnScreen = () => true) {
     this.questions = questions;
+    this.requests = new RequestViews();
     this.isOnScreen = isOnScreen;
     this.name = null;
     this.isBehind = false;
@@ -580,13 +586,16 @@ export class BotsChat {
       .overflow_y_scroll()
       .track_scroll(this.scroll)
       .on_scroll_wheel((_event, cx) => this.rows.followScroll(cx))
-      .children(items.map((item, index) => this.rows.draw(item, () => this.row(bot, item, items[index - 1]))))
-      .child(div().min_h(1).flex_none().when(active, (element) => element.child(this.activity(bot))));
+      .children(this.rows.draw((item, index) => this.row(bot, item, items[index - 1]), div().min_h(1).flex_none().when(active, (element) => element.child(this.activity(bot)))));
   }
 
-  blockedNotice(bot, question) {
-    if (question) return questionCard(bot, question, { label: "Open terminal", press: () => showTerminal(bot.address) }, null, (index, cx) => this.answer(bot, question, index, null, cx));
-    return notice(isSilent(bot) ? silentNotice(bot.name) : `${bot.name} needs you`, solidButton("open-terminal", "Open terminal").on_click(() => showTerminal(bot.address)));
+  questionNotice(bot) {
+    return this.questions.isUnknown(bot) ? unknownNotice(bot.name) : `${bot.name} needs you`;
+  }
+
+  blockedNotice(bot, question, view) {
+    if (question) return questionCard(bot, question, view, { label: "Open terminal", press: () => showTerminal(bot.address) }, null, (index, cx) => this.answer(bot, question, index, null, cx));
+    return notice(isSilent(bot) ? silentNotice(bot.name) : this.questionNotice(bot), solidButton("open-terminal", "Open terminal").on_click(() => showTerminal(bot.address)));
   }
 
   saysWhyItWaits(name) {
@@ -631,13 +640,13 @@ export class BotsChat {
       .child(messageField(this.message, enabled, button));
   }
 
-  footer(bot, question) {
+  footer(bot, question, view) {
     if (bot.status === "unknown") return askInChat(bot.name);
     if (bot.status === "offline") return notice(`${bot.name} is offline`, solidButton("start", "Start").on_click((_event, cx) => cx.spawn(() => startBot(bot))));
     return v_flex()
       .gap(8)
       .when(Boolean(this.error), (element) => element.child(div().text_size(12).text_color(theme().blocked).child(`Couldn't read the conversation: ${this.error}`)))
-      .when(bot.status === "blocked", (element) => element.child(this.blockedNotice(bot, question)))
+      .when(bot.status === "blocked", (element) => element.child(this.blockedNotice(bot, question, view)))
       .children(this.terminalNotices(bot))
       .child(this.composer(bot));
   }
@@ -656,7 +665,7 @@ export class BotsChat {
         .gap(4)
         .items_center()
         .child(this.profileButton(bot))
-        .child(agentButton(bot)))
+        .child(agentButton(bot).flex_shrink(1)))
       .child(h_flex().flex_none().gap(4)
         .child(inboxButton())
         .child(this.headerButton("toggle-memory", this.showMemory ? "Back to the conversation" : "Memory", "file-text", this.showMemory ? colors.foreground : colors.muted, (cx) => {
@@ -670,9 +679,11 @@ export class BotsChat {
   profileButton(bot) {
     const colors = theme();
     const { role } = readProfile(bot.name);
+    const click = this.showProfile ? "Back to the conversation" : "Profile";
     return h_flex()
       .id("toggle-profile")
-      .min_w(0)
+      .min_w(Math.min(widthBesideName + widthOfLetter * bot.name.length, widestKept))
+      .flex_shrink(1000)
       .ml(-6)
       .px(6)
       .py(4)
@@ -682,12 +693,12 @@ export class BotsChat {
       .cursor_pointer()
       .role("button")
       .accessibility_label(`Profile of ${bot.name}`)
-      .tooltip(this.showProfile ? "Back to the conversation" : "Profile")
+      .tooltip(role ? `${role}\n${click}` : click)
       .hover((style) => style.bg(colors.hover))
       .on_click((_event, cx) => this.toggleProfile(cx))
       .child(avatar(bot, 26))
       .child(div().min_w(0).truncate().text_size(15).font_semibold().text_color(colors.foreground).child(bot.name))
-      .when(Boolean(role), (element) => element.child(div().min_w(0).truncate().text_size(12).text_color(colors.muted).child(role ?? "")));
+      .when(Boolean(role), (element) => element.child(div().min_w(0).flex_shrink(10000).truncate().text_size(12).text_color(colors.muted).child(role ?? "")));
   }
 
   headerButton(id, label, icon, color, press) {
@@ -713,7 +724,6 @@ export class BotsChat {
     const forgotten = timesForgotten(chatDraft(name));
     if ((this.forgotten[name] ?? 0) === forgotten) return;
     this.forgotten[name] = forgotten;
-    this.profile.forget(name);
     this.memory.forget(name);
     if (this.name !== name) return;
     this.name = null;
@@ -737,6 +747,6 @@ export class BotsChat {
     return root
       .child(this.header(bot))
       .child(this.body(bot, cx))
-      .child(centered(v_flex().gap(8).children(this.found.notices((cx) => this.showLatest(cx))).child(this.footer(bot, question))).pt(12).pb(18));
+      .child(centered(v_flex().gap(8).children(this.found.notices((cx) => this.showLatest(cx))).child(this.footer(bot, question, this.requests.look(name, question, cx)))).pt(12).pb(18));
   }
 }

@@ -1,7 +1,8 @@
 import { div } from "gpui-kit";
 import { Input, InputState, h_flex, v_flex } from "gpui-base";
 import { theme } from "herdr";
-import { centered, messageField, quietButton, roundButton } from "./pieces.js";
+import { keepDraft, readDraft, saveDraft } from "./drafts.js";
+import { centered, messageField, quietButton, restoreText, roundButton } from "./pieces.js";
 import { addNote, changeNote, fittingNotes, notesVersion, readNotes, removeNote, restoreNote } from "./team-notes.js";
 import { shortTime } from "./team.js";
 
@@ -25,7 +26,15 @@ export class TeamNotes {
     this.error = null;
     this.added = InputState.new({ placeholder: "Add a note for the whole team…" });
     this.edited = InputState.new({ placeholder: "Team note" });
-    [this.added, this.edited].forEach((state) => state.on("change", (_event, cx) => this.typed(cx)));
+    this.added.on("change", (_event, cx) => {
+      keepDraft("team-note", this.added.value() || null);
+      this.typed(cx);
+    });
+    this.edited.on("change", (_event, cx) => {
+      if (this.editing) this.keepEdit();
+      this.typed(cx);
+    });
+    restoreText(this.added, readDraft("team-note") ?? "");
     this.added.on("submit", (_event, cx) => this.add(cx));
     this.edited.on("submit", (_event, cx) => this.saveEdit(cx));
   }
@@ -76,18 +85,43 @@ export class TeamNotes {
     if (!text.trim()) return;
     this.finish(async () => {
       await addNote(text);
-      if (this.added.value() === text) this.added.set_value("");
+      if (this.added.value() !== text) return;
+      this.added.set_value("");
+      saveDraft("team-note", null);
     }, cx);
   }
 
   edit(note, cx) {
     this.editing = note;
-    this.edited.set_value(note.text);
+    const draft = readDraft(`team-note ${note.id}`);
+    this.base = draft?.from ?? note.text;
+    restoreText(this.edited, draft?.text ?? note.text);
     this.edited.focus();
     this.typed(cx);
   }
 
+  keepEdit() {
+    const text = this.edited.value();
+    keepDraft(`team-note ${this.editing.id}`, text === this.base ? null : { text, from: this.base });
+  }
+
+  keepMine(note, cx) {
+    this.base = note.text;
+    this.keepEdit();
+    this.typed(cx);
+  }
+
+  changedNotice(note) {
+    if (note.text === this.base) return [];
+    const text = `This note changed after you started editing. It now says: ${note.text}`;
+    return [
+      div().px(16).text_size(12).text_color(theme().blocked).child(text),
+      h_flex().px(16).child(quietButton("keep-my-edit", "Keep my text", (cx) => this.keepMine(note, cx))),
+    ];
+  }
+
   leaveEdit(cx) {
+    saveDraft(`team-note ${this.editing.id}`, null);
     this.editing = null;
     this.typed(cx);
   }
@@ -96,9 +130,18 @@ export class TeamNotes {
     const note = this.editing;
     if (!note) return;
     this.finish(async () => {
-      await changeNote(note, this.edited.value());
+      const text = this.edited.value();
+      const saved = await changeNote({ id: note.id, text: this.base }, text);
+      if (this.editing !== note) return;
+      if (this.edited.value() !== text) return this.continueEdit(saved);
+      saveDraft(`team-note ${note.id}`, null);
       this.editing = null;
     }, cx);
+  }
+
+  continueEdit(saved) {
+    this.base = saved;
+    this.keepEdit();
   }
 
   remove(note, cx) {
@@ -123,11 +166,12 @@ export class TeamNotes {
   }
 
   editor(note) {
-    const ready = Boolean(this.edited.value().trim()) && !this.saving;
+    const ready = Boolean(this.edited.value().trim()) && !this.saving && note.text === this.base;
     return v_flex()
       .id(`editing-note-${note.id}`)
       .gap(6)
       .child(messageField(this.edited, true, roundButton("check", "Save", ready, (cx) => this.saveEdit(cx)), Input))
+      .children(this.changedNotice(note))
       .children(this.problem())
       .child(h_flex().px(16).child(quietButton("cancel-edit", "Cancel", (cx) => this.leaveEdit(cx))));
   }

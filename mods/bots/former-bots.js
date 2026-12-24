@@ -1,15 +1,16 @@
 import { setShared, shared } from "herdr";
 import { loadChoices } from "./choices.js";
 import { query } from "./database.js";
-import { chatDraft, forgetDraft, readDraft } from "./drafts.js";
+import { answerDraft, chatDraft, forgetDraft, noteDraft, profileDraft, readDraft } from "./drafts.js";
 import { loadProfiles } from "./profiles.js";
 import { quoteKey, readQuote } from "./quotes.js";
 
 const pins = () => shared("bots.pinned") ?? [];
 const readTimes = () => shared("bots.read") ?? {};
+const fieldDrafts = { note: noteDraft, profileFields: profileDraft, answer: answerDraft };
 
 function readShared(name) {
-  const found = { draft: readDraft(chatDraft(name)), quote: readQuote(chatDraft(name)), pinned: pins().includes(name) || null, read: readTimes()[name] ?? null };
+  const found = { draft: readDraft(chatDraft(name)), quote: readQuote(chatDraft(name)), pinned: pins().includes(name) || null, read: readTimes()[name] ?? null, ...Object.fromEntries(Object.entries(fieldDrafts).map(([field, keyOf]) => [field, readDraft(keyOf(name))])) };
   return Object.fromEntries(Object.entries(found).filter(([, value]) => value !== null));
 }
 
@@ -17,6 +18,7 @@ function clearShared(name, kept) {
   const { [name]: _read, ...others } = readTimes();
   forgetDraft(chatDraft(name), kept.draft);
   forgetDraft(quoteKey(chatDraft(name)), kept.quote);
+  Object.entries(fieldDrafts).forEach(([field, keyOf]) => forgetDraft(keyOf(name), kept[field] ?? null));
   if (kept.pinned) setShared("bots.pinned", pins().filter((key) => key !== name));
   if (readTimes()[name] === kept.read) setShared("bots.read", others);
 }

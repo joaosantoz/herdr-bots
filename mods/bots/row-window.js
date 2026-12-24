@@ -21,7 +21,23 @@ export const heightOfText = (text) => heightAround + heightOfLine * text.slice(0
 const zoom = () => settings().zoom || 1;
 
 const atTheEnd = Infinity;
-const nothing = { rows: [], drawn: new Set(), fixed: new Map(), lead: 0 };
+const nothing = { rows: [], drawn: new Set(), fixed: new Map(), lead: 0, gap: 0, groups: [[], [], []] };
+const placeOfAsked = 1;
+const placeOfEnd = 3;
+
+function partsOf(places, drawn) {
+  return places.reduce((parts, { id, start, end }, index) => {
+    const isDrawn = drawn.has(id);
+    const last = parts.at(-1);
+    if (isDrawn || !last || last.isDrawn) return [...parts, { first: index, start, end, isDrawn }];
+    return [...parts.slice(0, -1), { ...last, end }];
+  }, []);
+}
+
+function groupsAround(asked, places, drawn) {
+  const partsBetween = (from, to) => partsOf(places.slice(from, to), drawn).map((part) => ({ ...part, first: from + part.first }));
+  return [partsBetween(0, asked), partsBetween(asked, asked + 1), partsBetween(asked + 1)];
+}
 
 export class RowWindow {
   constructor(scroll, estimate, { gap = 0, top = 0, followsEnd = false } = {}) {
@@ -39,6 +55,7 @@ export class RowWindow {
     this.shown = nothing;
     this.next = nothing;
     this.aim = null;
+    this.asked = atTheEnd;
     this.kept = null;
     this.sizeCorrected = null;
     this.hasScrolled = false;
@@ -129,12 +146,16 @@ export class RowWindow {
     return this.scroll.viewport_size().height || usualViewport;
   }
 
-  place(rows, heightOf = (row, previous) => this.heightOf(row, previous)) {
+  placesShown() {
+    return this.place(this.shown.rows, (row) => this.shownHeightOf(row), this.shown.gap);
+  }
+
+  place(rows, heightOf = (row, previous) => this.heightOf(row, previous), gap = this.gapOnScreen()) {
     let end = this.top;
     return rows.map((row, index) => {
       const start = end;
       const height = heightOf(row, rows[index - 1]);
-      end += height + this.gap;
+      end += height + gap;
       return { id: row.id, start, end: start + height, height };
     });
   }
@@ -150,10 +171,10 @@ export class RowWindow {
   keepPosition(places) {
     const offset = this.scroll.offset().y;
     if (this.aim !== null) return this.startOf(places, this.target(places)) > 2 * this.viewport() ? spareSpace : 0;
-    const { rows, lead } = this.shown;
+    const { lead } = this.shown;
     if (offset <= lead) return 0;
     const now = new Map(places.map((place) => [place.id, place]));
-    const anchor = this.place(rows, (row) => this.shownHeightOf(row)).find((place) => place.end + lead > offset && now.has(place.id));
+    const anchor = this.placesShown().find((place) => place.end + lead > offset && now.has(place.id));
     if (!anchor) return lead;
     return Math.max(0, lead + anchor.start - now.get(anchor.id).start);
   }
@@ -215,14 +236,27 @@ export class RowWindow {
     if (this.aim === null && this.isInSpareSpace()) this.goTo(this.fitsAll() ? Math.max(0, this.keptIn(rows)) : 0);
     const places = this.place(rows);
     const lead = this.keepPosition(places);
-    if (this.aim !== null) this.scroll.scroll_to_item(this.target(rows));
     const near = this.near(places, lead);
     const more = this.isMeasuring ? this.toMeasure(places) : [];
     const drawn = new Set([...more, ...near].map((place) => place.id));
     const offset = this.scroll.offset().y - lead;
     const isAbove = (place) => this.aim === null && place.end <= offset;
     const fixed = new Map(places.filter((place) => !drawn.has(place.id) || isAbove(place)).map((place) => [place.id, place.height]));
-    this.next = { rows, drawn, fixed, lead };
+    const asked = this.placeOfAsked(rows);
+    this.next = { rows, drawn, fixed, lead, gap: this.gapOnScreen(), groups: groupsAround(asked, places, drawn) };
+    if (this.aim !== null) this.scroll.scroll_to_item(asked < rows.length ? placeOfAsked : placeOfEnd);
+  }
+
+  placeOfAsked(rows) {
+    if (this.aim !== null) this.asked = rows[this.aim]?.id ?? atTheEnd;
+    this.asked = this.nearestTo(this.asked, rows) ?? atTheEnd;
+    if (this.aim !== null) return this.target(rows);
+    const index = rows.findIndex((row) => row.id === this.asked);
+    return index < 0 ? rows.length : index;
+  }
+
+  gapOnScreen() {
+    return Math.round(this.gap * this.zoom) / this.zoom;
   }
 
   finish() {
@@ -232,12 +266,23 @@ export class RowWindow {
     if (this.isMeasuring) this.tried = new Set([...this.tried, ...this.shown.drawn]);
   }
 
-  draw(row, content) {
-    const { rows, drawn, fixed, lead } = this.next;
-    const height = fixed.get(row.id);
-    const outer = v_flex().id(`place-${row.id}`).w_full().flex_none().when(row === rows[0], (element) => element.mt(this.top + lead)).when(height !== undefined, (element) => element.h(height).overflow_hidden());
-    if (!drawn.has(row.id)) return outer;
-    return outer.child(v_flex().w_full().flex_none().on_size_change((size) => this.measure(row.id, size)).child(content()));
+  draw(content, ending) {
+    const [above, asked, below] = this.next.groups.map((parts) => parts.map((part) => this.part(part, content)));
+    const group = (parts) => v_flex().w_full().flex_none().children(parts);
+    return [group(above), asked[0] ?? group([]), group(below), ending.mt(this.next.gap)];
+  }
+
+  part(part, content) {
+    const { rows, lead, gap } = this.next;
+    const row = rows[part.first];
+    const outer = this.box(part, row.id).mt(part.first === 0 ? this.top + lead : gap);
+    if (!part.isDrawn) return outer;
+    return outer.child(v_flex().id(`content-${row.id}`).w_full().flex_none().on_size_change((size) => this.measure(row.id, size)).child(content(row, part.first)));
+  }
+
+  box({ start, end, isDrawn }, id) {
+    const height = isDrawn ? this.next.fixed.get(id) : end - start;
+    return v_flex().id(`${isDrawn ? "place" : "space"}-${id}`).w_full().flex_none().when(height !== undefined, (element) => element.h(height).overflow_hidden());
   }
 
   isInSpareSpace() {
@@ -257,7 +302,7 @@ export class RowWindow {
 
   isVisible(index) {
     const { rows, lead } = this.shown;
-    const places = this.place(rows, (row) => this.shownHeightOf(row));
+    const places = this.placesShown();
     const top = this.scroll.offset().y - lead;
     const bottom = top + this.viewport();
     const place = places[index];
@@ -266,8 +311,8 @@ export class RowWindow {
   }
 
   isStillRead(index) {
-    const { rows, lead } = this.shown;
-    const place = this.place(rows, (row) => this.shownHeightOf(row))[index];
+    const { lead } = this.shown;
+    const place = this.placesShown()[index];
     const top = this.scroll.offset().y - lead;
     const bottom = top + this.viewport();
     return Math.min(place.end, bottom) - Math.max(place.start, top) >= Math.min(place.height, this.viewport()) * leastInView;
@@ -284,9 +329,9 @@ export class RowWindow {
   }
 
   rowInTheMiddle() {
-    const { rows, lead } = this.shown;
+    const { lead } = this.shown;
     const middle = this.scroll.offset().y - lead + this.viewport() / 2;
-    return this.place(rows, (row) => this.shownHeightOf(row)).find((place) => place.end > middle)?.id ?? null;
+    return this.placesShown().find((place) => place.end > middle)?.id ?? null;
   }
 
   followSize() {

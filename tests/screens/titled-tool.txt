@@ -1,0 +1,13 @@
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+ Tool use
+ shop — Make an Event Tool: (MCP)
+
+ About the shop — Make an Event Tool:
+ │ Make
+
+ Do you want to proceed?
+ ❯ 1. Yes
+   2. Yes, and don't ask again for shop — Make an Event commands in /work/w
+   3. No
+
+ tab to amend · esc to cancel

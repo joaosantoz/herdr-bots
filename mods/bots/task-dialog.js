@@ -362,7 +362,7 @@ export class TaskDialog {
     if (this.task && isWithBot(this.task)) return `${this.task.bot} has this ${this.isEpic ? "epic" : "task"} now. Stop it to change it.`;
     if (!this.names.length) return "Create a bot first";
     if (isGone(this.bot)) return this.reason().includes(`${this.bot} no longer exists`) ? "Choose another bot." : `${this.bot} no longer exists. Choose another bot.`;
-    if (this.skillProblem()) return `${this.skillProblem()}. Choose another or None.`;
+    if (this.skillProblem()) return this.reason().includes(this.skillProblem()) ? "Choose another or None." : `${this.skillProblem()}. Choose another or None.`;
     return this.notice || (this.isEpic ? this.team() : "");
   }
 

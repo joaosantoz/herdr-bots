@@ -3,8 +3,9 @@ import { h_flex, v_flex } from "gpui-base";
 import { theme } from "herdr";
 import { quietButton } from "./pieces.js";
 import { isAnswering } from "./questions.js";
+import { refuses } from "./request-view.js";
 
-function optionButton(option, index, enabled, answer) {
+function optionButton(option, index, enabled, isHeld, answer) {
   const colors = theme();
   const mark = option.checked ? "✓" : "";
   return h_flex()
@@ -16,6 +17,7 @@ function optionButton(option, index, enabled, answer) {
     .items_center()
     .rounded(10)
     .border(1)
+    .opacity(isHeld ? 0.5 : 1)
     .border_color(option.checked ? colors.foreground : colors.border)
     .when(enabled, (element) => element
       .cursor_pointer()
@@ -34,10 +36,15 @@ function optionButton(option, index, enabled, answer) {
 const notices = {
   changed: "The request changed. Read it before you answer.",
   ignored: "The bot didn't take the answer.",
+  late: "The app can't tell if the request has more below. Answer in the terminal.",
+  partial: "The app can't see the whole request. Read it and answer in the terminal.",
 };
 
-function noticeOf(bot, { notice, tried }, enabled, openTerminal, answer) {
+export const unknownNotice = (name) => `${name} asks something that the app can't read. Answer in the terminal`;
+
+function noticeOf(bot, { notice: told, tried, isPartial }, isLate, enabled, openTerminal, answer) {
   if (isAnswering(bot)) return [div().id("question-notice").text_size(12).text_color(theme().muted).child("Answering…")];
+  const [notice] = [isPartial && "partial", isLate && "late", told].filter(Boolean);
   if (!notices[notice]) return [];
   return [h_flex()
     .id("question-notice")
@@ -48,8 +55,31 @@ function noticeOf(bot, { notice, tried }, enabled, openTerminal, answer) {
     .when(Boolean(openTerminal), (element) => element.child(quietButton("question-terminal", "Open terminal", openTerminal)))];
 }
 
-export function questionCard(bot, question, link, openTerminal, answer) {
-  const { text, options, isReady } = question;
+function linesOf(text, { scroll, height, lineHeight, mark, moved }) {
+  return div()
+    .id("question-text")
+    .relative()
+    .max_h(height)
+    .overflow_y_scroll()
+    .when(Boolean(scroll), (element) => element.track_scroll(scroll))
+    .on_scroll_wheel((_event, cx) => moved(cx))
+    .text_size(13)
+    .line_height(`${lineHeight}px`)
+    .text_color(theme().foreground)
+    .children(text.split("\n").map((line) => div().flex_none().child(line || " ")))
+    .when(mark !== null, (element) => element.child(div().id("question-mark").absolute().left(0).top(mark).w(1).h(lineHeight)));
+}
+
+function moreBelow({ below, open }) {
+  if (!below) return [];
+  return [quietButton("question-more", `${below} more ${below === 1 ? "line" : "lines"}`, open).tab_index(0).focus((style) => style.text_color(theme().foreground)).underline()];
+}
+
+export function questionCard(bot, question, view, link, openTerminal, answer) {
+  const { text, isReady, isPartial, approves, notes = [] } = question;
+  const waits = approves && !question.hasSeen && view.below !== 0;
+  const isHeld = (option) => waits && !refuses(option);
+  const options = isPartial ? [] : question.options;
   const colors = theme();
   const enabled = isReady && !isAnswering(bot);
   return v_flex()
@@ -59,7 +89,7 @@ export function questionCard(bot, question, link, openTerminal, answer) {
     .gap(10)
     .rounded(16)
     .bg(colors.raised)
-    .opacity(enabled ? 1 : 0.6)
+    .opacity(enabled || isPartial ? 1 : 0.6)
     .child(h_flex()
       .justify_between()
       .items_center()
@@ -72,14 +102,10 @@ export function questionCard(bot, question, link, openTerminal, answer) {
         .hover((style) => style.text_color(colors.foreground))
         .on_click(() => link.press())
         .child(link.label)))
-    .child(div()
-      .id("question-text")
-      .max_h(220)
-      .overflow_y_scroll()
-      .text_size(13)
-      .text_color(colors.foreground)
-      .child(text))
-    .children(noticeOf(bot, question, enabled, openTerminal, answer))
-    .child(v_flex().gap(6).children(options.map((option, index) => option.free || option.hidden ? null : optionButton(option, index, enabled, answer)).filter(Boolean)))
+    .child(linesOf(text, view))
+    .children(approves ? moreBelow(view) : [])
+    .when(notes.length > 0, (element) => element.child(div().id("question-notes").text_size(12).text_color(colors.muted).child(notes.join(" · "))))
+    .children(noticeOf(bot, question, waits && view.isLate, enabled, openTerminal, answer))
+    .child(v_flex().gap(6).children(options.map((option, index) => option.free || option.hidden ? null : optionButton(option, index, enabled && !isHeld(option), isHeld(option), answer)).filter(Boolean)))
     .when(options.some((option) => option.free), (element) => element.child(div().text_size(12).text_color(colors.muted).child("Or type another answer below.")));
 }

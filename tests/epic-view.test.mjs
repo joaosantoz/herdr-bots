@@ -324,7 +324,7 @@ const pressOnce = async (draw, more) => {
 };
 const drawInbox = async () => {
   const view = new Inbox();
-  view.init(cx, { follow: () => null });
+  view.init(cx, { follow: () => null, isUnknown: () => false });
   view.render(cx);
   await settle();
   return () => view.render(cx);

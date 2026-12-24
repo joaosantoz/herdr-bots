@@ -585,6 +585,7 @@ test("an answer that failed comes back to its field of the inbox with the cursor
   const field = new RoomChat();
   field.init(cx);
   inbox.fields = { ana: field.message };
+  inbox.marks = { ana: null };
   inbox.waiting = { items: () => [{ kind: "question", bot: { name: "ana" } }] };
   inbox.questions = { freeOption: () => 0, asked: () => null, answer: (_bot, _asked, _option, _text, _cx, onFailure) => onFailure() };
   inbox.write("ana", "my answer", cx);

@@ -88,24 +88,32 @@ export class SearchResults {
   }
 
   start(cx, limit) {
-    const run = { key: this.key, number: ++this.started };
+    const run = { key: this.key, searches: 0 };
     this.running = run;
     this.stale = true;
     cx.spawn(async (cx) => {
-      while (this.stale && this.running === run && this.key === run.key) await this.search(run, cx);
+      while (this.stale && this.running === run && this.key === run.key) {
+        this.watch(run, limit, cx);
+        await this.search(run, cx);
+      }
       if (this.running === run) this.running = null;
     });
+  }
+
+  watch(run, limit, cx) {
+    const search = ++run.searches;
     cx.timer.after(limit, (cx) => {
-      if (this.running === run && this.key === run.key) this.start(cx, limit * 2);
+      if (this.running === run && this.key === run.key && run.searches === search) this.start(cx, limit * 2);
     });
   }
 
   async search(run, cx) {
     const { words, names } = this;
     this.stale = false;
+    const number = ++this.started;
     const result = await searchMessages(words, names).then((groups) => ({ groups, error: null }), (error) => ({ groups: [], error: error.message }));
-    if (this.key !== run.key || run.number < this.applied) return;
-    this.applied = run.number;
+    if (this.key !== run.key || number < this.applied) return;
+    this.applied = number;
     this.groups = result.groups;
     this.error = result.error;
     this.searching = false;

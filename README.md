@@ -185,7 +185,7 @@ Keep the pointer on a message and press **Reply**. The field shows who you quote
 
 ### Text you didn't send
 
-What you write to a bot or in a room stays there until you send it, also after Herdr closes and opens. The windows of a card and of a plan keep it too, when you close them without saving, and say that the text is back.
+What you write to a bot or in a room stays there until you send it, also after Herdr closes and opens. The fields of a new bot, a new room, a profile, a memory note, a team note and a free answer in the Inbox do the same until you save or send. When a note or a profile changed since you typed, the app shows what it says now before you can save over it. When the question changed, the Inbox shows your answer under the new one, to use there or discard. The windows of a card and of a plan keep it too, when you close them without saving, and say that the text is back.
 
 - **Discard changes**, in the window, throws the text away. It asks you to press again.
 - Sending or saving erases the draft. Deleting the room or the card erases it too.
@@ -291,7 +291,7 @@ Click the board icon at the foot of the list, then **+** to write a **Task** or 
   - **Send back**, **Try again** and a fix after a failed **Check** stay in the conversation of the card. If the bot already moved to another one, they start a new one, with the earlier result and the comments.
   - If you wrote to the bot in the last hour, in the app, from the phone or in its terminal, the task stays in the current conversation.
   - To open it, the app restarts the bot, with the same care as in [a change of model](#changing-the-model-of-a-bot): it waits for subagents, background commands and text that you did not send, and also while it [can't see the box where you type](#text-left-in-a-terminal). While it waits for one of these, the card says which. It sees these only in Claude Code: in Devin and Droid the restart stops what runs in the background and loses that text. A change of model that waits uses the same restart. Room messages and direct messages never open a new conversation, and a card that waits for a subagent or a command doesn't hold them: they go to the current conversation. Text that you did not send holds the room messages too, because they would be sent together with it. The room says so, and all go on when you send or erase the text.
-  - The app still shows the old conversations above the new one, from the five newest, and search finds them all.
+  - The app still shows the old conversations above the new one, from the five newest, and search finds them all. A conversation that a bot opens by itself with `claude -p` is not one of them: it is neither in the chat nor in the search, and its tokens are still counted.
   - If the new conversation doesn't open, the card goes to **Needs you** with the reason.
 - A message you send while the bot works on a task is part of that task.
 - With Claude Code, a task stays in progress while a background subagent works, and the card keeps the answer that comes after the last one ends. If a subagent writes nothing for 30 minutes, the app stops waiting for it. The app also stops waiting when the terminal closes, the agent changes or you press **Stop**. **Stop** may leave a background subagent running in the terminal.
@@ -472,7 +472,11 @@ Click the inbox icon at the top right of any view. The Inbox opens in a panel on
 - When there is little room, the Inbox covers the chat instead of squeezing it. Then it closes when you choose a bot, a room or another view. An answer that you are typing stays there.
 - Permissions and questions have the same card as in the conversation. Answer in either place.
 - The app answers only the request that the card shows. If the text, the command, the file, the options or their descriptions changed, it answers nothing, shows the new request with a notice, and the buttons wait one second so that you can read it. While the card is on the screen, it reads the terminal once a second, one card at a time.
-- If the bot doesn't take the answer, the card says it. **Try again** reads the request again before it answers. The app never repeats an answer by itself.
+- **There is no button to approve what you can't read.** The card has buttons only when it shows the whole request: the app compares it with the one in the conversation of the bot. If a part is missing, such as the address of a link in a plan, if the request is taller than the terminal, or if a command has invisible characters, the card says it and offers only **Open terminal**. With Devin and Droid this proof was not tested in the real programs, so their permissions may have to be answered in the terminal.
+- The card also says what the terminal doesn't show: that a command runs in the background or until it is stopped, its time limit, the mode of a web search, and the whole name of a tool or of a notebook cell that was cut. If the request has something else that the card can't show, it has no buttons. It is the same for a tool whose card has another name than the one in the conversation.
+- The approval of a plan shows the whole plan. A question that the app can't read says so and offers **Open terminal**.
+- **A long request has to be read to its end.** The card says how many lines are below, such as **12 more lines**. Click it, or press Enter on it, to open the card up to the size of the window, and then scroll. The options that approve wait until the last line was on the screen, in the chat or in the Inbox. A refusal, such as **No**, never waits. A request that fits is answered with one click, as before.
+- If the bot doesn't take the answer, the card says it. **Try again** reads the request again before it answers, and it is there only when the app can tell that it is the same request. An equal request that came after it is a new one: it has the notice and the buttons wait one second. The app never repeats an answer by itself.
 - Tasks and epics that need you keep their reason and actions. A problem appears once: as the task that has it, or as the epic when the epic is what waits, such as a plan to review. A task held by a question appears under that question.
 - Room answers that failed have **Try again**, until your next message in that room.
 - A bot whose [folder came back](#a-folder-that-comes-back) asks whether it is the same one.
@@ -637,6 +641,14 @@ Each bot is a folder in `~/botz`. The agent, the model, the category and the per
 ./tests/run.sh
 herdr-app check mods/bots
 ```
+
+The tests answer for `hc` with a fake one. To check that its fields have the names and types of the real one, on a computer with `hc`:
+
+```sh
+node tests/check-hc.mjs
+```
+
+It asks only `hc ls` and `hc get`, prints names of fields and never their values, and says that it was skipped without `hc`. It isn't part of the tests above. For `hc run`, `hc read` and the terminals of the app, which it can't ask, it compares with a list written in the script.
 
 The tests need Node 22.16 or later and `sqlite3`. Most queries run in the SQLite of Node, which is faster, and `tests/database.test.mjs` compares its answers with the ones of the program. What Node does differently (`regexp`, `readfile` and `generate_series`) goes to the program by itself, and a test can ask for it with `world.usesProgram`. JSON from a subquery inside other JSON changes with the version of SQLite: put it in `json(...)`, as in `json((select json_group_array(...)))`. They install nothing, start no agent and use temporary folders instead of `~/botz`. The Herdr app is replaced by the small stand-ins in `tests/support`, so also open the app to check what a change looks like. To run one file: `node --test tests/rooms.test.mjs`.
 

@@ -2,10 +2,11 @@ import { readTextFile, exec, home, terminals, watchFolder } from "herdr";
 import { exists } from "fs/promises";
 import { birthOf, isFrom, since } from "./birth.js";
 import { compactionEvent } from "./conversations.js";
-import { query } from "./database.js";
+import { query, queryTogether } from "./database.js";
 import { devinDatabase, devinFolder, readDevin, readDevinSessions } from "./devin.js";
 import { droidEntries, droidFolder, droidProject, readDroidLines } from "./droid.js";
 import { splitQuote } from "./quotes.js";
+import { withoutSideTalks } from "./side-talks.js";
 import { followSubagents } from "./subagents.js";
 import { markedTitle, noticeMarker, readRuns, taskMarker } from "./tasks.js";
 import { agentNames, botsRoot } from "./team.js";
@@ -87,6 +88,9 @@ const joinedMessage = /^([\s\S]*?\S)(?:\s*<pasted_content(?: id="[^"]*")?>\s*)?<
 const roomMarker = /^\[room (\S+) #\d+\]/;
 const handoffMarker = /^\[handoff (.+) to (.+)\]/;
 export const hiddenPrompts = [roomMarker, taskMarker, handoffMarker, noticeMarker].map((marker) => marker.source).join("|");
+const agentMarks = ["task-notification", "system-reminder", "local-command-caveat", "local-command-stdout", "local-command-stderr", "command-name", "command-message", "command-args", "bash-input", "bash-stdout", "bash-stderr"];
+export const agentMark = `^<(?:${agentMarks.join("|")})>`;
+const startsWithAgentMark = new RegExp(agentMark);
 export const isFromTerminal = (text) => /^<hc from="/.test(withoutMarks(text));
 const fileName = (path) => String(path ?? "").split("/").pop();
 const quietTools = ["ToolSearch", "ListAgents", "TodoWrite", "TaskCreate", "TaskUpdate"];
@@ -194,7 +198,7 @@ function userItems(entry) {
   if (entry.origin?.kind === "peer") return receivedEvent(entry, entry.origin.name ?? "another bot", entry.origin.body ?? text, !entry.origin.handback);
   const terminalMessage = text.match(/^<hc from="([^"]*)"[^>]*>([\s\S]*?)(?:<\/hc>)?$/);
   if (terminalMessage) return receivedEvent(entry, terminalMessage[1], terminalMessage[2]);
-  if (entry.isMeta || !text || /^<[a-z-]+>/.test(text)) return [];
+  if (entry.isMeta || !text || (entry.origin?.kind !== "human" && startsWithAgentMark.test(text))) return [];
   if (text.startsWith("[Request interrupted")) return [{ kind: "event", id: entry.uuid, time: entry.timestamp, title: "Interrupted by you", changes: null, failed: false, detail: "", interrupted: true }];
   const joined = written.match(joinedMessage);
   if (joined) return [mineEvent(entry, withoutMarks(joined[1])), ...receivedEvent(entry, joined[2], joined[3], true, `${entry.uuid}-received`)];
@@ -232,7 +236,7 @@ async function savedTranscripts(bot) {
   const folder = projectFolder(bot.folder);
   if (!(await exists(folder))) return [];
   const listing = await exec("ls", ["-t", folder]);
-  return listing.stdout.split("\n").filter((name) => name.endsWith(".jsonl")).map((name) => `${folder}/${name}`);
+  return withoutSideTalks(listing.stdout.split("\n").filter((name) => name.endsWith(".jsonl")).map((name) => `${folder}/${name}`));
 }
 
 export const claudeTranscript = async (bot) => (await liveTranscript(bot)) ?? (await savedTranscripts(bot))[0] ?? null;
@@ -290,8 +294,8 @@ export async function hasConversation(agent, bot) {
   return (await readAgent(agent, bot, 60)).some((item) => !start || isFrom(item.time, start));
 }
 
-async function readPeriods(name, birth) {
-  const [{ agent, switches }] = await query`
+async function readPeriods(name, birth, read) {
+  const [{ agent, switches }] = await read`
     select coalesce((select agent from bots where name = ${name}), 'claude') as agent,
       (select json_group_array(json_object('id', id, 'previous', previous, 'agent', agent, 'time', created_at))
         from (select * from bot_switches where bot = ${name} order by id)) as switches`;
@@ -364,14 +368,17 @@ export async function foldedItems(name, items) {
   return foldedTurns(items, isCut ? await readRuns(name) : []);
 }
 
+const openEnd = "9999";
+
 export async function readTranscript(bot, lines, read = readConversations) {
   const birth = await birthOf(bot.folder);
-  const periods = await readPeriods(bot.name, birth);
+  const together = queryTogether();
+  const [periods, runs] = await Promise.all([readPeriods(bot.name, birth, together), readRuns(bot.name, together)]);
   const agents = [...new Set(periods.map((period) => period.agent))];
   const items = Object.fromEntries(await Promise.all(agents.map(async (agent) => [agent, (await read(agent, bot, lines)).filter(since(birth))])));
   const isCut = Object.values(items).some((found) => found.length && found[0].kind !== "mine");
-  const runs = isCut ? await readRuns(bot.name) : [];
-  return periods.flatMap((period) => periodItems(period, items[period.agent], runs));
+  const cards = isCut && runs.some((run) => run.end === openEnd) ? await readRuns(bot.name) : runs;
+  return periods.flatMap((period) => periodItems(period, items[period.agent], isCut ? cards : []));
 }
 
 async function existingFolders() {

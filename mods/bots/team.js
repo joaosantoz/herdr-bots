@@ -117,8 +117,8 @@ export async function saveAgent(name, agent) {
   setShared("bots.agents", { ...shared("bots.agents"), [name]: agent });
 }
 
-export async function loadAgents(names) {
-  const saved = Object.fromEntries((await query`select name, agent from bots`).map((row) => [row.name, row.agent]));
+export async function loadAgents(names, read = query) {
+  const saved = Object.fromEntries((await read`select name, agent from bots`).map((row) => [row.name, row.agent]));
   const agents = Object.fromEntries(names.map((name) => [name, saved[name] ?? "claude"]));
   if (JSON.stringify(agents) !== JSON.stringify(shared("bots.agents"))) setShared("bots.agents", agents);
 }

@@ -1,6 +1,7 @@
 import { div } from "gpui-kit";
 import { Input, InputState, Textarea, TextareaState, h_flex, v_flex } from "gpui-base";
 import { home, theme } from "herdr";
+import { keepDraft, profileDraft, readDraft, saveDraft } from "./drafts.js";
 import { openAgent } from "./agent.js";
 import { avatar, drawing } from "./avatar.js";
 import { categoriesOfOthers, categoryFrom } from "./categories.js";
@@ -8,7 +9,7 @@ import { descriptionRequest, descriptionTurn, longestDescription } from "./descr
 import { lookChoices, lookOf, surprisingLook, unchosenLook } from "./look.js";
 import { ModelHistory } from "./model-history.js";
 import { allow, hasPermission, permissionChoices, refuse } from "./permissions.js";
-import { centered, choiceButton, notice, quietButton, solidButton } from "./pieces.js";
+import { centered, choiceButton, notice, quietButton, solidButton, restoreText } from "./pieces.js";
 import { readProfile, saveProfile } from "./profiles.js";
 import { shownState } from "./direct-messages.js";
 import { requestStatus } from "./requests.js";
@@ -21,6 +22,10 @@ import { accountLimits, limitWarning, reachedLimit, usageSection } from "./usage
 const partTitles = { color: "Color", body: "Body", extra: "Accessory" };
 
 export const describeButton = (bot, press) => choiceButton("describe", `Ask ${bot.name} to describe its job`, false, press);
+
+const typedFields = ["role", "description", "category"];
+
+const only = (profile, fields) => Object.fromEntries(fields.map((field) => [field, profile[field]]));
 
 function unsavedFields(name, draft) {
   const profile = readProfile(name);
@@ -65,7 +70,6 @@ export class ProfileView {
   init(ask) {
     this.ask = ask;
     this.name = null;
-    this.drafts = {};
     this.saving = false;
     this.error = null;
     this.permissionError = null;
@@ -90,17 +94,42 @@ export class ProfileView {
     this.models.open(name);
     this.tools.open(name);
     this.fill(this.unsaved(), cx);
+    cx.spawn(async () => {
+      await null;
+      const fields = { role: this.role, description: this.description, category: this.category };
+      Object.entries(this.unsaved()).filter(([field]) => field in fields && this.name === name).forEach(([field, value]) => restoreText(fields[field], value ?? ""));
+    });
     cx.spawn((cx) => this.models.refresh(cx));
     cx.spawn((cx) => this.tools.read(cx));
   }
 
-  forget(name) {
-    delete this.drafts[name];
+  kept(name, changes) {
+    const before = readDraft(profileDraft(name))?.from ?? {};
+    const shown = name === this.name ? only(this.shown, typedFields) : {};
+    const known = { ...readProfile(name), ...shown, ...before };
+    const from = Object.fromEntries(Object.keys(changes).map((field) => [field, known[field] ?? ""]));
+    return Object.keys(changes).length ? { changes, from } : null;
+  }
+
+  keep(name, changes) {
+    keepDraft(profileDraft(name), this.kept(name, changes));
+  }
+
+  changedSince() {
+    const from = readDraft(profileDraft(this.name))?.from ?? {};
+    const saved = readProfile(this.name);
+    return Object.keys(this.unsaved()).filter((field) => (saved[field] ?? "").trim() !== (from[field] ?? "").trim());
+  }
+
+  keepMine(cx) {
+    saveDraft(profileDraft(this.name), { changes: this.unsaved(), from: Object.fromEntries(Object.keys(this.unsaved()).map((field) => [field, readProfile(this.name)[field] ?? ""])) });
+    cx.notify();
   }
 
   fill(draft, cx) {
     this.error = null;
-    this.drafts[this.name] = draft;
+    this.shown = readProfile(this.name);
+    this.keep(this.name, draft);
     const { role, description, category } = { ...readProfile(this.name), ...draft };
     this.role.set_value(role ?? "");
     this.description.set_value(description ?? "");
@@ -110,12 +139,12 @@ export class ProfileView {
 
   change(changes, cx) {
     this.error = null;
-    this.drafts[this.name] = unsavedFields(this.name, { ...this.unsaved(), ...changes });
+    this.keep(this.name, unsavedFields(this.name, { ...this.unsaved(), ...changes }));
     cx.notify();
   }
 
   unsaved() {
-    return unsavedFields(this.name, this.drafts[this.name] ?? {});
+    return unsavedFields(this.name, readDraft(profileDraft(this.name))?.changes ?? {});
   }
 
   chooseCategory(category, cx) {
@@ -137,7 +166,7 @@ export class ProfileView {
   }
 
   save(cx) {
-    if (this.saving || !this.settleCategory(cx)) return;
+    if (this.saving || this.changedSince().length || !this.settleCategory(cx)) return;
     const name = this.name;
     const draft = this.unsaved();
     if (!Object.keys(draft).length) return;
@@ -145,14 +174,22 @@ export class ProfileView {
     cx.notify();
     cx.spawn(async (cx) => {
       try {
-        await saveProfile(name, Object.fromEntries(Object.entries(draft).map(([field, value]) => [field, value?.trim() ?? null])));
-        this.drafts[name] = unsavedFields(name, this.drafts[name]);
+        const saved = Object.fromEntries(Object.entries(draft).map(([field, value]) => [field, value?.trim() ?? null]));
+        await saveProfile(name, saved);
+        this.settleSaved(name, saved);
       } catch (error) {
         if (this.name === name) this.error = `Couldn't save the profile: ${error.message}`;
       }
       this.saving = false;
       cx.notify();
     });
+  }
+
+  settleSaved(name, saved) {
+    if (this.name === name) this.shown = { ...this.shown, ...saved };
+    const { changes = {}, from = {} } = readDraft(profileDraft(name)) ?? {};
+    keepDraft(profileDraft(name), { changes, from: { ...from, ...saved } });
+    saveDraft(profileDraft(name), this.kept(name, unsavedFields(name, changes)));
   }
 
   changePermission(name, change, cx) {
@@ -277,7 +314,16 @@ export class ProfileView {
       .items_center()
       .when(!this.saving, (element) => element.child(quietButton("discard-profile", "Discard", (cx) => this.fill({}, cx))))
       .child(solidButton("save-profile", this.saving ? "Saving" : "Save").on_click((_event, cx) => this.save(cx)));
-    return centered(notice(this.error ?? "Unsaved changes", buttons)).pt(12);
+    const changed = this.changedSince();
+    if (!changed.length) return centered(notice(this.error ?? "Unsaved changes", buttons)).pt(12);
+    const names = { role: "Role", description: "How other bots see it", category: "Category", color: "Color", body: "Body", extra: "Extra" };
+    const now = changed.map((field) => `${names[field] ?? field} changed after you typed. It now says: ${readProfile(this.name)[field] || "nothing"}`).join("\n");
+    const choices = h_flex()
+      .flex_none()
+      .gap(14)
+      .child(quietButton("discard-profile", "Discard", (cx) => this.fill({}, cx)))
+      .child(solidButton("keep-my-profile", "Keep my text").on_click((_event, cx) => this.keepMine(cx)));
+    return centered(notice(now, choices)).pt(12);
   }
 
   render(bot, enabled, items, outgoing) {
