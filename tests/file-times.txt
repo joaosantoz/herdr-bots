@@ -1,0 +1,1 @@
+# Seconds of each test file on GitHub, to split them in parts of the same length. The log of each part prints them.
