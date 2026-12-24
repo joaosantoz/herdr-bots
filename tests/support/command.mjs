@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import { listed, shown } from "./hc-shapes.mjs";
 const { world } = await import("herdr");
 const base = "../../mods/bots/";
 const { query } = await import(base + "database.js");
@@ -36,11 +37,11 @@ export const settle = async () => {
 export const folder = () => `${world.home}/terminals`;
 export const environment = () => ({ HOME: world.home, PATH: `${programs}:/usr/bin:/bin`, TERMINALS: folder() });
 const root = () => world.root ?? `${world.home}/botz`;
-const terminal = (name, pid, more = {}) => ({ address: `t-${name}`, name, cwd: `${root()}/${name}`, state: "live", pid, ...more });
+const terminal = (name, pid, more = {}) => ({ ...shown({ address: `t-${name}`, name, cwd: `${root()}/${name}`, state: "live", pid }), ...more });
 
 export function openTerminals(caller, more = {}) {
   const terminals = bots.map((name) => terminal(name, name === caller ? process.pid : elsewhere, name === caller ? more : {}));
-  writeFileSync(`${folder()}/ls.json`, JSON.stringify({ terminals: terminals.map(({ pid, ...listed }) => listed) }));
+  writeFileSync(`${folder()}/ls.json`, JSON.stringify({ terminals: terminals.map(listed) }));
   terminals.forEach((opened) => writeFileSync(`${folder()}/${opened.address}.json`, JSON.stringify(opened)));
 }
 
