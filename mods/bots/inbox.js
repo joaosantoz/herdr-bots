@@ -5,6 +5,7 @@ import { answerDraft, keepDraft, readDraft, saveDraft, timesForgotten } from "./
 import { avatar } from "./avatar.js";
 import { clearFinished, unseenOf } from "./finished-marks.js";
 import { actionButton, actionsFor, ageOf, noteFor, openTask, shortened, stopAction } from "./board.js";
+import { withKey } from "./card-keys.js";
 import { plainPreview } from "./plain-text.js";
 import { centered, choiceButton, messageField, notice, roundButton, solidButton, submittedText, restoreText } from "./pieces.js";
 import { openPlan } from "./plan-dialog.js";
@@ -65,7 +66,7 @@ function taskCard(item) {
   const { task, bot } = item;
   const plan = task.plan?.map((part) => `${shownName(part.bot)}: ${part.title}`).join("\n");
   const answer = task.unfinished_answer && shortened(plainPreview(task.unfinished_answer), 110);
-  return card(item, { origin: task.is_epic ? "Epic" : task.parent, title: shortened(task.title, 120), text: plan ?? answer, note: shortened(noteFor(task, bot) ?? "", 200), actions: actionsFor(task, bot), open: () => (task.plan ? openPlan(task) : openTask(task.id)) });
+  return card(item, { origin: withKey(task, task.is_epic ? "Epic" : task.parent), title: shortened(task.title, 120), text: plan ?? answer, note: shortened(noteFor(task, bot) ?? "", 200), actions: actionsFor(task, bot), open: () => (task.plan ? openPlan(task) : openTask(task.id)) });
 }
 
 function answerCard(item) {
@@ -117,7 +118,7 @@ function finishedCard(item) {
       .child(avatar(bot, 22))
       .child(div().flex_1().min_w(0).text_size(13).font_semibold().text_color(colors.foreground).child(shortened(task.title, 120)))
       .child(div().flex_none().text_size(11).text_color(colors.dim).child(ageOf(item.since))))
-    .child(div().min_w(0).text_size(11).text_color(colors.dim).child(shownName(bot.name)))
+    .child(div().min_w(0).text_size(11).text_color(colors.dim).child(withKey(task, shownName(bot.name))))
     .when(Boolean(result), (element) => element.child(div().min_w(0).truncate().text_size(12).text_color(colors.muted).child(result)));
 }
 
@@ -145,7 +146,7 @@ function heldTask(task) {
       .tooltip("Open the task")
       .hover((style) => style.text_color(colors.foreground))
       .on_click(() => openTask(task.id))
-      .child(task.title))
+      .child(withKey(task, task.title)))
     .child(actionButton(stopAction(task)));
 }
 

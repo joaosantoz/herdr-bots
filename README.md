@@ -119,6 +119,7 @@ Click **+**, then **New room**.
 - A bot that is offline, busy, waiting for you or with unsent text in its terminal is passed over, and the line says why. It answers when it can. After 2 minutes without an answer, the next bot goes too.
 - If you write again before a bot answers, it gives one answer to both messages.
 - A bot can call another with `@name`. The chain stops after a few answers.
+- To name a bot without calling it, write `@@name`. `@name` inside code, a link or a line that starts with `>` calls nobody. A code block that doesn't close, or a lone backtick, counts as common text, so an `@name` after it calls.
 - The button at the top of a room renames it, changes its bots or deletes it. Deleting a room keeps the bots.
 - **Stop** interrupts only the bots that are answering in that room.
 - With 4 or more answers that need attention, the room shows one line with how many failed, were stopped or wait for you, and the bots. **Show** opens the list, with the same buttons, and **Hide** closes it.
@@ -137,6 +138,7 @@ Press the name of a bot at the top of its conversation.
   - The folder and the old names still call the bot. A name that a bot used can't be given to another one, not even after the bot is deleted.
   - If you make a folder with the name of another bot, the folder wins, and that bot shows its own folder until yours goes away.
   - When the app asks if [a folder that came back](#a-folder-that-comes-back) is the same bot, the bot shows its folder until you answer. **Same bot** gives the name back. **New bot** doesn't, and nobody else can use it.
+  - In the messages, cards, notes and memory, `@name` of a bot is a label with its name of today, also in old messages, and a click opens the bot. The saved text doesn't change. **Copy** gives the name of today as plain text. Code, links, e-mail addresses and the names of deleted bots stay as they were written. Outside a room, a mention calls nobody.
 - **Role** is a short label, shown next to the name.
 - **How other bots see it** says what the bot does and when to call it. The other bots read it in rooms, and its manager reads it before splitting a task. They receive the first 400 characters, as information and not as orders.
 - While **How other bots see it** is empty, the app uses the section with that title in the bot's `AGENTS.md`, such as `## How other bots see it`, up to the next heading. Bot Resources writes it in every new bot. The text in the profile always wins.
@@ -175,6 +177,20 @@ The profile shows the **MCP servers**, **Skills**, **Plugins** and **Connectors*
 - **Devin and Droid plugins:** Devin's documentation doesn't say where they are kept, and Droid's files don't tell if one is installed, so an enabled one is Unknown.
 - With a list of allowed servers in the settings of Claude Code, or a rule by command or address, the servers are Unknown.
 - The app can't know the rules of an organization, the options given when an agent starts, a settings folder moved with `CLAUDE_CONFIG_DIR`, or whether a server answers. For a bot inside a larger Git repository or in a Git worktree, it doesn't say what is on.
+
+## Keys
+
+| Keys | What it does |
+|---|---|
+| `⌘⇧↑` `⌘⇧↓` | Opens the chat above or below in the list, rooms included. Closed groups are skipped |
+| `⌘⇧F` | Goes to the search at the top of the list |
+| `⌘⇧I` | Opens or closes the Inbox |
+| `⌘⇧O` | Opens the board |
+| `⌘⇧.` | Stops the open bot or room, when its **Stop** button is on the screen |
+
+In the message field, `⌘⇧↑` and `⌘⇧↓` change the chat only while the field is empty. With text in it, they select to the start or the end, and your draft stays with its chat. In the other text fields, these two and `⌘⇧.` leave the chat alone.
+
+The keys work while a part of this layout has the keyboard. With the focus in a terminal, none of them does anything. Right after the app starts, click anywhere in it first if nothing has the keyboard.
 
 ## Your messages to a bot
 
@@ -355,6 +371,15 @@ Click the board icon at the foot of the list, then **+** to write a **Task** or 
 - While a card is open, something else can change it. **Save** writes only the fields you changed. The command and the folder of a **Check** count as one field.
 - If the bot of a card no longer exists, the card says so and lets you choose another.
 
+### Keys of the cards
+
+In [Settings](#settings), write a prefix, such as `GUILD`, and press **Save**. Card 96 is then `GUILD-96` on the board, in its window, in the Inbox, on the phone and in `bots board`, and the search finds it by the key. Without a prefix, the board shows no numbers.
+
+- The prefix has 2 to 10 letters and numbers and starts with a letter. The app keeps it in capital letters.
+- The cards that you already have keep their number. A new card gets the next one, and the number of a deleted card is never used again.
+- The message of a task has the key, and tells the bot that the title of its pull request is `GUILD-96 - title in English`. The app doesn't check the title.
+- A new prefix changes the key of every card. Pull requests that already use the old one keep it, and `bots board` stops accepting it.
+
 ### Pause all
 
 The pause button beside **+**, at the top of the list, holds every new task and room message until you press **Continue**. While everything is paused, the list says so, and so does a card that is ready to be sent.
@@ -397,6 +422,7 @@ bots board confirm 57
 ```
 
 - A new card enters the backlog and belongs to the bot that creates it, unless the command says otherwise.
+- A card is its number, such as `12`, or its [key](#keys-of-the-cards), such as `GUILD-12`. A key with another prefix is refused.
 - `show` prints the version of the card, and a change must repeat it. If anyone changed the card after that, the change is refused, and the bot has to read the card again.
 - **Your choices stay.** After you move, start or stop a card, a bot can't move it out of that column. After you change its bot, a bot can't give it to another. It can comment and ask. A card that you only created is still open: an owner can move it or give it to another bot, until you do one of those.
 - A comment starts nothing. The bot of the card receives it with the next attempt, as information and with the name of who wrote it. When there are many, it receives the newest ones, up to 20,000 characters, and how many were left out.
@@ -416,7 +442,7 @@ bots board confirm 57
 - A bot starts at most 20 cards in a day, by the calendar of the Mac. New attempts that it asks for count, also after the card ends or is deleted. The ones that the app makes after a **Check** that failed don't.
 - The app checks all of this and starts the card in one step, so two starts at the same time can't pass a limit.
 - If the bot of a card that a bot started is offline, the app turns it on and sends the task. If it doesn't start, the card moves to **Needs you** with the reason. The app never does this for a card that only you started: there, **Start** turns the bot on.
-- The bot that started a card receives a short message when the card is done, fails or needs someone. A bot that waits for you counts after 1 minute. The message has the number, the title and the beginning of the answer, as a quote with the name of who wrote it. Several arrive as one message.
+- The bot that started a card receives a short message when the card is done, fails or needs someone. A bot that waits for you counts after 1 minute. The message has the number or the key, the title and the beginning of the answer, as a quote with the name of who wrote it. Several arrive as one message.
 - That message is not a task, and it starts with `[board notice]`. It comes when the bot is free, once for each result, and what the bot answers goes to no other bot. In the conversation it is one line. A bot that starts its own card receives none. While everything is paused or the bot is offline, it waits, and the app doesn't turn a bot on for it.
 - If you stop the card or take it out of Doing, no message is sent. If a card failed and you try it again, the bot that started it still receives the result. A card that you send back from Done is yours, so it receives nothing more.
 - The command says when the task has to wait, because everything is paused, another card comes first or Herdr shows another layout.
@@ -556,6 +582,7 @@ The gear at the bottom of the list opens the settings. They belong to this compu
 - **How bots talk:** **To the point** saves tokens and leaves out greetings and thanks. **Friendly** lets bots greet, thank and joke in rooms and tasks. One-to-one conversations send only your text, so there the tone comes from the `AGENTS.md` of the bot.
 - **Alerts:** macOS notifications and the number on the Dock, on or off.
 - **Keep the Mac awake:** on or off. See [below](#keep-the-mac-awake).
+- **Prefix of the cards:** gives each card a key, such as `GUILD-96`. See [Keys of the cards](#keys-of-the-cards).
 - **Changes to AGENTS.md in any message:** on or off. See [Changes to AGENTS.md](#changes-to-agentsmd).
 - **Phone page:** talk to your bots from a phone on the same Wi-Fi. It comes off. See [Phone](#phone).
 

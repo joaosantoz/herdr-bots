@@ -1,6 +1,6 @@
 import { setShared, shared } from "herdr";
 import { query } from "./database.js";
-import { isUnknown } from "./known-folders.js";
+import { isUnknown, unknownBots } from "./known-folders.js";
 
 const longestName = 32;
 const wordName = /^[a-z0-9][a-z0-9-]*$/i;
@@ -21,6 +21,15 @@ export const inShownOrder = (first, second) => shownName(first).localeCompare(sh
 export function namesOf(folder) {
   const old = Object.hasOwn(oldNames(), folder) && !isUnknown(folder) ? oldNames()[folder] : [];
   return [folder, givenName(folder), ...old].filter(Boolean);
+}
+
+let known = { version: "", folders: new Map() };
+
+export function knownBots() {
+  const folders = Object.keys(shared("bots.agents") ?? {});
+  const version = JSON.stringify([folders, names(), oldNames(), unknownBots()]);
+  if (known.version !== version) known = { version, folders: new Map(folders.flatMap((folder) => namesOf(folder).map((name) => [name.toLowerCase(), folder]))) };
+  return known;
 }
 
 function keep(key, value) {

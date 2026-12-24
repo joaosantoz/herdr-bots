@@ -7,6 +7,7 @@ import { worksIn } from "./places.js";
 import { keepDraft, readDraft, roomDraft, saveDraft } from "./drafts.js";
 import { FoundMessage, chooseFound } from "./found.js";
 import { nameWithTag } from "./group-view.js";
+import { isQuoted, withoutCode } from "./mentions.js";
 import { MentionMenu } from "./mention-menu.js";
 import { arcGap } from "./motions.js";
 import { isPaused } from "./pause.js";
@@ -19,13 +20,13 @@ import { RowWindow, heightOfText } from "./row-window.js";
 import { turnLines } from "./room-turns.js";
 import { changeDelivery, postMessage, readDeliveries, readMessages, readMessagesBefore, readMessagesNear, recipientsOf, roomChange, roomMembers, roomsVersion, stopRoom } from "./rooms.js";
 import { settingsButton } from "./settings.js";
+import { messageKeys, onScreen } from "./shortcuts.js";
 import { isFree, openTerminalOf, readBot, selectBot, selectedRoom, startBot } from "./team.js";
 import { inboxButton } from "./views.js";
 import { roomWaitOf, terminalNotice, waitsForText, wayToContinue } from "./waits.js";
 import { namesOf, shownName } from "./names.js";
 
 const rowGap = 18;
-const isQuoted = (line) => line.startsWith(">");
 const spaceAbove = 12;
 
 const heightOfMessage = (message, previous) => heightOfText(message.text) + heightOfQuote(message) + heightOfDay(message, previous) + (message.sender ? 0 : heightOfTime);
@@ -147,17 +148,20 @@ export class RoomChat {
 
   buttons(stoppable) {
     const text = this.message.value().trim();
+    if (stoppable) onScreen.stop = (cx) => this.stop(cx);
     return h_flex()
       .flex_none()
       .gap(6)
-      .when(stoppable, (element) => element.child(roundButton("stop", "Stop", true, (cx) => this.stop(cx))))
+      .when(stoppable, (element) => element.child(roundButton("stop", "Stop", true, (cx) => this.stop(cx), "Stop (⌘⇧.)")))
       .when(!stoppable || Boolean(text), (element) => element.child(roundButton("send", "Send", Boolean(text), (cx) => this.send(text, cx))));
   }
 
   mention(name, cx) {
     const lines = this.message.value().split("\n");
-    const place = lines.findIndex((line) => !isQuoted(line) && wordOf(name).test(line));
-    if (place >= 0) lines[place] = lines[place].replace(wordOf(name), `@${shownName(name)}`);
+    const common = withoutCode(this.message.value()).split("\n");
+    const place = common.findIndex((line) => !isQuoted(line) && wordOf(name).test(line));
+    const found = common[place]?.match(wordOf(name));
+    if (found) lines[place] = `${lines[place].slice(0, found.index)}@${shownName(name)}${lines[place].slice(found.index + found[0].length)}`;
     restoreText(this.message, lines.join("\n"));
     this.mentions.restored();
     this.message.focus();
@@ -168,7 +172,7 @@ export class RoomChat {
     const text = this.message.value().trim();
     if (!text || !this.loaded || !members.length) return [];
     const received = recipientsOf(text, members, this.messages, readQuote(roomDraft(this.name)));
-    const written = text.split("\n").filter((line) => !isQuoted(line)).join("\n");
+    const written = withoutCode(text).split("\n").filter((line) => !isQuoted(line)).join("\n");
     const named = members.filter((name) => !received.includes(name) && isWord(shownName(name)) && wordOf(name).test(written));
     return [h_flex()
       .id("recipients")
@@ -454,6 +458,6 @@ export class RoomChat {
         .children(notices)
         .children(quote ? [quoteInField(quote, (cx) => this.cancelQuote(cx))] : [])
         .children(this.recipients(members))
-        .child(this.mentions.render(messageField(this.message, true, this.buttons(open.length > 0))))).pt(12).pb(18));
+        .child(this.mentions.render(messageKeys(this.message, messageField(this.message, true, this.buttons(open.length > 0)))))).pt(12).pb(18));
   }
 }

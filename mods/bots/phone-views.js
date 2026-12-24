@@ -108,6 +108,7 @@ function cardLine(task, bot, column) {
   const note = noteFor(task, bot);
   return {
     id: task.id,
+    key: task.key,
     title: task.title,
     parent: task.parent ?? null,
     bot: shownName(bot.name),
@@ -119,7 +120,7 @@ function cardLine(task, bot, column) {
 }
 
 export function boardFor(tasks) {
-  const epics = epicsInOrder(tasks.filter((task) => task.is_epic)).map(({ epic, lead, note, alert }) => ({ id: epic.id, title: epic.title, parent: null, bot: shownName(lead.name), age: null, note: shortened(note, longestNote), alert, running: null }));
+  const epics = epicsInOrder(tasks.filter((task) => task.is_epic)).map(({ epic, lead, note, alert }) => ({ id: epic.id, key: epic.key, title: epic.title, parent: null, bot: shownName(lead.name), age: null, note: shortened(note, longestNote), alert, running: null }));
   const groups = groupsOf(tasks.filter((task) => !task.is_epic));
   return {
     columns: [
@@ -133,6 +134,7 @@ export function cardFor(task, full) {
   const bot = readBot(task.bot);
   const alert = columnOf(task, bot) === "attention" || Boolean(task.skill_problem);
   return {
+    key: task.key,
     title: full.title,
     parent: task.parent ?? null,
     bot: shownName(bot.name),

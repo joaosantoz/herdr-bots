@@ -2,7 +2,7 @@ import { setShared, shared } from "herdr";
 import { query } from "./database.js";
 import { quoteOf } from "./quotes.js";
 import { movedKey } from "./conversations.js";
-import { everyone } from "./mentions.js";
+import { calledNames, everyone } from "./mentions.js";
 import { namesOf } from "./names.js";
 import { selectBot, selectRoom, selectedRoom } from "./team.js";
 
@@ -105,9 +105,9 @@ export async function stopRoom(name) {
   announce();
 }
 
-export function mentionedBots(text, members) {
-  const names = [...text.matchAll(/(?:^|[^\w@./-])@([\w-]+)/g)].map((match) => match[1].toLowerCase());
-  if (names.some((name) => everyone.includes(name) && !members.includes(name))) return members;
+export function mentionedBots(text, members, { canCallAll = true } = {}) {
+  const names = calledNames(text);
+  if (canCallAll && names.some((name) => everyone.includes(name) && !members.includes(name))) return members;
   return members.filter((member) => namesOf(member).some((name) => names.includes(name.toLowerCase())));
 }
 
