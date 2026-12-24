@@ -90,7 +90,6 @@ export class RoomChat {
       this.messages = [];
       this.rows.clear();
       this.deliveries = [];
-      this.listScroll = ScrollHandle.new();
       this.loaded = false;
       this.found.leave();
       this.older.leave();
