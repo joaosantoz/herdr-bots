@@ -71,6 +71,18 @@ test("the menu of names completes the message, which goes to the room", async ()
   assert.deepEqual([path, message.room, message.bot, message.text], ["/api/messages", "team", undefined, "look @bia please"]);
 });
 
+test("the room shows the names of its bots, and the menu finds one by its folder and writes its name", async () => {
+  mac.state.rooms = [{ ...room("team"), titles: ["ana", "poppy"] }];
+  await poll();
+  await open("room/team");
+  assert.equal(element("subtitle").textContent, "ana, poppy");
+  type("look @bi");
+  assert.deepEqual(element("mentions").all("mention").map((option) => option.textContent), ["@poppy"]);
+  await press(element("mentions").all("mention")[0]);
+  assert.equal(element("message").value, "look @poppy ");
+  type("");
+});
+
 test("a direct conversation has no menu of names", async () => {
   mac.views["bot:ana"] = { older: false, items: [], outgoing: [] };
   await open("bot/ana");

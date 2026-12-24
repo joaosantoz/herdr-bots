@@ -41,9 +41,9 @@ export function shownState(name, messages, message) {
   return wait ?? message.state;
 }
 
-export const canWrite = (bot) => ["starting", "idle", "working", "done"].includes(bot.status);
+export const canWrite = (bot) => Boolean(bot.hidesBox) || ["starting", "idle", "working", "done"].includes(bot.status);
 
-export const canReceive = (bot) => canWrite(bot) && bot.status !== "starting" && !awaitsHandoff(bot.name);
+export const canReceive = (bot) => canWrite(bot) && !bot.hidesBox && bot.status !== "starting" && !awaitsHandoff(bot.name);
 
 export const isCommand = (text) => text.startsWith("/");
 

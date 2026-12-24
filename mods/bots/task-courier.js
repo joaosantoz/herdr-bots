@@ -11,7 +11,7 @@ import { checkInstruction, checkResult, readCheck } from "./task-check.js";
 import { claimReminder, claimRun, endStoppedRun, failRun, failUnsentRun, finishRun, leaveUnfinished, markSent, markedRun, returnToBot } from "./tasks.js";
 import { authorship, commentsIn, noticeOfBots, shownTitle, writtenText } from "./task-history.js";
 import { acceptNotes, currentNotes, savingInstruction } from "./team-notes.js";
-import { agentOf, interruptBot, isBusy, isFree, readBot } from "./team.js";
+import { agentOf, hasStopped, interruptBot, isBusy, isFree, readBot } from "./team.js";
 import { readTone } from "./tone.js";
 import { readTurn } from "./turns.js";
 import { canSendTo } from "./unsent-text.js";
@@ -177,6 +177,7 @@ function endOfCommands(turn) {
 async function remind(run, bot, turn, answer) {
   if (run.reminded_at || run.purpose === "plan" || !turn.current || (run.purpose === "final" && resemblesPlan(answer))) return false;
   if (!["missing", "unreadable"].includes(splitResult(answer).result)) return false;
+  if (bot.hidesBox) return true;
   const reminded = await whenFree(bot.name, async () => {
     if (!(await canSendTo(bot))) return true;
     const claimed = await claimReminder(run.id, withoutResult(answer));
@@ -188,8 +189,8 @@ async function remind(run, bot, turn, answer) {
 }
 
 async function collect(run, bot, patient) {
-  if (!run.switched_from && !isFree(bot) && bot.status !== "offline") return;
-  const canWake = !run.switched_from && isFree(bot);
+  if (!run.switched_from && !hasStopped(bot) && bot.status !== "offline") return;
+  const canWake = !run.switched_from && hasStopped(bot);
   if (canWake && hasOpenSubagents(run)) return;
   const turn = await turnFor(run, bot);
   if (canWake && awaitsSubagents(turn)) return;

@@ -145,10 +145,10 @@ test("the name has to be exact, and one wrong name sends nothing to anyone", asy
 test("a bot is also found by the name that the user gave it, with the same capitals", async () => {
   await query`insert into bot_names (name, bot, state) values ('Ana', 'writer', 'current'), ('old', 'writer', 'old'), ('me', 'planner', 'current')`;
   await refused(await message(["ana", "Hello"]), "There is no bot named ana. Nothing was sent to anyone.");
-  await refused(await message(["old", "Hello"]), "There is no bot named old. Nothing was sent to anyone.");
   await refused(await message(["me", "Hello"]), "You can't send a message to yourself. Nothing was sent to anyone.");
   assert.equal((await delivered(["Ana", "Hello"])).stdout, "Delivered to Ana.\n");
-  assert.equal((await saved())[0].receiver, "writer");
+  assert.equal((await delivered(["old", "Hello"])).stdout, "Delivered to Ana.\n");
+  assert.deepEqual((await saved()).map(({ receiver }) => receiver), ["writer", "writer"]);
 });
 
 test("a given name that is the folder of another bot is not used, as in the app", async () => {

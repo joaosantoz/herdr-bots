@@ -3,6 +3,7 @@ import { query } from "./database.js";
 import { quoteOf } from "./quotes.js";
 import { movedKey } from "./conversations.js";
 import { everyone } from "./mentions.js";
+import { namesOf } from "./names.js";
 import { selectBot, selectRoom, selectedRoom } from "./team.js";
 
 const previousStates = {
@@ -105,7 +106,7 @@ export async function stopRoom(name) {
 export function mentionedBots(text, members) {
   const names = [...text.matchAll(/(?:^|[^\w@./-])@([\w-]+)/g)].map((match) => match[1].toLowerCase());
   if (names.some((name) => everyone.includes(name) && !members.includes(name))) return members;
-  return members.filter((member) => names.includes(member.toLowerCase()));
+  return members.filter((member) => namesOf(member).some((name) => names.includes(name.toLowerCase())));
 }
 
 export function recipientsOf(text, members, messages, quote = null) {

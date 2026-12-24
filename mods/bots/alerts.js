@@ -16,11 +16,12 @@ const keyOf = (item) => `${item.id} ${item.since}`;
 
 const hasExactStart = (item) => ["question", "finished", "terminal"].includes(item.kind);
 
-const longUnread = () => unreadTerminals().filter(({ since }) => Date.now() - since >= timeToTell).map(({ name, since }) => ({ kind: "terminal", id: `terminal-${name}`, bot: readBot(name), since }));
+const longUnread = () => unreadTerminals().filter(({ since }) => Date.now() - since >= timeToTell).map(({ name, since }) => ({ kind: "terminal", id: `terminal-${name}`, bot: readBot(name), since })).filter(({ bot }) => !bot.hidesBox);
 
 export const alertsAreOn = () => shared("bots.alerts") !== false;
 
 export function reasonFor({ kind, bot, task }) {
+  if (kind === "question" && bot.hidesBox) return "has a screen open in its terminal that waits for you";
   if (kind === "question") return "needs a permission or an answer";
   if (kind === "finished") return "finished a task";
   if (kind === "terminal") return "waits: the text box in its terminal isn't visible";
