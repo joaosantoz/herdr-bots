@@ -3,6 +3,7 @@ import { hold, isHeld, isResting, release } from "./bot-lock.js";
 import { canReceive } from "./direct-messages.js";
 import { awaitsHandoff } from "./handoff.js";
 import { taggedText } from "./message-tag.js";
+import { givenName } from "./names.js";
 import { announceMessages, claimMessage, endMessage, keepWaits, markMessageSent, messagesVersion, readOpenMessages } from "./messages.js";
 import { outgoingQueues } from "./outgoing.js";
 import { isPaused } from "./pause.js";
@@ -69,7 +70,7 @@ function authorOf({ sender }) {
 
 function promptFor(message) {
   const created = Date.parse(message.created_at);
-  return taggedText(message, authorOf(message), Date.now() - created > oldMessage ? clockTime(created) : null);
+  return taggedText(message, authorOf(message), Date.now() - created > oldMessage ? clockTime(created) : null, message.sender && givenName(message.sender));
 }
 
 export class MessageCourier {
