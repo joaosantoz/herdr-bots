@@ -211,7 +211,7 @@ export class BotsList {
     for (;;) {
       try {
         this.watched ??= nextChange([botsRoot()]).finally(() => (this.watched = null));
-        await this.follow(cx, "changes", Promise.all([this.watched, followSubagents()]), () => (wait = firstRetry));
+        await this.follow(cx, "changes", this.watched, () => (wait = firstRetry), followSubagents());
       } catch (error) {
         this.fail("changes", error.message, cx);
         await cx.sleep(wait);
@@ -234,11 +234,13 @@ export class BotsList {
     }
   }
 
-  async follow(cx, loop, watch, started) {
-    if (this.failures.has(loop)) await Promise.race([watch, cx.sleep(timeToStart)]);
+  async follow(cx, loop, watch, started, reading) {
+    const ended = Promise.all([watch, reading]);
+    const isUp = Promise.all([reading, this.failures.has(loop) && cx.sleep(timeToStart)]);
+    await Promise.race([ended, isUp]);
     started();
     if (this.failures.delete(loop)) cx.notify();
-    await watch;
+    await ended;
   }
 
   fail(loop, reason, cx) {

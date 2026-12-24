@@ -251,3 +251,27 @@ test("with two problems the text shows the newest one", () => {
   list.fail("folders", "third", cx);
   assert.equal(shown(), "Couldn't read the bots: third");
 });
+
+test("a reading that fails after the watcher started keeps the reason and the longer wait", async () => {
+  let fail;
+  world.beforeExec = (sql) => String(sql).includes("left join run_reminders") && new Promise((_resolve, reject) => (fail = reject));
+  const retries = [];
+  const sleep = async (time) => {
+    if (time === 1000) return;
+    retries.push(time);
+    await new Promise((resolve) => waits.push(resolve));
+  };
+  list.persist = async () => {};
+  list.followMessages({ ...cx, sleep });
+  for (let turn = 0; turn < 3; turn += 1) {
+    await until(() => fail);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    if (turn) assert.ok(shown());
+    fail(new Error("database is locked"));
+    fail = null;
+    await until(() => waits.length === 1);
+    waits.shift()();
+  }
+  assert.deepEqual(retries, [2000, 4000, 8000]);
+  world.beforeExec = null;
+});
