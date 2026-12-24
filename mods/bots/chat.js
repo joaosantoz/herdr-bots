@@ -233,6 +233,7 @@ export class BotsChat {
       let watched;
       let wait = firstRetry;
       const failed = (error) => {
+        if (this.opening !== opening) return;
         this.error = error.message;
         cx.notify();
       };

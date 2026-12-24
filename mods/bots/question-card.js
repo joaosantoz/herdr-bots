@@ -44,7 +44,9 @@ const notices = {
 
 export const unknownNotice = (name) => `${shownName(name)} asks something that the app can't read. Answer in the terminal`;
 
-function noticeOf(bot, { notice: told, tried, isPartial }, isLate, enabled, openTerminal, answer) {
+const unknownPart = (unknown) => `The app doesn't know a part of this request: ${unknown.join(", ")}. Answer in the terminal.`;
+
+function noticeOf(bot, { notice: told, tried, isPartial, unknown = [] }, isLate, enabled, openTerminal, answer) {
   if (isAnswering(bot)) return [div().id("question-notice").text_size(12).text_color(theme().muted).child("Answering…")];
   const [notice] = [isPartial && "partial", isLate && "late", told].filter(Boolean);
   if (!notices[notice]) return [];
@@ -52,7 +54,7 @@ function noticeOf(bot, { notice: told, tried, isPartial }, isLate, enabled, open
     .id("question-notice")
     .gap(12)
     .items_center()
-    .child(div().flex_1().min_w(0).text_size(12).text_color(theme().blocked).child(notices[notice]))
+    .child(div().flex_1().min_w(0).text_size(12).text_color(theme().blocked).child(notice === "partial" && unknown.length ? unknownPart(unknown) : notices[notice]))
     .when(notice === "ignored" && tried !== null && enabled, (element) => element.child(quietButton("question-again", "Try again", (cx) => answer(tried, cx))))
     .when(Boolean(openTerminal), (element) => element.child(quietButton("question-terminal", "Open terminal", openTerminal)))];
 }
@@ -129,7 +131,7 @@ export function questionCard(bot, question, view, link, openTerminal, answer) {
         .child(link.label)))
     .child(linesOf(text, view))
     .children(approves ? moreBelow(view) : [])
-    .when(notes.length > 0, (element) => element.child(div().id("question-notes").text_size(12).text_color(colors.muted).child(notes.join(" · "))))
+    .when(notes.length > 0, (element) => element.child(v_flex().id("question-notes").text_size(12).text_color(colors.muted).children(notes.map((note) => div().child(note)))))
     .when(Boolean(countdown), (element) => element.child(div().id("question-countdown").text_size(12).text_color(colors.muted).child(`Claude Code blocks this request in ${countdown}`)))
     .children(noticeOf(bot, question, waits && view.isLate, enabled, openTerminal, answer))
     .when(Boolean(typed), (element) => element.child(typedAnswer(typed)))
