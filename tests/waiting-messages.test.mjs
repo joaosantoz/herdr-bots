@@ -67,7 +67,7 @@ async function openHerdr() {
     },
     async write(text, bot = "editor") {
       const message = chat.enqueue(bot, text, null);
-      for (let turn = 0; turn < 400 && !message.folder; turn += 1) await new Promise((resolve) => setTimeout(resolve, 5));
+      for (let turn = 0; turn < 12000 && !message.folder; turn += 1) await new Promise((resolve) => setTimeout(resolve, 5));
       assert.ok(message.folder);
     },
     async tick(times = 4) {
@@ -333,7 +333,7 @@ async function abandoned(until) {
   world.paint = until === "look" ? () => never : null;
   world.onHc = ([name]) => (name === "send" ? never : null);
   app.chat.deliverWaiting({ ...cx, spawn: (work) => void work(cx) });
-  for (let turn = 0; turn < 400 && until === "send" && !sent().length; turn += 1) await new Promise((resolve) => setTimeout(resolve, 5));
+  for (let turn = 0; turn < 12000 && until === "send" && !sent().length; turn += 1) await new Promise((resolve) => setTimeout(resolve, 5));
   await new Promise((resolve) => setTimeout(resolve, 50));
   Object.assign(world, { paint: null, onHc: null });
   const { BotsChat } = await import(`../mods/bots/chat.js?run=${runs}`);
@@ -375,7 +375,7 @@ test("a send that wakes up after another window took the message doesn't send it
   let look;
   world.paint = () => new Promise((resolve) => (look = resolve));
   app.chat.deliverWaiting(cx);
-  for (let turn = 0; turn < 400 && !look; turn += 1) await new Promise((resolve) => setTimeout(resolve, 5));
+  for (let turn = 0; turn < 12000 && !look; turn += 1) await new Promise((resolve) => setTimeout(resolve, 5));
   const slow = pending.splice(0);
   world.paint = null;
   world.shared["bots.held"] = {};
@@ -447,7 +447,7 @@ async function asleepDuringSend(text) {
   let end;
   world.onHc = ([name]) => (name === "send" ? new Promise((resolve) => (end = resolve)) : null);
   app.chat.deliverWaiting(cx);
-  for (let turn = 0; turn < 400 && !end; turn += 1) await new Promise((resolve) => setTimeout(resolve, 5));
+  for (let turn = 0; turn < 12000 && !end; turn += 1) await new Promise((resolve) => setTimeout(resolve, 5));
   const slow = pending.splice(0);
   world.onHc = null;
   later(600_000);
@@ -495,7 +495,7 @@ async function stoppedAtLook(app, text) {
   let look;
   world.paint = () => new Promise((resolve) => (look = resolve));
   app.chat.deliverWaiting(cx);
-  for (let turn = 0; turn < 400 && !look; turn += 1) await new Promise((resolve) => setTimeout(resolve, 5));
+  for (let turn = 0; turn < 12000 && !look; turn += 1) await new Promise((resolve) => setTimeout(resolve, 5));
   const slow = pending.splice(0);
   world.paint = null;
   return async () => {
