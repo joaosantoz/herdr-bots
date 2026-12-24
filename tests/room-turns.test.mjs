@@ -372,6 +372,7 @@ test("the turns leave with the room", async () => {
   assert.equal((await query`select count(*) as count from room_turns`)[0].count, 2);
   await rooms.deleteRoom("lab", null);
   assert.equal((await query`select count(*) as count from room_turns`)[0].count, 0);
+  assert.equal((await query`select count(*) as count from room_calls`)[0].count, 0);
 });
 
 test("a free bot that can't receive yet lets the next one go", async () => {
@@ -417,3 +418,57 @@ test("the note of who is called names the message that calls, when answers came 
   await answer("ana", "I like it");
   assert.ok(lastPrompt("bia").includes(`(The message that starts with "${text}" calls you and ana.`));
 });
+
+test("a message of the user that joins a deep call lets the answer call another bot", async () => {
+  world.bots.bia = "offline";
+  await rooms.postMessage("lab", "ana", "@bia, deep", 3, ["bia"]);
+  await user("@bia, ask caio for the number", ["bia"]);
+  await rooms.postMessage("lab", "ana", "@bia, and this", 3, ["bia"]);
+  world.bots.bia = "idle";
+  await pass();
+  await answer("bia", "@caio, what is the number?");
+  assert.deepEqual(receivers(), ["bia", "caio"]);
+});
+
+for (const text of ["@ana, delete the old branch", "delete the old branch"]) {
+  test(`a later message for another bot comes with the note that it is not for this one: ${text}`, async () => {
+    world.bots.bia = "offline";
+    await user("@bia, review the diff", ["bia"]);
+    await user(text, ["ana"]);
+    world.bots.bia = "idle";
+    await pass(2);
+    assert.match(lastPrompt("bia"), /delete the old branch[\s\S]*Other messages above ask something of ana, not of you/);
+    assert.ok(!lastPrompt("ana").includes("Other messages above"));
+  });
+}
+
+test("every message that called a waiting bot arrives whole, also the ones in the middle", async () => {
+  world.bots.bia = "offline";
+  const middle = `@bia, also ${"x".repeat(7000)} the port`;
+  await user("@bia, first", ["bia"]);
+  await user(middle, ["bia"]);
+  for (let index = 0; index < 35; index += 1) await rooms.postMessage("lab", "ana", `note ${index}.`, 1, []);
+  await user("@bia, third", ["bia"]);
+  world.bots.bia = "idle";
+  await pass();
+  assert.ok(lastPrompt("bia").includes(middle));
+});
+
+for (const extra of [false, true]) {
+  test(`a call that a repeated delivery already answered ends without another send, with newer messages ${extra}`, async () => {
+    await user("one", ["bia"]);
+    const [first] = await rooms.readOpenDeliveries();
+    await rooms.claimDelivery(first);
+    await rooms.changeDelivery(first.id, "failed");
+    world.bots.bia = "offline";
+    await rooms.postMessage("lab", "ana", "@bia, two", 1, ["bia"]);
+    await query`update room_deliveries set state = 'waiting' where id = ${String(first.id)}`;
+    world.bots.bia = "idle";
+    await pass();
+    if (extra) await user("something else", []);
+    await answer("bia", "for both");
+    await pass(2);
+    assert.deepEqual(receivers(), ["bia"]);
+    assert.deepEqual((await rows()).map(({ state }) => state), ["answered", "passed"]);
+  });
+}

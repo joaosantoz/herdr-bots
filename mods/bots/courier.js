@@ -57,6 +57,13 @@ function callFor(bot, called, message) {
   return `(${message} asks something of ${others}, not of you. Do not do it, answer it or comment on it: only ${others} will. Answer only what it says to the whole room.)`;
 }
 
+function othersNote(bot, messages, first, members) {
+  const later = messages.filter((message) => message.id > first.id && message.sender !== bot && !message.known);
+  const called = later.map(({ text, receivers }) => [...namesIn(text, members), ...JSON.parse(receivers)]).filter((names) => !names.includes(bot)).flat();
+  const others = [...new Set(called)].map(shownName).join(", ");
+  return others && `(Other messages above ask something of ${others}, not of you. Do not do or answer those: only ${others} will.)`;
+}
+
 function shownMessage({ sender, text, quote }, isWhole) {
   const name = shownName(sender) || "User";
   const author = quote ? `${name}, in reply to ${shownName(quote.author)}: ${quotedText(isWhole ? quote : shortQuote(quote, longestOlderQuote))}\n\n${name}` : name;
@@ -75,7 +82,7 @@ function leftOut(messages) {
 
 function shownMessages(messages) {
   const [known, recent] = [messages.filter((message) => message.known), messages.filter((message) => !message.known)];
-  const shown = recent.map((message, index) => shownMessage(message, message.is_users_last || message.is_first || message.is_asked || index === recent.length - 1));
+  const shown = recent.map((message, index) => shownMessage(message, message.is_users_last || message.is_call || index === recent.length - 1));
   if (!known.length) return shown;
   return [
     "(You are in a new conversation. These are the latest messages of this room that you already saw or wrote. They are a record: do not do or answer them again.)",
@@ -104,6 +111,7 @@ function promptFor(delivery, messages, notes, changedInstructions) {
     readTone().instruction,
     !isForOthers && savingInstruction,
     callFor(delivery.bot, called, asked === messages.at(-1) ? "The last message" : `The message that starts with "${startOf(asked.text)}"`),
+    othersNote(delivery.bot, messages, first, JSON.parse(members)),
     isNext && nextInstruction,
   ].filter(Boolean).join("\n\n");
 }
@@ -116,8 +124,9 @@ async function deliver(delivery, bot) {
   const change = await readChange(bot);
   if (!(await canSendTo(bot)) || !(await claimDelivery(delivery, absentBots(JSON.parse(delivery.members))))) return false;
   const messages = await readUnseen(delivery.id);
-  if (!messages.length) {
+  if (!messages.some((message) => message.is_asked && !message.known)) {
     await changeDelivery(delivery.id, "stopped");
+    await changeDelivery(delivery.id, "passed");
     return true;
   }
   const result = await hc(["send", "--json", "--", bot.address, promptFor(delivery, messages, notes, change?.notice)]);

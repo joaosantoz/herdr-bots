@@ -146,6 +146,7 @@ export async function postMessage(room, sender, text, depth, bots, quote = null)
       select room_deliveries.id, chosen.turn, message, called.place + 1 + last
       from chosen join room_deliveries on message_id = message and room_deliveries.room = chosen.room and state = 'waiting' join called on called.bot = room_deliveries.bot
       where room_deliveries.bot not in (select bot from joined);
+    insert or ignore into room_calls (message, delivery) select message_id, id from room_deliveries where message_id = (select message from chosen);
     commit;
     select id from posted;`;
   if (!posted) throw new Error("This room no longer exists");
@@ -174,6 +175,7 @@ export async function postAnswer(delivery, text, bots) {
       select room_deliveries.id, chosen.turn, message, called.place + 1 + last
       from chosen join room_deliveries on message_id = message and room_deliveries.room = chosen.room and state = 'waiting' join called on called.bot = room_deliveries.bot
       where room_deliveries.bot not in (select bot from joined);
+    insert or ignore into room_calls (message, delivery) select message_id, id from room_deliveries where message_id = (select message from chosen);
     update room_deliveries set state = 'answered' where id = ${String(delivery.id)} and state in ('sending', 'sent');
     commit;`;
   announce();
@@ -227,6 +229,8 @@ export const readUnseen = async (id) => withQuotes(await query`
   found as (
     select room_messages.id, sender, text, current.room, count(*) over () as total, sender = current.bot or room_messages.id <= seen as known,
       room_messages.id in (users_last, users_first) as is_users_last, room_messages.id = first_message as is_first, room_messages.id = message_id as is_asked,
+      room_messages.id in (select message_id union select first_message union select message from room_calls where delivery = current.id) as is_call,
+      (select json_group_array(bot) from room_calls join room_deliveries on room_deliveries.id = delivery where message = room_messages.id) as receivers,
       row_number() over (order by room_messages.id desc) as place,
       (select json_group_array(bot) from room_members where room_members.room = current.room) as members
     from current join room_messages on room_messages.room = current.room
@@ -235,7 +239,7 @@ export const readUnseen = async (id) => withQuotes(await query`
   select shown.*, quoted.id as quoted_id, quoted.sender as quoted_sender, substr(quoted.text, 1, 6100) as quoted_text, length(quoted.text) > 6100 as quoted_is_cut, quoted.created_at as quoted_time
   from (select *, row_number() over (partition by known order by id desc) as place_in_part from found) as shown
   left join room_quotes on message_id = shown.id left join room_messages as quoted on quoted.id = quoted_id
-  where (place <= 30 and (not known or place_in_part <= 10)) or is_users_last or is_first or is_asked order by shown.id`);
+  where (place <= 30 and (not known or place_in_part <= 10)) or is_users_last or is_call order by shown.id`);
 
 export async function claimDelivery(delivery, absent = []) {
   const [claimed] = await query`

@@ -110,10 +110,12 @@ const schema = `
   create index if not exists bot_messages_by_state on bot_messages (state, receiver, id);
   create table if not exists room_turns (delivery integer primary key, turn integer not null, first_message integer not null, place integer not null, read_to integer);
   create index if not exists room_turns_of_message on room_turns (turn);
-  create trigger if not exists room_turns_end after delete on room_deliveries begin delete from room_turns where delivery = old.id; end;
+  create table if not exists room_calls (message integer not null, delivery integer not null, primary key (message, delivery)) without rowid;
+  create index if not exists room_calls_of_delivery on room_calls (delivery);
+  create trigger if not exists room_turns_end after delete on room_deliveries begin delete from room_turns where delivery = old.id; delete from room_calls where delivery = old.id; end;
   create view if not exists room_line as
     select room_deliveries.*, coalesce(turn, message_id) as turn, coalesce(first_message, message_id) as first_message, coalesce(place, 0) as place, coalesce(read_to, message_id) as read_to,
-      (select depth from room_messages where room_messages.id = coalesce(first_message, message_id)) as depth,
+      (select min(depth) from room_messages where room_messages.id in (select message_id union select first_message union select message from room_calls where delivery = room_deliveries.id)) as depth,
       (select created_at from room_messages where room_messages.id = coalesce(first_message, message_id)) as created_at
     from room_deliveries left join room_turns on delivery = room_deliveries.id;
   create view if not exists work_in_line as
