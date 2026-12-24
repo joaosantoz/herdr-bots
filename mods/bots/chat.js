@@ -676,6 +676,7 @@ export class BotsChat {
   profileButton(bot) {
     const colors = theme();
     const { role } = readProfile(bot.name);
+    const click = this.showProfile ? "Back to the conversation" : "Profile";
     return h_flex()
       .id("toggle-profile")
       .min_w(0)
@@ -688,12 +689,12 @@ export class BotsChat {
       .cursor_pointer()
       .role("button")
       .accessibility_label(`Profile of ${bot.name}`)
-      .tooltip(this.showProfile ? "Back to the conversation" : "Profile")
+      .tooltip(role ? `${role}\n${click}` : click)
       .hover((style) => style.bg(colors.hover))
       .on_click((_event, cx) => this.toggleProfile(cx))
       .child(avatar(bot, 26))
       .child(div().min_w(0).truncate().text_size(15).font_semibold().text_color(colors.foreground).child(bot.name))
-      .when(Boolean(role), (element) => element.child(div().min_w(0).truncate().text_size(12).text_color(colors.muted).child(role ?? "")));
+      .when(Boolean(role), (element) => element.child(div().min_w(0).flex_shrink(10000).truncate().text_size(12).text_color(colors.muted).child(role ?? "")));
   }
 
   headerButton(id, label, icon, color, press) {
