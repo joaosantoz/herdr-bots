@@ -221,3 +221,17 @@ test("in the row of a room, the bot that works there comes first", () => {
   store["bots.places"] = {};
   assert.deepEqual(pictures(), ["avatar-a-26", "avatar-b-26"]);
 });
+test("one arc turns around the whole picture of a room, and a bot that needs the user comes before one that works", () => {
+  const arcs = () => all({ node: draw().find("room-team") }).filter((node) => node.calls.spin).map((node) => [node.calls.size[0], node.calls.text_color[0]]);
+  open([terminal("a", "working"), terminal("b", "working")]);
+  list.rooms = [{ name: "team", members: ["a", "b"], last: { sender: "", text: "x", time: at(3) } }];
+  store["bots.places"] = { a: { room: "team" }, b: { room: "team" } };
+  assert.deepEqual(arcs(), [[46, "working"]]);
+  open([terminal("a", "working"), terminal("b", "blocked", "Permission")]);
+  list.rooms = [{ name: "team", members: ["a", "b"], last: { sender: "", text: "x", time: at(3) } }];
+  assert.deepEqual(arcs(), [[46, "blocked"]]);
+  store["bots.places"] = {};
+  open([terminal("a", "working"), terminal("b", "idle")]);
+  list.rooms = [{ name: "team", members: ["a", "b"], last: { sender: "", text: "x", time: at(3) } }];
+  assert.deepEqual(arcs(), []);
+});
