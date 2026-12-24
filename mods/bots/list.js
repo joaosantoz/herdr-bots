@@ -160,7 +160,7 @@ export class BotsList {
   }
 
   folderChange(cx) {
-    if (this.error) return cx.sleep(retryTime);
+    if (this.error || this.isBehind) return cx.sleep(retryTime);
     return watchFolder(botsRoot()).catch(() => cx.sleep(retryTime));
   }
 
@@ -181,7 +181,17 @@ export class BotsList {
   async followMessages(cx) {
     for (;;) {
       await transcriptsChanged([botsRoot()]).catch(() => cx.sleep(retryTime));
+      await this.refresh(cx);
+    }
+  }
+
+  async refresh(cx) {
+    try {
       await this.loadMessages(cx);
+      this.isBehind = false;
+    } catch {
+      this.isBehind = true;
+      cx.notify();
     }
   }
 
@@ -198,7 +208,7 @@ export class BotsList {
     if (!this.listed) setShared("bots.unlisted", true);
     if (!this.error) await this.recognize();
     if (!this.error) await this.forgetMissing();
-    await this.loadMessages(cx);
+    await this.refresh(cx);
   }
 
   async recognize() {
@@ -237,6 +247,7 @@ export class BotsList {
 
   async loadTeam(read) {
     const { names } = this;
+    if (!this.listed) return;
     await loadAgents(names, read);
     if (this.names !== names) return this.loadTeam(read);
     if (this.listed && shared("bots.unlisted")) setShared("bots.unlisted", false);

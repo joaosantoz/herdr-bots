@@ -78,3 +78,31 @@ test("a watch that fails doesn't end the following", async () => {
   waits.shift()();
   await until(() => fails < 0);
 });
+
+test("a folder with no access at all, database included, is tried again and nothing ends", async () => {
+  list.prepare = async () => {};
+  chmodSync(root(), 0o000);
+  try {
+    list.followFolders(cx);
+    list.followMessages(cx);
+    await until(() => waits.length >= 1);
+    waits.splice(0).forEach((wake) => wake());
+    await until(() => waits.length >= 1);
+    assert.ok(drawn().includes(warning()));
+    assert.ok(drawn().includes("writer"));
+  } finally {
+    chmodSync(root(), 0o700);
+  }
+  mkdirSync(`${root()}/scout`);
+  waits.splice(0).forEach((wake) => wake());
+  await until(() => drawn().includes("scout") && !drawn().includes(warning()));
+  assert.equal((await query`select count(*) as kept from bot_permissions`)[0].kept, 1);
+});
+
+test("a first reading that fails leaves the agents of the bots", async () => {
+  world.shared["bots.agents"] = { writer: "claude" };
+  list = new BotsList();
+  list.init(cx);
+  await unreadable(() => list.load(cx));
+  assert.deepEqual(world.shared["bots.agents"], { writer: "claude" });
+});
