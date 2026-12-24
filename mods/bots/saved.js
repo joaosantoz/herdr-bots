@@ -3,6 +3,7 @@ import { birthOf, since } from "./birth.js";
 import { findInDevin, readDevin } from "./devin.js";
 import { droidProject } from "./droid.js";
 import { bytePattern, matcher, sqlPatterns } from "./matching.js";
+import { withoutSideTalks } from "./side-talks.js";
 import { agentMark, foldedItems, hiddenPrompts, parsers, projectFolder } from "./transcript.js";
 
 const mostFound = 40;
@@ -170,7 +171,10 @@ export async function findSaved(folder, words) {
     findInFiles("droid", droidProject(folder), folder, words),
     findInDevin(folder, sqlPatterns(words), hiddenPrompts, mostFound),
   ]);
-  const messages = found.flat().filter(since(await birthOf(folder))).filter((item) => isMessage(item) && matches(item.text));
+  const items = found.flat();
+  const shown = new Set(await withoutSideTalks(items.flatMap(({ source }) => (source?.agent === "claude" ? [source.path] : []))));
+  const own = items.filter(({ source }) => source?.agent !== "claude" || shown.has(source.path));
+  const messages = own.filter(since(await birthOf(folder))).filter((item) => isMessage(item) && matches(item.text));
   return [...new Map(messages.map((item) => [`${item.id} ${item.time}`, item])).values()];
 }
 
