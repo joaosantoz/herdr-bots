@@ -132,13 +132,15 @@ const readings = [
   ["an opening parenthesis in an address", "https://x.y/p/(@dante)", false],
   ["an address without https", "www.x.y/?u=@dante", false],
   ["a package", "install @dante/pkg", false],
+  ["a package with the name of a site", "@dante/www.site.io", false],
+  ["a package before an address", "@dante/https://x.y", false],
   ["a longer name", "@dante-two", false],
   ["code", "`@dante`", false],
 ];
 
 for (const [place, text, calls] of readings) {
   test(`${place}: the name ${calls ? "calls and has a label" : "doesn't call and has no label"}`, () => {
-    assert.deepEqual(mentionedBots(`@bia see ${text}`, team), calls ? team : ["bia"]);
+    for (const isReply of [false, true]) assert.deepEqual(mentionedBots(`@bia see ${text}`, team, { isReply }), calls ? team : ["bia"]);
     for (const read of [markdown, typed]) assert.equal(read(text).includes("](dante)"), calls);
   });
 }

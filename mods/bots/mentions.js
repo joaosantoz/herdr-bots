@@ -5,7 +5,7 @@ const mentionBeforeCursor = /(?:^|[^\w@./-])@([\w-]*)$/;
 const fenceMarks = /^ {0,3}(?:(?:[-*+]|\d{1,9}[.)]) +)*(`{3,}(?!.*`)|~{3,})/d;
 export const restOfAddress = String.raw`(?:(?![,;:!?)*\]—–]{1,20}@)[^\s<>])+`;
 export const mentionedName = String.raw`([\w-]+)(?![\w-]|\/\w)`;
-const codeOrAddress = new RegExp(String.raw`\\${"`"}|(?<!${"`"})(${"`"}+)(?!${"`"})[\s\S]+?(?<!${"`"})\1(?!${"`"})|\b(?:https?:\/\/|www\.)${restOfAddress}`, "g");
+const codeOrAddress = new RegExp(String.raw`\\${"`"}|(?<!${"`"})(${"`"}+)(?!${"`"})[\s\S]+?(?<!${"`"})\1(?!${"`"})|\b(?<!@[\w-]{1,64}\/)(?:https?:\/\/|www\.)${restOfAddress}`, "g");
 const calls = new RegExp(String.raw`(?:^|[^\w@./-])@${mentionedName}`, "g");
 
 export const isQuoted = (line) => /^ {0,3}>/.test(line);
