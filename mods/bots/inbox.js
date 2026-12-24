@@ -3,6 +3,7 @@ import { ScrollHandle, TextareaState, h_flex, v_flex } from "gpui-base";
 import { notify, theme } from "herdr";
 import { answerDraft, keepDraft, readDraft, saveDraft, timesForgotten } from "./drafts.js";
 import { avatar } from "./avatar.js";
+import { clearFinished, unseenOf } from "./finished-marks.js";
 import { actionButton, actionsFor, ageOf, noteFor, openTask, shortened, stopAction } from "./board.js";
 import { plainPreview } from "./plain-text.js";
 import { centered, choiceButton, messageField, notice, roundButton, solidButton, submittedText, restoreText } from "./pieces.js";
@@ -13,7 +14,7 @@ import { answersFor, whatHappens } from "./returning-view.js";
 import { RequestViews } from "./request-view.js";
 import { changeDelivery } from "./rooms.js";
 import { RowWindow } from "./row-window.js";
-import { openTerminalOf, selectBot, selectRoom, startBot } from "./team.js";
+import { openTerminalOf, readBot, selectBot, selectRoom, startBot } from "./team.js";
 import { closeInbox, isInboxOpen } from "./views.js";
 import { Waiting } from "./waiting.js";
 
@@ -83,6 +84,47 @@ const returnedCard = (item) => card(item, {
   actions: answersFor(item.bot.name),
   open: () => selectBot(item.bot.name),
 });
+
+function finishedHeader({ listed }) {
+  const colors = theme();
+  return h_flex()
+    .id("finished-header")
+    .pt(8)
+    .items_center()
+    .justify_between()
+    .child(div().text_size(13).font_semibold().text_color(colors.muted).child("Finished"))
+    .child(choiceButton("clear-finished", "Clear", false, () => clearFinished(listed)));
+}
+
+function finishedCard(item) {
+  const { task, bot } = item;
+  const colors = theme();
+  const result = plainPreview((task.reply ?? "").replace(/!\[[^\]]*\]\([^)]*\)/g, "")).replace(/\s+/g, " ").trim();
+  return v_flex()
+    .id(item.id)
+    .w_full()
+    .p(14)
+    .gap(8)
+    .rounded(16)
+    .bg(colors.raised)
+    .cursor_pointer()
+    .hover((style) => style.bg(colors.hover))
+    .on_click(() => openTask(task.id))
+    .child(h_flex()
+      .gap(8)
+      .items_center()
+      .child(avatar(bot, 22))
+      .child(div().flex_1().min_w(0).text_size(13).font_semibold().text_color(colors.foreground).child(shortened(task.title, 120)))
+      .child(div().flex_none().text_size(11).text_color(colors.dim).child(ageOf(item.since))))
+    .child(div().min_w(0).text_size(11).text_color(colors.dim).child(bot.name))
+    .when(Boolean(result), (element) => element.child(div().min_w(0).truncate().text_size(12).text_color(colors.muted).child(result)));
+}
+
+function withFinished(waiting, finished) {
+  const listed = unseenOf(finished).map((item) => ({ ...item, bot: readBot(item.bot.name) }));
+  if (!listed.length) return waiting;
+  return [...waiting, { kind: "finished-header", id: "finished-header", listed }, ...listed];
+}
 
 function heldTask(task) {
   const colors = theme();
@@ -237,6 +279,8 @@ export class Inbox {
   item(item, cx) {
     if (item.kind === "question") return this.questionItem(item, cx);
     if (item.kind === "returned") return returnedCard(item);
+    if (item.kind === "finished-header") return finishedHeader(item);
+    if (item.kind === "finished") return finishedCard(item);
     return item.kind === "task" ? taskCard(item) : answerCard(item);
   }
 
@@ -294,6 +338,6 @@ export class Inbox {
           .on_click(closeInbox)
           .child(svg("mods/workspace-chrome/x.svg").size(14).text_color(colors.muted))))
       .when(Boolean(this.waiting.error), (element) => element.child(div().px(18).pb(8).flex_none().text_size(12).text_color(colors.blocked).child(this.waiting.error ?? "")))
-      .child(this.body(this.waiting.items(), cx));
+      .child(this.body(withFinished(this.waiting.items(), this.waiting.finished), cx));
   }
 }
