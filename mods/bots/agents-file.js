@@ -1,5 +1,6 @@
 import { exec, hc } from "herdr";
 import { query } from "./database.js";
+import { followHook } from "./message-hook.js";
 import { cleaned } from "./requests.js";
 
 const longestChange = 2000;
@@ -115,6 +116,7 @@ export async function forgetDelivered(delivery) {
 }
 
 export async function keepFirstReading(bot) {
+  await followHook(bot);
   const file = await readFileOf(bot);
   if (!file?.sameSinceStart) return;
   await query`
