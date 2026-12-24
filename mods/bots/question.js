@@ -6,6 +6,8 @@ const keyHint = /^\s*(esc|enter|tab|↑\/↓|(ctrl|shift)[+-][a-z]+) to [a-z]+( 
 const frame = /^[─▔]{10,}\s*$/;
 const dashes = /^\s*╌+\s*$/;
 const moreLines = /^\s*([↑↓] \d+ more lines?\b|The diff doesn't show all)/;
+const countdown = /^⚠\ufe0f? Claude Code will automatically block this request in (\d+(?::\d{2}){1,2}|\d+[hms](?: \d+[ms]){0,2}), to avoid holding up an unattended session$/;
+const mostRowsOfCountdown = 5;
 const withoutCursor = (line) => line.replace(cursorMark, "$1 ");
 const indentation = (line) => withoutCursor(line).search(/\S/);
 const optionNumber = (line) => Number(withoutCursor(line).match(/^\s*(\d+)\. /)?.[1] ?? 0);
@@ -68,6 +70,20 @@ function insideDashes(lines) {
   return { dashes: marks.length, inside: part.map((line) => line.replace(/^\s*│ ?/, "")).join("\n") };
 }
 
+function countdownAt(lines, start) {
+  const counts = Array.from({ length: mostRowsOfCountdown }, (_row, index) => index + 1);
+  const count = counts.find((rows) => countdown.test(lines.slice(start, start + rows).map((line) => line.trim()).join(" ")));
+  if (!count) return null;
+  const [, time] = lines.slice(start, start + count).map((line) => line.trim()).join(" ").match(countdown);
+  return { start, end: start + count, time };
+}
+
+function withoutCountdown(lines) {
+  const first = lines.findLastIndex((line) => dashes.test(line)) + 1;
+  const found = lines.map((_line, index) => (index >= first ? countdownAt(lines, index) : null)).findLast(Boolean);
+  return found ? { rest: lines.filter((_line, index) => index < found.start || index >= found.end), time: found.time } : { rest: lines, time: null };
+}
+
 export function parseQuestion(screen) {
   const all = screen.split("\n");
   const lines = questionLines(all);
@@ -79,14 +95,15 @@ export function parseQuestion(screen) {
   const end = endOfOptions(lines, rows.at(-1));
   const closing = lines.findLastIndex((line) => dashes.test(line));
   const isRule = (line, index) => dashes.test(line) || (closing >= 0 && index > closing && divider.test(line));
-  const filled = lines.slice(0, rows[0]).filter((line, index) => line.trim() && !isRule(line, index)).map((line) => line.trimEnd());
+  const { rest, time } = withoutCountdown(lines.slice(0, rows[0]));
+  const filled = rest.filter((line, index) => line.trim() && !isRule(line, index)).map((line) => line.trimEnd());
   const header = filled.slice(0, 1).filter((line) => /^\s*Ask(\s{2,}| · )/.test(line));
   const body = filled.slice(header.length);
   const margin = Math.min(...body.map(indentation));
   const options = rows.map((row, index) => readOption(lines, row, rows[index + 1] ?? end));
   const text = body.map((line) => line.slice(margin)).join("\n");
   const request = { title: (body[0] ?? "").trim(), text, isQuestion: header.length > 0, isCut: all.some((line) => moreLines.test(line)), ...insideDashes(lines.slice(0, rows[0])) };
-  return { text, options, request, signature: JSON.stringify([header, text, options.map(({ label, description, checked }) => [label, description, checked])]) };
+  return { text, options, request, countdown: time, signature: JSON.stringify([header, text, options.map(({ label, description, checked }) => [label, description, checked])]) };
 }
 
 const observeScreen = 'hc attach --observe "$1" & observer=$!; sleep 0.4; kill $observer';
