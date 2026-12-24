@@ -6,6 +6,7 @@ import { chmodSync, mkdirSync, renameSync, rmSync, writeFileSync } from "node:fs
 const { world } = await import("herdr");
 const { texts } = await import("gpui-kit");
 const { query } = await import("../mods/bots/database.js");
+const { rest } = await import("./support/rest.mjs");
 const { BotsList } = await import("../mods/bots/list.js");
 
 const root = () => `${world.home}/botz`;
@@ -35,7 +36,10 @@ beforeEach(async () => {
   list.init(cx);
   await list.load(cx);
 });
-afterEach(() => retire(list));
+afterEach(async () => {
+  retire(list);
+  await rest();
+});
 after(() => rmSync(world.home, { recursive: true, force: true }));
 
 async function unreadable(run) {
