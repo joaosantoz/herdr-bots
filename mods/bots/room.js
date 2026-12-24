@@ -18,6 +18,7 @@ import { giveMessageBack, quoteOf, readQuote, saveQuote } from "./quotes.js";
 import { RowWindow, heightOfText } from "./row-window.js";
 import { changeDelivery, postMessage, readDeliveries, readMessages, readMessagesBefore, readMessagesNear, recipientsOf, roomChange, roomMembers, roomsVersion, stopRoom } from "./rooms.js";
 import { settingsButton } from "./settings.js";
+import { messageKeys, onScreen } from "./shortcuts.js";
 import { isFree, openTerminalOf, readBot, selectBot, selectedRoom, startBot } from "./team.js";
 import { inboxButton } from "./views.js";
 import { roomWaitOf, terminalNotice, waitsForText, wayToContinue } from "./waits.js";
@@ -144,10 +145,11 @@ export class RoomChat {
 
   buttons(stoppable) {
     const text = this.message.value().trim();
+    if (stoppable) onScreen.stop = (cx) => this.stop(cx);
     return h_flex()
       .flex_none()
       .gap(6)
-      .when(stoppable, (element) => element.child(roundButton("stop", "Stop", true, (cx) => this.stop(cx))))
+      .when(stoppable, (element) => element.child(roundButton("stop", "Stop", true, (cx) => this.stop(cx), "Stop (⌘⇧.)")))
       .when(!stoppable || Boolean(text), (element) => element.child(roundButton("send", "Send", Boolean(text), (cx) => this.send(text, cx))));
   }
 
@@ -451,6 +453,6 @@ export class RoomChat {
         .children(notices)
         .children(quote ? [quoteInField(quote, (cx) => this.cancelQuote(cx))] : [])
         .children(this.recipients(members))
-        .child(this.mentions.render(messageField(this.message, true, this.buttons(open.length > 0))))).pt(12).pb(18));
+        .child(this.mentions.render(messageKeys(this.message, messageField(this.message, true, this.buttons(open.length > 0)))))).pt(12).pb(18));
   }
 }
