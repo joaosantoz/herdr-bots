@@ -44,8 +44,8 @@ const foldersOf = (name) => {
   return [{ path: projectFolder(folder), bot: name, agent: "claude" }, { path: droidProject(folder), bot: name, agent: "droid" }];
 };
 
-function isOtherTerminal(address, name) {
-  const terminal = terminals().find((candidate) => candidate.state === "live" && candidate.address === address);
+function isOtherTerminal(address, name, open) {
+  const terminal = open.find((candidate) => candidate.state === "live" && candidate.address === address);
   return Boolean(terminal) && (terminal.name !== name || terminal.cwd !== `${botsRoot()}/${name}`);
 }
 
@@ -84,16 +84,17 @@ export class BotMessages {
     parsers[agent]([line]).filter((item) => item.message).forEach((item) => this.received.set(item.id, { bot, item }));
   }
 
-  senderOf(item, bot) {
-    const names = botNames().filter((name) => name !== bot);
+  senderOf(item, bot, team) {
+    const names = team.names.filter((name) => name !== bot);
     if (names.includes(item.message.from)) return item.message.from;
     const [, address, name] = item.message.from.match(/^(\S+) (\S+)$/) ?? [];
-    return names.includes(name) && !isOtherTerminal(address, name) ? name : null;
+    return names.includes(name) && !isOtherTerminal(address, name, team.terminals) ? name : null;
   }
 
   cards() {
+    const team = { names: botNames(), terminals: terminals() };
     return [...this.received.values()].flatMap(({ bot, item }) => {
-      const from = this.senderOf(item, bot);
+      const from = this.senderOf(item, bot, team);
       return from ? [{ kind: "message", id: item.id, time: item.time, from, to: bot, text: item.message.text }] : [];
     });
   }
