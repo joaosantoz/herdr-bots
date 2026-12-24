@@ -8,6 +8,7 @@ import { saveChoice } from "./choices.js";
 import { query } from "./database.js";
 import { theme } from "./drawing.js";
 import { recruiter, recruiterName } from "./hiring.js";
+import { findAgents } from "./found-agents.js";
 import { setAside } from "./former-bots.js";
 import { acceptFolders, whileCreating } from "./known-folders.js";
 import { forgetChanges } from "./model-changes.js";
@@ -89,7 +90,7 @@ export function form(fields, choices, error, hint, ready, label, create) {
         .child(label)));
 }
 
-const installedAgents = async () => (await knownAgents()).filter((agent) => agent.installed && agentNames[agent.key]);
+const installedAgents = async (find = knownAgents) => (await find()).filter((agent) => agent.installed && agentNames[agent.key]);
 
 async function problemWithName(name) {
   try {
@@ -170,7 +171,7 @@ class CreateBot {
     restoreText(this.job, readDraft("new-bot job") ?? "");
     cx.spawn(async (cx) => {
       try {
-        this.agents = await installedAgents();
+        this.agents = await installedAgents(findAgents);
         this.agent = this.agents[0]?.key ?? null;
         this.missing = this.agent ? null : "No agent is installed on this computer";
       } catch (error) {

@@ -38,7 +38,7 @@ cd herdr-bots
 herdr-app do layout.switch --name bots
 ```
 
-The script copies only the `bots` layout and mod, and adds Devin and Droid to `programs.json` if they are missing. Then the previous version of that file is kept as `programs.json.before`. If the file isn't valid JSON, the script says so and installs nothing. Other layouts and mods are not changed.
+The script copies only the `bots` layout and mod, and adds Devin and Droid to `programs.json` if they are missing. Then the previous version of that file is kept as `programs.json.before`. If the file isn't valid JSON, the script says so and installs nothing. Other layouts and mods are not changed. To see if something is missing on your Mac, press **Check** under **Check this Mac** in the [settings](#settings).
 
 It also links the [command of the bots](#the-bots-command) as `~/.local/bin/bots`. If that folder has another `bots`, can't be written or isn't in your `PATH`, the script says so and goes on. With `HERDR_APP_HOME` set to another folder, the link is not made or changed, so a test copy never replaces the command you use. To remove the command, delete the link: `rm ~/.local/bin/bots`.
 
@@ -624,6 +624,7 @@ The gear at the bottom of the list opens the settings. They belong to this compu
 - **Prefix of the cards:** gives each card a key, such as `GUILD-96`. See [Keys of the cards](#keys-of-the-cards).
 - **Changes to AGENTS.md in any message:** on or off. See [Changes to AGENTS.md](#changes-to-agentsmd).
 - **Phone page:** talk to your bots from a phone on the same Wi-Fi. It comes off. See [Phone](#phone).
+- **Check this Mac:** press **Check** to see if the app has what it needs: Herdr, `hc`, `sqlite3`, `perl`, the programs of macOS, the `bots` command and the agents. For each thing that is missing, it says what stops working and how to solve it. It installs nothing and sends nothing. Only Claude Code tells the app if you are signed in, so for Devin and Droid the list says **Don't know**. `sqlite3` must be 3.38 or later, and 3.42 or later for the list of skills and connectors.
 
 ### Keep the Mac awake
 
