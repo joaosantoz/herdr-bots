@@ -359,9 +359,11 @@ test("an older message of a room arrives with a short quote, and the newest with
 
 test("stopping a bot erases the quote too from its terminal", async () => {
   const text = quoteOf({ id: "a", time: hour(1), text: "line\n".repeat(20) }, "editor");
+  const edge = "─".repeat(60);
+  world.paint = () => ({ stdout: [edge, "❯ ", edge].join("\n") });
   const erased = async (item) => {
     world.hc = [];
-    await interruptBot({ ...readBot("editor"), agent: "droid" }, () => ({ kind: "mine", text: "stop", ...item }));
+    await interruptBot({ ...readBot("editor"), agent: "claude" }, () => ({ kind: "mine", text: "stop", ...item }));
     return world.hc.find(([name]) => name === "keys").filter((key) => key === "ctrl+u").length;
   };
   assert.ok((await erased({ quote: text })) > (await erased({})) + 40);

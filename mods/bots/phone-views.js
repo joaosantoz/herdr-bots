@@ -29,7 +29,9 @@ function roomNeeds(room, waiting) {
   const blocked = room.bots.find((bot) => bot.status === "blocked");
   if (blocked) return `${shownName(blocked.name)} needs you`;
   const silent = waiting.find((item) => item.kind === "answer" && item.answer.room === room.name);
-  return silent ? `${shownName(silent.bot.name)} didn't answer` : null;
+  if (silent) return `${shownName(silent.bot.name)} didn't answer`;
+  const call = waiting.find((item) => item.call?.place === "room" && item.call.target === room.name);
+  return call ? `${shownName(call.bot.name)} needs you` : null;
 }
 
 export function stateFor({ bots, rooms, waiting }) {

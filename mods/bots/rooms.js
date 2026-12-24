@@ -1,4 +1,5 @@
 import { setShared, shared } from "herdr";
+import { callIn } from "./calls.js";
 import { query } from "./database.js";
 import { quoteOf } from "./quotes.js";
 import { movedKey } from "./conversations.js";
@@ -176,6 +177,9 @@ export async function postAnswer(delivery, text, bots) {
       from chosen join room_deliveries on message_id = message and room_deliveries.room = chosen.room and state = 'waiting' join called on called.bot = room_deliveries.bot
       where room_deliveries.bot not in (select bot from joined);
     insert or ignore into room_calls (message, delivery) select message_id, id from room_deliveries where message_id = (select message from chosen);
+    create temp table user_call as select room, bot, ${callIn(text) ?? ""} as text from room_deliveries where id = ${String(delivery.id)} and state in ('sending', 'sent') and ${callIn(text) ?? ""} <> '';
+    update calls set ended_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') where place = 'room' and ended_at is null and (bot, target) in (select bot, room from user_call);
+    insert into calls (bot, place, target, message, text) select bot, 'room', room, (select max(id) from room_messages where room = user_call.room), text from user_call;
     update room_deliveries set state = 'answered' where id = ${String(delivery.id)} and state in ('sending', 'sent');
     commit;`;
   announce();

@@ -20,7 +20,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [1/2, 2/2]
+        part: ${{ fromJSON(github.event_name == 'push' && '["1/1"]' || '["1/4", "2/4", "3/4", "4/4"]') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -41,7 +41,7 @@ jobs:
       - name: Tests
         env:
           SHELL: /bin/zsh
-        run: ./tests/run.sh --test-shard=${{ matrix.part }}
+        run: ./tests/run.sh --part=${{ matrix.part }} --test-concurrency=5 --test-reporter=spec --test-reporter-destination=stdout --test-reporter=./tests/support/file-times.mjs --test-reporter-destination=stdout
 
   result:
     name: Tests

@@ -11,6 +11,7 @@ const { RoomCourier } = await import(source + "courier.js");
 const { RoomChat } = await import(source + "room.js");
 const { turnLines } = await import(source + "room-turns.js");
 const { roomFor } = await import(source + "phone-views.js");
+const { readOpenCalls, saveUserName } = await import(source + "calls.js");
 const { selectRoom } = await import(source + "team.js");
 
 const names = ["ana", "bia", "caio", "davi"];
@@ -507,4 +508,13 @@ test("a delivery that ends without a send marks nothing as read", async () => {
   await user("@bia, three", ["bia"]);
   await pass();
   assert.match(lastPrompt("bia"), /CONTEXT[\s\S]*three/);
+});
+
+test("an answer that calls the user and another bot does both", async () => {
+  saveUserName("jovic");
+  await user("@ana", ["ana"]);
+  await pass();
+  await answer("ana", "@jovic, may I?\n\n@bia, look at it");
+  assert.deepEqual(receivers(), ["ana", "bia"]);
+  assert.deepEqual((await readOpenCalls()).map(({ bot, place, target, text }) => [bot, place, target, text]), [["ana", "room", "lab", "@jovic, may I?"]]);
 });

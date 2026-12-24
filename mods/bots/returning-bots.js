@@ -1,5 +1,6 @@
 import { notify } from "herdr";
 import { undoableBirth } from "./birth.js";
+import { endCallsOf } from "./calls.js";
 import { query } from "./database.js";
 import { loadKept, moveAside } from "./former-bots.js";
 import { HeldNames } from "./held-names.js";
@@ -31,6 +32,7 @@ async function leaveUndelivered(name) {
   await failWaitingDeliveriesOf(name);
   await failDeliveriesOf(name);
   await endMessagesOf(name);
+  await endCallsOf(name);
   await query`insert or ignore into start_notices (change, reason, bot, state) select change, reason, bot, 'sent' from card_news where bot = ${name}`;
   await abandonMessages((await readMessages()).filter((message) => message.bot === name));
 }
