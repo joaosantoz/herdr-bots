@@ -778,6 +778,33 @@ The tests need Node 22.16 or later and `sqlite3`. Most queries run in the SQLite
 
 GitHub runs the whole suite on macOS for each pull request and for each new commit in it, in four parts at the same time. For a commit on `main` it runs in one part, so that a pull request doesn't wait for machines. It doesn't run the tests when a pull request already passed with exactly the same files, and a newer commit on `main` stops the run of the older one. The result is the check named **Tests** in the pull request, and a part that failed shows its tests in the log. On your computer, run only the files of what you changed. `herdr-app check` doesn't run on GitHub, because Herdr isn't there. To run one part as GitHub does: `./tests/run.sh --part=1/4`. The parts take about the same time, by the seconds of each file in `tests/file-times.txt`. A new file runs without being there. When the parts get uneven, copy the seconds that each log prints at its end.
 
+### Screen scenarios
+
+`tests/screen/run` opens the app on a virtual screen in a container, runs a scenario and prints one line with the result. It needs Docker. The first run builds the image, which needs the network. The scenarios run without it, and read `mods/` and `layouts/` without changing them. Nothing opens on your computer.
+
+```sh
+tests/screen/run conversation board inbox
+tests/screen/run -n 10 board
+```
+
+A scenario is a file in `tests/screen/scenarios`, with one command a line:
+
+| Command | What it does |
+|---|---|
+| `bot NAME...` | Creates bots |
+| `say BOT user\|assistant "TEXT" [MINUTES]` | Adds a message to the conversation of a bot |
+| `sql "..."` | Runs SQL on the database of the bots |
+| `open [VIEW] [BOT] [WIDTH HEIGHT]` | Opens the app |
+| `see TEXT`, `gone TEXT` | Waits until the text is, or is no longer, on the screen |
+| `click NAME [near TITLE]` | Clicks a button or a text by its name, or the one below a title |
+| `icon NAME` | Clicks an icon without text: `chat`, `team`, `board`, `settings`, `inbox` or `board-inbox` |
+| `paste TEXT`, `key KEY...` | Writes in the focused field, or presses keys |
+| `wheel TEXT up\|down [NOTCHES]`, `drag FROM TO` | Scrolls over a text, or drags from one text to another |
+| `shot NAME` | Keeps a picture, for a change that you have to see |
+| `errors` | Fails if the app has errors |
+
+The app gives the place of each button but not its name, so the name is read from the picture of the button. Other texts are read from the whole screen, which misses some. A command never clicks the most likely place. When a name is in two places, or in none, the scenario fails, says where it found it and keeps a picture. The places of the icons are for a window of 1300 by 900. To test another copy of the code, set `CODE` to its folder.
+
 ## Status
 
 | Agent | Conversation | Permissions in the conversation |
