@@ -87,7 +87,7 @@ function withoutQueue(line) {
 async function linesWith(text, paths) {
   if (!paths.length) return [];
   const { code, stdout, stderr } = await exec("grep", ["-hF", "-e", text, "--", ...paths]);
-  if (code > 1) throw new Error(stderr.trim());
+  if (code > 1 && !stdout) throw new Error(stderr.trim());
   return stdout.split("\n").filter(Boolean).map(withoutQueue);
 }
 

@@ -124,6 +124,8 @@ const schema = `
   create trigger if not exists calls_follow_room after update of name on rooms begin update calls set target = new.name where place = 'room' and target = old.name; end;
   create trigger if not exists calls_end_with_room after delete on rooms begin delete from calls where place = 'room' and target = old.name; end;
   create trigger if not exists calls_end_with_card after delete on tasks begin delete from calls where place = 'card' and target = cast(old.id as text); end;
+  create view if not exists occupied_bots as
+    select bot from busy_bots union all select receiver from bot_messages where state = 'sending';
   create table if not exists read_instructions (bot text primary key, reader text not null, text text not null, previous text, delivery text);
   create table if not exists team_notes (id integer primary key autoincrement, text text not null, fingerprint text not null, first_fingerprint text not null,
     author text not null, source text not null, place text not null, edited integer not null default 0,

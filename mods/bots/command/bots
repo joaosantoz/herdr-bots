@@ -11,6 +11,8 @@ most_failures=3
 most_open_cards=8
 most_starts=20
 longest_reason=500
+longest_message=50000
+looks_for_delivery=20
 group=board
 
 visible() {
@@ -68,6 +70,23 @@ bots model change BOT MODEL [LEVEL] --reason TEXT
 The app makes the change when the bot is free, and restarts it in the same conversation. Until then, the bot receives no new task or room message.
 A bot has one change waiting. A new one takes its place, and a choice of the user cancels it.
 Only for bots that run on Claude Code or Devin. Only the user changes the agent of a bot.
+HELP
+}
+
+show_message_help() {
+  cat <<'HELP'
+bots message BOT[,BOT...] "TEXT"
+bots message BOT[,BOT...] < FILE
+bots message list
+bots message cancel MESSAGE
+
+Sends a message to another bot, or to several. The app writes your name on it.
+The command saves the message, and the app delivers it when the terminal of the other bot has no text of the user and no question open. A bot that is working receives it in the middle of its work.
+The command waits up to 10 seconds, and says if the message was delivered or why it waits. A message that waits goes out by itself: don't send it again.
+"list" prints your messages that didn't go out yet. "cancel" takes back one that still waits. MESSAGE is the number that the command prints.
+If the app doesn't know whether a message arrived, you receive a message about it.
+Exit code 3 means that the message is saved, but nobody delivers it now. If it can't wait, cancel it, and then use hc send.
+Use hc send also for an emergency while everything is paused, and for a terminal that is not a bot.
 HELP
 }
 
@@ -131,7 +150,7 @@ open_database() {
       ('task_needs', 'needs'), ('held_tasks', 'task'), ('kept_answers', 'reply'), ('epics', 'task'), ('delegations', 'state'), ('delegation_runs', 'run'), ('delegation_runs', 'purpose'), ('task_checks', 'folder'),
       ('task_changes', 'author_kind'), ('task_changes', 'author'), ('task_changes', 'field'), ('task_changes', 'previous'), ('task_changes', 'value'), ('task_changes', 'note'), ('task_changes', 'run'), ('card_writers', 'bot'), ('bot_starts', 'bot'), ('card_lines', 'line'), ('card_places', 'position'), ('task_places', 'chosen_by_user'), ('bot_cards', 'place'), ('delivery_pauses', 'id'),
       ('bot_names', 'state'), ('bots', 'agent'), ('bot_models', 'effort'), ('agent_models', 'label'), ('model_changes', 'state'), ('model_changes', 'reason'), ('changing_bots', 'bot'),
-      ('bot_permissions', 'bot'), ('bot_permissions', 'permission'))
+      ('bot_permissions', 'bot'), ('bot_permissions', 'permission'), ('bot_messages', 'looked_at'))
     select count(*) from needed where not exists (select 1 from pragma_table_info(place) where name = field)") || refuse "Couldn't read $database: $missing"
   [ "$missing" = 0 ] || refuse "This command and $database are from different versions. Open Herdr in the bots layout to update the database. If this continues, install herdr-bots again. Nothing was changed."
 }
@@ -153,7 +172,7 @@ need_number() {
 }
 
 need_text() {
-  printf '%s' "$2" | iconv -f UTF-8 -t UTF-8 >/dev/null 2>&1 || refuse "The $1 is not valid UTF-8 text. Nothing was changed."
+  printf '%s' "$2" | perl -0777 -ne 'exit(utf8::decode($_) && !/[\x{D800}-\x{DFFF}\x{110000}-\x{7FFFFFFF}]/ ? 0 : 1)' 2>/dev/null || refuse "The $1 is not valid UTF-8 text. Nothing was changed."
   plain=$(printf '%s.' "$2" | visible)
   [ "$plain" = "$2." ] || refuse "The $1 has control characters. Use only text, tabs and line breaks. Nothing was changed."
   size=$(printf '%s' "$2" | LC_ALL=C tr -d '\200-\277' | wc -c)
@@ -663,6 +682,142 @@ change_model() {
         || iif(exists (select 1 from delivery_pauses), ' Everything is paused now, so it waits until the user continues.', '') || $(text_value "$(layout_notice "The app makes the change")") end from decision"
 }
 
+why_it_waits="case wait when 'paused' then 'everything is paused. It goes out after the user continues'
+    when 'closed' then shown || ' is closed. It goes out when ' || shown || ' opens'
+    when 'starting' then shown || ' is starting'
+    when 'restarting' then shown || ' is restarting'
+    when 'question' then shown || ' has a question open'
+    when 'room' then shown || ' is answering in a room'
+    when 'stopping' then 'a card of ' || shown || ' is being stopped'
+    when 'line' then 'older work of ' || shown || ' goes first'
+    when 'chat' then 'a message of the user goes first'
+    when 'busy' then shown || ' is receiving something else'
+    when 'text' then shown || ' has text not sent in its terminal'
+    when 'unread' then 'the app can''t see the text box in the terminal of ' || shown
+    else 'the app can''t see the state of ' || shown end"
+
+shown_messages="(select *, $(shown_name receiver) as shown from bot_messages)"
+
+need_sender() {
+  [ -n "$caller" ] || refuse "Only a bot can use bots message, from its own terminal, and this one was not recognized. Nothing was sent. Use hc send."
+}
+
+find_receiver() {
+  receiver=$1
+  is_bot "$receiver" && return 0
+  receiver=$(ask -readonly "$database" "select folder from called_names where given = $(text_value "$1") collate binary") || refuse "Couldn't read the names of the bots: $receiver"
+  [ -n "$receiver" ] && is_bot "$receiver" && return 0
+  refuse "There is no bot named $1. Nothing was sent to anyone."
+}
+
+read_receivers() {
+  receivers=
+  rest=$1,
+  while [ -n "$rest" ]; do
+    name=${rest%%,*}
+    rest=${rest#*,}
+    [ -n "$name" ] || misuse "Say the bots with a comma between them and no spaces, as in: bots message iris,nilo \"The text\""
+    find_receiver "$name"
+    [ "$receiver" != "$caller" ] || refuse "You can't send a message to yourself. Nothing was sent to anyone."
+    receivers="$receivers${receivers:+ union }select $(text_value "$receiver") as bot"
+  done
+}
+
+follow_messages() {
+  look=0
+  while :; do
+    open=$(ask -readonly "$database" "select count(*) from bot_messages where id in ($sent) and (state = 'sending' or (state = 'waiting' and coalesce(wait, 'busy') = 'busy')) and not exists (select 1 from delivery_pauses)") || refuse "The message is saved, but its delivery couldn't be read: $open. Run bots message list."
+    [ "$open" != 0 ] && [ "$look" -lt "$looks_for_delivery" ] || return 0
+    look=$((look + 1))
+    sleep 0.5
+  done
+}
+
+send_message() {
+  names=$1
+  shift
+  [ $# -le 1 ] || misuse "Put the whole message between quotes."
+  [ $# -eq 1 ] || [ ! -t 0 ] || misuse "Say the message, as in: bots message $names \"The text\""
+  if [ $# -eq 1 ]; then
+    message=$1
+  else
+    message=$(cat && printf .) || refuse "Couldn't read the message. Nothing was sent."
+    message=${message%.}
+  fi
+  is_blank "$message" && misuse "The message is empty."
+  need_text message "$message" "$longest_message"
+  open_database
+  need_sender
+  case "$caller" in
+    *[\"\<\>]*) refuse "The name of your folder has quotes or < >, which can't go in a message. Nothing was sent." ;;
+  esac
+  read_receivers "$names"
+  sent=$(ask "$database" "begin immediate" \
+    "create temp table before as select coalesce(max(id), 0) as id from bot_messages" \
+    "insert into bot_messages (sender, receiver, text) select $(text_value "$caller"), bot, trim($(text_value "$message"), char(9, 10, 32)) from ($receivers)" \
+    "select group_concat(id) from bot_messages where id > (select id from before)" "commit") || refuse "Couldn't save the message: $sent. Nothing was sent."
+  notice=$(layout_notice "Messages go out")
+  case "$notice" in
+    *"another layout"*) ;;
+    *) follow_messages ;;
+  esac
+  answers=$(ask -readonly "$database" "select case state when 'sent' then 'Delivered to ' || shown || '.'
+      when 'sending' then 'Message ' || id || ' is going out to ' || shown || ', and Herdr has not confirmed it yet. Don''t send it again: if there is a problem, you receive a message.'
+      when 'waiting' then iif(exists (select 1 from delivery_pauses), 'Saved as message ' || id || ' to ' || shown || '. It waits: everything is paused. It goes out after the user continues.',
+        iif(looked_at is null, 'Saved as message ' || id || ' to ' || shown || ', but nobody delivers now.' || $(text_value "$notice") || ' If it can''t wait, run bots message cancel ' || id || ', and then use hc send.',
+          'Saved as message ' || id || ' to ' || shown || '. It waits: ' || $why_it_waits || '. It goes out by itself.'))
+      else 'Message ' || id || ' to ' || shown || ' had a problem. You receive a message about it.' end from $shown_messages where id in ($sent) order by id") || refuse "The message is saved, but its delivery couldn't be read: $answers. Run bots message list."
+  say "$answers"
+  case "$answers" in
+    *"but nobody delivers now."*) exit 3 ;;
+  esac
+}
+
+list_messages() {
+  [ $# -eq 0 ] || misuse "bots message list has no options."
+  open_database
+  need_sender
+  mine="from $shown_messages where sender = $(text_value "$caller") and state in ('waiting', 'sending')"
+  text=$(ask -readonly "$database" "begin" \
+    "select 'Nobody delivers messages since ' || strftime('%H:%M:%S', min(coalesce(looked_at, created_at)), 'localtime') || '. Open Herdr in the bots layout. If one can''t wait, cancel it, and then use hc send.' from bot_messages
+      where state = 'waiting' and not exists (select 1 from delivery_pauses) having min(coalesce(looked_at, created_at)) < strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-30 seconds')" \
+    "select 'Message ' || id || ' to ' || shown || ', written at ' || strftime('%Y-%m-%d %H:%M', created_at, 'localtime') || '. ' || case when state = 'sending' then 'It is going out now.'
+      when exists (select 1 from delivery_pauses) then 'It waits: everything is paused.' when wait is null then 'It waits for the app.' else 'It waits: ' || $why_it_waits || '.' end
+      || char(10) || '  ' || substr(replace(text, char(10), ' '), 1, 120) || iif(length(text) > 120, '...', '') $mine order by id" "commit") || refuse "Couldn't read the messages: $text"
+  [ -n "$text" ] || text="All your messages went out."
+  say "$text"
+}
+
+cancel_message() {
+  [ $# -eq 1 ] || misuse "Say the number of the message, such as 12. bots message list prints them."
+  need_number "$1" "Say the number of the message, such as 12. bots message list prints them."
+  open_database
+  need_sender
+  result=$(ask "$database" "begin immediate" \
+    "create temp table found as select state from bot_messages where id = $1 and sender = $(text_value "$caller")" \
+    "update bot_messages set state = 'cancelled', wait = null where id = $1 and exists (select 1 from found where state = 'waiting')" \
+    "select coalesce((select case state when 'waiting' then '+Message $1 was cancelled. It will not go out.' when 'cancelled' then '+Message $1 was already cancelled.'
+      when 'sending' then '-Message $1 is going out now, so it can''t be cancelled. Don''t send it again.' when 'sent' then '-Message $1 was already delivered.'
+      else '-Message $1 may have arrived or not, so it can''t be cancelled. Ask the other bot.' end from found), '-You have no message $1.')" "commit") || refuse "Couldn't cancel the message: $result"
+  case "$result" in
+    -*) refuse "${result#-}" ;;
+  esac
+  say "${result#+}"
+}
+
+use_messages() {
+  group=message
+  [ $# -gt 0 ] || { show_message_help; exit 0; }
+  case "$1" in
+    help | --help | -h) show_message_help ;;
+    list) shift; list_messages "$@" ;;
+    cancel) shift; cancel_message "$@" ;;
+    -*) misuse "$1 is not an option here." ;;
+    *) send_message "$@" ;;
+  esac
+  exit 0
+}
+
 use_models() {
   group=model
   [ $# -gt 0 ] || { show_model_help; exit 0; }
@@ -686,11 +841,12 @@ on_card() {
   "$action" "$@"
 }
 
-[ $# -gt 0 ] || { show_help; echo; show_model_help; exit 0; }
+[ $# -gt 0 ] || { show_help; echo; show_model_help; echo; show_message_help; exit 0; }
 case "$1" in
-  help | --help | -h) show_help; echo; show_model_help; exit 0 ;;
+  help | --help | -h) show_help; echo; show_model_help; echo; show_message_help; exit 0 ;;
   board) shift ;;
   model) shift; use_models "$@" ;;
+  message) shift; use_messages "$@" ;;
   *) misuse "$1 is not a command of bots." ;;
 esac
 [ $# -gt 0 ] || { show_help; exit 0; }

@@ -210,7 +210,7 @@ export const readUnseen = async (id) => withQuotes(await query`
 export async function claimDelivery(delivery) {
   const [claimed] = await query`
     update room_deliveries set state = 'sending', sent_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
-    where id = ${String(delivery.id)} and bot = ${delivery.bot} and state = 'waiting' and bot not in (select bot from busy_bots) and bot not in (select bot from restarting_bots) and not exists (select 1 from delivery_pauses)
+    where id = ${String(delivery.id)} and bot = ${delivery.bot} and state = 'waiting' and bot not in (select bot from occupied_bots) and bot not in (select bot from restarting_bots) and not exists (select 1 from delivery_pauses)
       and not exists (select 1 from messages_in_line join room_messages on room_messages.id = message_id where messages_in_line.bot = room_deliveries.bot and messages_in_line.created_at < room_messages.created_at) returning id`;
   announce();
   return Boolean(claimed);
