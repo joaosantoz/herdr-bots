@@ -6,7 +6,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { cleanUp, prepare } from "./support/command.mjs";
 const { world } = await import("herdr");
 const { query } = await import("../mods/bots/database.js");
-const { isSilent, SilentStarts } = await import("../mods/bots/silent-starts.js");
+const { isSilent, mayStillRestart, SilentStarts } = await import("../mods/bots/silent-starts.js");
 const { followStarts, openTerminal, problemWithStart, readBot } = await import("../mods/bots/team.js");
 const { runsInBackground } = await import("../mods/bots/subagents.js");
 
@@ -176,7 +176,7 @@ test("an app that reloads after the terminal closed opens the bot again, once", 
     if (args[0] === "run") saved ??= structuredClone(world.shared["bots.silent"]);
     return answer(args);
   };
-  await pass(40);
+  while (!did("run")) await pass(1);
   assert.equal(did("run"), 1);
   world.shared["bots.silent"] = saved;
   world.bots.writer = "offline";
@@ -189,7 +189,7 @@ test("an app that reloads after the terminal closed opens the bot again, once", 
 });
 
 test("an app that reloads after the new terminal opened keeps that terminal", async () => {
-  Object.assign(world, { bots: { writer: "offline" }, shared: { ...world.shared, "bots.silent": { writer: { address: "t1", restarted: true, isOpening: true } } } });
+  Object.assign(world, { bots: { writer: "offline" }, shared: { ...world.shared, "bots.silent": { writer: { address: "t1", restarted: true, openingSince: Date.now() } } } });
   const answer = world.answerHc;
   world.answerHc = (args) => (args[0] === "ls" ? { stdout: JSON.stringify({ terminals: [{ state: "live", name: "writer", cwd: readBot("writer").folder, address: "t2" }] }) } : answer(args));
   await pass(20);
@@ -225,8 +225,15 @@ test("a terminal that couldn't be closed is not opened again when the user close
   await pass(40);
   assert.deepEqual([did("kill"), world.notified.map(({ body }) => body)], [1, ["not allowed"]]);
   world.bots.writer = "offline";
-  await pass(40);
+  await pass(10);
   assert.equal(did("run"), 0);
+});
+
+test("a terminal that can't be closed is tried once", async () => {
+  const answer = world.answerHc;
+  world.answerHc = (args) => (args[0] === "kill" ? { code: 1, stderr: "not allowed" } : answer(args));
+  await pass(60);
+  assert.deepEqual([did("kill"), did("run"), isSilent(readBot("writer"))], [1, 0, true]);
 });
 
 test("the closed terminal that is still listed doesn't count as the new one", async () => {
@@ -235,6 +242,88 @@ test("the closed terminal that is still listed doesn't count as the new one", as
   world.answerHc = (args) => (args[0] === "ls" && !did("run") ? { stdout: JSON.stringify({ terminals: [{ state: "live", name: "writer", cwd: readBot("writer").folder, address: "t1" }] }) } : answer(args));
   await pass(40);
   assert.deepEqual([did("kill"), did("run"), readBot("writer").status], [1, 1, "idle"]);
+});
+
+const reloadDuring = async (name, change = () => {}) => {
+  let saved;
+  const answer = world.answerHc;
+  world.answerHc = (args) => {
+    if (args[0] === name) saved ??= structuredClone(world.shared["bots.silent"]);
+    return answer(args);
+  };
+  while (!did(name)) await pass(1);
+  world.answerHc = answer;
+  world.shared["bots.silent"] = saved;
+  change();
+  starts = new SilentStarts();
+};
+
+test("a terminal that opened while the app reloaded is not opened again when the user closes it", async () => {
+  await reloadDuring("run");
+  assert.equal(readBot("writer").address, "t2");
+  screen = () => `${edge}\n  Do you trust this folder?\n  ❯ Yes\n    No`;
+  await pass(2);
+  world.bots.writer = "offline";
+  await pass(60);
+  assert.equal(did("run"), 1);
+});
+
+test("a terminal that the app didn't close before it reloaded is not opened again when the user closes it", async () => {
+  await reloadDuring("kill", () => {
+    Object.assign(world, { addresses: { writer: "t1" }, bots: { writer: "starting" }, hc: [] });
+    screen = () => `${edge}\n❯ my text\n${edge}\n  auto mode on`;
+  });
+  await pass(2);
+  assert.equal(did("kill"), 0);
+  world.bots.writer = "offline";
+  await pass(10);
+  assert.equal(did("run"), 0);
+});
+
+test("an opening that the app left in the middle is forgotten after a short time", async () => {
+  await reloadDuring("run", () => Object.assign(world, { bots: { writer: "offline" }, hc: [] }));
+  ahead += 20000;
+  await pass(60);
+  assert.equal(did("run"), 0);
+});
+
+test("a terminal that still lives after a reload can be restarted once", async () => {
+  await reloadDuring("kill", () => Object.assign(world, { addresses: { writer: "t1" }, bots: { writer: "starting" }, hc: [] }));
+  next = "idle";
+  await pass(40);
+  assert.deepEqual([did("kill"), did("run"), readBot("writer").status], [1, 1, "idle"]);
+});
+
+test("another problem with the same bot gives another notice", async () => {
+  const answer = world.answerHc;
+  let problem = "no answer";
+  world.answerHc = (args) => (args[0] === "read" ? { code: 1, stderr: problem } : answer(args));
+  await pass(40);
+  problem = "no space left";
+  await pass(40);
+  assert.deepEqual(world.notified.map(({ body }) => body), ["no answer", "no space left"]);
+});
+
+test("a silent bot may still be solved by the restart until the second silent start", async () => {
+  await pass(11);
+  assert.deepEqual([readBot("writer").status, mayStillRestart(readBot("writer"))], ["blocked", true]);
+  await pass(60);
+  assert.deepEqual([did("run"), mayStillRestart(readBot("writer"))], [1, false]);
+});
+
+test("text typed in a silent bot keeps the reason in the conversation", async () => {
+  await pass(120);
+  screen = () => `${edge}\n❯ my text\n${edge}\n  auto mode on`;
+  await pass(12);
+  assert.equal(isSilent(readBot("writer")), true);
+});
+
+test("a question that stays on the screen of a new terminal is not solved by a restart", async () => {
+  screen = () => `${edge}\n  Do you trust this folder?\n  ❯ Yes\n    No`;
+  await pass(10);
+  assert.equal(mayStillRestart(readBot("writer")), true);
+  await pass(10);
+  assert.deepEqual([mayStillRestart(readBot("writer")), isSilent(readBot("writer"))], [false, false]);
 });
 
 for (const agent of ["devin", "droid"]) {

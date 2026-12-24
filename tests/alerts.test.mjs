@@ -387,3 +387,20 @@ test("with the terminal expanded, a new reply stays unread until the chat is bac
   world.shared["bots.expanded"] = false;
   assert.equal(list.readTimes(conversation(2)).editor, Date.parse(conversation(2)[0].last.time));
 });
+
+test("a bot that starts silent gives an alert only when a restart can't solve it", async () => {
+  Object.assign(world, { addresses: { editor: "t-editor" }, apps: { editor: "herdr-bots" } });
+  const alerts = await start();
+  world.bots.editor = "working";
+  world.since.editor = Date.now() + 5;
+  world.shared["bots.stuck"] = ["t-editor"];
+  await ticks(alerts);
+  assert.deepEqual(sent, []);
+  world.shared["bots.silent"] = { editor: { address: "t-editor", restarted: false, draft: "none", looks: 3 } };
+  await ticks(alerts);
+  assert.deepEqual(sent, []);
+  world.shared["bots.silent"] = { editor: { address: "t-editor", restarted: false, draft: "unknown", looks: 2 } };
+  await ticks(alerts);
+  assert.deepEqual(sent, [["Herdr bots", "editor needs a permission or an answer"]]);
+  Object.assign(world, { addresses: null, apps: null });
+});
