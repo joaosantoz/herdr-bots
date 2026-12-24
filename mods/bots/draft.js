@@ -35,8 +35,10 @@ export function draftIn(painted) {
   return sign.test(box) ? box.replace(/^❯/, "").trim() : null;
 }
 
+export const canReadBox = (bot) => bot.agent === "claude";
+
 export async function readDraft(bot) {
-  if (bot.agent !== "claude") return "none";
+  if (!canReadBox(bot)) return "none";
   const screen = await exec("perl", ["-e", watch, "hc", "attach", "--observe", "--", bot.address]);
   if (screen.code === notFound) return "none";
   const draft = draftIn(screen.stdout);
