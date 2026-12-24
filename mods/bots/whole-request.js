@@ -61,15 +61,18 @@ function textsOf(value) {
   return Object.entries(value ?? {}).flatMap(([key, inner]) => [key, ...textsOf(inner)]);
 }
 
-const isCommand = ({ name, input }) => typeof input.command === "string" && !name.startsWith("mcp__");
+function isCommand({ agent }, { name, input }) {
+  if (typeof input.command !== "string") return false;
+  return agent === "droid" ? name === "Execute" : !name.startsWith("mcp__");
+}
 
 function typeOf(value) {
   return Array.isArray(value) && value.every((item) => typeof item === "string") ? "list" : typeof value;
 }
 
-function knownFields({ agent }, { name, input }) {
-  if (isCommand({ name, input }) && agent === "droid") return droidCommandFields;
-  return fields[name] ?? (isCommand({ name, input }) ? commandFields : null);
+function knownFields(bot, tool) {
+  if (!isCommand(bot, tool)) return fields[tool.name] ?? null;
+  return bot.agent === "droid" ? droidCommandFields : (fields[tool.name] ?? commandFields);
 }
 
 const cut = (text, longest) => (text.length > longest ? `${text.slice(0, longest)}…` : text);
@@ -105,12 +108,12 @@ function droidNotes({ summary, riskLevel, timeout }) {
   ];
 }
 
-function notesOf({ agent }, { title, text }, { name, input }) {
+function notesOf(bot, { title, text }, { name, input }) {
   if (name === "WebSearch" && input.mode) return [`Search mode: ${input.mode}`];
   if (name === "NotebookEdit" && filled(text).some((row) => isCutCell(row, input))) return [cellOf(input)];
   if (name.startsWith("mcp__") && title.startsWith("Tool use") && filled(text)[1]?.includes("…")) return [`Tool: ${name}`];
-  if (!isCommand({ name, input })) return [];
-  if (agent === "droid") return droidNotes(input);
+  if (!isCommand(bot, { name, input })) return [];
+  if (bot.agent === "droid") return droidNotes(input);
   const time = Number(input.timeout ?? input.timeout_ms);
   const limit = time > 0 && input.persistent !== true ? [`Stops after ${time / 1000} s`] : [];
   return [...(input.run_in_background === true ? ["Runs in the background"] : []), ...(input.persistent === true ? ["Runs until it is stopped"] : []), ...limit];
@@ -254,9 +257,11 @@ function isShown(bot, request, { name, input }) {
   if (name === "ExitPlanMode") return hasPlan(request, input);
   if (name === "WebSearch") return hasSearch(request, input);
   if (name === "Read") return hasPath(request, input);
-  if (isCommand({ name, input })) return hasCommand(request, input);
+  if (isCommand(bot, { name, input })) return hasCommand(request, input);
   return hasValues(request, name, input);
 }
+
+const isOnlyQuestion = ({ text }, { questions }) => [questions].flat().some((asked) => Boolean(asked?.question) && packed(text) === packed(asked.question));
 
 const isAsked = ({ text }, { questions }) => [questions].flat().some((asked) => Boolean(asked?.question) && packed(text).includes(packed(asked.question)));
 
@@ -283,14 +288,15 @@ async function matching(bot, request) {
   if (open.some(({ name }) => name === tooLong)) return null;
   const isKind = kindOf(request.title) ?? (() => true);
   const tools = open.filter((tool) => !asking.includes(tool) && isKind(tool.name));
-  if (!tools.length) return !isApproval && asking.length ? { tools: asking, approves: false } : null;
+  const answerable = bot.agent === "droid" ? asking.filter(({ input }) => isOnlyQuestion(request, input)) : asking;
+  if (!tools.length) return !isApproval && answerable.length ? { tools: answerable, approves: false } : null;
   const strange = await partsNotKnown(bot, request, tools);
   if (strange) return strange;
   if (tools.some((tool) => hidesPart(bot, request, tool))) return null;
   const shown = await Promise.all(tools.map((tool) => hasName(request, tool) && isShown(bot, request, tool)));
   const found = tools.filter((_tool, index) => shown[index]);
   if (bot.agent === "droid" && new Set(found.map((tool) => notesOf(bot, request, tool).join("\n"))).size > 1) return null;
-  const isAnyEnough = request.dashes > 0 || !tools.some(isCommand);
+  const isAnyEnough = request.dashes > 0 || !tools.some((tool) => isCommand(bot, tool));
   return found.length && (isAnyEnough || found.length === tools.length) ? { tools: found, approves: true } : null;
 }
 

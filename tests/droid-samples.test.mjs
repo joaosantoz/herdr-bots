@@ -186,3 +186,29 @@ test("the tokens of Droid 1.41.0 are read from the end of the turn", () => {
   assert.equal(responses.length, 1);
   assert.deepEqual([responses[0].input, responses[0].output], [20, 10]);
 });
+
+function askTool(name, input) {
+  const request = upToTheRequest();
+  const entry = JSON.parse(request.at(-1));
+  const [tool] = entry.message.content;
+  keep([...request.slice(0, -1), JSON.stringify({ ...entry, message: { ...entry.message, content: [{ ...tool, name, input }] } })]);
+}
+
+test("an open question of Droid proves only a screen that shows that question and nothing else", async () => {
+  const proofOfText = (text) => prove(bot(), parseBoxedQuestion(boxOf([]).replace("EXECUTE\r\n\r\nAllow this command?", text)));
+  askTool("AskUser", { questions: [{ question: "Which color?" }] });
+  assert.equal((await proofOf(["rm -rf work"])).proof, "partial");
+  const asked = await proofOfText("Which color?");
+  assert.deepEqual([asked.proof, asked.approves], ["whole", false]);
+  assert.equal((await proofOfText("rm -rf work\r\nWhich color?")).proof, "partial");
+  askTool("AskUser", { questions: [{ question: "Allow this command?" }] });
+  assert.equal((await proofOf(["rm -rf work"])).proof, "partial");
+});
+
+test("another tool of Droid with a command doesn't count as a command", async () => {
+  const input = { command: "touch made-by-test.txt", summary: "Create a test file" };
+  askTool("Deploy", input);
+  assert.equal((await proofOf()).proof, "partial");
+  askTool("Execute", input);
+  assert.equal((await proofOf()).proof, "whole");
+});
