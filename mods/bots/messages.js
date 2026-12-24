@@ -54,7 +54,8 @@ const problems = {
   failed: ({ id, receiver }, problem) => `Your message ${id} to ${receiver} may not have arrived: ${problem}`,
   removed: ({ id, receiver }) => `Your message ${id} was not sent: there is no bot named ${receiver} anymore.`,
   replaced: ({ id, receiver }) => `Your message ${id} to ${receiver} may not have arrived: a new bot took that name.`,
-  doubt: ({ id, receiver }) => `Your message ${id} to ${receiver} may have arrived or not: the app closed while it was going out. Ask ${receiver} before you send it again.`,
+  doubt: ({ id, receiver }) => `Your message ${id} to ${receiver} may have arrived or not. Ask ${receiver} before you send it again.`,
+  unstarted: ({ id, receiver }) => `Your message ${id} to ${receiver} may have arrived or not: Herdr sent it, but ${receiver} didn't start to work, and the message isn't in its conversation. Ask ${receiver} before you send it again.`,
 };
 
 export async function endMessage(message, reason, problem = "") {
@@ -62,7 +63,7 @@ export async function endMessage(message, reason, problem = "") {
   await query`
     begin immediate;
     create temp table ended as select id, sender from bot_messages where id = ${String(message.id)} and state in ('waiting', 'sending');
-    update bot_messages set state = ${reason === "doubt" ? "doubt" : "failed"}, wait = null where id in (select id from ended);
+    update bot_messages set state = ${["doubt", "unstarted"].includes(reason) ? "doubt" : "failed"}, wait = null where id in (select id from ended);
     insert into bot_messages (sender, receiver, text) select '', sender, ${notice} from ended where sender <> '';
     commit`;
   announceMessages();

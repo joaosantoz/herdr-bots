@@ -14,7 +14,7 @@ export const readBotsWithWorkBehindChanges = () => query`
 export async function claimChange({ id }, terminal) {
   const [claimed] = await query`
     update model_changes set state = 'restarting', terminal = ${terminal}
-    where id = ${String(id)} and state = 'waiting' and bot not in (select bot from busy_bots) and not exists (select 1 from delivery_pauses) returning id`;
+    where id = ${String(id)} and state = 'waiting' and bot not in (select bot from occupied_bots) and not exists (select 1 from delivery_pauses) returning id`;
   return Boolean(claimed);
 }
 

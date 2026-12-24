@@ -204,6 +204,17 @@ test("with everything paused the news wait, also when the pause comes after the 
   assert.equal(received("planner").length, 1);
 });
 
+test("the news wait while a message of another bot is going out", async () => {
+  await make(1);
+  await end(1);
+  await query`insert into bot_messages (sender, receiver, text, state) values ('writer', 'planner', 'Hello', 'sending')`;
+  await courier.advance();
+  assert.deepEqual(received("planner"), []);
+  await query`update bot_messages set state = 'sent'`;
+  await courier.advance();
+  assert.equal(received("planner").length, 1);
+});
+
 test("an offline bot is not turned on by its news, and still receives its own task", async () => {
   await make(1);
   await end(1);
