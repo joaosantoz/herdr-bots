@@ -5,7 +5,8 @@ import { ConversationChanged } from "./older-lines.js";
 import { notice, solidButton } from "./pieces.js";
 
 const linesInPart = 200;
-export const mostLines = 1200;
+export const mostLines = 800;
+const mostToOpen = 1200;
 const timeToDraw = 60;
 const longestWait = 50;
 
@@ -110,7 +111,7 @@ export class OlderMessages {
     const reader = this.readerOf();
     let cursor = await reader.first();
     let parts = [];
-    while (!reader.isStart(cursor) && (total(parts) < linesInPart || (parts.at(-1).oldest > live[0].time && total(parts) < mostLines))) {
+    while (!reader.isStart(cursor) && (total(parts) < linesInPart || (parts.at(-1).oldest > live[0].time && total(parts) < mostToOpen))) {
       const part = await reader.read(cursor, linesInPart);
       parts = [...parts, part];
       cursor = part.next;
