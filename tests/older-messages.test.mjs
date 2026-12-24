@@ -519,3 +519,38 @@ test("the wheel moves nothing in a conversation that fits on the screen, and rea
   for (let turn = 0; turn < 5; turn += 1) await shown.wheel(-100);
   assert.deepEqual([shown.seen(), readings], [before, 1]);
 });
+
+test("a chat that grows after it fitted on the screen is read once more and shows its start", async () => {
+  save("one", talk(2));
+  let readings = 0;
+  const reader = () => ({ ...linesOf(bot), first: () => { readings += 1; assert.ok(readings < 20, "reads without end"); return linesOf(bot).first(); } });
+  const shown = screen(reader, await readTranscript(bot, 400));
+  await shown.wheel(-100);
+  appendFileSync(pathOf("one"), `${talk(40).join("\n")}\n`);
+  shown.state.live = await readTranscript(bot, 400);
+  shown.settle();
+  await upTo(shown, () => shown.seen()[0].id === "start");
+  assert.deepEqual([shown.seen()[0].id, shown.older.error], ["start", null]);
+});
+
+test("two updates at the same time leave the newest message on the screen", async () => {
+  save("one", [...talk(900), ...turns["300 calls"]()]);
+  const shown = screen(direct, await latest());
+  await shown.wheel(-1, false);
+  for (let turn = 0; turn < 60; turn += 1) await shown.wheel(520);
+  assert.ok(shown.older.isLive);
+  appendFileSync(pathOf("one"), `${reply("First")}\n`);
+  const first = await latest();
+  const { reader } = shown.older;
+  const compose = reader.compose;
+  let release;
+  const held = new Promise((resolve) => { release = resolve; });
+  reader.compose = async (...given) => { const items = await compose(...given); await held; return items; };
+  const one = shown.older.followLive(first);
+  await new Promise((resolve) => { setTimeout(resolve, 300); });
+  appendFileSync(pathOf("one"), `${reply("Second")}\n`);
+  const two = shown.older.followLive(await latest());
+  release();
+  await Promise.all([one, two]);
+  assert.equal((shown.older.past ?? await latest()).at(-1).text, "Second");
+});

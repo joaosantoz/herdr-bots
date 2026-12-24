@@ -123,9 +123,9 @@ export class BotsChat {
     const lines = linesOf(readBot(name));
     return {
       ...lines,
-      compose: async (parts, newer) => {
+      compose: async (parts, newer, isLatest) => {
         const items = await lines.compose(parts, newer);
-        return this.withMessages(name, items, items.at(-1)?.time);
+        return this.withMessages(name, items, isLatest ? undefined : items.at(-1)?.time);
       },
     };
   }
@@ -136,10 +136,10 @@ export class BotsChat {
     const follow = !this.loaded || this.isFollowing();
     const items = await this.withMessages(name, await readTranscript(readBot(name), transcriptLines));
     await forgetOldBot(readBot(name));
+    const isShown = () => this.name === name && reading >= this.shownReading;
+    if (isShown()) await this.older.followLive(items);
     forgetArrived(name, items);
-    if (this.name !== name || reading < this.shownReading) return;
-    await this.older.followLive(items);
-    if (this.name !== name || reading < this.shownReading) return;
+    if (!isShown()) return;
     this.shownReading = reading;
     this.items = items;
     this.loaded = true;

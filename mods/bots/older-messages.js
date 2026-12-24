@@ -19,6 +19,7 @@ export class OlderMessages {
   constructor(rows, readerOf) {
     this.rows = rows;
     this.readerOf = readerOf;
+    this.following = null;
     this.leave();
   }
 
@@ -144,8 +145,9 @@ export class OlderMessages {
     const items = parts.length ? await reader.compose(parts) : [];
     if (this.turn !== turn) return;
     if (reader.isStart(cursor) && (!items.length || items[0].id === live[0].id)) {
-      if (this.rows.fitsAll()) this.wholeId = live[0].id;
-      if (this.wholeId === null) this.startId = live[0].id;
+      const isWhole = this.rows.fitsAll();
+      this.wholeId = isWhole ? live[0].id : null;
+      this.startId = isWhole ? null : live[0].id;
       this.rows.keepPlace();
       return;
     }
@@ -206,7 +208,7 @@ export class OlderMessages {
     const time = this.rows.rowsNear()[0]?.time ?? "";
     const { reader } = this;
     const { parts, cursor } = await this.readSince(reader, time);
-    const items = await reader.compose(parts);
+    const items = await reader.compose(parts, [], true);
     if (!isCurrent()) return false;
     if (!items.length || items[0].time > time) {
       this.join(live);
@@ -218,7 +220,21 @@ export class OlderMessages {
   }
 
   async followLive(live) {
-    if (!this.isLive) return;
+    this.newestLive = live;
+    this.following ??= this.followNewest();
+    await this.following;
+  }
+
+  async followNewest() {
+    let followed = null;
+    while (this.isLive && followed !== this.newestLive) {
+      followed = this.newestLive;
+      await this.followOnce(followed);
+    }
+    this.following = null;
+  }
+
+  async followOnce(live) {
     if (this.canJoin(live)) {
       this.join(live);
       return;
