@@ -1,5 +1,6 @@
 import "./support/register.mjs";
 import assert from "node:assert/strict";
+import { mkdirSync } from "node:fs";
 import { beforeEach, test } from "node:test";
 
 const { world } = await import("herdr");
@@ -8,7 +9,10 @@ const { saveProfile } = await import("../mods/bots/profiles.js");
 
 const role = "Reviews every release note, checks the links and tells the whole team what changed since last week!";
 
-beforeEach(() => Object.assign(world, { shared: {}, props: { botsRoot: "~/botz" } }));
+beforeEach(() => {
+  Object.assign(world, { shared: {}, props: { botsRoot: "~/botz" } });
+  mkdirSync(`${world.home}/botz/writer`, { recursive: true });
+});
 
 const header = (showProfile) => BotsChat.prototype.profileButton.call({ showProfile }, { name: "writer", status: "offline" });
 const callsOf = (element) => element.node.calls.map(([key, values]) => `${key} ${values[0] ?? ""}`);
