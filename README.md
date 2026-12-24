@@ -641,6 +641,14 @@ Each bot is a folder in `~/botz`. The agent, the model, the category and the per
 herdr-app check mods/bots
 ```
 
+The tests answer for `hc` with a fake one. To check that its fields have the names and types of the real one, on a computer with `hc`:
+
+```sh
+node tests/check-hc.mjs
+```
+
+It asks only `hc ls` and `hc get`, prints names of fields and never their values, and says that it was skipped without `hc`. It isn't part of the tests above. For `hc run`, `hc read` and the terminals of the app, which it can't ask, it compares with a list written in the script.
+
 The tests need Node 22.16 or later and `sqlite3`. Most queries run in the SQLite of Node, which is faster, and `tests/database.test.mjs` compares its answers with the ones of the program. What Node does differently (`regexp`, `readfile` and `generate_series`) goes to the program by itself, and a test can ask for it with `world.usesProgram`. JSON from a subquery inside other JSON changes with the version of SQLite: put it in `json(...)`, as in `json((select json_group_array(...)))`. They install nothing, start no agent and use temporary folders instead of `~/botz`. The Herdr app is replaced by the small stand-ins in `tests/support`, so also open the app to check what a change looks like. To run one file: `node --test tests/rooms.test.mjs`.
 
 ## Status
