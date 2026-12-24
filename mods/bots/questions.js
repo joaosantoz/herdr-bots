@@ -5,6 +5,7 @@ import { readBot, selectedBot, selectedRoom } from "./team.js";
 import { isInboxOpen, isShown } from "./views.js";
 import { refuses } from "./request-view.js";
 import { prove, proveNow, unproven } from "./whole-request.js";
+import { shownName } from "./names.js";
 
 const timeToRead = 1000;
 const timeToRedraw = timeToRead + 50;
@@ -191,7 +192,7 @@ export class Questions {
       forgetTaken(bot);
       if (kept.isTold || !answerInDoubt(bot)) return;
       sent.set(name, { ...kept, isTold: true });
-      notify({ title: `Can't tell if ${name} got your answer`, body: `Its terminal closed. What you wrote is in the chat with ${name}.`, level: "error" });
+      notify({ title: `Can't tell if ${shownName(name)} got your answer`, body: `Its terminal closed. What you wrote is in the chat with ${shownName(name)}.`, level: "error" });
       this.redraw(cx);
     });
   }
@@ -268,7 +269,7 @@ export class Questions {
         if (!["answered", "unsure"].includes(result.outcome)) onFailure?.();
       } catch (error) {
         onFailure?.();
-        notify({ title: `Couldn't answer ${bot.name}`, body: error.message, level: "error" });
+        notify({ title: `Couldn't answer ${shownName(bot.name)}`, body: error.message, level: "error" });
       } finally {
         answering.delete(bot.address);
       }

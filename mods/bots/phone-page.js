@@ -9,6 +9,7 @@ import { readTask, readTasks, tasksVersion } from "./tasks.js";
 import { readBot } from "./team.js";
 import { readTranscript } from "./transcript.js";
 import { canSendTo, isHeldByText } from "./unsent-text.js";
+import { shownName } from "./names.js";
 
 const interval = 1000;
 const serverInterval = 10000;
@@ -33,7 +34,7 @@ async function claim(message) {
   }
 }
 
-const tellFailure = ({ room, bot }, reason) => notify({ title: `The message from your phone to ${room ?? bot} may not have arrived`, body: reason, level: "error" });
+const tellFailure = ({ room, bot }, reason) => notify({ title: `The message from your phone to ${room ?? shownName(bot)} may not have arrived`, body: reason, level: "error" });
 
 async function recipientsFor(message) {
   try {

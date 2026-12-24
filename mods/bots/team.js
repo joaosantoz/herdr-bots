@@ -7,6 +7,7 @@ import { query } from "./database.js";
 import { readDraft } from "./draft.js";
 import { hasConversation } from "./transcript.js";
 import { isShown, showView } from "./views.js";
+import { shownName } from "./names.js";
 
 const mostLooks = 25;
 
@@ -156,7 +157,7 @@ export async function openTerminal(bot, label = null) {
 
 export async function explainEarlyExit(bot, address) {
   const exit = await earlyExit(address);
-  if (exit) notify({ title: `${bot.name} closed right after starting`, body: exit.reason, level: "error" });
+  if (exit) notify({ title: `${shownName(bot.name)} closed right after starting`, body: exit.reason, level: "error" });
 }
 
 export async function problemWithStart(bot) {
@@ -178,7 +179,7 @@ export async function restartBot(bot) {
     explainEarlyExit(bot, address);
     await appearance(bot.name, address);
   } catch (error) {
-    notify({ title: `Couldn't start ${bot.name}`, body: error.message, level: "error" });
+    notify({ title: `Couldn't start ${shownName(bot.name)}`, body: error.message, level: "error" });
   }
 }
 
@@ -189,7 +190,7 @@ export async function startBot(bot) {
       if (!readBot(bot.name).address) await restartBot(bot);
     });
   } catch (error) {
-    notify({ title: `Couldn't start ${bot.name}`, body: error.message, level: "error" });
+    notify({ title: `Couldn't start ${shownName(bot.name)}`, body: error.message, level: "error" });
   }
 }
 
@@ -197,7 +198,7 @@ export async function interruptBot(bot, lastItem) {
   const draft = await readDraft(bot);
   const result = await hc(["interrupt", "--json", "--", bot.address]);
   if (result.code !== 0) {
-    notify({ title: `Couldn't stop ${bot.name}`, body: result.stderr.trim(), level: "error" });
+    notify({ title: `Couldn't stop ${shownName(bot.name)}`, body: result.stderr.trim(), level: "error" });
     return;
   }
   if (draft !== "none") return;

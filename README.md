@@ -85,6 +85,7 @@ A bot reads its `AGENTS.md` when it starts. If the file changes while the bot is
 - Only the session in the terminal of the bot gets the changes. If you run `claude` by hand in the same folder, it gets nothing, and the changes still wait for the bot.
 - A change can arrive twice if the database gets stuck while the app notes that it was delivered, if a task or room message is sent at the same moment as another message, or because Claude Code itself tells the bot about the first change after a start.
 - A change can get lost if another hook of yours blocks the message, or if you stop a task or room message before the answer and another message brought a newer change in the meantime.
+- If two changes went in two messages in a row and you stop the bot before it answers, only the second change comes back. If the database is stuck when you press Esc, the change doesn't come back.
 - To remove the hook from every bot, turn off **Changes to AGENTS.md in any message** in the [settings](#settings). Do it before you remove the app. The file is written again in the format of the app: the spaces and line breaks can change, and a number above 2^53 is rounded. It is deleted if nothing else is in it, also when it was yours and empty (`{}`). While it is off, Claude Code bots get the changes only with a task or a room message.
 - If `.claude/settings.local.json` is a link to another file, the app doesn't change it and tells you. That bot gets the changes only with a task or a room message.
 - It works for the bot's own `AGENTS.md`, up to 100 KB. Changes to `CLAUDE.md`, `MEMORY.md` and shared files are not sent.
@@ -654,7 +655,7 @@ If `jq` is not installed, add this to `~/.config/herdr-app/programs.json`:
 
 ## Data
 
-Each bot is a folder in `~/botz`. The agent, the model, the category and the permissions chosen for each one, the changes of model, the rooms, the tasks, the pause, the team notes, the number of each folder and the version of `AGENTS.md` that each running bot knows are stored in `~/botz/bots.db`. The model for Droid is also written to `~/botz/.droid`, because Droid reads it from a file. The mod reads the conversations that agents save on this computer and never changes them.
+Each bot is a folder in `~/botz`. The agent, the model, the category and the permissions chosen for each one, the changes of model, the rooms, the tasks, the pause, the team notes, the number of each folder, the names of bots that are not their folders and the version of `AGENTS.md` that each running bot knows are stored in `~/botz/bots.db`. The model for Droid is also written to `~/botz/.droid`, because Droid reads it from a file. The mod reads the conversations that agents save on this computer and never changes them.
 
 ## Tests
 

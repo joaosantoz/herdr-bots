@@ -18,6 +18,7 @@ import { createRoom } from "./rooms.js";
 import { openTemplate } from "./template-dialog.js";
 import { templateNames } from "./templates.js";
 import { agentNames, botsRoot, hasTerminal, readBot, saveAgent, selectBot, selectRoom, startBot } from "./team.js";
+import { inShownOrder, isUsedName, shownName } from "./names.js";
 
 export const folderName = (text) => text.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim().replace(/[^a-z0-9_-]+/g, "-").replace(/^[-_]+/, "").slice(0, 32).replace(/-+$/, "");
 
@@ -89,11 +90,21 @@ export function form(fields, choices, error, hint, ready, label, create) {
 
 const installedAgents = async () => (await knownAgents()).filter((agent) => agent.installed && agentNames[agent.key]);
 
+async function problemWithName(name) {
+  try {
+    return (await isUsedName(name)) ? `The name ${name} was already used by another bot` : null;
+  } catch (error) {
+    return `Couldn't check the name: ${error.message}`;
+  }
+}
+
 const saveBot = (name, bot) => whileCreating(name, () => makeBot(name, bot));
 
 async function makeBot(name, { agent, instructions = instructionsFor(name), profile, choice }) {
   const folder = `${botsRoot()}/${name}`;
   if (!(await exists(folder)) && hasTerminal(name)) return `A terminal named ${name} is still open. Close it, then create the bot.`;
+  const problem = await problemWithName(name);
+  if (problem) return problem;
   const created = await exec("mkdir", [folder]);
   if (created.code !== 0) return `There is already a bot named ${name}`;
   try {
@@ -269,7 +280,7 @@ class CreateRoom {
   }
 
   render() {
-    const choices = (props().names ?? []).map((name) => choiceButton(`member-${name}`, name, this.members.includes(name), (cx) => this.toggle(name, cx)));
+    const choices = (props().names ?? []).toSorted(inShownOrder).map((name) => choiceButton(`member-${name}`, shownName(name), this.members.includes(name), (cx) => this.toggle(name, cx)));
     return form([Input.new(this.name)], choices, this.error, `Choose ${fewestMembers} to ${mostMembers} bots`, this.ready(), "Create", (cx) => this.create(cx));
   }
 }

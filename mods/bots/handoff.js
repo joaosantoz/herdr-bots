@@ -10,6 +10,7 @@ import { failRunsOf } from "./tasks.js";
 import { agentNames, isBusy, readBot, restartBot, saveAgent } from "./team.js";
 import { readAgent, readTranscript } from "./transcript.js";
 import { canSendTo, isHeldByText } from "./unsent-text.js";
+import { shownName } from "./names.js";
 
 const longestHistory = 12000;
 const longestMessage = 2000;
@@ -87,7 +88,7 @@ export async function deliverHandoff(bot) {
       if (result.code !== 0) throw new Error(result.stderr.trim());
     }
   } catch (error) {
-    notify({ title: `${bot.name} may not have received the last messages`, body: error.message, level: "error" });
+    notify({ title: `${shownName(bot.name)} may not have received the last messages`, body: error.message, level: "error" });
   }
   finish(bot.name);
 }

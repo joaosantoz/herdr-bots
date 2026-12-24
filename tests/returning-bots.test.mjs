@@ -365,7 +365,7 @@ test("a change of agent or model doesn't close the terminal of a bot that waits 
   await checkFolders(team);
   world.bots.eva = "working";
   replaceByHand("eva");
-  await assert.rejects(changeBot(readBot("eva"), "claude", {}), /Say first if eva is the same bot or a new one/);
+  await assert.rejects(changeBot(readBot("eva"), "claude", {}), /Say first if it is the same bot or a new one/);
   await assert.rejects(changeBot(readBot("eva"), "claude", {}), /Say first/);
   assert.deepEqual([held(), called("kill"), called("interrupt"), called("run"), await query`select agent from bots where name = 'eva'`], [["eva"], [], [], [], [{ agent: "devin" }]]);
 });
@@ -476,7 +476,7 @@ test("while the folder can't be checked, nothing starts or is sent, and nobody i
   try {
     await checkFolders(team);
     assert.deepEqual([await canSendTo(readBot("eva")), await start("eva"), held()], [false, [], []]);
-    assert.match(world.notified.at(-1).body, /Couldn't check the folder of eva/);
+    assert.match(world.notified.at(-1).body, /Couldn't check its folder/);
   } finally {
     process.env.PATH = PATH;
   }

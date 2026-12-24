@@ -18,10 +18,11 @@ import { agentNames, selectRoom } from "./team.js";
 import { openDuplicate, openSaveTemplate } from "./template-dialog.js";
 import { ToolsView } from "./tools-view.js";
 import { accountLimits, limitWarning, reachedLimit, usageSection } from "./usage-view.js";
+import { shownName } from "./names.js";
 
 const partTitles = { color: "Color", body: "Body", extra: "Accessory" };
 
-export const describeButton = (bot, press) => choiceButton("describe", `Ask ${bot.name} to describe its job`, false, press);
+export const describeButton = (bot, press) => choiceButton("describe", `Ask ${shownName(bot.name)} to describe its job`, false, press);
 
 const typedFields = ["role", "description", "category"];
 
@@ -216,7 +217,7 @@ export class ProfileView {
         .min_w(0)
         .gap(4)
         .child(div().text_size(13).text_color(colors.foreground).child(label))
-        .child(div().text_size(12).text_color(colors.muted).child(isAllowed ? allowed(name) : refused(name))))
+        .child(div().text_size(12).text_color(colors.muted).child(isAllowed ? allowed(shownName(name)) : refused(shownName(name)))))
       .child(div().flex_none().child(choiceButton(`permission-${id}`, isAllowed ? "Remove" : "Allow", false, (cx) => this.changePermission(name, change, cx))));
   }
 
@@ -237,7 +238,7 @@ export class ProfileView {
     const answering = current && ["working", "blocked"].includes(bot.status);
     const state = waiting ? shownState(bot.name, outgoing, waiting) : "sent";
     if (waiting || answering) return div().text_size(12).text_color(theme().muted).child(requestStatus(bot.name, state, bot.status));
-    if (answer) return h_flex().child(choiceButton("use-answer", `Use ${bot.name}'s answer`, false, (cx) => this.fill({ ...this.unsaved(), description: answer }, cx)));
+    if (answer) return h_flex().child(choiceButton("use-answer", `Use ${shownName(bot.name)}'s answer`, false, (cx) => this.fill({ ...this.unsaved(), description: answer }, cx)));
     if (!enabled) return null;
     return h_flex().child(describeButton(bot, (cx) => this.ask(bot.name, cx)));
   }
@@ -351,7 +352,7 @@ export class ProfileView {
             .flex_1()
             .min_w(0)
             .gap(8)
-            .child(div().truncate().text_size(18).font_semibold().text_color(colors.foreground).child(bot.name))
+            .child(div().truncate().text_size(18).font_semibold().text_color(colors.foreground).child(shownName(bot.name)))
             .child(inputBox(Input.new(this.role))))))
         .child(centered(v_flex()
           .gap(8)
@@ -360,7 +361,7 @@ export class ProfileView {
           .when(Boolean(introduction), (element) => element
             .child(div().text_size(12).text_color(colors.muted).child("While this field is empty, other bots read this text from AGENTS.md:"))
             .child(div().text_size(13).text_color(colors.foreground).child(introduction)))
-          .child(div().text_size(12).text_color(colors.muted).child(`Other bots read the first ${longestDescription} characters. ${bot.name}'s own instructions live in AGENTS.md.`))
+          .child(div().text_size(12).text_color(colors.muted).child(`Other bots read the first ${longestDescription} characters. ${shownName(bot.name)}'s own instructions live in AGENTS.md.`))
           .when(Boolean(describing), (element) => element.child(describing))))
         .child(centered(this.categories(bot.name)))
         .child(centered(this.details(bot)))

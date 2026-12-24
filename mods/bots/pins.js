@@ -1,6 +1,6 @@
 import { div, svg } from "gpui-kit";
 import { setShared, shared } from "herdr";
-import { conversationKey, togglePinned } from "./conversations.js";
+import { conversationKey, titleOf, togglePinned } from "./conversations.js";
 
 const pinnedKeys = () => shared("bots.pinned") ?? [];
 
@@ -13,7 +13,7 @@ export function pinButton(id, conversation, { size, color }) {
   return div()
     .id(id)
     .role("button")
-    .accessibility_label(`${pinned ? "Unpin" : "Pin"} ${conversation.name}`)
+    .accessibility_label(`${pinned ? "Unpin" : "Pin"} ${titleOf(conversation)}`)
     .flex_none()
     .cursor_pointer()
     .tooltip(pinned ? "Unpin" : "Pin to the top")
