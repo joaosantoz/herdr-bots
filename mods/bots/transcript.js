@@ -418,4 +418,4 @@ export async function nextChange(folders) {
   }
 }
 
-export const transcriptsChanged = (folders) => Promise.all([nextChange(folders), folders.includes(botsRoot()) && followSubagents()]);
+export const transcriptsChanged = (folders, watched) => Promise.all([watched, folders.includes(botsRoot()) && followSubagents()]);
