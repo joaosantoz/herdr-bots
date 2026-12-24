@@ -101,7 +101,7 @@ export function doubtCard(text, dismiss) {
 }
 
 export function questionCard(bot, question, view, link, openTerminal, answer) {
-  const { text, isReady, isPartial, approves, typed, notes = [] } = question;
+  const { text, isReady, isPartial, approves, typed, countdown, notes = [] } = question;
   const waits = approves && !question.hasSeen && view.below !== 0;
   const isHeld = (option) => waits && !refuses(option);
   const options = isPartial ? [] : question.options;
@@ -130,6 +130,7 @@ export function questionCard(bot, question, view, link, openTerminal, answer) {
     .child(linesOf(text, view))
     .children(approves ? moreBelow(view) : [])
     .when(notes.length > 0, (element) => element.child(div().id("question-notes").text_size(12).text_color(colors.muted).child(notes.join(" · "))))
+    .when(Boolean(countdown), (element) => element.child(div().id("question-countdown").text_size(12).text_color(colors.muted).child(`Claude Code blocks this request in ${countdown}`)))
     .children(noticeOf(bot, question, waits && view.isLate, enabled, openTerminal, answer))
     .when(Boolean(typed), (element) => element.child(typedAnswer(typed)))
     .child(v_flex().gap(6).children(options.map((option, index) => option.free || option.hidden ? null : optionButton(option, index, enabled && !isHeld(option), isHeld(option), answer)).filter(Boolean)))

@@ -77,6 +77,9 @@ export function readBot(name) {
   const rests = savedAgent === "claude" && reported === "working" && onlyWaits.test(action ?? "");
   const isStuck = shared("bots.stuck")?.includes(terminal.address);
   const status = { error: "blocked", working: rests ? "idle" : "working", starting: isStuck ? "blocked" : "starting" }[reported] ?? reported;
+  const hidden = shared("bots.hidden")?.[name];
+  const hidesBox = savedAgent === "claude" && isFree({ status }) && hidden?.address === terminal.address;
+  if (hidesBox) return { name, folder, agent: savedAgent, address: terminal.address, status: "blocked", since: hidden.since, action: "A screen in its terminal waits for you", hidesBox };
   return { name, folder, agent: savedAgent, address: terminal.address, status, since: agent?.since ?? null, action };
 }
 
@@ -93,7 +96,11 @@ export function followStarts(names) {
 
 export const isFree = (bot) => bot.status === "idle" || bot.status === "done";
 
-export const isBusy = (bot) => bot.status === "working" || bot.status === "blocked";
+export const hasStopped = (bot) => isFree(bot) || Boolean(bot.hidesBox);
+
+export const isBusy = (bot) => bot.status === "working" || (bot.status === "blocked" && !bot.hidesBox);
+
+export const hiddenNotice = (name) => `${shownName(name)} has a screen open in its terminal that waits for you`;
 
 export const writesSilently = (bot) => bot.agent === "devin" && bot.status === "working" && window()?.visible !== false;
 

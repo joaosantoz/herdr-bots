@@ -1,7 +1,7 @@
 import { hc, notify, setShared, shared } from "herdr";
 import { whileHeld } from "./bot-lock.js";
 import { readChoice, sameChoice } from "./choices.js";
-import { closeTerminal, closingOf, forgetClosing } from "./closings.js";
+import { closeTerminal, closingOf, endOfClosing, forgetClosing } from "./closings.js";
 import { query } from "./database.js";
 import { refuseUnknown } from "./known-folders.js";
 import { saveChoiceOfUser } from "./model-changes.js";
@@ -58,7 +58,10 @@ async function change(bot, agent, choice) {
   if (bot.address) await reopen({ ...bot, agent });
 }
 
-export const changeBot = ({ name }, agent, choice) => whileHeld(name, () => change(readBot(name), agent, choice));
+export async function changeBot({ name }, agent, choice) {
+  await endOfClosing(name);
+  await whileHeld(name, () => change(readBot(name), agent, choice));
+}
 
 function historyLine(bot, item) {
   if (item.kind === "event") return `(${item.title}${item.failed ? ": failed" : ""})`;

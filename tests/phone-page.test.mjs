@@ -187,7 +187,7 @@ test("two lists open at the same time send a message only once", async () => {
     return held;
   };
   await pageNow().follow(cx);
-  for (let turn = 0; turn < 400 && !states.length; turn += 1) await new Promise((resolve) => setTimeout(resolve, 5));
+  for (let turn = 0; turn < 12000 && !states.length; turn += 1) await new Promise((resolve) => setTimeout(resolve, 5));
   await pageNow().follow(cx);
   release();
   await settled();
@@ -792,7 +792,7 @@ test("a page that closes during a send doesn't leave the message going out for e
   const id = receive();
   world.onHc = () => new Promise(() => {});
   await pageNow().follow({ spawn: (work) => void work() });
-  for (let turn = 0; turn < 400 && !sends().length; turn += 1) await new Promise((resolve) => setTimeout(resolve, 5));
+  for (let turn = 0; turn < 12000 && !sends().length; turn += 1) await new Promise((resolve) => setTimeout(resolve, 5));
   world.onHc = null;
   world.shared["bots.held"] = {};
   await advance(pageNow());

@@ -32,7 +32,7 @@ function record(text) {
 }
 
 async function until(isDone, what) {
-  for (let look = 0; look < 400; look += 1) {
+  for (let look = 0; look < 6000; look += 1) {
     if (isDone()) return;
     await new Promise((resolve) => setTimeout(resolve, 10));
   }

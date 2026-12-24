@@ -401,7 +401,7 @@ export class BotsList {
   }
 
   rows(conversations, query, read) {
-    if (query) return conversations.filter(({ name }) => name.toLowerCase().includes(query)).toSorted(compareConversations).map((conversation) => this.row(conversation, read));
+    if (query) return conversations.filter(({ name, room }) => [name, room ? name : shownName(name)].some((written) => written.toLowerCase().includes(query))).toSorted(compareConversations).map((conversation) => this.row(conversation, read));
     const known = new Map(conversations.map((conversation) => [conversationKey(conversation), conversation]));
     const pointed = this.pointed && Boolean(window()?.visible);
     return this.groups.follow(conversations, pointed).flatMap((group) => this.group(group, known, read));

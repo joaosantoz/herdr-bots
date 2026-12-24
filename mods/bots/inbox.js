@@ -14,7 +14,7 @@ import { answersFor, whatHappens } from "./returning-view.js";
 import { RequestViews } from "./request-view.js";
 import { changeDelivery } from "./rooms.js";
 import { RowWindow } from "./row-window.js";
-import { openTerminalOf, readBot, selectBot, selectRoom, startBot } from "./team.js";
+import { hiddenNotice, openTerminalOf, readBot, selectBot, selectRoom, startBot } from "./team.js";
 import { closeInbox, isInboxOpen } from "./views.js";
 import { Waiting } from "./waiting.js";
 import { shownName } from "./names.js";
@@ -204,6 +204,7 @@ export class Inbox {
   questionItem({ bot, tasks }, cx) {
     const question = this.withKeptAnswer(bot.name, this.questions.follow(bot, cx));
     const open = () => selectBot(bot.name);
+    if (bot.hidesBox) return v_flex().gap(8).child(notice(hiddenNotice(bot.name), solidButton(`terminal-${bot.name}`, "Open terminal").on_click(() => openTerminalOf(bot.name)))).children(tasks.map(heldTask));
     if (!question && this.questions.isUnknown(bot)) return v_flex().gap(8).child(notice(unknownNotice(bot.name), solidButton(`terminal-${bot.name}`, "Open terminal").on_click(() => openTerminalOf(bot.name)))).children(tasks.map(heldTask));
     if (!question) return v_flex().gap(8).child(notice(`${shownName(bot.name)} needs you`, solidButton(`open-${bot.name}`, "Open").on_click(open))).children(tasks.map(heldTask));
     const free = !question.isPartial && question.options.some((option) => option.free);
