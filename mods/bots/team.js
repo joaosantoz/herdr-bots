@@ -10,8 +10,10 @@ import { hasConversation } from "./transcript.js";
 import { isShown, showView } from "./views.js";
 import { shownName } from "./names.js";
 import { showTerminal } from "./terminal-guard.js";
+import { forgetStop, markStillWorking } from "./stops.js";
 
 const mostLooks = 25;
+const secondsToStop = 5;
 
 export const statusLabels = {
   working: "Working",
@@ -214,13 +216,23 @@ export async function startBot(bot) {
   }
 }
 
-export async function interruptBot(bot, lastItem) {
+function goesOn(name, { stdout }) {
+  const { outcome } = JSON.parse(stdout || "{}");
+  return ["still_working", "unknown"].includes(outcome) && isBusy(readBot(name));
+}
+
+export async function interruptBot(bot, lastItem, place = {}) {
   const draft = await readDraft(bot);
-  const result = await hc(["interrupt", "--json", "--", bot.address]);
+  const result = await hc(["interrupt", "--json", "--timeout", String(secondsToStop), "--", bot.address]);
   if (result.code !== 0) {
     notify({ title: `Couldn't stop ${shownName(bot.name)}`, body: result.stderr.trim(), level: "error" });
     return;
   }
+  if (goesOn(bot.name, result)) {
+    markStillWorking(readBot(bot.name), place);
+    return;
+  }
+  forgetStop(bot.name);
   if (draft !== "none") return;
   const last = lastItem();
   if (last?.kind !== "mine" && last?.kind !== "pending") return;
