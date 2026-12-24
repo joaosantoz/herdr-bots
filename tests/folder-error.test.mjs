@@ -1,7 +1,8 @@
 import "./support/register.mjs";
 import test, { after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
-import { chmodSync, mkdirSync, rmSync } from "node:fs";
+import { spawn } from "node:child_process";
+import { chmodSync, mkdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 const { world } = await import("herdr");
 const { texts } = await import("gpui-kit");
 const { query } = await import("../mods/bots/database.js");
@@ -96,5 +97,94 @@ test("a folder with no access at all, database included, is tried again and noth
   mkdirSync(`${root()}/scout`);
   waits.splice(0).forEach((wake) => wake());
   await until(() => drawn().includes("scout") && !drawn().includes(warning()));
+  assert.equal((await query`select count(*) as kept from bot_permissions`)[0].kept, 1);
+});
+
+const corrupt = async (run) => {
+  const path = `${root()}/bots.db`;
+  renameSync(path, `${path}.kept`);
+  writeFileSync(path, "not a database".repeat(100));
+  try {
+    await run();
+  } finally {
+    renameSync(`${path}.kept`, path);
+  }
+};
+
+test("a database that keeps failing warns once, says why on top and waits longer each time", async () => {
+  list.prepare = async () => {};
+  const times = [];
+  const sleep = async (time) => {
+    times.push(time);
+    await new Promise((resolve) => waits.push(resolve));
+  };
+  await corrupt(async () => {
+    list.followFolders({ ...cx, sleep });
+    for (let turn = 0; turn < 6; turn += 1) {
+      await until(() => waits.length === 1);
+      waits.shift()();
+    }
+    await until(() => waits.length === 1);
+    assert.ok(drawn().some((text) => text.startsWith("Couldn't read the bots:")));
+    assert.ok(drawn().indexOf(drawn().find((text) => text.startsWith("Couldn't read"))) < drawn().indexOf("writer"));
+  });
+  assert.deepEqual(times, [2000, 4000, 8000, 16000, 30000, 30000, 30000]);
+  assert.equal(new Set(world.notified.map(({ title }) => title)).size, world.notified.length);
+  waits.shift()();
+  await until(() => !list.failures.size);
+  assert.ok(!drawn().some((text) => text.startsWith("Couldn't")));
+});
+
+test("never more than one watcher of each folder, whatever fails", async () => {
+  const live = new Set();
+  world.watchFolder = () => {
+    let wake;
+    const watch = new Promise((resolve) => (wake = resolve));
+    watch.cancel = () => live.delete(watch);
+    watch.wake = () => wake([`${world.home}/.claude/projects`]);
+    live.add(watch);
+    return watch;
+  };
+  list.followMessages(cx);
+  await corrupt(async () => {
+    for (let turn = 0; turn < 6; turn += 1) {
+      await until(() => live.size || waits.length);
+      [...live].forEach((watch) => watch.wake());
+      waits.splice(0).forEach((resolve) => resolve());
+      await new Promise((resolve) => setTimeout(resolve, 600));
+      assert.ok(live.size <= 2, `${live.size} watchers`);
+    }
+  });
+});
+
+test("messages that fail while the folder is quiet are read again", async () => {
+  let fails = 2;
+  const reading = list.loadMessages.bind(list);
+  list.loadMessages = async (cx) => {
+    if (fails-- > 0) throw new Error("database is locked");
+    await reading(cx);
+  };
+  const tried = list.persist(cx, "messages", () => list.loadMessages(cx));
+  await until(() => waits.length === 1);
+  waits.shift()();
+  await until(() => waits.length === 1);
+  waits.shift()();
+  await tried;
+  assert.equal(list.failures.size, 0);
+});
+
+test("a database locked by another program for some seconds is read when it is free", async () => {
+  const holder = spawn("sqlite3", [`${root()}/bots.db`]);
+  holder.stdin.write("pragma locking_mode=exclusive;\nbegin exclusive;\nselect 'held';\n");
+  let said = "";
+  await new Promise((resolve) => holder.stdout.on("data", (data) => `${(said += data)}`.includes("held") && resolve()));
+  const tried = list.persist({ ...cx, sleep: (time) => new Promise((resolve) => setTimeout(resolve, time / 4)) }, "messages", () => list.loadMessages(cx));
+  try {
+    await until(() => list.failures.size === 1);
+  } finally {
+    holder.stdin.end("commit;\n");
+  }
+  await tried;
+  assert.equal(list.failures.size, 0);
   assert.equal((await query`select count(*) as kept from bot_permissions`)[0].kept, 1);
 });

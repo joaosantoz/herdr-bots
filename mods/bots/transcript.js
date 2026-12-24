@@ -405,12 +405,15 @@ async function nextChange(folders) {
   const relevant = (path) => watched.some((prefix) => path.startsWith(prefix)) || [projectsFolder(), devinFolder(), droidFolder()].includes(path);
   for (;;) {
     const watches = (await existingFolders()).map((folder) => watchFolder(folder));
-    const changed = await Promise.race(watches);
-    watches.forEach((watch) => watch.cancel());
+    const changed = await Promise.race(watches).finally(() => watches.forEach((watch) => watch.cancel()));
     if (!changed.some(relevant)) continue;
     await exec("sleep", ["0.2"]);
     return;
   }
 }
 
-export const transcriptsChanged = (folders) => Promise.all([nextChange(folders), folders.includes(botsRoot()) && followSubagents()]);
+export async function transcriptsChanged(folders) {
+  const results = await Promise.allSettled([nextChange(folders), folders.includes(botsRoot()) && followSubagents()]);
+  const failed = results.find((result) => result.status === "rejected");
+  if (failed) throw failed.reason;
+}
