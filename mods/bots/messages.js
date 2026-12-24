@@ -20,6 +20,7 @@ export const readOpenMessages = () => query`
   select id, sender, receiver, text, state, created_at, sent_at,
     exists (select 1 from room_deliveries where bot = receiver and state in ('sending', 'sent', 'stopping')) as in_room,
     exists (select 1 from task_runs where bot = receiver and state = 'stopping') as is_stopping,
+    exists (select 1 from task_runs where bot = receiver and state in ('sending', 'sent')) as in_card,
     receiver in (select bot from restarting_bots) as is_restarting,
     exists (select 1 from waiting_work where bot = receiver and waiting_work.created_at < bot_messages.created_at) as is_behind
   from bot_messages
@@ -31,7 +32,7 @@ export async function claimMessage({ id }, keepsLine) {
     where id = ${String(id)} and state = 'waiting' and not exists (select 1 from delivery_pauses)
       and receiver not in (select bot from room_deliveries where state in ('sending', 'sent', 'stopping'))
       and receiver not in (select bot from task_runs where state = 'stopping')
-      and (${String(keepsLine)} = 'false' or (receiver not in (select bot from restarting_bots)
+      and (${String(keepsLine)} = 'false' or receiver in (select bot from task_runs where state in ('sending', 'sent')) or (receiver not in (select bot from restarting_bots)
         and not exists (select 1 from waiting_work where bot = receiver and waiting_work.created_at < bot_messages.created_at))) returning id`;
   return Boolean(claimed);
 }

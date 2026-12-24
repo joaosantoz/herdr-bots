@@ -7,7 +7,7 @@ const { world } = await import("herdr");
 const source = "../mods/bots/";
 const { query } = await import(source + "database.js");
 const { MessageCourier } = await import(source + "message-courier.js");
-const { claimMessage, endMessagesOf, followLastMessage, messagesVersion } = await import(source + "messages.js");
+const { claimMessage, endMessagesOf, followLastMessage, markMessageSent, messagesVersion } = await import(source + "messages.js");
 const { claimDelivery, createRoom, readOpenDeliveries } = await import(source + "rooms.js");
 const { claimRun, readLastChange } = await import(source + "tasks.js");
 const { continueAll, pauseAll } = await import(source + "pause.js");
@@ -328,7 +328,7 @@ test("after the app closed in the middle, a message that arrived is sent, also w
   assert.deepEqual([await states(), sends()], [["sent"], []]);
 });
 
-test("after the app closed in the middle, a message that isn't found is a doubt after 20 seconds, and never goes out again", async () => {
+test("after the app closed in the middle, a message that isn't found is a doubt after a while, and never goes out again", async () => {
   world.bots.planner = "offline";
   await save("writer", "Hello");
   await query`update bot_messages set state = 'sending', sent_at = ${minutesAgo(1)}`;
@@ -338,6 +338,128 @@ test("after the app closed in the middle, a message that isn't found is a doubt 
   const [message, notice] = await saved();
   assert.deepEqual([message.state, notice.receiver, sends()], ["doubt", "planner", []]);
   assert.match(notice.text, /may have arrived or not/);
+});
+
+test("another copy of the app may still be sending: it is a doubt only after the longest send", async () => {
+  await save("writer", "Hello");
+  await query`update bot_messages set state = 'sending', sent_at = ${minutesAgo(0)}`;
+  await pass(60);
+  assert.deepEqual(await states(), ["sending"]);
+  await pass(30);
+  assert.equal((await states())[0], "doubt");
+});
+
+test("a message that waits in the queue of the agent has arrived", async () => {
+  await save("writer", "Hello");
+  await query`update bot_messages set state = 'sending', sent_at = ${minutesAgo(1)}`;
+  mkdirSync(project("writer"), { recursive: true });
+  const line = (operation) => `${JSON.stringify({ type: "queue-operation", operation, timestamp: new Date(realNow()).toISOString(), content: '<hc from="t-planner planner" message="1">Hello</hc>' })}\n`;
+  appendFileSync(`${project("writer")}/a.jsonl`, line("enqueue") + line("remove"));
+  await pass(2);
+  assert.deepEqual(await states(), ["sent"]);
+});
+
+for (const [what, line] of [
+  ["quoted in an answer", { type: "assistant", message: { content: [{ type: "text", text: '<hc from="t-planner planner" message="1">Hello</hc>' }] } }],
+  ["of another database", { type: "user", timestamp: minutesAgo(60), message: { content: '<hc from="t-planner planner" message="1">Hello</hc>' } }],
+]) {
+  test(`a tag with the same number ${what} doesn't prove that the message arrived`, async () => {
+    await save("writer", "Hello");
+    await query`update bot_messages set state = 'sending', sent_at = ${minutesAgo(1)}`;
+    mkdirSync(project("writer"), { recursive: true });
+    appendFileSync(`${project("writer")}/a.jsonl`, `${JSON.stringify({ uuid: "a", timestamp: new Date(realNow()).toISOString(), ...line })}\n`);
+    await pass(2);
+    assert.deepEqual(await states(), ["sending"]);
+  });
+}
+
+for (const [what, begin] of [["an older card waits behind it", () => cardFor("waiting", minutesAgo(2))], ["a restart waits for the card", change]]) {
+  test(`a message goes out in a card whose bot looks free while ${what}`, async () => {
+    await cardFor("sent", minutesAgo(1));
+    await begin();
+    await save("writer", "Hello");
+    await pass(2);
+    assert.equal(sends().length, 1);
+  });
+}
+
+const silentWriter = () => {
+  Object.assign(world, { bots: { ...world.bots, writer: "starting" }, addresses: { writer: "t1" } });
+  Object.assign(world.shared, { "bots.stuck": ["t1"], "bots.silent": { writer: { address: "t1", restarted: true, draft: "none", looks: 1 } } });
+};
+
+test("a silent bot receives the message also when older work or a message of the user can't go out, and then rests", async () => {
+  silentWriter();
+  await createRoom("one", ["writer", "reviewer"]);
+  await roomFor("writer", "waiting", minutesAgo(1));
+  world.shared["bots.outgoing"] = { [`${world.home}/botz`]: { token: "a", queues: { writer: [{ id: 1, text: "First", state: "waiting", folder: "1" }] } } };
+  await save("writer", "one");
+  await save("writer", "two");
+  await pass(3);
+  assert.equal(sends().length, 1);
+});
+
+for (const [status, count] of [["blocked", 0], ["idle", 0], ["working", 1]]) {
+  test(`a working bot that is ${status} after its box was read gets ${count} messages before an older one of a room`, async () => {
+    world.bots.writer = "working";
+    await createRoom("one", ["writer", "reviewer"]);
+    await roomFor("writer", "waiting", minutesAgo(1));
+    world.paint = () => {
+      world.bots.writer = status;
+      return box();
+    };
+    await save("writer", "Hello");
+    await pass(4);
+    assert.equal(sends().length, count);
+  });
+}
+
+test("a terminal that changed while its box was read doesn't receive the message without a new reading", async () => {
+  let reads = 0;
+  world.paint = () => {
+    reads += 1;
+    world.addresses = { writer: "t-new" };
+    return box();
+  };
+  await save("writer", "Hello");
+  await pass(8);
+  assert.deepEqual([reads, sends().map(({ address }) => address)], [2, ["t-new"]]);
+});
+
+test("messages to a working bot don't make it rest", async () => {
+  world.bots.writer = "working";
+  await save("writer", "one");
+  await save("writer", "two");
+  await pass(3);
+  assert.equal(sends().length, 2);
+});
+
+test("a message of the user that failed doesn't hold the others", async () => {
+  world.shared["bots.outgoing"] = { [`${world.home}/botz`]: { token: "a", queues: { writer: [{ id: 1, text: "First", state: "failed", folder: "1" }] } } };
+  await save("writer", "Hello");
+  await pass(2);
+  assert.equal(sends().length, 1);
+});
+
+test("while a send takes long, what waits behind it is still looked at", async () => {
+  world.bots.writer = "working";
+  await save("writer", "one");
+  await save("writer", "two");
+  courier.busy.add("writer");
+  await pass(7);
+  assert.deepEqual([sends(), await waits(), (await saved()).every(({ looked_at }) => looked_at)], [[], ["busy", "busy"], true]);
+});
+
+test("a send that ends after its doubt is sent", async () => {
+  await save("writer", "Hello");
+  await query`update bot_messages set state = 'doubt'`;
+  await markMessageSent(1);
+  assert.deepEqual(await states(), ["sent"]);
+});
+
+test("the line of messages is read by its index", async () => {
+  const plan = await query`explain query plan select * from messages_in_line where bot = 'writer'`;
+  assert.match(plan.map(({ detail }) => detail).join(), /SEARCH bot_messages USING INDEX/);
 });
 
 test("a new bot with the same name doesn't receive the messages of the old one", async () => {

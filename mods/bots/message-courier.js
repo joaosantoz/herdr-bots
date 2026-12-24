@@ -1,5 +1,6 @@
 import { exec, hc, shared } from "herdr";
 import { hold, isHeld, isResting, release } from "./bot-lock.js";
+import { canReceive } from "./direct-messages.js";
 import { awaitsHandoff } from "./handoff.js";
 import { taggedText } from "./message-tag.js";
 import { announceMessages, claimMessage, endMessage, keepWaits, markMessageSent, messagesVersion, readOpenMessages } from "./messages.js";
@@ -13,6 +14,7 @@ import { canSendTo, isHeldByText, terminalWait } from "./unsent-text.js";
 const timeToLookAgain = 5000;
 const timeToStart = 5000;
 const timeToFind = 20000;
+const longestSend = 75000;
 const oldMessage = 60000;
 const appName = "herdr-bots";
 
@@ -45,14 +47,14 @@ function stateWait(bot) {
 function lineWait(message, keepsLine) {
   if (message.in_room) return "room";
   if (message.is_stopping) return "stopping";
-  if (!keepsLine) return null;
+  if (!keepsLine || message.in_card) return null;
   if (message.is_restarting) return "restarting";
   return message.is_behind ? "line" : null;
 }
 
 function ownWait(bot) {
   const { name } = bot;
-  if (userIsFirst(name)) return "chat";
+  if (canReceive(bot) && userIsFirst(name)) return "chat";
   if (awaitsHandoff(name)) return "restarting";
   if (isHeld(name) || (isResting(name) && canStart(bot))) return "busy";
   return isHeldByText(name) ? textWait(name) : null;
@@ -91,7 +93,7 @@ export class MessageCourier {
   }
 
   keepsLine(bot) {
-    return canStart(bot) && !this.letsPass(bot.name);
+    return isFree(bot) && !this.letsPass(bot.name);
   }
 
   async look(cx) {
@@ -101,13 +103,11 @@ export class MessageCourier {
       this.isOpen = true;
       const open = await readOpenMessages();
       this.isOpen = open.length > 0;
-      const free = open.filter(({ receiver }) => !this.busy.has(receiver));
-      const lost = free.filter(({ state }) => state === "sending");
+      const lost = open.filter(({ state }) => state === "sending");
       this.lost = new Map(lost.map(({ id }) => [id, this.lost.get(id) ?? Date.now()]));
-      lost.forEach((message) => this.begin(message, () => this.find(message), cx));
-      const waiting = free.filter(({ state, receiver }) => state === "waiting" && !this.busy.has(receiver));
-      const waits = waiting.map((message) => ({ message, bot: message.receiver, wait: this.waitFor(message) }));
-      await keepWaits(waits.filter(({ wait }) => wait).map(({ bot, wait }) => ({ bot, wait })));
+      lost.filter(({ receiver }) => !this.busy.has(receiver)).forEach((message) => this.begin(message, () => this.find(message), cx));
+      const waits = open.filter(({ state }) => state === "waiting").map((message) => ({ message, bot: message.receiver, wait: this.busy.has(message.receiver) ? "busy" : this.waitFor(message) }));
+      await keepWaits(waits.map(({ bot, wait }) => ({ bot, wait })));
       waits.filter(({ wait }) => !wait || wait === "closed").forEach(({ message, wait }) => this.begin(message, () => (wait ? this.endIfRemoved(message) : this.deliver(message)), cx));
     } finally {
       this.running = false;
@@ -141,7 +141,8 @@ export class MessageCourier {
       await markMessageSent(message.id);
       return;
     }
-    if (Date.now() - this.lost.get(message.id) >= timeToFind) await endMessage(message, "doubt");
+    const isOver = Date.now() - Date.parse(message.sent_at) >= longestSend && Date.now() - this.lost.get(message.id) >= timeToFind;
+    if (isOver) await endMessage(message, "doubt");
   }
 
   async deliver(message) {
@@ -149,13 +150,14 @@ export class MessageCourier {
     if (!turn) return;
     let rest = 0;
     try {
-      const bot = readBot(message.receiver);
-      const isStart = canStart(bot);
-      if (stateWait(bot)) return;
-      if (!(await canSendTo(bot))) {
-        await keepWaits([{ bot: bot.name, wait: textWait(bot.name) }]);
+      const seen = readBot(message.receiver);
+      if (!(await canSendTo(seen))) {
+        await keepWaits([{ bot: seen.name, wait: textWait(seen.name) }]);
         return;
       }
+      const bot = readBot(message.receiver);
+      if (stateWait(bot) || bot.address !== seen.address) return;
+      const isStart = canStart(bot);
       if (!(await claimMessage(message, this.keepsLine(bot)))) return;
       rest = isStart ? timeToStart : 0;
       const result = await hc(["send", "--json", "--", bot.address, promptFor(message)]).catch((error) => ({ code: 1, stderr: error.message }));

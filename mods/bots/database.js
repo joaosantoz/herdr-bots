@@ -105,7 +105,7 @@ const schema = `
   create table if not exists delivery_pauses (id integer primary key check (id = 1), created_at text not null default (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')));
   create table if not exists bot_messages (id integer primary key autoincrement, sender text not null, receiver text not null, text text not null,
     state text not null default 'waiting', wait text, looked_at text, created_at text not null default (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')), sent_at text);
-  create index if not exists open_bot_messages on bot_messages (receiver, id) where state in ('waiting', 'sending');
+  create index if not exists bot_messages_by_state on bot_messages (state, receiver, id);
   create view if not exists waiting_work as
     select bot, room_messages.created_at from room_deliveries join room_messages on room_messages.id = message_id where state = 'waiting'
     union all select bot, created_at from task_runs where state = 'waiting' and task not in (select task from held_tasks);
