@@ -334,3 +334,56 @@ test("a terminal that can't be read for a minute is told once in each wait, only
   await ticks(alerts);
   assert.equal(sent.length, 2);
 });
+
+const expand = (selected = "editor") => Object.assign(world.shared, { "bots.expanded": true, "bots.selected": selected, "bots.view": "chat" });
+const finish = async (id, bot) => {
+  const run = await begin(id, bot);
+  await t.finishRun(run.id, "done");
+  world.bots[bot] = "idle";
+};
+
+test("with the terminal expanded, a finished task of the selected bot or of another one alerts", async () => {
+  world.window = { visible: true };
+  expand();
+  const alerts = await start();
+  await finish(1, "editor");
+  await ticks(alerts);
+  await finish(2, "reviewer");
+  await ticks(alerts);
+  assert.deepEqual(sent.map(([, body]) => body), ["editor finished a task", "reviewer finished a task"]);
+});
+
+test("with the terminal expanded, only the permission in the terminal that is shown stays quiet", async () => {
+  world.window = { visible: true };
+  expand();
+  const alerts = await start();
+  block("editor");
+  await ticks(alerts);
+  assert.equal(sent.length, 0);
+  block("reviewer");
+  await ticks(alerts);
+  assert.deepEqual(sent.map(([, body]) => body), ["reviewer needs a permission or an answer"]);
+});
+
+test("with the terminal expanded and a room selected, no terminal is shown and the permission of a member alerts", async () => {
+  world.window = { visible: true };
+  await r.createRoom("one", ["editor", "reviewer"]);
+  await r.readRooms();
+  expand("#one");
+  const alerts = await start();
+  block("editor");
+  await ticks(alerts);
+  assert.equal(sent.length, 1);
+});
+
+test("with the terminal expanded, a new reply stays unread until the chat is back", () => {
+  world.window = { visible: true };
+  const list = Object.create(BotsList.prototype);
+  const conversation = (seconds) => [{ name: "editor", last: { time: new Date(1e12 + seconds * 1000).toISOString() } }];
+  list.last = { editor: {} };
+  list.readTimes(conversation(1));
+  expand();
+  assert.equal(list.readTimes(conversation(2)).editor, Date.parse(conversation(1)[0].last.time));
+  world.shared["bots.expanded"] = false;
+  assert.equal(list.readTimes(conversation(2)).editor, Date.parse(conversation(2)[0].last.time));
+});

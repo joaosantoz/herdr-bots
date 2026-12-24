@@ -3,7 +3,7 @@ import { beginningOf, cleaned } from "./requests.js";
 import { roomMembers } from "./rooms.js";
 import { readBot, selectedBot, selectedRoom } from "./team.js";
 import { unreadTerminals } from "./unsent-text.js";
-import { inboxCovers, isInboxOpen, openView } from "./views.js";
+import { inboxCovers, isInboxOpen, isTerminalExpanded, openView } from "./views.js";
 
 const timeToTell = 60000;
 const longestName = 40;
@@ -33,7 +33,8 @@ export function reasonFor({ kind, bot, task }) {
 
 function isOnScreen({ kind, bot, answer }) {
   if (!window()?.visible) return false;
-  if (isInboxOpen() && shared("bots.expanded") !== true && !["finished", "terminal"].includes(kind)) return true;
+  if (isTerminalExpanded()) return ["question", "terminal"].includes(kind) && selectedBot() === bot.name;
+  if (isInboxOpen() && !["finished", "terminal"].includes(kind)) return true;
   if (inboxCovers()) return false;
   const view = openView();
   if (view === "board") return kind === "task" || kind === "finished";

@@ -141,12 +141,13 @@ const isMarkOf = (question, other, index) => question.options[index].checked !==
 
 export const isOwnMark = (question, other, index) => isSameBeside(question, other, index) && isMarkOf(question, other, index) && question.options[index].label === other.options[index].label && question.options[index].description === other.options[index].description;
 
-const isOnlyTyped = (question, other, index) => isSameBeside(question, other, index) && !isMarkOf(question, other, index);
+export const isOnlyTyped = (question, other, index) => isSameBeside(question, other, index) && !isMarkOf(question, other, index);
 
 async function readIgnored(bot, question, index, text) {
   const latest = (await readQuestion(bot)) ?? question;
   const isWaiting = isSame(latest, question) || (Boolean(text) && isOnlyTyped(question, latest, index));
-  return { outcome: isWaiting ? "ignored" : "answered", question: latest };
+  if (!isWaiting) return { outcome: "answered", question: latest };
+  return { outcome: text ? "unsure" : "ignored", question: latest };
 }
 
 async function readSteady(bot) {
@@ -184,6 +185,13 @@ export async function answerQuestion(bot, question, index, text, proofNow = asyn
     const result = await hc(["send", "--force", "--json", "--", bot.address, text]);
     if (result.code !== 0) throw new Error(result.stderr.trim());
   }
+  return afterAnswer(bot, question, index, text).catch((error) => {
+    if (!text) throw error;
+    return { outcome: "unsure", question };
+  });
+}
+
+async function afterAnswer(bot, question, index, text) {
   const next = await readUntil(bot, (latest) => !isSame(latest, question) && !(text && isOnlyTyped(question, latest, index)));
   if (!next) return readIgnored(bot, question, index, text);
   await pause(0.3);

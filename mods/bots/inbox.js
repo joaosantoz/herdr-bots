@@ -159,7 +159,7 @@ export class Inbox {
   }
 
   questionItem({ bot, tasks }, cx) {
-    const question = this.questions.follow(bot, cx);
+    const question = this.withKeptAnswer(bot.name, this.questions.follow(bot, cx));
     const open = () => selectBot(bot.name);
     if (!question && this.questions.isUnknown(bot)) return v_flex().gap(8).child(notice(unknownNotice(bot.name), solidButton(`terminal-${bot.name}`, "Open terminal").on_click(() => openTerminalOf(bot.name)))).children(tasks.map(heldTask));
     if (!question) return v_flex().gap(8).child(notice(`${bot.name} needs you`, solidButton(`open-${bot.name}`, "Open").on_click(open))).children(tasks.map(heldTask));
@@ -169,6 +169,11 @@ export class Inbox {
       .child(questionCard(bot, question, this.requests.look(bot.name, question, cx), { label: "Open conversation", press: open }, () => openTerminalOf(bot.name), (index, cx) => this.questions.answer(bot, question, index, null, cx)))
       .when(free || Boolean(this.otherAnswer(bot.name)), (element) => element.child(this.answerPart(bot, free)))
       .children(tasks.map(heldTask));
+  }
+
+  withKeptAnswer(name, question) {
+    if (!question?.isPartial) return question;
+    return { ...question, typed: this.keptAnswer(name) || question.typed };
   }
 
   askedMark(name) {
