@@ -1,6 +1,6 @@
 import { div, svg } from "gpui-kit";
 import { v_flex } from "gpui-base";
-import { theme } from "herdr";
+import { theme } from "./drawing.js";
 import { isPaused, togglePause } from "./pause.js";
 import { solidButton } from "./pieces.js";
 

@@ -14,7 +14,7 @@ const { epicOverview } = await import(base + "epic-overview.js");
 const { saveUserName } = await import(base + "calls.js");
 
 const team = ["planner", "writer", "reviewer"];
-const mostForEachBot = { terminals: team.length, agents: team.length * 2 };
+const mostForEachBot = { terminals: team.length, agents: team.length };
 
 async function fill(count) {
   await query`

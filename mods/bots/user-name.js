@@ -1,7 +1,8 @@
 import { div } from "gpui-kit";
 import { Input, InputState, h_flex, v_flex } from "gpui-base";
-import { shared, theme } from "herdr";
+import { shared } from "herdr";
 import { saveUserName, userName } from "./calls.js";
+import { theme } from "./drawing.js";
 import { isUsedName, problemWithName } from "./names.js";
 import { centered, solidButton } from "./pieces.js";
 

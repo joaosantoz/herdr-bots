@@ -363,7 +363,7 @@ Click the board icon at the foot of the list, then **+** to write a **Task** or 
 - With Claude Code, a command or a monitor left running in the background also counts as work, but only until the bot says `done` or `needs you`. A server that never stops doesn't hold a finished task. The card says how many commands are running, and the app waits at most 30 minutes after the last thing the bot wrote.
 - With Droid and Devin, the app doesn't know yet how a background subagent is recorded. It lists none, and the card can move before a subagent ends.
 - Waiting tasks and room messages are sent, and answers collected, only while Herdr shows the `bots` layout. In another layout a bot finishes what it already received, and the rest continues when you come back.
-- When Claude Code or Droid stops with its own error, such as a reached limit, the card shows that error as the reason. It is never kept as the answer.
+- When Claude Code or Droid stops with its own error, such as a reached limit, the card shows that error as the reason. It is never kept as the answer. The chat shows it too.
 - **Stop** interrupts the bot and returns the card to **To do**.
 - A task that waits for other tasks stays in **To do** and says which ones.
 - While a card is open, something else can change it. **Save** writes only the fields you changed. The command and the folder of a **Check** count as one field.
@@ -581,7 +581,7 @@ A macOS notification appears when a bot needs a permission or an answer, a bot c
 - Pressing an alert doesn't open the bot. Open the Inbox in Herdr.
 - The icon of Herdr on the Dock shows the same number as the Inbox, and nothing at zero. The number goes away when you turn the alerts off or change to another layout.
 
-Below what waits for you, **Finished** lists the cards that bots finished since you last saw them, the newest first, with the bot, the age and the start of the result. Opening a card takes it off the list, and **Clear** empties the list without changing any card. A card that opens again and finishes is back. The list starts with what finishes after the app first runs with it, leaves out the tasks of an epic, and doesn't count in the number of the Inbox or of the Dock.
+Below what waits for you, **Finished** lists the cards that bots finished since you last saw them, the newest first, with the bot, the age and the start of the result. Opening a card takes it off the list, and **Clear** empties the list without changing any card. A card that opens again and finishes is back. It also lists the cards that a bot moved to Done, with who moved them. These make no alert, and one that you move yourself isn't there. The list starts with what finishes after the app first runs with it, leaves out the tasks of an epic, and doesn't count in the number of the Inbox or of the Dock.
 
 ## Settings
 
@@ -744,7 +744,7 @@ It asks only `hc ls` and `hc get`, prints names of fields and never their values
 
 The tests need Node 22.16 or later and `sqlite3`. Most queries run in the SQLite of Node, which is faster, and `tests/database.test.mjs` compares its answers with the ones of the program. What Node does differently (`regexp`, `readfile` and `generate_series`) goes to the program by itself, and a test can ask for it with `world.usesProgram`. JSON from a subquery inside other JSON changes with the version of SQLite: put it in `json(...)`, as in `json((select json_group_array(...)))`. They install nothing, start no agent and use temporary folders instead of `~/botz`. The Herdr app is replaced by the small stand-ins in `tests/support`, so also open the app to check what a change looks like. To run one file: `node --test tests/rooms.test.mjs`.
 
-GitHub runs the whole suite on macOS for each pull request and for each new commit in it, in four parts at the same time. For a commit on `main` it runs in one part, so that a pull request doesn't wait for machines. The result is the check named **Tests** in the pull request, and a part that failed shows its tests in the log. On your computer, run only the files of what you changed. `herdr-app check` doesn't run on GitHub, because Herdr isn't there. To run one part as GitHub does: `./tests/run.sh --part=1/4`. The parts take about the same time, by the seconds of each file in `tests/file-times.txt`. A new file runs without being there. When the parts get uneven, copy the seconds that each log prints at its end.
+GitHub runs the whole suite on macOS for each pull request and for each new commit in it, in four parts at the same time. For a commit on `main` it runs in one part, so that a pull request doesn't wait for machines. It doesn't run the tests when a pull request already passed with exactly the same files, and a newer commit on `main` stops the run of the older one. The result is the check named **Tests** in the pull request, and a part that failed shows its tests in the log. On your computer, run only the files of what you changed. `herdr-app check` doesn't run on GitHub, because Herdr isn't there. To run one part as GitHub does: `./tests/run.sh --part=1/4`. The parts take about the same time, by the seconds of each file in `tests/file-times.txt`. A new file runs without being there. When the parts get uneven, copy the seconds that each log prints at its end.
 
 ## Status
 

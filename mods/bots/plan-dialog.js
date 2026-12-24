@@ -1,9 +1,10 @@
 import { div } from "gpui-kit";
 import { Input, InputState, Textarea, TextareaState, h_flex, v_flex } from "gpui-base";
-import { checking, closeOverlay, openOverlay, props, theme } from "herdr";
+import { checking, closeOverlay, openOverlay, props } from "herdr";
 import { approvePlan, savePlan, teamOf } from "./delegations.js";
 import { fittingHeight } from "./dialog-height.js";
 import { keepDraft, readDraft, saveDraft } from "./drafts.js";
+import { theme } from "./drawing.js";
 import { choiceButton, restoreText, solidButton } from "./pieces.js";
 import { mostRounds, problemWithPlan } from "./plan.js";
 import { beginningOf } from "./requests.js";

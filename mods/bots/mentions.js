@@ -3,8 +3,10 @@ export const everyone = ["everyone", "all"];
 const mentionBeforeCursor = /(?:^|[^\w@./-])@([\w-]*)$/;
 
 const fenceMarks = /^ {0,3}(?:(?:[-*+]|\d{1,9}[.)]) +)*(`{3,}(?!.*`)|~{3,})/d;
-const codeOrAddress = /\\`|(?<!`)(`+)(?!`)[\s\S]+?(?<!`)\1(?!`)|\bhttps?:\/\/(?:(?![,;:)*\]—–]+@)[^\s<>])+/g;
-const calls = /(?:^|[^\w@./-])@([\w-]+)/g;
+export const restOfAddress = String.raw`(?:(?![,;:!?)*\]—–]{1,20}@)[^\s<>])+`;
+export const mentionedName = String.raw`([\w-]+)(?![\w-]|\/\w)`;
+const codeOrAddress = new RegExp(String.raw`\\${"`"}|(?<!${"`"})(${"`"}+)(?!${"`"})[\s\S]+?(?<!${"`"})\1(?!${"`"})|\b(?:https?:\/\/|www\.)${restOfAddress}`, "g");
+const calls = new RegExp(String.raw`(?:^|[^\w@./-])@${mentionedName}`, "g");
 
 export const isQuoted = (line) => /^ {0,3}>/.test(line);
 
@@ -14,21 +16,31 @@ const indentOf = (line) => line.search(/\S|$/);
 
 const closes = (line, marks, column) => indentOf(line) <= column + 3 && line.trim().length >= marks.length && line.trim() === marks[0].repeat(line.trim().length);
 
-function endOfFence(lines, start) {
+const isLeft = (line, column) => line.trim() && indentOf(line) < column;
+
+function endOfFence(lines, start, open) {
   const opening = lines[start].match(fenceMarks);
   if (!opening) return -1;
+  const { 1: marks } = opening;
   const [column] = opening.indices[1];
-  const end = lines.findIndex((line, index) => index > start && closes(line, opening[1], column));
-  const isLeft = lines.slice(start + 1, end).some((line) => line.trim() && indentOf(line) < column);
-  return isLeft ? -1 : end;
+  const known = open.get(marks[0]);
+  if (known && marks.length >= known.length && column <= known.column) return -1;
+  for (let index = start + 1; index < lines.length; index += 1) {
+    if (closes(lines[index], marks, column)) return index;
+    if (isLeft(lines[index], column)) return -1;
+  }
+  open.set(marks[0], { length: marks.length, column });
+  return -1;
 }
 
 function withoutFences(lines) {
   const shown = [];
+  const open = new Map();
   while (shown.length < lines.length) {
     const start = shown.length;
-    const end = endOfFence(lines, start);
-    shown.push(...(end < 0 ? [lines[start]] : lines.slice(start, end + 1).map(hidden)));
+    const end = endOfFence(lines, start, open);
+    if (end < 0) shown.push(lines[start]);
+    lines.slice(start, end + 1).forEach((line) => shown.push(hidden(line)));
   }
   return shown;
 }

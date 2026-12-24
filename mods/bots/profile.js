@@ -1,11 +1,12 @@
 import { div } from "gpui-kit";
 import { Input, InputState, Textarea, TextareaState, h_flex, v_flex } from "gpui-base";
-import { home, theme } from "herdr";
+import { home } from "herdr";
 import { keepDraft, profileDraft, readDraft, saveDraft } from "./drafts.js";
 import { openAgent } from "./agent.js";
 import { avatar, drawing } from "./avatar.js";
 import { categoriesOfOthers, categoryFrom } from "./categories.js";
 import { descriptionRequest, descriptionTurn, longestDescription } from "./description.js";
+import { theme } from "./drawing.js";
 import { lookChoices, lookOf, surprisingLook, unchosenLook } from "./look.js";
 import { ModelHistory } from "./model-history.js";
 import { allow, hasPermission, permissionChoices, refuse } from "./permissions.js";

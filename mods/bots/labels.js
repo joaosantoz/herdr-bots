@@ -1,97 +1,87 @@
 import { randomBytes } from "crypto";
 import { TextView } from "gpui-base";
-import { theme } from "herdr";
+import { theme } from "./drawing.js";
 import { linkPattern, partsOf, showImagesAsText } from "./image-text.js";
-import { withoutCode } from "./mentions.js";
+import { KeptTexts } from "./kept-texts.js";
+import { mentionedName, restOfAddress, withoutCode } from "./mentions.js";
 import { knownBots, shownName } from "./names.js";
 import { selectBot } from "./team.js";
 
 const scheme = "herdr-bots:";
 const bots = `${scheme}//${randomBytes(12).toString("hex")}/`;
 const mostKept = 200;
-const mention = String.raw`(?<![\w@./-])(@@?)([\w-]+)`;
+const mostCharacters = 2_000_000;
+const mention = String.raw`(?<![\w@./-])(@@?)${mentionedName}`;
 const mentions = new RegExp(mention, "g");
-const markdownMentions = new RegExp(String.raw`\\[\s\S]|(?<!${"`"})(?<marks>${"`"}+)(?!${"`"})[\s\S]*?(?<!${"`"})\k<marks>(?!${"`"})|^ {0,3}\[[^\]\n]+\]:|${linkPattern}|<[^<>\s]+>|\b(?:https?:\/\/|www\.)[^\s<]+|${mention}`, "gm");
+const markdownMentions = new RegExp(String.raw`\\[\s\S]|(?<!${"`"})(?<marks>${"`"}+)(?!${"`"})[\s\S]*?(?<!${"`"})\k<marks>(?!${"`"})|^ {0,3}\[[^\]\n]+\]:|${linkPattern}|<[^<>\s]+>|\b(?:https?:\/\/|www\.)${restOfAddress}|${mention}`, "gm");
 const signs = /[!-/:-@[-`{-~]/g;
 
 const escaped = (text) => text.replace(signs, "\\$&");
 
 const typed = (text) => escaped(text.replace(/\r\n?/g, "\n")).replace(/\t/g, "    ").replace(/^ | (?= )/gm, "\u00a0").replace(/\n/g, "\\\n");
 
-function mentionsIn(text) {
+function placesOf(found, offset = 0) {
   const { folders } = knownBots();
-  return [...withoutCode(text).matchAll(mentions)].map((found) => ({ start: found.index, end: found.index + found[0].length, sign: found[1], folder: folders.get(found[2].toLowerCase()) })).filter(({ folder }) => folder);
+  return [...found].map((place) => ({ start: offset + place.index, end: offset + place.index + place[0].length, sign: place.at(-2), folder: folders.get(place.at(-1)?.toLowerCase()) })).filter(({ folder }) => folder);
 }
 
-export function withCurrentNames(text) {
-  if (!text.includes("@")) return text;
-  return mentionsIn(text).reduceRight((shown, { start, end, sign, folder }) => `${shown.slice(0, start)}${sign}${shownName(folder)}${shown.slice(end)}`, text);
-}
+const placesInTyped = (text) => placesOf(withoutCode(text).matchAll(mentions));
 
-class Writer {
-  constructor() {
-    this.text = "";
-    this.labels = [];
-  }
-
-  write(text) {
-    this.text += text;
-  }
-
-  label(folder) {
-    const shown = escaped(`@${shownName(folder)}`);
-    this.text = this.text.replace(/(?<!\\)!$/, "\\!");
-    const start = this.text.length + 1;
-    this.labels.push({ start, end: start + shown.length });
-    this.write(`[${shown}](${bots}${encodeURIComponent(folder).replace(/\(/g, "%28").replace(/\)/g, "%29")})`);
-  }
-}
-
-function writeMarkdown(writer, text) {
-  const { folders } = knownBots();
-  let written = 0;
-  for (const found of text.matchAll(markdownMentions)) {
-    const folder = folders.get(found.at(-1)?.toLowerCase());
-    if (!folder) continue;
-    writer.write(text.slice(written, found.index));
-    writer.label(folder);
-    written = found.index + found[0].length;
-  }
-  writer.write(text.slice(written));
-}
-
-export function labelledMarkdown(text) {
-  const writer = new Writer();
-  partsOf(text).forEach(({ kind, lines }, index) => {
-    if (index) writer.write("\n");
-    if (kind === "text") return writeMarkdown(writer, lines.join("\n"));
-    return writer.write(lines.join("\n"));
+function placesInMarkdown(text) {
+  let offset = 0;
+  return partsOf(text).flatMap(({ kind, lines }) => {
+    const part = lines.join("\n");
+    const places = kind === "text" ? placesOf(part.matchAll(markdownMentions), offset) : [];
+    offset += part.length + 1;
+    return places;
   });
-  return writer;
 }
+
+const namesIn = (text, placesIn) => (text.includes("@") ? placesIn(text).reduceRight((shown, { start, end, sign, folder }) => `${shown.slice(0, start)}${sign}${shownName(folder)}${shown.slice(end)}`, text) : text);
+
+export const withCurrentNames = (text) => namesIn(text, placesInMarkdown);
+
+export const typedNames = (text) => namesIn(text, placesInTyped);
+
+const withoutImage = (part) => (/(?<!\\)!$/.test(part.slice(-2)) ? `${part.slice(0, -1)}\\!` : part);
+
+const addressOf = (folder) => `${bots}${encodeURIComponent(folder).replace(/\(/g, "%28").replace(/\)/g, "%29")}`;
+
+function labelled(text, places, write) {
+  const parts = [];
+  const labels = [];
+  let length = 0;
+  let written = 0;
+  const add = (part) => {
+    parts.push(part);
+    length += part.length;
+  };
+  for (const { start, end, folder } of places) {
+    const name = escaped(`@${shownName(folder)}`);
+    add(withoutImage(write(text.slice(written, start))));
+    labels.push({ start: length + 1, end: length + 1 + name.length });
+    add(`[${name}](${addressOf(folder)})`);
+    written = end;
+  }
+  add(write(text.slice(written)));
+  return { text: parts.join(""), labels };
+}
+
+export const labelledMarkdown = (text) => labelled(text, placesInMarkdown(text), (part) => part);
 
 export function labelledTyped(text) {
-  const writer = new Writer();
-  const end = mentionsIn(text).reduce((written, { start, end, folder }) => {
-    writer.write(typed(text.slice(written, start)));
-    writer.label(folder);
-    return end;
-  }, 0);
-  writer.write(typed(text.slice(end)));
-  return writer;
+  const shown = text.trimEnd();
+  return labelled(shown, placesInTyped(shown), typed);
 }
 
-let kept = { version: "", texts: new Map() };
+const kept = new KeptTexts(mostKept, mostCharacters);
+let namesOfKept = "";
 
 function keeping(kind, text, work) {
   const { version } = knownBots();
-  if (kept.version !== version) kept = { version, texts: new Map() };
-  const { texts } = kept;
-  const key = `${kind} ${text}`;
-  const found = texts.get(key) ?? work(text);
-  texts.delete(key);
-  texts.set(key, found);
-  if (texts.size > mostKept) texts.delete(texts.keys().next().value);
+  if (namesOfKept !== version) kept.clear();
+  namesOfKept = version;
+  const found = kept.read(`${kind} ${text}`, () => work(text));
   return found.labels.length ? found : null;
 }
 

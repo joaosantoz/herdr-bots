@@ -1,7 +1,7 @@
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { theme } from "herdr";
 import { readChoice, sameChoice } from "./choices.js";
+import { theme } from "./drawing.js";
 import { cancelChange, readChanges, undoChange } from "./model-changes.js";
 import { isPaused } from "./pause.js";
 import { choiceButton, quietButton } from "./pieces.js";
