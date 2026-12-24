@@ -17,6 +17,7 @@ const timeToRepeat = 1000;
 const timeToStart = 5000;
 const timeToFind = 20000;
 const longestSend = 75000;
+const longestHold = 3900000;
 const oldMessage = 60000;
 const appName = "herdr-bots";
 
@@ -74,6 +75,14 @@ function promptFor(message) {
   return taggedText(message, authorOf(message), Date.now() - created > oldMessage ? clockTime(created) : null, message.sender && givenName(message.sender));
 }
 
+function hasNotStarted({ stdout }) {
+  try {
+    return JSON.parse(stdout).started === false;
+  } catch {
+    return false;
+  }
+}
+
 export class MessageCourier {
   constructor(letsPass) {
     this.letsPass = letsPass;
@@ -83,6 +92,7 @@ export class MessageCourier {
     this.running = false;
     this.busy = new Set();
     this.lost = new Map();
+    this.unstarted = new Set();
   }
 
   follow(cx) {
@@ -139,18 +149,27 @@ export class MessageCourier {
     if (await isRemoved(message.receiver)) await endMessage(message, "removed");
   }
 
-  async find(message) {
+  async hasArrived(message) {
     const bot = readBot(message.receiver);
-    if (await messageArrived(await agentOf(bot.name), bot, message)) {
+    try {
+      return await messageArrived(await agentOf(bot.name), bot, message);
+    } catch {
+      return false;
+    }
+  }
+
+  async find(message) {
+    if (await this.hasArrived(message)) {
       await markMessageSent(message.id);
       return;
     }
-    const isOver = Date.now() - Date.parse(message.sent_at) >= longestSend && Date.now() - this.lost.get(message.id) >= timeToFind;
-    if (isOver) await endMessage(message, "doubt");
+    const isUnstarted = this.unstarted.has(message.id);
+    const isOver = (isUnstarted || Date.now() - Date.parse(message.sent_at) >= longestSend) && Date.now() - this.lost.get(message.id) >= timeToFind;
+    if (isOver) await endMessage(message, isUnstarted ? "unstarted" : "doubt");
   }
 
   async deliver(message) {
-    const turn = hold(message.receiver);
+    const turn = hold(message.receiver, longestHold);
     if (!turn) return;
     let rest = 0;
     try {
@@ -165,6 +184,11 @@ export class MessageCourier {
       if (!(await claimMessage(message, this.keepsLine(bot)))) return;
       rest = isStart ? timeToStart : 0;
       const result = await hc(["send", "--json", "--", bot.address, promptFor(message)]).catch((error) => ({ code: 1, stderr: error.message }));
+      if (result.code === 0 && hasNotStarted(result)) {
+        this.unstarted.add(message.id);
+        this.lost.delete(message.id);
+        return;
+      }
       if (result.code === 0) {
         await markMessageSent(message.id);
         return;
