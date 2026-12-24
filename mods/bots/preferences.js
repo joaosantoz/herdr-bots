@@ -7,6 +7,7 @@ import { awakeState, staysAwake } from "./keep-awake.js";
 import { keepRequestRecords, tellInAnyMessage, tellsInAnyMessage } from "./message-hook.js";
 import { recordsAreOn } from "./permission-records.js";
 import { KeySettings } from "./key-settings.js";
+import { MacSettings } from "./mac-settings.js";
 import { PhoneSettings } from "./phone-settings.js";
 import { centered, choiceButton } from "./pieces.js";
 import { readTone, tones } from "./tone.js";
@@ -41,6 +42,7 @@ function preference(title, description, key, choices, selected, change = (value)
 export class Preferences {
   constructor() {
     this.keys = new KeySettings();
+    this.mac = new MacSettings();
     this.phone = new PhoneSettings();
     this.userName = new UserNameSetting();
   }
@@ -102,6 +104,7 @@ export class Preferences {
           tellInAnyMessage,
         ))
         .child(this.keys.render())
-        .child(this.phone.render()));
+        .child(this.phone.render())
+        .child(this.mac.render()));
   }
 }

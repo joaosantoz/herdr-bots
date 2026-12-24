@@ -31,7 +31,7 @@ quoted() {
 }
 
 programs_file=$programs
-[ ! -L "$programs" ] || programs_file=$(readlink -f "$programs") || stop "$programs is a link to a file that was not found. Nothing was installed."
+[ ! -L "$programs" ] || { [ -e "$programs" ] && programs_file=$(perl -MCwd=realpath -e 'print realpath(shift)' "$programs"); } || stop "$programs is a link to a file that was not found. Nothing was installed."
 known_programs='{}'
 [ ! -e "$programs_file" ] || known_programs=$(cat "$programs_file") || stop "$programs could not be read. Nothing was installed."
 is_known=$(ask_sqlite "select case when json_valid(text) then json_type(text) = 'object' and coalesce(json_type(text, '$.programs'), 'object') = 'object' else 0 end from (select '$(quoted "$known_programs")' as text)") || is_known=0

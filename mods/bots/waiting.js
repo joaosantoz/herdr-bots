@@ -5,7 +5,7 @@ import { keepMarks } from "./finished-marks.js";
 import { unknownBots } from "./known-folders.js";
 import { roomsVersion } from "./rooms.js";
 import { columnOf, readTasks, tasksVersion } from "./tasks.js";
-import { oncePerBot, readBot } from "./team.js";
+import { botsNow, oncePerBot } from "./team.js";
 
 const currentVersion = () => `${roomsVersion()} ${tasksVersion()} ${callsVersion()}`;
 
@@ -77,7 +77,7 @@ export class Waiting {
     return this.calls.some((call) => call.place === place && call.target === target);
   }
 
-  items() {
-    return gather(Object.keys(shared("bots.agents") ?? {}).map(readBot), this.tasks, this.answers, this.calls);
+  items(botOf = botsNow()) {
+    return gather(Object.keys(shared("bots.agents") ?? {}).map(botOf), this.tasks, this.answers, this.calls);
   }
 }

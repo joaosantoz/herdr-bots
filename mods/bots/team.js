@@ -1,5 +1,6 @@
 import { agents, exec, hc, home, knownAgents, notify, props, run, setShared, shared, terminals, window } from "herdr";
 import { drawnAgents, drawnTerminals } from "./drawing.js";
+import { findAgents } from "./found-agents.js";
 import { isUnknown, refuseUnknown } from "./known-folders.js";
 import { sentText } from "./quotes.js";
 import { whileHeld } from "./bot-lock.js";
@@ -91,18 +92,26 @@ export const readBot = (name) => botAmong(name, terminals, agents);
 
 export const drawnBot = (name) => botAmong(name, drawnTerminals, drawnAgents);
 
+// The answers can't change while the same step runs, and are old after a wait: call it again after each await.
+export function botsNow() {
+  let seen = null;
+  const now = () => (seen ??= { terminals: terminals(), agents: agents() });
+  return (name) => botAmong(name, () => now().terminals, () => now().agents);
+}
+
 export function oncePerBot(known = []) {
+  const botOf = botsNow();
   const read = new Map(known.map((bot) => [bot.name, bot]));
   return (name) => {
-    if (!read.has(name)) read.set(name, readBot(name));
+    if (!read.has(name)) read.set(name, botOf(name));
     return read.get(name);
   };
 }
 
 export const hasTerminal = (name) => terminals().some((terminal) => terminal.state === "live" && terminal.name === name);
 
-export function followStarts(names) {
-  const starting = names.map(readBot).filter((bot) => bot.status === "starting").map((bot) => bot.address);
+export function followStarts(names, botOf = botsNow()) {
+  const starting = names.map(botOf).filter((bot) => bot.status === "starting").map((bot) => bot.address);
   [...startsSeen.keys()].filter((address) => !starting.includes(address)).forEach((address) => startsSeen.delete(address));
   starting.filter((address) => !startsSeen.has(address)).forEach((address) => startsSeen.set(address, Date.now()));
   const late = starting.filter((address) => Date.now() - startsSeen.get(address) >= longestStart);
@@ -149,9 +158,9 @@ export async function loadAgents(names, read = query) {
 
 async function programFor(bot) {
   await refuseUnknown(bot.name);
-  const installed = (await knownAgents()).filter((agent) => agent.installed);
   const wanted = await agentOf(bot.name);
-  const agent = installed.find((candidate) => candidate.key === wanted);
+  const isWanted = (agent) => agent.key === wanted && agent.installed;
+  const agent = (await knownAgents()).find(isWanted) ?? (await findAgents()).find(isWanted);
   if (!agent) throw new Error(`The agent ${wanted} is not installed on this computer`);
   const flags = continueFlags[agent.key];
   const fresh = shared("bots.handoffs")?.[bot.name]?.fresh;
