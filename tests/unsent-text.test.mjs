@@ -455,7 +455,13 @@ for (const [what, lines, draft] of [
   ["empty, with a dim sign", ["\x1b[0m\x1b[2m\x1b[38;5;7m❯ \x1b[0m\x1b[7m \x1b[0m"], ""],
   ["with a suggestion", ['❯\u00a0\x1b[7mT\x1b[0m\x1b[2mry "fix the tests"\x1b[0m'], ""],
   ["with text", ["❯\u00a0half a word "], "half a word"],
-  ["with a command", ["!\u00a0ls "], "ls"],
+  ["with a command", ["!\u00a0ls "], "!\u00a0ls"],
+  ["with only the sign of a command", ["!\u00a0 "], "!"],
+  ["with the sign of a command and a space", ["!\u00a0  "], "!"],
+  ["with the sign of a command and nothing after it", ["!"], "!"],
+  ["with a slash", ["❯\u00a0/ "], "/"],
+  ["with a hash", ["❯\u00a0# "], "#"],
+  ["with an ampersand", ["❯\u00a0& "], "&"],
   ["with several lines", ["❯\u00a0one     ", "  two", "  three "], "one     \n  two\n  three"],
   ["with an empty first line", ["❯\u00a0", "  two "], "two"],
 ]) {
@@ -473,10 +479,11 @@ const chatOf = (text) => {
   const chat = new BotsChat();
   chat.init(view, null);
   chat.enqueue("writer", text, null);
-  return async () => {
+  const deliver = async () => {
     chat.deliverWaiting(view);
     await Promise.all(spawned.splice(0));
   };
+  return Object.assign(deliver, { shown: () => texts(chat.pending(readBot("writer"), chat.outgoingOf("writer")[0])) });
 };
 
 const ways = {
@@ -492,6 +499,21 @@ const ways = {
     return advance;
   },
 };
+
+test("a message waits while the terminal has only the sign of a command, the chat says why, and it goes once when the sign is gone", async () => {
+  world.paint = () => ({ stdout: ["Hello", edge, "!\u00a0 ", edge, "  ! for shell mode"].join("\n") });
+  const deliver = await ways["a message of the chat"]();
+  await deliver();
+  ahead += 6000;
+  await deliver();
+  assert.deepEqual(sent(), []);
+  assert.ok(deliver.shown().includes("Waits for text not sent in the terminal"));
+  type("");
+  ahead += 6000;
+  await deliver();
+  await deliver();
+  assert.equal(sent().length, 1);
+});
 
 for (const [what, prepareWay, status] of [...Object.entries(ways).map((way) => [...way, "idle"]), ["a message of the chat", ways["a message of the chat"], "working"]]) {
   test(`${what} waits for a permission that the app can't recognize in a bot that is ${status}, and goes once after the answer`, async () => {

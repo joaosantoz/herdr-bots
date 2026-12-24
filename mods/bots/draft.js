@@ -27,7 +27,7 @@ export function draftIn(painted) {
   const edges = lines.flatMap((line, index) => (edge.test(line) ? [index] : []));
   if (edges.length < 2) return null;
   const box = lines.slice(edges.at(-2) + 1, edges.at(-1)).join("\n");
-  return sign.test(box) ? box.replace(sign, "").trim() : null;
+  return sign.test(box) ? box.replace(/^❯/, "").trim() : null;
 }
 
 export async function readDraft(bot) {
