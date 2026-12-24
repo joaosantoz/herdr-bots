@@ -76,6 +76,7 @@ export class RowWindow {
     this.isAimDrawn = false;
     this.into = null;
     this.keepsPlace = false;
+    this.sameRows = new Map();
     this.requests = 0;
     this.returns = 0;
   }
@@ -185,8 +186,13 @@ export class RowWindow {
     return places[index]?.start ?? places.at(-1)?.end ?? 0;
   }
 
-  keepPlace() {
+  keepPlace(sameRows = new Map()) {
     this.keepsPlace = true;
+    this.sameRows = sameRows;
+  }
+
+  sameRow(id) {
+    return this.sameRows.get(id) ?? id;
   }
 
   holdPlace(places) {
@@ -195,9 +201,11 @@ export class RowWindow {
     if (this.aim !== null) return;
     const above = this.scroll.offset().y - this.shown.lead;
     const now = new Map(places.map((place, index) => [place.id, { ...place, index }]));
-    const anchor = this.placesShown().find((place) => place.end > above + this.top && now.has(place.id));
-    if (!anchor || now.get(anchor.id).start - anchor.start <= this.shown.lead) return;
-    this.goTo(now.get(anchor.id).index);
+    const anchor = this.placesShown().find((place) => place.end > above + this.top && now.has(this.sameRow(place.id)));
+    if (!anchor) return;
+    const { start, index } = now.get(this.sameRow(anchor.id));
+    if (start - anchor.start <= this.shown.lead) return;
+    this.goTo(index);
     this.into = above - anchor.start;
   }
 
@@ -208,9 +216,9 @@ export class RowWindow {
     const { lead } = this.shown;
     if (offset <= lead) return 0;
     const now = new Map(places.map((place) => [place.id, place]));
-    const anchor = this.placesShown().find((place) => place.end + lead > offset + this.top && now.has(place.id));
+    const anchor = this.placesShown().find((place) => place.end + lead > offset + this.top && now.has(this.sameRow(place.id)));
     if (!anchor) return lead;
-    return Math.max(0, lead + anchor.start - now.get(anchor.id).start);
+    return Math.max(0, lead + anchor.start - now.get(this.sameRow(anchor.id)).start);
   }
 
   range(places, lead) {
@@ -251,7 +259,7 @@ export class RowWindow {
   }
 
   followRemovedRows(rows) {
-    const nearest = this.nearestTo(this.reading, rows);
+    const nearest = this.nearestTo(this.sameRow(this.reading), rows);
     if (this.kept === this.reading) this.kept = nearest;
     this.reading = nearest;
   }
@@ -313,6 +321,7 @@ export class RowWindow {
   finish() {
     this.isOnScreen = this.next !== this.shown;
     this.shown = this.next;
+    this.sameRows = new Map();
     this.isAimDrawn = this.isOnScreen && this.aim !== null;
     if (this.isMeasuring) this.tried = new Set([...this.tried, ...this.shown.drawn]);
   }
@@ -360,7 +369,7 @@ export class RowWindow {
   isHoldReached() {
     const { rows, lead } = this.shown;
     const distance = this.scroll.offset().y - lead - this.startOf(this.placesShown(), this.aim) - this.into;
-    return Math.abs(distance) <= exactlyAtEnd + rows.length * roundingOfRow;
+    return (distance < 0 && this.isAtEnd(exactlyAtEnd)) || Math.abs(distance) <= exactlyAtEnd + rows.length * roundingOfRow;
   }
 
   isReached() {

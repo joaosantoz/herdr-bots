@@ -11,6 +11,7 @@ const timeToDraw = 60;
 const longestWait = 50;
 
 const oldestOf = (parts) => parts.findLast((part) => part.count).oldest;
+const lastId = (rows) => rows.at(-1)?.events?.at(-1).id ?? rows.at(-1)?.id;
 const total = (parts) => parts.reduce((sum, part) => sum + part.count, 0);
 const lastTime = (row) => row?.events?.at(-1).time ?? row?.time ?? "";
 
@@ -27,6 +28,8 @@ export class OlderMessages {
     this.left = 0;
     this.cursor = null;
     this.startId = null;
+    this.wholeId = null;
+    this.isLive = false;
     this.error = null;
     this.failedUp = true;
     this.turn = null;
@@ -46,7 +49,13 @@ export class OlderMessages {
     return this.isAtStart(items) ? [{ kind: "start", id: "start", time: items[0].time }, ...items] : items;
   }
 
+  holdsPosition() {
+    return this.past !== null && !this.isLive;
+  }
+
   follow(goesUp, live, cx) {
+    if (goesUp) this.isLive = false;
+    if (this.isLive) return;
     if (this.turn || (this.error && goesUp === this.failedUp)) return;
     if (goesUp ? !this.needsOlder(live) : !this.past) return;
     this.start(goesUp, live, cx);
@@ -67,10 +76,10 @@ export class OlderMessages {
       } catch (error) {
         if (this.turn === turn) this.fail(error, goesUp);
       }
+      cx.notify();
       if (this.turn !== turn) return;
       this.turn = null;
       this.isLoading = false;
-      cx.notify();
     });
   }
 
@@ -86,7 +95,11 @@ export class OlderMessages {
   }
 
   needsOlder(live) {
-    return live().length > 0 && !this.isAtStart(this.past ?? live()) && this.rows.isNearStart();
+    return live().length > 0 && !this.isWhole(live()) && !this.isAtStart(this.past ?? live()) && this.rows.isNearStart();
+  }
+
+  isWhole(items) {
+    return this.past === null && this.wholeId === items[0].id && this.rows.fitsAll();
   }
 
   async settle(cx) {
@@ -108,15 +121,20 @@ export class OlderMessages {
     }
   }
 
-  async open(turn, live) {
-    const reader = this.readerOf();
+  async readSince(reader, time) {
     let cursor = await reader.first();
     let parts = [];
-    while (!reader.isStart(cursor) && (total(parts) < linesInPart || (oldestOf(parts) > live[0].time && total(parts) < mostToOpen))) {
+    while (!reader.isStart(cursor) && (total(parts) < linesInPart || (oldestOf(parts) >= time && total(parts) < mostToOpen))) {
       const part = await reader.read(cursor, linesInPart);
       parts = [...parts, part];
       cursor = part.next;
     }
+    return { parts, cursor };
+  }
+
+  async open(turn, live) {
+    const reader = this.readerOf();
+    let { parts, cursor } = await this.readSince(reader, live[0].time);
     if (!reader.isStart(cursor)) {
       const part = await reader.read(cursor, linesInPart);
       parts = [...parts, part];
@@ -126,12 +144,13 @@ export class OlderMessages {
     const items = parts.length ? await reader.compose(parts) : [];
     if (this.turn !== turn) return;
     if (reader.isStart(cursor) && (!items.length || items[0].id === live[0].id)) {
-      this.startId = live[0].id;
+      if (this.rows.fitsAll()) this.wholeId = live[0].id;
+      if (this.wholeId === null) this.startId = live[0].id;
       this.rows.keepPlace();
       return;
     }
     this.reader = reader;
-    this.lastSeen = live.at(-1).id;
+    this.lastSeen = lastId(live);
     this.keep(parts, 0, cursor, items);
   }
 
@@ -141,7 +160,7 @@ export class OlderMessages {
     this.cursor = cursor;
     this.past = items;
     this.startId = this.reader.isStart(cursor) ? items[0]?.id ?? null : null;
-    this.rows.keepPlace();
+    this.keepPlaceIn(items);
   }
 
   async loadOlder(turn) {
@@ -169,7 +188,48 @@ export class OlderMessages {
       cx.notify();
       await this.settle(cx);
     }
-    if (this.turn === turn && this.left === 0) this.join(live(), cx);
+    if (this.turn !== turn || this.left > 0 || !this.rows.isAtEnd()) return;
+    if (this.canJoin(live())) {
+      this.join(live());
+      return;
+    }
+    if (!(await this.catchUp(live(), () => this.turn === turn))) return;
+    cx.notify();
+    await this.settle(cx);
+    this.isLive = this.turn === turn && this.past !== null && this.rows.isAtEnd();
+    if (!this.isLive || !this.hasNews(live())) return;
+    await this.followLive(live());
+    if (this.turn === turn && !this.holdsPosition()) this.rows.goToEnd();
+  }
+
+  async catchUp(live, isCurrent) {
+    const time = this.rows.rowsNear()[0]?.time ?? "";
+    const { reader } = this;
+    const { parts, cursor } = await this.readSince(reader, time);
+    const items = await reader.compose(parts);
+    if (!isCurrent()) return false;
+    if (!items.length || items[0].time > time) {
+      this.join(live);
+      return true;
+    }
+    this.lastSeen = lastId(live);
+    this.keep(parts, 0, cursor, items);
+    return true;
+  }
+
+  async followLive(live) {
+    if (!this.isLive) return;
+    if (this.canJoin(live)) {
+      this.join(live);
+      return;
+    }
+    const { past } = this;
+    const isCurrent = () => this.isLive && this.past === past;
+    try {
+      await this.catchUp(live, isCurrent);
+    } catch {
+      if (isCurrent()) this.join(live);
+    }
   }
 
   async loadNewer(turn) {
@@ -191,16 +251,24 @@ export class OlderMessages {
     return kept;
   }
 
-  join(live, cx) {
+  canJoin(live) {
     const ids = new Set(["start", ...live.map((item) => item.id)]);
-    if (!this.rows.isAtEnd() || !this.rows.rowsNear().every((row) => ids.has(row.id))) return;
+    return this.rows.rowsNear().every((row) => ids.has(row.id));
+  }
+
+  join(live) {
     this.leave();
-    this.rows.keepPlace();
-    cx.notify();
+    this.keepPlaceIn(live);
+  }
+
+  keepPlaceIn(items) {
+    const ids = new Set(items.map((item) => item.id));
+    const lost = this.rows.rowsNear().filter((row) => row.kind !== "start" && !ids.has(row.id));
+    this.rows.keepPlace(new Map(lost.map((row) => [row.id, (items.findLast((item) => item.time <= row.time) ?? items[0])?.id])));
   }
 
   hasNews(live) {
-    return this.past !== null && live.at(-1)?.id !== this.lastSeen;
+    return this.past !== null && lastId(live) !== this.lastSeen;
   }
 
   sign() {
@@ -218,7 +286,7 @@ export class OlderMessages {
 
   notices(live, showLatest) {
     const failed = this.error ? [notice(`Couldn't load the older messages: ${this.error.message}`, solidButton("retry-older", "Try again").on_click((_event, cx) => this.tryAgain(live, cx)))] : [];
-    if (!this.past) return failed;
+    if (!this.holdsPosition()) return failed;
     const label = this.hasNews(live()) ? "See the new messages" : "Back to the latest";
     return [...failed, notice("You are reading older messages", solidButton("show-latest", label).on_click((_event, cx) => showLatest(cx)))];
   }

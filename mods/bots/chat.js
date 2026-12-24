@@ -138,6 +138,8 @@ export class BotsChat {
     await forgetOldBot(readBot(name));
     forgetArrived(name, items);
     if (this.name !== name || reading < this.shownReading) return;
+    await this.older.followLive(items);
+    if (this.name !== name || reading < this.shownReading) return;
     this.shownReading = reading;
     this.items = items;
     this.loaded = true;
@@ -148,7 +150,7 @@ export class BotsChat {
   }
 
   holdsPosition() {
-    return this.found.holdsPosition() || this.older.past !== null;
+    return this.found.holdsPosition() || this.older.holdsPosition();
   }
 
   isFollowing() {
@@ -609,9 +611,9 @@ export class BotsChat {
   }
 
   timeline(bot) {
-    const isPast = Boolean(this.found.past ?? this.older.past);
+    const isPast = Boolean(this.found.past) || this.older.holdsPosition();
     const active = !isPast && (bot.status === "working" || bot.status === "starting");
-    const items = this.found.past ?? this.older.withStart(this.older.past ?? [...this.items, ...this.outgoingOf(bot.name)]);
+    const items = this.found.past ?? this.older.withStart([...(this.older.past ?? this.items), ...(isPast ? [] : this.outgoingOf(bot.name))]);
     this.rows.choose(items);
     return withSign(v_flex()
       .id(`timeline-${bot.name}`)

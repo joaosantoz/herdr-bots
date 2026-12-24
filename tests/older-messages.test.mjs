@@ -152,13 +152,14 @@ function screen(readerOf, live) {
   const cx = { notify: () => { state.notes += 1; }, spawn: (work) => { state.waits.push(work(cx)); }, sleep: async () => settle() };
   const seen = () => places.filter((place) => place.end > state.y && place.start < state.y + view);
   const wait = async () => { while (state.waits.length) await state.waits.shift(); settle(); };
-  const wheel = async (step) => {
+  const wheel = async (step, isStrict = true) => {
     state.y = Math.max(0, Math.min(state.y + step, state.height - view));
     rows.followScroll(cx);
     older.follow(step < 0, () => state.live, cx);
     layOut();
     const before = new Map(seen().map((place) => [place.id, place.start - state.y]));
     await wait();
+    if (!isStrict) return;
     const kept = seen().filter((place) => before.has(place.id));
     assert.ok(kept.length, "nothing of what was read is still on the screen");
     kept.forEach((place) => assert.ok(Math.abs(place.start - state.y - before.get(place.id)) <= 2, `${place.id} moved from ${before.get(place.id)} to ${place.start - state.y}`));
@@ -444,3 +445,77 @@ for (const size of [200, 400, 401]) {
     assert.deepEqual([shown.older.withStart(shown.older.past ?? shown.state.live)[1].text, world.notified.length], ["Message 1", 0]);
   });
 }
+
+const direct = () => ({ ...linesOf(bot), compose: async (...given) => groupEvents(await linesOf(bot).compose(...given)) });
+const latest = async () => groupEvents(await readTranscript(bot, 400));
+const room = (number) => mine(`[room team #${number}] Look at this`);
+const turns = {
+  "300 calls": () => Array.from({ length: 300 }, (_, index) => [call(`c${index}`), answer(`c${index}`)]).flat(),
+  "a room message with 250 calls": () => [room(1), ...Array.from({ length: 250 }, (_, index) => [call(`c${index}`), answer(`c${index}`)]).flat(), reply("Room done")],
+  "a card with 250 calls": async () => {
+    await query`insert into tasks (id, title, details, bot, state) values (7, 'Fix it', '', 'writer', 'doing')`;
+    await query`insert into task_runs (task, bot, state, comment, sent_at) values (7, 'writer', 'sent', '', ${time(count + 0.5)})`;
+    return [mine("[task #7 Fix it] Do it"), ...Array.from({ length: 250 }, (_, index) => [call(`c${index}`), answer(`c${index}`)]).flat(), reply("Card done")];
+  },
+};
+for (const [what, turn] of Object.entries(turns)) {
+  test(`at the end of older messages that finish with ${what}, what arrives appears`, async () => {
+    save("one", [...talk(900), ...(await turn())]);
+    const shown = screen(direct, await latest());
+    const arrive = async (...lines) => {
+      appendFileSync(pathOf("one"), `${lines.join("\n")}\n`);
+      const live = await latest();
+      const follows = !shown.older.holdsPosition() && shown.rows.isFollowing();
+      await shown.older.followLive(live);
+      shown.state.live = live;
+      if (follows) shown.rows.goToEnd();
+      shown.settle();
+    };
+    const [row] = shown.seen();
+    await shown.wheel(-1, false);
+    assert.ok(shown.older.past && shown.seen().at(-1).id === shown.older.past.at(-1).id, `after ${row.id}`);
+    for (let turnOfWheel = 0; turnOfWheel < 60; turnOfWheel += 1) await shown.wheel(520);
+    assert.equal(shown.older.holdsPosition(), false);
+    for (const text of ["First", "Second", "Third"]) {
+      await arrive(mine(`${text}?`), reply(`${text}!`));
+      const last = shown.older.withStart(shown.older.past ?? shown.state.live).at(-1);
+      assert.deepEqual([last.text, shown.seen().at(-1).id], [`${text}!`, last.id]);
+    }
+    await arrive(...talk(60));
+    await arrive(reply("Last"));
+    assert.ok(shown.older.past === null);
+    while (!shown.older.past) await shown.wheel(-520, false);
+    assert.equal(shown.older.holdsPosition(), true);
+  });
+}
+
+test("more than 400 new lines that arrive during the reading are reached by scrolling down", async () => {
+  save("one", talk(1500));
+  const shown = screen(() => linesOf(bot), await readTranscript(bot, 400));
+  await upTo(shown, () => shown.older.past);
+  appendFileSync(pathOf("one"), `${talk(600).join("\n")}\n`);
+  shown.state.live = await readTranscript(bot, 400);
+  await upTo(shown, () => shown.seen().at(-1).id === "entry-2100-0", 520);
+  assert.equal(shown.seen().at(-1).id, "entry-2100-0");
+});
+
+test("a file that changes asks for a new drawing", async () => {
+  save("one", talk(3000));
+  const shown = screen(() => linesOf(bot), await readTranscript(bot, 400));
+  await upTo(shown, () => shown.older.past);
+  shown.older.needsOlder = () => true;
+  shown.older.loadOlder = async () => { shown.state.notes = 0; throw new ConversationChanged("changed"); };
+  shown.older.start(true, () => shown.state.live, shown.cx);
+  await shown.wait();
+  assert.deepEqual([shown.older.past, shown.state.notes], [null, 1]);
+});
+
+test("the wheel moves nothing in a conversation that fits on the screen, and reads it once", async () => {
+  save("one", talk(2));
+  let readings = 0;
+  const reader = () => ({ ...linesOf(bot), first: () => { readings += 1; return linesOf(bot).first(); } });
+  const shown = screen(reader, await readTranscript(bot, 400));
+  const before = shown.seen();
+  for (let turn = 0; turn < 5; turn += 1) await shown.wheel(-100);
+  assert.deepEqual([shown.seen(), readings], [before, 1]);
+});

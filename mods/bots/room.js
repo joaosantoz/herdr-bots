@@ -171,6 +171,8 @@ export class RoomChat {
     try {
       const [messages, deliveries] = await Promise.all([readMessages(name), readDeliveries(name)]);
       if (this.name !== name) return;
+      await this.older.followLive(messages);
+      if (this.name !== name) return;
       const follow = !this.holdsPosition() && (!this.loaded || this.sending || this.atEnd());
       this.sending = false;
       this.messages = messages;
@@ -186,7 +188,7 @@ export class RoomChat {
   }
 
   holdsPosition() {
-    return this.found.holdsPosition() || this.older.past !== null;
+    return this.found.holdsPosition() || this.older.holdsPosition();
   }
 
   showLatest(cx) {
@@ -336,7 +338,7 @@ export class RoomChat {
   }
 
   ending(active) {
-    return v_flex().min_h(1).flex_none().gap(8).children((this.found.past ?? this.older.past ? [] : active).map((bot) => this.activity(bot)));
+    return v_flex().min_h(1).flex_none().gap(8).children((this.found.past || this.older.holdsPosition() ? [] : active).map((bot) => this.activity(bot)));
   }
 
   followWheel({ delta }, cx) {
