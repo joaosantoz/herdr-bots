@@ -99,6 +99,7 @@ export class RoomChat {
       this.loaded = false;
       this.found.leave();
       this.older.leave();
+      this.isListOpen = false;
       this.error = null;
       this.opening = {};
       this.isFilled = false;
@@ -357,6 +358,7 @@ export class RoomChat {
       .child(div().truncate().text_size(12).text_color(colors.muted).child(names));
     const toggle = solidButton("toggle-pending", this.isListOpen ? "Hide" : "Show").on_click((_event, cx) => {
       this.isListOpen = !this.isListOpen;
+      this.listScroll = ScrollHandle.new();
       cx.notify();
     });
     if (!this.isListOpen) return [notice(summary, toggle)];

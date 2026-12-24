@@ -84,7 +84,8 @@ export async function readTasks() {
 }
 
 export async function readLastChange() {
-  const [{ last }] = await query`select (select coalesce(max(id), 0) from task_changes) || ' ' || (select coalesce(max(id), 0) from model_changes) as last`;
+  const [last] = await query`select (select coalesce(max(id), 0) from task_changes) || ' ' || (select coalesce(max(id), 0) from model_changes) as work,
+    (select coalesce(max(id), 0) from bot_messages) as message`;
   return last;
 }
 
@@ -276,7 +277,8 @@ export async function claimRun(run) {
   const [claimed] = await query`
     update task_runs set state = 'sending', sent_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
     where id = ${String(run.id)} and bot = ${run.bot} and state = 'waiting' and bot not in (select bot from busy_bots) and bot not in (select bot from restarting_bots) and task not in (select task from held_tasks)
-      and not exists (select 1 from delivery_pauses) returning id`;
+      and not exists (select 1 from delivery_pauses)
+      and not exists (select 1 from messages_in_line where messages_in_line.bot = task_runs.bot and messages_in_line.created_at < task_runs.created_at) returning id`;
   if (!claimed) return null;
   announce();
   const [request] = await query`

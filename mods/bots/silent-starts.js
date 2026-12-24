@@ -31,6 +31,8 @@ const seenIn = (bot) => (silent()[bot.name]?.address === bot.address ? silent()[
 
 export const isSilent = (bot) => isStuck(bot) && seenIn(bot)?.draft === "none";
 
+export const staysSilent = (bot) => isSilent(bot) && seenIn(bot).restarted;
+
 export function mayStillRestart(bot) {
   if (!isStuck(bot)) return false;
   const seen = seenIn(bot);
