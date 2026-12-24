@@ -547,6 +547,7 @@ const tallBoxes = (width) => ({
   "at its end": [scrolled("↑", 94, width), "  line 94", "  the end ", plainEdge(width)],
   "in its middle": [scrolled("↑", 43, width), "  line 43", "  line 44", scrolled("↓", 51, width)],
   "at its start": [plainEdge(width), "❯\u00a0line 0 ", "  line 1", scrolled("↓", 94, width)],
+  "at its start, with only empty lines in sight": [plainEdge(width), "❯\u00a0 ", "  ", scrolled("↓", 94, width)],
   "with only empty lines in sight": [scrolled("↑", 43, width), "  ", "  ", scrolled("↓", 51, width)],
 });
 
