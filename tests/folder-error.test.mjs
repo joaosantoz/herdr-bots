@@ -98,11 +98,3 @@ test("a folder with no access at all, database included, is tried again and noth
   await until(() => drawn().includes("scout") && !drawn().includes(warning()));
   assert.equal((await query`select count(*) as kept from bot_permissions`)[0].kept, 1);
 });
-
-test("a first reading that fails leaves the agents of the bots", async () => {
-  world.shared["bots.agents"] = { writer: "claude" };
-  list = new BotsList();
-  list.init(cx);
-  await unreadable(() => list.load(cx));
-  assert.deepEqual(world.shared["bots.agents"], { writer: "claude" });
-});

@@ -152,10 +152,10 @@ export class BotsList {
 
   async followFolders(cx) {
     if (!checking()) await this.prepare();
-    await this.load(cx);
+    await this.retrying(cx, () => this.load(cx));
     for (;;) {
       await this.folderChange(cx);
-      await this.load(cx);
+      await this.retrying(cx, () => this.load(cx));
     }
   }
 
@@ -181,13 +181,13 @@ export class BotsList {
   async followMessages(cx) {
     for (;;) {
       await transcriptsChanged([botsRoot()]).catch(() => cx.sleep(retryTime));
-      await this.refresh(cx);
+      await this.retrying(cx, () => this.loadMessages(cx));
     }
   }
 
-  async refresh(cx) {
+  async retrying(cx, reading) {
     try {
-      await this.loadMessages(cx);
+      await reading();
       this.isBehind = false;
     } catch {
       this.isBehind = true;
@@ -208,7 +208,7 @@ export class BotsList {
     if (!this.listed) setShared("bots.unlisted", true);
     if (!this.error) await this.recognize();
     if (!this.error) await this.forgetMissing();
-    await this.refresh(cx);
+    await this.loadMessages(cx);
   }
 
   async recognize() {
@@ -247,7 +247,6 @@ export class BotsList {
 
   async loadTeam(read) {
     const { names } = this;
-    if (!this.listed) return;
     await loadAgents(names, read);
     if (this.names !== names) return this.loadTeam(read);
     if (this.listed && shared("bots.unlisted")) setShared("bots.unlisted", false);
