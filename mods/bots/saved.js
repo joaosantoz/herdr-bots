@@ -3,7 +3,7 @@ import { birthOf, since } from "./birth.js";
 import { findInDevin, readDevin } from "./devin.js";
 import { droidProject } from "./droid.js";
 import { bytePattern, matcher, sqlPatterns } from "./matching.js";
-import { foldedItems, hiddenPrompts, parsers, projectFolder } from "./transcript.js";
+import { agentMark, foldedItems, hiddenPrompts, parsers, projectFolder } from "./transcript.js";
 
 const mostFound = 40;
 const linesAround = 200;
@@ -22,9 +22,10 @@ for my $project (@projects) {
 my @found;
 
 sub is_prompt {
-  my ($line, $opening) = @_;
+  my ($line, $opening, $human) = @_;
   return 0 if $line =~ /"isMeta":true|"systemNotice":true|"origin":\{"kind":"peer"/;
-  return $opening !~ /^(?:$|<[a-z-]+>|<hc from=|\[Request interrupted)/;
+  return 0 if !$human && $opening =~ /${agentMark}/;
+  return $opening !~ /^(?:$|<hc from=|\[Request interrupted)/;
 }
 
 sub without_quote {
@@ -54,10 +55,12 @@ for my $entry (@files) {
     next if $line =~ /"isSidechain":true|"visibility":"llm_only"/;
     my @texts;
     if ($typed) {
-      @texts = grep { !/^<system-reminder>/ } $line =~ /"(?:text|content|prompt)":"($value)/g;
+      my $human = $line =~ /"origin":\{"kind":"human"/;
+      my $index = 0;
+      @texts = grep { my $isTyped = $human && !$index; $index++; $isTyped || !/^<system-reminder>/ } $line =~ /"(?:text|content|prompt)":"($value)/g;
       my $opening = $texts[0] // "";
       $opening =~ s/^(?:\\n|\s|<pasted_content id=\\"[^"]*">)+//;
-      next unless is_prompt($line, $opening);
+      next unless is_prompt($line, $opening, $human);
       $folded = $opening =~ /$hidden/;
     }
     next if $folded || grep { $line !~ $_ } @words;
