@@ -81,6 +81,7 @@ test("a reading that fails shows nothing, without an error, and is tried again a
   let fails = 1;
   world.programs = { push: (args) => { if (args.includes("500") && fails-- > 0) throw new Error("forced"); } };
   assert.equal(await shown(), undefined);
+  assert.equal("editor" in latest.shown, false);
   write(tools(1));
   assert.equal(await shown(), "do it");
 });
@@ -122,4 +123,13 @@ test("a bot that only works on cards shows the last real message, or none", asyn
   writeFileSync(`${project("editor")}/s.jsonl`, `${asked("a real question")}${reply("a real answer")}${card()}${card()}${card()}`);
   await query`update task_runs set sent_at = ${new Date(Date.UTC(2026, 11, 1) + (records - 240) * 1000).toISOString()}`;
   assert.equal(await shown(), "a real answer");
+});
+
+test("a reading that was replaced by another, of a new agent, shows nothing when it ends", async () => {
+  write(asked("do it") + tools(100));
+  await latest.read([readBot("editor")]);
+  const stale = latest.older.get("editor");
+  latest.older.set("editor", { isDone: false, item: undefined });
+  await stale.done;
+  assert.equal("editor" in latest.shown, false);
 });

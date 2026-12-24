@@ -104,10 +104,9 @@ export class LatestMessages {
     this.earlier.set(key, reading);
     reading.done = lastMessageBefore(bot, birth).then((item) => {
       Object.assign(reading, { isDone: true, item });
-      this.showLate(bot.name, item);
+      if (this.older.get(bot.name) === reading) this.showLate(bot.name, item);
     }).catch(() => {
       this.earlier.delete(key);
-      this.older.delete(bot.name);
     });
     return reading;
   }
