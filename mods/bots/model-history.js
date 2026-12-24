@@ -6,7 +6,7 @@ import { cancelChange, readChanges, undoChange } from "./model-changes.js";
 import { isPaused } from "./pause.js";
 import { choiceButton, quietButton } from "./pieces.js";
 import { agentNames, hiddenNotice, isFree, openTerminalOf, shortTime } from "./team.js";
-import { waitOf, waitsForText, wayToContinue } from "./waits.js";
+import { waitOf, waitsForUser, wayToContinue } from "./waits.js";
 import { shownName } from "./names.js";
 
 const changesShown = 5;
@@ -100,7 +100,7 @@ export class ModelHistory {
     const progress = div().text_size(12).text_color(theme().muted).child(progressOf(change, bot));
     const cancel = change.state === "waiting" ? choiceButton("cancel-model-change", "Cancel", false, (cx) => this.press(() => cancelChange(change), cx)) : null;
     const way = change.state === "waiting" && isFree(bot) ? wayToContinue(bot.name) : null;
-    const open = change.state === "waiting" && (bot.hidesBox || (isFree(bot) && waitsForText(bot.name))) ? choiceButton("open-terminal", "Open terminal", false, () => openTerminalOf(bot.name)) : null;
+    const open = change.state === "waiting" && (bot.hidesBox || (isFree(bot) && waitsForUser(bot.name))) ? choiceButton("open-terminal", "Open terminal", false, () => openTerminalOf(bot.name)) : null;
     const buttons = h_flex().gap(8).flex_wrap().children([open, way && choiceButton("continue-anyway", way.label, false, () => way.press())].filter(Boolean));
     const previous = change.state === "starting" ? change.previous_label : readChoice(bot.name, change.agent).label;
     return line("waiting-model-change", `${nameOf(previous)} to ${nameOf(change.label)}`, [describe(change, change.created_at), progress, ...(open ? [buttons] : [])], cancel);

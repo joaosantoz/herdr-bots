@@ -3,12 +3,13 @@ import { whileHeld } from "./bot-lock.js";
 import { readChoice, sameChoice } from "./choices.js";
 import { closeTerminal, closingOf, endOfClosing, forgetClosing } from "./closings.js";
 import { query } from "./database.js";
+import { checkVersion, endDevinAnyway, outlivesNotice, outlivesTerminal, restartAnyway } from "./devin-process.js";
 import { refuseUnknown } from "./known-folders.js";
 import { saveChoiceOfUser } from "./model-changes.js";
 import { quotedText, shortQuote } from "./quotes.js";
 import { failDeliveriesOf } from "./rooms.js";
 import { failRunsOf } from "./tasks.js";
-import { agentNames, isBusy, readBot, restartBot, saveAgent } from "./team.js";
+import { agentNames, isBusy, readBot, restartBot, saveAgent, warnOfEarlierDevin } from "./team.js";
 import { readAgent, readTranscript } from "./transcript.js";
 import { canSendTo, isHeldByText } from "./unsent-text.js";
 import { shownName } from "./names.js";
@@ -43,8 +44,12 @@ async function reopen(bot) {
   forgetClosing(bot.name);
 }
 
-async function change(bot, agent, choice) {
+async function change(bot, agent, choice, anyway) {
   await refuseUnknown(bot.name);
+  if (anyway) restartAnyway(bot);
+  if (bot.address && agent === "devin") await checkVersion();
+  if (await outlivesTerminal(bot)) throw new Error(outlivesNotice(bot.name));
+  if (!bot.address && bot.agent === "devin" && agent !== "devin") await warnOfEarlierDevin(bot);
   if (bot.status === "working") await hc(["interrupt", "--json", "--", bot.address]);
   const problem = bot.address && (await closeTerminal(bot, { choice: { ...choice, agent } }));
   if (problem) throw new Error(problem);
@@ -58,9 +63,13 @@ async function change(bot, agent, choice) {
   if (bot.address) await reopen({ ...bot, agent });
 }
 
-export async function changeBot({ name }, agent, choice) {
+export async function changeBot({ name }, agent, choice, anyway = false) {
   await endOfClosing(name);
-  await whileHeld(name, () => change(readBot(name), agent, choice));
+  try {
+    await whileHeld(name, () => change(readBot(name), agent, choice, anyway));
+  } finally {
+    endDevinAnyway(name);
+  }
 }
 
 function historyLine(bot, item) {

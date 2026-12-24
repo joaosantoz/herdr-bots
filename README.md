@@ -283,6 +283,7 @@ Type at least 2 letters in the field at the top of the list. Names come first, t
 Click the agent name at the top of a conversation. The lists come from the agents installed on the computer.
 
 - **Change** restarts a running bot and continues its conversation. It stops what the bot is doing.
+- **Devin can go on working after its terminal closes,** since version 3000.13.4. So the app opens it with `--process-model in-process`, which ends it with the terminal. A Devin that is already open without this option isn't restarted by itself: the window or the profile says so, and **Change anyway** or **Restart anyway** does it. The Mac tells you when a change waits for this. If the app can't read the version of Devin, it doesn't restart it, and says so. A bot that is off still starts, without the option, and the Mac tells you. This comes from the documentation and wasn't seen in the real Devin. It isn't known if a command left in the background ends with it, nor if `--continue` opens a session that is still working.
 - With another agent, the bot keeps its folder, memory and rooms. The new agent receives the last messages from the conversation saved on this computer, so this works even when the old agent has no tokens left.
 - Droid keeps the model of an old conversation, so a new model opens a new one and receives the last messages.
 - An offline bot uses the choice the next time it starts.

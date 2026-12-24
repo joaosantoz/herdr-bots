@@ -23,7 +23,7 @@ import { labelOfColumn } from "./task-history.js";
 import { columnOf, mostCheckReturns, isHeld, moveTask, opensBot, readTasks, startTask, stopTask, tasksVersion } from "./tasks.js";
 import { isFree, oncePerBot, openTerminalOf, selectBot, startBot } from "./team.js";
 import { inboxButton, isShown } from "./views.js";
-import { waitOf, waitsForText, wayToContinue } from "./waits.js";
+import { waitOf, waitsForText, waitsForUser, wayToContinue } from "./waits.js";
 import { shownName } from "./names.js";
 
 const widthForColumns = 940;
@@ -161,7 +161,7 @@ export function actionsFor(task, bot) {
   if (task.run_state === "planned" || isHeld(task)) return [stop];
   if (bot.status === "blocked") return [{ id: "open", label: "Open", main: true, press: () => selectBot(bot.name) }, stop];
   if (bot.status === "offline" && !opensBot(task)) return [{ id: "start-bot", label: `Start ${shownName(bot.name)}`, main: true, press: () => startBot(bot) }, stop];
-  if (isFree(bot) && !isChecking(task.id) && waitsForText(bot.name)) return [{ id: "open-terminal", label: "Open terminal", main: true, press: () => openTerminalOf(bot.name) }, ...waysToContinue(bot), stop];
+  if (isFree(bot) && !isChecking(task.id) && waitsForUser(bot.name)) return [{ id: "open-terminal", label: "Open terminal", main: true, press: () => openTerminalOf(bot.name) }, ...waysToContinue(bot), stop];
   return [stop];
 }
 
