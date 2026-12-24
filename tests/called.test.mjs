@@ -78,3 +78,47 @@ test("each bot is told whose part is whose, from the last message only", async (
     assert.match(prompt, /TEAM NOTE/);
   }
 });
+
+async function calledBy(answer) {
+  world.bots.writer = "idle";
+  await rooms.postMessage("one", "", "hi", 0, ["writer"]);
+  await courier.advance();
+  write("writer", "assistant", answer);
+  world.bots.writer = "idle";
+  await courier.advance();
+  const [last] = await query`select bot, message_id from room_deliveries order by id desc limit 1`;
+  const [message] = await query`select id, text from room_messages order by id desc limit 1`;
+  assert.equal(message.text, answer);
+  return last.message_id === message.id ? last.bot : null;
+}
+
+test("the answer of a bot calls the next one by a name with a label", async () => {
+  assert.equal(await calledBy("done, @reviewer"), "reviewer");
+});
+
+test("the answer of a bot calls nobody by the text of a link", async () => {
+  assert.equal(await calledBy("see [the plan of @reviewer](https://a.b)"), null);
+});
+
+test("an earlier answer that names a bot in a link doesn't tell the next one that the work is of another", async () => {
+  await rooms.postMessage("one", "writer", "see [@writer](https://a.b)", 0, ["reviewer"]);
+  await courier.advance();
+  assert.doesNotMatch(world.hc.filter(([name]) => name === "send").at(-1)[4], /The last message/);
+});
+
+test("a later answer asks something of a bot only by a name with a label", async () => {
+  const promptAfter = async (answer) => {
+    world.bots.reviewer = "working";
+    await rooms.postMessage("one", "", "check it", 0, ["reviewer"]);
+    await rooms.postMessage("one", "writer", answer, 0, []);
+    world.bots.reviewer = "idle";
+    await courier.advance();
+    const prompt = world.hc.filter(([name]) => name === "send").at(-1)[4];
+    write("reviewer", "assistant", "PASS");
+    world.bots.reviewer = "idle";
+    await courier.advance();
+    return prompt;
+  };
+  assert.match(await promptAfter("now @writer"), /Other messages above ask something of writer/);
+  assert.doesNotMatch(await promptAfter("see [@writer](https://a.b)"), /Other messages above/);
+});

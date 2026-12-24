@@ -1,9 +1,10 @@
 import { randomBytes } from "crypto";
 import { TextView } from "gpui-base";
 import { theme } from "./drawing.js";
-import { linkPattern, partsOf, showImagesAsText } from "./image-text.js";
+import { partsOf, showImagesAsText } from "./image-text.js";
 import { KeptTexts } from "./kept-texts.js";
-import { mentionedName, restOfAddress, withoutCode } from "./mentions.js";
+import { markdownMentions, mentions } from "./markdown-names.js";
+import { withoutCode } from "./mentions.js";
 import { knownBots, shownName } from "./names.js";
 import { selectBot } from "./team.js";
 
@@ -11,9 +12,6 @@ const scheme = "herdr-bots:";
 const bots = `${scheme}//${randomBytes(12).toString("hex")}/`;
 const mostKept = 200;
 const mostCharacters = 2_000_000;
-const mention = String.raw`(?<![\w@./-])(@@?)${mentionedName}`;
-const mentions = new RegExp(mention, "g");
-const markdownMentions = new RegExp(String.raw`\\[\s\S]|(?<!${"`"})(?<marks>${"`"}+)(?!${"`"})[\s\S]*?(?<!${"`"})\k<marks>(?!${"`"})|^ {0,3}\[[^\]\n]+\]:|${linkPattern}|<[^<>\s]+>|\b(?:https?:\/\/|www\.)${restOfAddress}|${mention}`, "gm");
 const signs = /[!-/:-@[-`{-~]/g;
 
 const escaped = (text) => text.replace(signs, "\\$&");

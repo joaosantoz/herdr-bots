@@ -38,7 +38,7 @@ cd herdr-bots
 herdr-app do layout.switch --name bots
 ```
 
-The script copies only the `bots` layout and mod, and adds Devin and Droid to `programs.json` if they are missing. Then the previous version of that file is kept as `programs.json.before`. If the file isn't valid JSON, the script says so and installs nothing. Other layouts and mods are not changed.
+The script copies only the `bots` layout and mod, and adds Devin and Droid to `programs.json` if they are missing. Then the previous version of that file is kept as `programs.json.before`. If the file isn't valid JSON, the script says so and installs nothing. Other layouts and mods are not changed. To see if something is missing on your Mac, press **Check** under **Check this Mac** in the [settings](#settings).
 
 It also links the [command of the bots](#the-bots-command) as `~/.local/bin/bots`. If that folder has another `bots`, can't be written or isn't in your `PATH`, the script says so and goes on. With `HERDR_APP_HOME` set to another folder, the link is not made or changed, so a test copy never replaces the command you use. To remove the command, delete the link: `rm ~/.local/bin/bots`.
 
@@ -121,7 +121,7 @@ Click **+**, then **New room**.
 - A bot that is offline, busy, waiting for you or with unsent text in its terminal is passed over, and the line says why. It answers when it can. After 2 minutes without an answer, the next bot goes too.
 - If you write again before a bot answers, it gives one answer to both messages.
 - A bot can call another with `@name`. The chain stops after a few answers.
-- To name a bot without calling it, write `@@name`. `@name` inside code, a link or a line that starts with `>` calls nobody. A code block that doesn't close, or a lone backtick, counts as common text, so an `@name` after it calls.
+- To name a bot without calling it, write `@@name`. `@name` inside code, a link or a line that starts with `>` calls nobody. A code block that doesn't close, or a lone backtick, counts as common text, so an `@name` after it calls. In the answer of a bot, only a name with a label calls, and that code block is the one exception.
 - The button at the top of a room renames it, changes its bots or deletes it. Deleting a room keeps the bots.
 - **Stop** interrupts only the bots that are answering in that room.
 - With 4 or more answers that need attention, the room shows one line with how many failed, were stopped or wait for you, and the bots. **Show** opens the list, with the same buttons, and **Hide** closes it.
@@ -624,6 +624,7 @@ The gear at the bottom of the list opens the settings. They belong to this compu
 - **Prefix of the cards:** gives each card a key, such as `GUILD-96`. See [Keys of the cards](#keys-of-the-cards).
 - **Changes to AGENTS.md in any message:** on or off. See [Changes to AGENTS.md](#changes-to-agentsmd).
 - **Phone page:** talk to your bots from a phone on the same Wi-Fi. It comes off. See [Phone](#phone).
+- **Check this Mac:** press **Check** to see if the app has what it needs: Herdr, `hc`, `sqlite3`, `perl`, the programs of macOS, the `bots` command and the agents. For each thing that is missing, it says what stops working and how to solve it. It installs nothing and sends nothing. Only Claude Code tells the app if you are signed in, so for Devin and Droid the list says **Don't know**. `sqlite3` must be 3.38 or later, and 3.42 or later for the list of skills and connectors.
 
 ### Keep the Mac awake
 
@@ -776,6 +777,33 @@ It asks only `hc ls` and `hc get`, prints names of fields and never their values
 The tests need Node 22.16 or later and `sqlite3`. Most queries run in the SQLite of Node, which is faster, and `tests/database.test.mjs` compares its answers with the ones of the program. What Node does differently (`regexp`, `readfile` and `generate_series`) goes to the program by itself, and a test can ask for it with `world.usesProgram`. JSON from a subquery inside other JSON changes with the version of SQLite: put it in `json(...)`, as in `json((select json_group_array(...)))`. They install nothing, start no agent and use temporary folders instead of `~/botz`. The Herdr app is replaced by the small stand-ins in `tests/support`, so also open the app to check what a change looks like. To run one file: `node --test tests/rooms.test.mjs`.
 
 GitHub runs the whole suite on macOS for each pull request and for each new commit in it, in four parts at the same time. For a commit on `main` it runs in one part, so that a pull request doesn't wait for machines. It doesn't run the tests when a pull request already passed with exactly the same files, and a newer commit on `main` stops the run of the older one. The result is the check named **Tests** in the pull request, and a part that failed shows its tests in the log. On your computer, run only the files of what you changed. `herdr-app check` doesn't run on GitHub, because Herdr isn't there. To run one part as GitHub does: `./tests/run.sh --part=1/4`. The parts take about the same time, by the seconds of each file in `tests/file-times.txt`. A new file runs without being there. When the parts get uneven, copy the seconds that each log prints at its end.
+
+### Screen scenarios
+
+`tests/screen/run` opens the app on a virtual screen in a container, runs a scenario and prints one line with the result. It needs Docker. The first run builds the image, which needs the network. The scenarios run without it, and read `mods/` and `layouts/` without changing them. Nothing opens on your computer.
+
+```sh
+tests/screen/run conversation board inbox
+tests/screen/run -n 10 board
+```
+
+A scenario is a file in `tests/screen/scenarios`, with one command a line:
+
+| Command | What it does |
+|---|---|
+| `bot NAME...` | Creates bots |
+| `say BOT user\|assistant "TEXT" [MINUTES]` | Adds a message to the conversation of a bot |
+| `sql "..."` | Runs SQL on the database of the bots |
+| `open [VIEW] [BOT] [WIDTH HEIGHT]` | Opens the app |
+| `see TEXT`, `gone TEXT` | Waits until the text is, or is no longer, on the screen |
+| `click NAME [near TITLE]` | Clicks a button or a text by its name, or the one below a title |
+| `icon NAME` | Clicks an icon without text: `chat`, `team`, `board`, `settings`, `inbox` or `board-inbox` |
+| `paste TEXT`, `key KEY...` | Writes in the focused field, or presses keys |
+| `wheel TEXT up\|down [NOTCHES]`, `drag FROM TO` | Scrolls over a text, or drags from one text to another |
+| `shot NAME` | Keeps a picture, for a change that you have to see |
+| `errors` | Fails if the app has errors |
+
+The app gives the place of each button but not its name, so the name is read from the picture of the button. Other texts are read from the whole screen, which misses some. A command never clicks the most likely place. When a name is in two places, or in none, the scenario fails, says where it found it and keeps a picture. The places of the icons are for a window of 1300 by 900. To test another copy of the code, set `CODE` to its folder.
 
 ## Status
 
