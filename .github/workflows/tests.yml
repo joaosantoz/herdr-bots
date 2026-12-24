@@ -14,14 +14,17 @@ concurrency:
 
 jobs:
   part:
-    name: ${{ matrix.system }}, part ${{ matrix.part }}
+    name: ${{ matrix.system }}, part ${{ matrix.part }} ${{ matrix.program }}
     runs-on: ${{ matrix.system }}
     timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
-        system: [ubuntu-24.04, macos-26]
-        part: [1/1, 1/4, 2/4, 3/4, 4/4]
+        system: [macos-26]
+        part: [1/2, 2/2, 1/3, 2/3, 3/3]
+        include:
+          - { system: ubuntu-24.04, part: 1/1 }
+          - { system: ubuntu-24.04, part: 1/1, program: "yes" }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -44,6 +47,8 @@ jobs:
           node -p "'SQLite in Node ' + process.versions.sqlite"
           perl -v | head -2
       - name: Tests
+        env:
+          USES_PROGRAM: ${{ matrix.program }}
         run: ./tests/run.sh --test-shard=${{ matrix.part }}
 
   result:
