@@ -12,6 +12,7 @@ import { ModelChanger } from "./model-changer.js";
 import { readBotsWithWorkBehindChanges, readOpenChanges } from "./model-changes.js";
 import { nameWithFolder, shownName } from "./names.js";
 import { loadProfiles, readDescribed } from "./profiles.js";
+import { removeRecordsBefore, removeRecordsOfOthers } from "./permission-records.js";
 import { quotedText, shortQuote } from "./quotes.js";
 import { beginningOf } from "./requests.js";
 import { changeDelivery, claimDelivery, markedDelivery, markerFor, mentionedBots, postAnswer, readOpenDeliveries, readUnseen, roomsVersion } from "./rooms.js";
@@ -31,6 +32,7 @@ import { canSendTo, isHeldByText } from "./unsent-text.js";
 import { showWait, waitsForText } from "./waits.js";
 
 const deepestAnswer = 3;
+const timeToKeepRecords = 5000;
 const patience = 20000;
 const longestOlderMessage = 6000;
 const longestOlderQuote = 300;
@@ -196,6 +198,7 @@ export class RoomCourier {
       this.followHandoffs(cx);
       this.followStarts(cx);
       followStops();
+      this.followRecords(cx);
       this.messages.follow(cx);
       if (this.running || this.isIdle()) return;
       this.running = true;
@@ -205,6 +208,22 @@ export class RoomCourier {
 
   isIdle() {
     return !this.pending && this.version === workVersion() && !this.notices.canDeliver();
+  }
+
+  followRecords(cx) {
+    const bots = Object.keys(shared("bots.agents") ?? {}).map(readBot).filter((bot) => bot.agent === "claude");
+    const now = Date.now();
+    this.quietSince ??= new Map();
+    bots.forEach((bot) => (bot.status === "blocked" || !this.quietSince.has(bot.name)) && this.quietSince.set(bot.name, now));
+    const quiet = bots.filter((bot) => bot.status !== "blocked" && now - this.quietSince.get(bot.name) >= timeToKeepRecords);
+    if (quiet.length && now - (this.sweptAt ?? 0) >= timeToKeepRecords) {
+      this.sweptAt = now;
+      cx.spawn(() => removeRecordsBefore(quiet.map((bot) => bot.folder), now - timeToKeepRecords));
+    }
+    const folders = bots.map((bot) => bot.folder);
+    if (!folders.length || this.listed === folders.join("\n")) return;
+    this.listed = folders.join("\n");
+    cx.spawn(() => removeRecordsOfOthers(folders, now));
   }
 
   followHandoffs(cx) {
