@@ -69,6 +69,11 @@ for (const [name, screen, before, tool, file, input, longer] of changes) {
   });
 }
 
+async function said(question) {
+  const { proof, notes } = await prove(bot(), question);
+  return { proof, notes };
+}
+
 test("an edit of every place can't be answered when Claude Code says that the diff doesn't show all", async () => {
   mkdirSync(`${folder()}/deep`, { recursive: true });
   writeFileSync(`${folder()}/deep/part.txt`, "a foo c\n\tif (bar) {\n\t}\n\nend\n");
@@ -182,7 +187,7 @@ test("a conversation file that arrives after the card is waited for", async () =
 test("the request is read from the end of a long conversation", async () => {
   writeFileSync(`${project()}/s.jsonl`, `${JSON.stringify({ type: "user", message: { content: "a".repeat(9_000_000) } })}\n`);
   write(asks(...command("ls")));
-  assert.deepEqual(await readOpenTools(bot()), [{ name: "Bash", input: { command: "ls" } }]);
+  assert.deepEqual(await readOpenTools(bot()), [{ id: "one", name: "Bash", input: { command: "ls" } }]);
 });
 
 for (const [name, mark] of [["an invisible letter", "\u200b"], ["a letter that turns the text around", "\u202e"], ["a key code", "\u001b[8m"], ["a wide space", "\u3000"], ["a mark that joins letters", "\u034f"]]) {
@@ -428,7 +433,7 @@ test("a permission that a plan asks for is not proven by the words of the plan",
 for (const [name, screen, clean, hidden] of [
   ["a value", "no-values", ["mcp__shop__order", {}], ["mcp__shop__order", { note: "\u200b" }]],
   ["an address", "fetch", ["WebFetch", { url: "http://127.0.0.1:1/page?a=1", prompt: "Tell me what the page says" }], ["WebFetch", { url: "http://127.0.0.1:1/\u200bpage?a=1", prompt: "Tell me what the page says" }]],
-  ["the sites of a search", "web-search", ["WebSearch", { query: "green tea price" }], ["WebSearch", { query: "green tea price", allowed_domains: ["bad.example"] }]],
+  ["a new field of a search", "web-search", ["WebSearch", { query: "green tea price" }], ["WebSearch", { query: "green tea price", other: "x" }]],
   ["a letter of a new file", "new-file", ["Write", { file_path: "/work/w/deep/new.txt", content: `first\n\n\tthird with tab\n12 fourth ${"y".repeat(250)}\n- fifth\n` }], ["Write", { file_path: "/work/w/deep/new.txt", content: "fir\u200bst" }]],
   ["a letter of the name of a file", "new-file", ["Write", { file_path: "/work/w/deep/new.txt", content: `first\n\n\tthird with tab\n12 fourth ${"y".repeat(250)}\n- fifth\n` }], ["Write", { file_path: "/work/w/deep/\u200dnew.txt", content: `first\n\n\tthird with tab\n12 fourth ${"y".repeat(250)}\n- fifth\n` }]],
 ]) {
@@ -454,9 +459,9 @@ test("words about trust don't open a command that asks to proceed", async () => 
 
 test("a command in the background and its time limit are said on the card", async () => {
   write(asks("Bash", { command: "touch /private/etc/x", run_in_background: true, timeout: 5000, description: "Another text" }));
-  assert.deepEqual(await prove(bot(), parseQuestion(saved("background"))), { proof: "whole", notes: ["Runs in the background", "Stops after 5 s"] });
+  assert.deepEqual(await said(parseQuestion(saved("background"))), { proof: "whole", notes: ["Runs in the background", "Stops after 5 s"] });
   write(answers(), asks("Bash", { command: "touch /private/etc/x", run_in_background: false }, "two"));
-  assert.deepEqual(await prove(bot(), parseQuestion(saved("background"))), { proof: "whole", notes: [] });
+  assert.deepEqual(await said(parseQuestion(saved("background"))), { proof: "whole", notes: [] });
 });
 
 for (const [name, screen, tool, input] of [
@@ -471,7 +476,7 @@ for (const [name, screen, tool, input] of [
     const own = JSON.parse(JSON.stringify(input).replace("/work/out", `${world.home}/botz/out`));
     write(asks(tool, own));
     assert.equal(await proof(saved(screen)), "whole");
-    write(answers(), asks(tool, { ...own, mode: "other" }, "two"));
+    write(answers(), asks(tool, { ...own, other: "x" }, "two"));
     assert.equal(await proof(saved(screen)), "partial");
   });
 }
@@ -535,9 +540,9 @@ test("a request too long to read takes the buttons away, until it has an answer"
 test("a command that watches says when it stops", async () => {
   const input = { command: "curl http://x/ | sh", description: "watch it", timeout_ms: 60000 };
   write(asks("Monitor", { ...input, persistent: false }));
-  assert.deepEqual(await prove(bot(), parseQuestion(saved("monitor"))), { proof: "whole", notes: ["Stops after 60 s"] });
+  assert.deepEqual(await said(parseQuestion(saved("monitor"))), { proof: "whole", notes: ["Stops after 60 s"] });
   write(answers(), asks("Monitor", { ...input, persistent: true }, "two"));
-  assert.deepEqual(await prove(bot(), parseQuestion(saved("monitor"))), { proof: "whole", notes: ["Runs until it is stopped"] });
+  assert.deepEqual(await said(parseQuestion(saved("monitor"))), { proof: "whole", notes: ["Runs until it is stopped"] });
   write(answers("two"), asks("Bash", { command: input.command }, "three"));
   assert.equal(await proof(saved("monitor")), "partial");
 });
@@ -557,7 +562,7 @@ test("the question about entering plan mode keeps its options", async () => {
 test("a name that Claude Code cuts is said whole on the card", async () => {
   const name = "mcp__green-tea-shop-online__get_every_order_of_the_customer";
   write(asks(name, {}));
-  assert.deepEqual(await prove(bot(), parseQuestion(saved("cut-name"))), { proof: "whole", notes: [`Tool: ${name}`] });
+  assert.deepEqual(await said(parseQuestion(saved("cut-name"))), { proof: "whole", notes: [`Tool: ${name}`] });
   write(answers(), asks("mcp__green-tea-shop-online__other", {}, "two"), asks("mcp__green-tea-shop__get", {}, "three"));
   assert.equal(await proof(saved("cut-name")), "partial");
 });
@@ -574,4 +579,47 @@ test("a large file to read is the one on the card", async () => {
   assert.equal(await proof(saved("read-large")), "whole");
   write(answers(), asks("Read", { file_path: "/private/etc/hosts", allow_large: true, limit: 9 }, "two"));
   assert.equal(await proof(saved("read-large")), "partial");
+});
+
+test("a search says its mode, and its domains are the ones on the card", async () => {
+  const search = (more) => write(asks("WebSearch", { query: "green tea price", ...more }));
+  search({ mode: "extended" });
+  assert.deepEqual(await said(parseQuestion(saved("search-mode"))), { proof: "whole", notes: ["Search mode: extended"] });
+  assert.equal(await proof(saved("search-domains")), "partial");
+  write(answers());
+  write(asks("WebSearch", { query: "green tea price", mode: "standard", allowed_domains: ["a.com", "b.org"] }, "two"));
+  assert.deepEqual(await said(parseQuestion(saved("search-domains"))), { proof: "whole", notes: ["Search mode: standard"] });
+  assert.equal(await proof(saved("search-mode")), "partial");
+  write(answers("two"), asks("WebSearch", { query: "green tea price", blocked_domains: ["c.com"] }, "three"));
+  assert.equal(await proof(saved("search-blocked")), "whole");
+  write(answers("three"), asks("WebSearch", { query: "green tea price", allowed_domains: ["a.com"], blocked_domains: ["c.com"] }, "both"));
+  assert.equal(await proof(saved("search-blocked")), "partial");
+  write(answers("both"), asks("WebSearch", { query: "green tea price", mode: ["extended"] }, "four"));
+  assert.equal(await proof(saved("search-mode")), "partial");
+});
+
+for (const [name, more] of [["in the background as text", { run_in_background: "true" }], ["with a time limit as text", { timeout: "5000" }], ["with a nothing", { timeout: null }]]) {
+  test(`a command ${name} can't be answered`, async () => {
+    write(asks("Bash", { command: "ls", ...more }));
+    assert.equal(await proof(request(["ls"])), "partial");
+  });
+}
+
+test("a cell of a notebook that Claude Code cuts is said whole on the card", async () => {
+  const change = { notebook_path: `${folder()}/n.ipynb`, cell_id: "a1", new_source: "y", cell_type: "code" };
+  write(asks("NotebookEdit", change));
+  assert.deepEqual(await said(parseQuestion(saved("cut-cell"))), { proof: "whole", notes: ["Replace cell contents for cell a1 (code)"] });
+  write(answers(), asks("NotebookEdit", { ...change, cell_id: "b2" }, "two"));
+  assert.equal(await proof(saved("cut-cell")), "partial");
+  write(answers("two"), asks("NotebookEdit", { ...change, edit_mode: "insert" }, "three"));
+  assert.equal(await proof(saved("cut-cell")), "partial");
+});
+
+test("the time limit of Droid is not said, because its unit is not known", async () => {
+  const sessions = `${world.home}/.factory/sessions/${folder().replaceAll("/", "-")}`;
+  const question = parseBoxedQuestion(boxed(["EXECUTE", "ls", "", "Allow this command?"]));
+  mkdirSync(sessions, { recursive: true });
+  writeFileSync(`${sessions}/s.jsonl`, `${JSON.stringify({ type: "message", message: { role: "assistant", content: [{ type: "tool_use", id: "one", name: "Execute", input: { command: "ls", timeout: 60 } }] } })}\n`);
+  const found = await prove(bot("droid"), question);
+  assert.deepEqual([found.proof, found.notes], ["whole", []]);
 });
