@@ -5,8 +5,9 @@ import { checking, exec, layouts, notify, openOverlay, props, run, setShared, se
 import { plainPreview } from "./plain-text.js";
 import { AgentChanges } from "./agent-changes.js";
 import { Alerts } from "./alerts.js";
-import { avatar } from "./avatar.js";
+import { avatar, motionOf, stillAvatar } from "./avatar.js";
 import { worksIn } from "./places.js";
+import { numberOldCards } from "./card-keys.js";
 import { loadChoices } from "./choices.js";
 import { queryTogether } from "./database.js";
 import { compareConversations, conversationKey, isUnread, needsUser, titleOf, togglePinned, updatedRead } from "./conversations.js";
@@ -19,6 +20,7 @@ import { Groups, groupOf } from "./groups.js";
 import { KeepAwake } from "./keep-awake.js";
 import { checkFolders, hasCutCreation } from "./known-folders.js";
 import { LatestMessages } from "./latest-messages.js";
+import { arcFor } from "./motions.js";
 import { forgetMissingQueues } from "./outgoing.js";
 import { OutsideChanges } from "./outside-changes.js";
 import { pauseButton, pausedNotice } from "./pause-view.js";
@@ -31,6 +33,7 @@ import { askInList } from "./returning-view.js";
 import { readRooms, roomsVersion } from "./rooms.js";
 import { SearchResults } from "./search-results.js";
 import { followSubagents } from "./subagents.js";
+import { Requests } from "./shortcuts.js";
 import { botsRoot, followStarts, loadAgents, readBot, selectBot, selectRoom, selectedBot, selectedRoom, shortTime, statusLabels, writesSilently } from "./team.js";
 import { showTabBefore } from "./terminal-guard.js";
 import { nextChange } from "./transcript.js";
@@ -58,14 +61,16 @@ const closedGroups = () => shared("bots.closedGroups") ?? [];
 const mainLayout = () => (layouts().includes("main-uso") ? "main-uso" : "main");
 
 function roomAvatar({ name, bots }) {
-  const [first, second] = bots.toSorted((left, right) => Number(worksIn(right, { room: name })) - Number(worksIn(left, { room: name })));
-  const picture = (bot) => avatar(bot, 26, undefined, worksIn(bot, { room: name }));
+  const isWorkingHere = (bot) => worksIn(bot, { room: name });
+  const [first, second] = bots.toSorted((left, right) => Number(isWorkingHere(right)) - Number(isWorkingHere(left)));
+  const arc = arcFor([first, second].map((bot) => motionOf(bot, isWorkingHere(bot))), 40);
   return div()
     .relative()
     .size(40)
     .flex_none()
-    .child(div().absolute().left(0).top(0).child(picture(first)))
-    .child(div().absolute().left(14).top(14).child(picture(second)));
+    .child(div().absolute().left(0).top(0).child(stillAvatar(first, 26)))
+    .child(div().absolute().left(14).top(14).child(stillAvatar(second, 26)))
+    .when(Boolean(arc), (element) => element.child(arc));
 }
 
 function footerButton(id) {
@@ -129,6 +134,7 @@ export class BotsList {
     this.error = null;
     this.hovered = null;
     this.search = InputState.new({ placeholder: "Search" });
+    this.requests = new Requests();
     this.results = new SearchResults();
     this.search.on("change", (_event, cx) => {
       this.results.follow(this.search.value(), this.names, cx);
@@ -191,6 +197,11 @@ export class BotsList {
       await loadPause();
     } catch (error) {
       notify({ title: "Couldn't read if everything is paused", body: error.message, level: "error" });
+    }
+    try {
+      await numberOldCards();
+    } catch (error) {
+      notify({ title: "Couldn't number the cards", body: error.message, level: "error" });
     }
   }
 
@@ -387,6 +398,7 @@ export class BotsList {
     const rows = keys.map((key) => conversations.get(key)).filter(Boolean);
     const places = keys.map((key) => (conversations.has(key) ? this.row(conversations.get(key), read) : div().h(60).flex_none()));
     const closed = closedGroups().includes(id);
+    if (!title || !closed) this.shown.push(...rows.map(conversationKey));
     if (!title) return places;
     const state = {
       id,
@@ -401,7 +413,12 @@ export class BotsList {
   }
 
   rows(conversations, query, read) {
-    if (query) return conversations.filter(({ name, room }) => [name, room ? name : shownName(name)].some((written) => written.toLowerCase().includes(query))).toSorted(compareConversations).map((conversation) => this.row(conversation, read));
+    this.shown = [];
+    if (query) {
+      const found = conversations.filter(({ name, room }) => [name, room ? name : shownName(name)].some((written) => written.toLowerCase().includes(query))).toSorted(compareConversations);
+      this.shown = found.map(conversationKey);
+      return found.map((conversation) => this.row(conversation, read));
+    }
     const known = new Map(conversations.map((conversation) => [conversationKey(conversation), conversation]));
     const pointed = this.pointed && Boolean(window()?.visible);
     return this.groups.follow(conversations, pointed).flatMap((group) => this.group(group, known, read));
@@ -467,6 +484,24 @@ export class BotsList {
           .when(Boolean(bot.last) && showPin, (line) => line.child(this.pinButton(bot))))));
   }
 
+  followShortcuts(cx) {
+    const asked = this.requests?.take(["previous", "next", "search"]);
+    if (!asked) return;
+    cx.spawn(async () => {
+      await null;
+      if (asked === "search") return this.search.focus();
+      this.step(asked === "next" ? 1 : -1);
+    });
+  }
+
+  step(by) {
+    const count = this.shown.length;
+    if (!count) return;
+    const open = this.shown.indexOf(shared("bots.selected"));
+    const key = this.shown[open < 0 ? (by > 0 ? 0 : count - 1) : (open + by + count) % count];
+    return key.startsWith("#") ? selectRoom(key.slice(1)) : selectBot(key);
+  }
+
   emptyMessage(found) {
     if (!this.names.length) return this.problem() ? null : "No bots yet";
     if (this.results.isActive()) return this.results.message(found.length);
@@ -483,6 +518,7 @@ export class BotsList {
     const bots = [...this.names.map((name) => this.bot(name)), ...this.rooms.map((room) => this.room(room))];
     const read = this.readTimes(bots);
     const found = this.rows(bots, query, read);
+    this.followShortcuts(cx);
     const message = this.emptyMessage(found);
     if (spaces().some((space) => space.id === "bots" && !space.named)) run("space.rename", { id: "bots", name: "Bots" });
     return v_flex()
@@ -499,6 +535,7 @@ export class BotsList {
       .gap(8)
       .child(h_flex().w_full().flex_none().gap(6).child(h_flex()
         .id("search")
+        .tooltip("Search (⌘⇧F)")
         .flex_1()
         .min_w(0)
         .h(34)

@@ -49,7 +49,7 @@ async function withSkillProblems(tasks) {
 
 export async function readTasks() {
   const tasks = await query`
-  select tasks.id, title, substr(details, 1, 400) as details, tasks.bot, tasks.state, tasks.created_at as time, last.state as run_state, last.problem,
+  select tasks.id, (select key from card_keys where card_keys.task = tasks.id) as key, title, substr(details, 1, 400) as details, tasks.bot, tasks.state, tasks.created_at as time, last.state as run_state, last.problem,
     coalesce(last.ended_at, last.created_at, tasks.created_at) as since,
     (select substr(reply, 1, 400) from kept_answers where task = tasks.id order by id desc limit 1) as reply,
     case when last.state = 'failed' then substr(last.reply, 1, 400) end as unfinished_answer,
@@ -91,7 +91,7 @@ export async function readLastChange() {
 
 export async function readTask(id) {
   const [task] = await query`
-    select tasks.id, title, details, tasks.bot, tasks.state, last.state as run_state, last.problem,
+    select tasks.id, (select key from card_keys where card_keys.task = tasks.id) as key, title, details, tasks.bot, tasks.state, last.state as run_state, last.problem,
       (select reply from kept_answers where task = tasks.id order by id desc limit 1) as reply,
       case when last.state = 'failed' then last.reply end as unfinished_answer,
       coalesce((select skill from task_skills where task = tasks.id), '') as skill,
@@ -276,13 +276,13 @@ export async function canBeSent(id) {
 export async function claimRun(run) {
   const [claimed] = await query`
     update task_runs set state = 'sending', sent_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
-    where id = ${String(run.id)} and bot = ${run.bot} and state = 'waiting' and bot not in (select bot from busy_bots) and bot not in (select bot from restarting_bots) and task not in (select task from held_tasks)
+    where id = ${String(run.id)} and bot = ${run.bot} and state = 'waiting' and bot not in (select bot from occupied_bots) and bot not in (select bot from restarting_bots) and task not in (select task from held_tasks)
       and not exists (select 1 from delivery_pauses)
       and not exists (select 1 from messages_in_line where messages_in_line.bot = task_runs.bot and messages_in_line.created_at < task_runs.created_at) returning id`;
   if (!claimed) return null;
   announce();
   const [request] = await query`
-    select tasks.id as card, title, details, current.comment, previous.bot as previous_bot, previous.reply as previous_reply,
+    select (select label from card_keys where card_keys.task = tasks.id) as card, (select key from card_keys where card_keys.task = tasks.id) as key, title, details, current.comment, previous.bot as previous_bot, previous.reply as previous_reply,
       (select problem from task_runs where task = tasks.id and id < current.id and sent_at is not null
         and (state in ('answered', 'delegated') or problem is not null) order by id desc limit 1) as last_problem,
       coalesce((select skill from task_skills where task = tasks.id), '') as skill,

@@ -4,9 +4,10 @@ import { theme } from "herdr";
 import { avatar } from "./avatar.js";
 import { worksIn } from "./places.js";
 import { noteFor, openTask, stateLabel, waitsNote } from "./board.js";
+import { withKey } from "./card-keys.js";
 import { markdown } from "./pieces.js";
 import { columnOf } from "./tasks.js";
-import { readBot } from "./team.js";
+import { oncePerBot, readBot } from "./team.js";
 import { shownName } from "./names.js";
 
 function section(label, content) {
@@ -44,18 +45,18 @@ function line({ id, index, bot, title, facts, alert, card = null }) {
       .child(div().text_size(12).text_color(alert ? colors.blocked : colors.muted).child(facts.filter(Boolean).join(" · "))));
 }
 
-function taskLine(task, index) {
-  const bot = readBot(task.bot);
+function taskLine(task, index, botOf) {
+  const bot = botOf(task.bot);
   const note = task.state !== "done" && task.waits_for.length ? waitsNote(task) : noteFor(task, bot);
-  return line({ id: `part-${task.id}`, index, bot, card: task.id, title: task.title, facts: [shownName(bot.name), stateLabel(task, bot), note], alert: columnOf(task, bot) === "attention" })
+  return line({ id: `part-${task.id}`, index, bot, card: task.id, title: withKey(task, task.title), facts: [shownName(bot.name), stateLabel(task, bot), note], alert: columnOf(task, bot) === "attention" })
     .role("button")
     .cursor_pointer()
     .hover((style) => style.bg(theme().hover))
     .on_click(() => openTask(task.id));
 }
 
-function plannedLine(planned, index) {
-  return line({ id: `planned-${index}`, index, bot: readBot(planned.bot), title: planned.title, facts: [shownName(planned.bot), planned.done_when && `Done when: ${planned.done_when}`], alert: false });
+function plannedLine(planned, index, botOf) {
+  return line({ id: `planned-${index}`, index, bot: botOf(planned.bot), title: planned.title, facts: [shownName(planned.bot), planned.done_when && `Done when: ${planned.done_when}`], alert: false });
 }
 
 function status(epic, lead, buttons) {
@@ -76,11 +77,12 @@ function status(epic, lead, buttons) {
 }
 
 function tasksSections({ plan }, tasks) {
-  const lines = (items) => v_flex().gap(6).children(items);
+  const botOf = oncePerBot();
+  const lines = (items, lineOf) => v_flex().gap(6).children(items.map((item, index) => lineOf(item, index, botOf)));
   if (!plan && !tasks.length) return [section("Tasks", div().text_size(12).text_color(theme().dim).child("No tasks yet"))];
   return [
-    ...(plan ? [section("Plan to review", lines(plan.map(plannedLine)))] : []),
-    ...(tasks.length ? [section("Tasks", lines(tasks.map(taskLine)))] : []),
+    ...(plan ? [section("Plan to review", lines(plan, plannedLine))] : []),
+    ...(tasks.length ? [section("Tasks", lines(tasks, taskLine))] : []),
   ];
 }
 

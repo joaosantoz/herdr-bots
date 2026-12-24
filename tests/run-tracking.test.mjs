@@ -71,7 +71,7 @@ const droid = {
   reply: (text) => droid.message("assistant", [{ type: "text", text }]),
   work: (text) => {
     const id = identity();
-    droid.message("assistant", [...(text ? [{ type: "text", text }] : []), { type: "tool_use", id, name: "Execute", input: { command: "ls" } }]);
+    droid.message("assistant", [...(text ? [{ type: "text", text }] : []), { type: "tool_use", id, name: "Execute", input: { command: "ls", summary: "List the files", timeout: 60, riskLevel: "low" } }]);
     droid.message("user", [{ type: "tool_result", tool_use_id: id, content: "ok" }]);
   },
   notice: (text) => droid.message("user", [{ type: "text", text }], { visibility: "user_only", systemNotice: true }),

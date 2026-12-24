@@ -15,8 +15,11 @@ import { nameWithTag } from "./group-view.js";
 import { identityOf } from "./known-folders.js";
 import { MemoryView } from "./memory.js";
 import { messageCard } from "./message-card.js";
+import { arcGap } from "./motions.js";
 import { endDoubts, forgetArrived, forgetOldBot, forgetOldSent, freeAbandoned, identify, namesInDoubt, namesWithSent, outgoingQueues, overdueDoubts, saveOutgoing } from "./outgoing.js";
+import { withCurrentNames } from "./labels.js";
 import { bubble, centered, heightOfDay, heightOfTime, messageField, notice, quietButton, restoreText, roundButton, solidButton, submittedText, timed, timedReply } from "./pieces.js";
+import { messageKeys, onScreen } from "./shortcuts.js";
 import { ProfileView, describeButton } from "./profile.js";
 import { readDescribed, readProfile } from "./profiles.js";
 import { askInChat } from "./returning-view.js";
@@ -319,7 +322,7 @@ export class BotsChat {
   }
 
   copy(item, cx) {
-    cx.write_to_clipboard(item.text);
+    cx.write_to_clipboard(withCurrentNames(item.text));
     this.confirm(`copy-${item.id}`, cx);
   }
 
@@ -573,6 +576,7 @@ export class BotsChat {
     const colors = theme();
     return centered(h_flex()
       .gap(10)
+      .py(arcGap)
       .items_center()
       .child(avatar(bot, 28, undefined, worksIn(bot, "chat")))
       .child(div().flex_1().min_w(0).truncate().text_size(13).text_color(colors.muted).child(bot.action ?? statusLabels[bot.status])));
@@ -681,12 +685,14 @@ export class BotsChat {
     const written = Boolean(this.message.value().trim());
     const ready = enabled && written;
     const stoppable = bot.status === "working" && !written;
-    const button = stoppable ? roundButton("stop", "Stop", true, (cx) => cx.spawn(() => this.interrupt(bot))) : roundButton("send", "Send", ready, (cx) => this.send(this.message.value().trim(), cx));
+    const stop = (cx) => cx.spawn(() => this.interrupt(bot));
+    if (stoppable) onScreen.stop = stop;
+    const button = stoppable ? roundButton("stop", "Stop", true, stop, "Stop (⌘⇧.)") : roundButton("send", "Send", ready, (cx) => this.send(this.message.value().trim(), cx));
     const quote = readQuote(chatDraft(bot.name));
     return v_flex()
       .gap(8)
       .children(quote ? [quoteInField(quote, (cx) => this.cancelQuote(cx))] : [])
-      .child(messageField(this.message, enabled, button));
+      .child(messageKeys(this.message, messageField(this.message, enabled, button)));
   }
 
   footer(bot, question, view) {

@@ -7,6 +7,7 @@ import { worksIn } from "./places.js";
 import { chooseBot, chooseEpic, emptyMessage, filtered, showEverything } from "./board-filter.js";
 import { CardDrag, dropLine } from "./board-drag.js";
 import { BoardWindow } from "./board-window.js";
+import { withKey } from "./card-keys.js";
 import { delegateTask } from "./delegations.js";
 import { fittingHeight } from "./dialog-height.js";
 import { epicsRow } from "./epics-row.js";
@@ -20,7 +21,7 @@ import { runningNote } from "./subagents-view.js";
 import { isChecking } from "./task-check.js";
 import { labelOfColumn } from "./task-history.js";
 import { columnOf, mostCheckReturns, isHeld, moveTask, opensBot, readTasks, startTask, stopTask, tasksVersion } from "./tasks.js";
-import { isFree, openTerminalOf, readBot, selectBot, startBot } from "./team.js";
+import { isFree, oncePerBot, openTerminalOf, selectBot, startBot } from "./team.js";
 import { inboxButton, isShown } from "./views.js";
 import { waitOf, waitsForText, wayToContinue } from "./waits.js";
 import { shownName } from "./names.js";
@@ -53,8 +54,8 @@ export const hasOrder = (column) => ["backlog", "todo"].includes(column);
 
 const inPlace = (column, found) => (hasOrder(column) ? found.toSorted((first, second) => first.task.position - second.task.position) : found);
 
-export function groupsOf(tasks) {
-  const placed = tasks.map((task) => ({ task, bot: readBot(task.bot) }));
+export function groupsOf(tasks, botOf = oncePerBot()) {
+  const placed = tasks.map((task) => ({ task, bot: botOf(task.bot) }));
   return columns.map((column) => ({ column, found: inPlace(column.id, placed.filter(({ task, bot }) => columnOf(task, bot) === column.id)) }));
 }
 
@@ -111,13 +112,13 @@ export function noteFor(task, bot) {
   return isChecking(task.id) ? "Running the check" : `${fixing}${bot.action ?? "Working"}`;
 }
 
-function epicState(epic) {
-  const lead = readBot(epic.bot);
+function epicState(epic, botOf) {
+  const lead = botOf(epic.bot);
   const column = columnOf(epic, lead);
   return { epic, lead, column, note: noteFor(epic, lead) ?? stateLabel(epic, lead), alert: column === "attention" || lacksBot(epic, lead) || Boolean(epic.skill_problem) };
 }
 
-export const epicsInOrder = (epics) => epics.map(epicState).sort((first, second) => epicOrder.indexOf(first.column) - epicOrder.indexOf(second.column));
+export const epicsInOrder = (epics, botOf = oncePerBot()) => epics.map((epic) => epicState(epic, botOf)).sort((first, second) => epicOrder.indexOf(first.column) - epicOrder.indexOf(second.column));
 
 const openDialog = (values) => openOverlay({ mod: "bots", kind: "dialog", width: 520, height: fittingHeight(600), props: { part: "task", ...values, botsRoot: props()?.botsRoot } });
 
@@ -360,7 +361,7 @@ export class Board {
         if (!this.drag.moved) openTask(task.id);
       })
       .when(Boolean(line), (element) => element.child(dropLine(line)))
-      .when(Boolean(task.parent), (element) => element.child(div().min_w(0).truncate().text_size(11).text_color(colors.dim).child(task.parent ?? "")))
+      .when(Boolean(task.key || task.parent), (element) => element.child(div().min_w(0).truncate().text_size(11).text_color(colors.dim).child(withKey(task, task.parent))))
       .child(div().id("title").min_w(0).max_h(titleLines * titleLineHeight).overflow_hidden().line_height(`${titleLineHeight}px`).text_size(13).font_semibold().text_color(colors.foreground).child(shortened(task.title, this.longestTitle())))
       .child(this.botLine(task, bot))
       .when(Boolean(note), (element) => element.child(div().min_w(0).text_size(12).text_color(column === "attention" || task.skill_problem ? colors.blocked : colors.muted).child(shortened(note ?? "", 90))))
@@ -498,9 +499,9 @@ export class Board {
     return { ...state, buttons: [...actionsFor(epic, lead).filter((action) => action.main), open].map(actionButton) };
   }
 
-  epics({ epics, epic }) {
+  epics({ epics, epic }, botOf) {
     const limit = this.shown.epics ?? cardsShown;
-    const items = epicsInOrder(epics).map((state) => this.epicItem(state));
+    const items = epicsInOrder(epics, botOf).map((state) => this.epicItem(state));
     const more = quietButton("more-epics", "Show more", (cx) => {
       this.shown.epics = limit + cardsShown;
       cx.notify();
@@ -523,13 +524,13 @@ export class Board {
       .when(Boolean(epic), (element) => element.child(quietButton("show-everything", "Show all tasks", showEverything).pl(6)));
   }
 
-  groups() {
-    return groupsOf(filtered(this.tasks).tasks);
+  groups(botOf) {
+    return groupsOf(filtered(this.tasks).tasks, botOf);
   }
 
-  tasksOf(found) {
+  tasksOf(found, botOf) {
     if (!found.tasks.length) return div().flex_1().px(18).pt(20).text_center().text_size(13).text_color(theme().muted).child(emptyMessage(found));
-    const groups = this.groups();
+    const groups = this.groups(botOf);
     return this.width >= widthForColumns ? this.allColumns(groups) : this.oneColumn(groups);
   }
 
@@ -537,12 +538,13 @@ export class Board {
     if (!this.loaded) return div();
     if (!this.tasks.length) return this.empty();
     const found = filtered(this.tasks);
+    const botOf = oncePerBot();
     return v_flex()
       .flex_1()
       .min_h(0)
-      .when(found.epics.length > 0, (element) => element.child(this.epics(found)))
+      .when(found.epics.length > 0, (element) => element.child(this.epics(found, botOf)))
       .when(found.names.length > 1 || Boolean(found.bot) || Boolean(found.epic), (element) => element.child(this.bots(found)))
-      .child(this.tasksOf(found));
+      .child(this.tasksOf(found, botOf));
   }
 
   render(cx) {

@@ -2,7 +2,7 @@ import { setShared, shared } from "herdr";
 import { query } from "./database.js";
 import { quoteOf } from "./quotes.js";
 import { movedKey } from "./conversations.js";
-import { everyone } from "./mentions.js";
+import { calledNames, everyone } from "./mentions.js";
 import { namesOf } from "./names.js";
 import { selectBot, selectRoom, selectedRoom } from "./team.js";
 
@@ -103,9 +103,9 @@ export async function stopRoom(name) {
   announce();
 }
 
-export function mentionedBots(text, members) {
-  const names = [...text.matchAll(/(?:^|[^\w@./-])@([\w-]+)/g)].map((match) => match[1].toLowerCase());
-  if (names.some((name) => everyone.includes(name) && !members.includes(name))) return members;
+export function mentionedBots(text, members, { canCallAll = true } = {}) {
+  const names = calledNames(text);
+  if (canCallAll && names.some((name) => everyone.includes(name) && !members.includes(name))) return members;
   return members.filter((member) => namesOf(member).some((name) => names.includes(name.toLowerCase())));
 }
 
@@ -206,7 +206,7 @@ export const readUnseen = async (id) => withQuotes(await query`
 export async function claimDelivery(delivery) {
   const [claimed] = await query`
     update room_deliveries set state = 'sending', sent_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
-    where id = ${String(delivery.id)} and bot = ${delivery.bot} and state = 'waiting' and bot not in (select bot from busy_bots) and bot not in (select bot from restarting_bots) and not exists (select 1 from delivery_pauses)
+    where id = ${String(delivery.id)} and bot = ${delivery.bot} and state = 'waiting' and bot not in (select bot from occupied_bots) and bot not in (select bot from restarting_bots) and not exists (select 1 from delivery_pauses)
       and not exists (select 1 from messages_in_line join room_messages on room_messages.id = message_id where messages_in_line.bot = room_deliveries.bot and messages_in_line.created_at < room_messages.created_at) returning id`;
   announce();
   return Boolean(claimed);

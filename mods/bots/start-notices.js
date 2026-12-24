@@ -19,12 +19,12 @@ const readNews = (blocked) => query`
 
 const claimNews = (bot, blocked) => query`
   begin immediate;
-  create temp table claimed as select * from card_news where bot = ${bot} and bot not in (select bot from busy_bots) and bot not in (select bot from restarting_bots)
+  create temp table claimed as select * from card_news where bot = ${bot} and bot not in (select bot from occupied_bots) and bot not in (select bot from restarting_bots)
     and (reason <> 'blocked' or run in (select value from json_each(${JSON.stringify(blocked)})))
     and not exists (select 1 from start_notices where start_notices.change = card_news.change and start_notices.reason = card_news.reason)
     and not exists (select 1 from delivery_pauses) order by change limit ${String(mostNews)};
   insert into start_notices (change, reason, bot, state) select change, reason, bot, 'sending' from claimed;
-  select claimed.task as card, worker, reason, title, (select card_writers.bot from card_writers where card_writers.task = claimed.task and field = 'title') as title_writer,
+  select (select label from card_keys where card_keys.task = claimed.task) as card, worker, reason, title, (select card_writers.bot from card_writers where card_writers.task = claimed.task and field = 'title') as title_writer,
     author_kind as moved_by, task_runs.problem, kept_answers.reply, kept_answers.bot as answered_by
     from claimed join tasks on tasks.id = claimed.task join task_changes on task_changes.id = change left join task_runs on task_runs.id = claimed.run
       left join kept_answers on kept_answers.id = (select max(id) from kept_answers where task = claimed.task) order by change;

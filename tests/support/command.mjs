@@ -23,6 +23,9 @@ export const cx = {
     return run;
   },
   timer: { every() {} },
+  focus_handle: () => ({ focus() {}, is_focused: () => false }),
+  bind_keys: (bindings) => bindings.length,
+  propagate() {},
   sleep: (time) => new Promise((done) => setTimeout(done, time)),
   new(View, given) {
     const view = new View(given);

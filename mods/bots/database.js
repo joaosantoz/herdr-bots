@@ -36,6 +36,17 @@ const schema = `
   create view if not exists restarting_bots as select bot from changing_bots union all select bot from bot_conversations where state in ('restarting', 'starting');
   create table if not exists tasks (id integer primary key autoincrement, title text not null, details text not null, bot text not null, state text not null,
     created_at text not null default (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')));
+  create table if not exists card_counts (board text primary key, prefix text not null default '', last integer not null);
+  create table if not exists card_numbers (task integer primary key, board text not null default '', number integer not null, unique (board, number));
+  create trigger if not exists number_new_card after insert on tasks begin
+    insert into card_counts (board, last) select '', new.id - 1 where not exists (select 1 from card_counts where board = '');
+    update card_counts set last = last + 1 where board = '' and not exists (select 1 from card_numbers where task = new.id);
+    insert into card_numbers (task, number) select new.id, last from card_counts where board = '' and not exists (select 1 from card_numbers where task = new.id); end;
+  create trigger if not exists number_of_card_end after delete on tasks begin delete from card_numbers where task = old.id; end;
+  create view if not exists card_keys as
+    select tasks.id as task, coalesce(number, tasks.id) as number, nullif(prefix, '') as prefix, nullif(prefix, '') || '-' || coalesce(number, tasks.id) as key,
+      coalesce(nullif(prefix, '') || '-', '') || coalesce(number, tasks.id) as label
+    from tasks left join card_numbers on card_numbers.task = tasks.id left join card_counts on card_counts.board = coalesce(card_numbers.board, '');
   create table if not exists task_runs (id integer primary key autoincrement, task integer not null, bot text not null, state text not null,
     comment text not null, reply text, problem text, created_at text not null default (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')), sent_at text, ended_at text);
   create view if not exists busy_bots as
@@ -113,6 +124,8 @@ const schema = `
     union all select bot, created_at from task_runs where state = 'waiting' and task not in (select task from held_tasks);
   create view if not exists messages_in_line as
     select receiver as bot, created_at from bot_messages where state = 'waiting' and coalesce(looked_at, created_at) >= strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-15 seconds');
+  create view if not exists occupied_bots as
+    select bot from busy_bots union all select receiver from bot_messages where state = 'sending';
   create table if not exists read_instructions (bot text primary key, reader text not null, text text not null, previous text, delivery text);
   create table if not exists team_notes (id integer primary key autoincrement, text text not null, fingerprint text not null, first_fingerprint text not null,
     author text not null, source text not null, place text not null, edited integer not null default 0,
