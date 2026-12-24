@@ -7,6 +7,7 @@ import { AgentChanges } from "./agent-changes.js";
 import { Alerts } from "./alerts.js";
 import { avatar, motionOf, stillAvatar } from "./avatar.js";
 import { worksIn } from "./places.js";
+import { numberOldCards } from "./card-keys.js";
 import { loadChoices } from "./choices.js";
 import { queryTogether } from "./database.js";
 import { compareConversations, conversationKey, isUnread, needsUser, titleOf, togglePinned, updatedRead } from "./conversations.js";
@@ -196,6 +197,11 @@ export class BotsList {
       await loadPause();
     } catch (error) {
       notify({ title: "Couldn't read if everything is paused", body: error.message, level: "error" });
+    }
+    try {
+      await numberOldCards();
+    } catch (error) {
+      notify({ title: "Couldn't number the cards", body: error.message, level: "error" });
     }
   }
 

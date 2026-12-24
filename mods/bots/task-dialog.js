@@ -3,6 +3,7 @@ import { Input, InputState, Textarea, TextareaState, h_flex, v_flex } from "gpui
 import { checking, closeOverlay, props, shared, theme } from "herdr";
 import { actionButton, actionsFor, isGone, noteFor, shortened, stateLabel } from "./board.js";
 import { revealTaskOf } from "./board-filter.js";
+import { withKey } from "./card-keys.js";
 import { directReports } from "./delegations.js";
 import { keepDraft, readDraft, replaceDraft, saveDraft } from "./drafts.js";
 import { epicOverview } from "./epic-overview.js";
@@ -543,8 +544,8 @@ export class TaskDialog {
   label() {
     const kind = this.isEpic ? "epic" : "task";
     if (this.id === null) return `New ${kind}`;
-    if (this.editing) return `Edit ${kind}`;
-    return this.task?.title ?? "";
+    if (this.editing) return withKey(this.task, `Edit ${kind}`);
+    return this.task ? withKey(this.task, this.task.title) : "";
   }
 
   reason() {
