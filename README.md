@@ -56,7 +56,7 @@ Click **+** and give it a name.
   - If you delete a bot, talk to a new one with its name and then put the old folder back, the two conversations mix: the agents save both under the same path.
 - If a terminal with the name is still open, the app asks you to close it before it creates the bot. Without that, the new bot would take the agent of the old one.
 - A folder that comes back in another way, made by you or by Bot Resources, may be [the same bot or a new one](#a-folder-that-comes-back). The app asks.
-- If the folder of the bots can't be read for a moment, the list keeps the bots, says **Couldn't open** with the path, and tries again by itself. Nothing is taken as deleted.
+- If the folder of the bots can't be read for a moment, the list keeps the bots, says **Couldn't open** with the path, and tries again by itself. Nothing is taken as deleted. When reading or watching for changes fails, the top of the list says why, and the tries slow down to one every 30 seconds.
 - To change the job later, edit `AGENTS.md`. A bot that is running receives [what changed](#changes-to-agentsmd). The profile is separate, and the bot itself doesn't receive it.
 
 ### A folder that comes back
@@ -95,16 +95,17 @@ A bot reads its `AGENTS.md` when it starts. If the file changes while the bot is
 If the terminal of a bot has text that you typed and did not send, a message would be pasted into it, and both would go out together. So the app sends nothing to that bot until you send or erase the text: room messages, tasks, news of cards and your direct messages, also from the phone. Then the queue goes on by itself, in order.
 
 - The room, the card and the direct message say why they wait, with **Open terminal**. The phone page says why too. The conversation of the bot says it too when something else waits, such as a change of model or the messages for a new agent.
-- The app reads the terminal just before it sends, and every 5 seconds while there is text. What you start to type in the last moment can still go out together with the message.
+- The app reads the terminal just before it sends, and every 5 seconds while there is text. What you start to type in the last moment can still go out together with the message. A text taller than the terminal counts too.
 - **A menu can hide the box where you type,** such as the ones of `/model`, `/cost` and `/status`. A message sent there is lost, and Enter can confirm the menu. So the app also waits when it can't see the box, and says so. Open the terminal and close the menu with Esc: the queue goes on in a few seconds.
 - **A Claude Code bot that is idle with a screen like that open shows Needs you,** about 10 seconds after the app sends a command such as `/config`. For a command that you type in the terminal, it takes up to 5 seconds for each idle bot, and 5 more. The app doesn't need to know the screen: it looks twice for the box, 5 seconds apart. The bot leaves **Needs you** by itself when the screen closes. You answer only in the terminal, and there is no **Continue anyway**. In a terminal with less than 10 lines, the app can't tell, so the bot stays as it is. The same happens in a terminal where the app hasn't seen the box yet, such as one that opens with a screen, or if a new version of Claude Code draws the box in another way.
 - A `!` alone in the box counts as text too: a message sent there would run as a command of the shell.
 - Only the box with its sign, `❯` or `!`, counts as the place where you type. So a permission request on the screen holds the message too, also when the bot hasn't said yet that it waits for you.
 - **Continue anyway** sends without seeing the box for 30 seconds. It ends before that if the app can read that terminal again, or if the app closes. What still waits after that says why again. When the bot has to restart, the button is **Restart and lose any text**, and your messages wait for the new terminal. Neither is there if the app had already seen text in that terminal.
+- If the app can't check the folder of the bot or read its own database, what waits says so. The app tries again by itself.
 - After 1 minute without seeing the box, the Mac tells you, once in each wait, if the alerts are on.
 - **Stop** never erases that text. If the terminal can't be read at that moment, the message that you stopped can stay in it, and the next ones wait for it.
 - If a card ended without saying its result and you send the text, instead of erasing it, the card goes to **Needs you**: the bot moved on to your message.
-- Only in Claude Code: in Devin and Droid the app can't see that text.
+- Only in Claude Code: in Devin and Droid the app can't see that text. There, if you press **Stop** before the first answer, the app erases nothing. It tells you to look at the terminal, because the message that you stopped may be back in it.
 
 **Pasted text stays out of a hidden terminal.** Herdr gives a paste to the last terminal used when no text field has the keyboard, for example from a dictation app. In this layout that terminal can be hidden, so the app keeps a tab called **No terminal** as the active one. A text pasted at that moment goes nowhere: click the message field and paste again. The tab also appears in the main layout of Herdr. If you close it, the app makes it again.
 
@@ -448,7 +449,7 @@ bots board confirm 57
 - A bot can have 8 cards that it started and are still open, in Doing or **Needs you**.
 - A bot starts at most 20 cards in a day, by the calendar of the Mac. New attempts that it asks for count, also after the card ends or is deleted. The ones that the app makes after a **Check** that failed don't.
 - The app checks all of this and starts the card in one step, so two starts at the same time can't pass a limit.
-- If the bot of a card that a bot started is offline, the app turns it on and sends the task. If it doesn't start, the card moves to **Needs you** with the reason. The app never does this for a card that only you started: there, **Start** turns the bot on.
+- If the bot of a card that a bot started is offline, the app turns it on and sends the task. If it doesn't start, the card moves to **Needs you** with the whole reason, up to 10,000 characters. If the app cuts it, the card says so. The app never does this for a card that only you started: there, **Start** turns the bot on.
 - The bot that started a card receives a short message when the card is done, fails or needs someone. A bot that waits for you counts after 1 minute. The message has the number or the key, the title and the beginning of the answer, as a quote with the name of who wrote it. Several arrive as one message.
 - That message is not a task, and it starts with `[board notice]`. It comes when the bot is free, once for each result, and what the bot answers goes to no other bot. In the conversation it is one line. A bot that starts its own card receives none. While everything is paused or the bot is offline, it waits, and the app doesn't turn a bot on for it.
 - If you stop the card or take it out of Doing, no message is sent. If a card failed and you try it again, the bot that started it still receives the result. A card that you send back from Done is yours, so it receives nothing more.
@@ -568,9 +569,19 @@ Click the inbox icon at the top right of any view. The Inbox opens in a panel on
 - A bot whose [folder came back](#a-folder-that-comes-back) asks whether it is the same one.
 - Nothing is approved for you.
 
+### When a bot calls you
+
+Write your name in **Settings**, under **Your name**. When a bot writes `@` and that name in an answer, in a chat, a room or a card, the Inbox shows **dante needs you** with the paragraph that has it. A click opens the chat or the room at that message, or the card. The call also counts in the number, makes an alert and marks the bot in the list and on the phone.
+
+- It stays until you write in that chat or room, also from the terminal or the phone, or press **Done**. In a card, any change that you make to it also ends the call, such as moving it. Reading the message doesn't take it off.
+- Each bot has one call in each chat, room or card, the newest one.
+- The name counts in any capitals, but not inside code or a quote. Messages between bots, unfinished answers and what was written before you saved the name don't call you.
+- A bot that calls you is still free: messages, cards and changes of model reach it as before.
+- The name is one word and can't be the name of a bot. Empty turns the calls off.
+
 ### Alerts
 
-A macOS notification appears when a bot needs a permission or an answer, a screen in its terminal waits for you, a task needs you, a folder comes back, a room answer fails or a task finishes. Turn them off in **Settings**.
+A macOS notification appears when a bot needs a permission or an answer, a bot calls you, a screen in its terminal waits for you, a task needs you, a folder comes back, a room answer fails or a task finishes. Turn them off in **Settings**.
 
 - An alert says only which bot and what kind of thing, never the text of a message, command or file. Things that arrive together share one alert.
 - There is no alert for what is already on screen, for what was waiting when you opened this layout, or for a finished task of an epic. With the terminal of a bot in **Expand**, only that terminal is on screen: its permissions don't alert, everything else does, and new messages stay unread until you press **Back**.

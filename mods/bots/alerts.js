@@ -16,13 +16,14 @@ const keyOf = (item) => `${item.id} ${item.since}`;
 
 const hasExactStart = (item) => ["question", "finished", "terminal"].includes(item.kind);
 
-const longUnread = () => unreadTerminals().filter(({ since }) => Date.now() - since >= timeToTell).map(({ name, since }) => ({ kind: "terminal", id: `terminal-${name}`, bot: readBot(name), since })).filter(({ bot }) => !bot.hidesBox);
+const longUnread = () => unreadTerminals().filter(({ since, lookedAt }) => lookedAt - since >= timeToTell).map(({ name, since }) => ({ kind: "terminal", id: `terminal-${name}`, bot: readBot(name), since })).filter(({ bot }) => !bot.hidesBox);
 
 export const alertsAreOn = () => shared("bots.alerts") !== false;
 
 export function reasonFor({ kind, bot, task }) {
   if (kind === "question" && bot.hidesBox) return "has a screen open in its terminal that waits for you";
   if (kind === "question") return "needs a permission or an answer";
+  if (kind === "call") return "needs you";
   if (kind === "finished") return "finished a task";
   if (kind === "terminal") return "waits: the text box in its terminal isn't visible";
   if (kind === "returned") return "came back: is it the same bot or a new one?";
@@ -34,14 +35,16 @@ export function reasonFor({ kind, bot, task }) {
   return "has a task that needs you";
 }
 
-function isOnScreen({ kind, bot, answer }) {
+function isOnScreen({ kind, bot, answer, call }) {
   if (!window()?.visible) return false;
   if (isTerminalExpanded()) return ["question", "terminal"].includes(kind) && selectedBot() === bot.name;
   if (isInboxOpen() && !["finished", "terminal"].includes(kind)) return true;
   if (inboxCovers()) return false;
   const view = openView();
-  if (view === "board") return kind === "task" || kind === "finished";
+  if (view === "board") return kind === "task" || kind === "finished" || call?.place === "card";
   if (view !== "chat") return false;
+  if (call?.place === "card") return false;
+  if (call?.place === "room") return selectedRoom() === call.target;
   if (kind === "answer") return selectedRoom() === answer.room;
   if (selectedRoom()) return ["question", "terminal"].includes(kind) && roomMembers(selectedRoom()).includes(bot.name);
   return selectedBot() === bot.name;

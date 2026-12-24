@@ -87,6 +87,13 @@ test("the command says why a message waits, and it goes out by itself later", as
   assert.equal((await message(["list"], {}, "reviewer")).stdout, "All your messages went out.\n");
 });
 
+for (const [wait, reason] of [["folder", "the app can't check the folder of writer"], ["database", "the app can't read its database"]]) {
+  test(`the command says that a message waits because ${reason}`, async () => {
+    await query`insert into bot_messages (sender, receiver, text, wait) values ('planner', 'writer', 'Hello', ${wait})`;
+    assert.ok((await message(["list"])).stdout.includes(`It waits: ${reason}.`));
+  });
+}
+
 test("while everything is paused the command answers at once", async () => {
   await pauseAll();
   const result = await message(["writer", "Hello"], quickly());

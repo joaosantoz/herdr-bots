@@ -29,14 +29,18 @@ export const hasBox = (painted) => draftIn(painted) !== null || linesOf(painted)
 
 export function draftIn(painted) {
   const lines = linesOf(painted);
-  const edges = lines.flatMap((line, index) => (edge.test(line) ? [index] : []));
+  const edges = lines.flatMap((line, index) => (edge.test(line) || scrolledEdge.test(line) ? [index] : []));
   if (edges.length < 2) return null;
-  const box = lines.slice(edges.at(-2) + 1, edges.at(-1)).join("\n");
+  const [top, bottom] = edges.slice(-2);
+  if ([top, bottom].some((index) => scrolledEdge.test(lines[index]))) return lines.slice(top, bottom + 1).join("\n");
+  const box = lines.slice(top + 1, bottom).join("\n");
   return sign.test(box) ? box.replace(/^❯/, "").trim() : null;
 }
 
+export const canReadBox = (bot) => bot.agent === "claude";
+
 export async function readDraft(bot) {
-  if (bot.agent !== "claude") return "none";
+  if (!canReadBox(bot)) return "none";
   const screen = await exec("perl", ["-e", watch, "hc", "attach", "--observe", "--", bot.address]);
   if (screen.code === notFound) return "none";
   const draft = draftIn(screen.stdout);

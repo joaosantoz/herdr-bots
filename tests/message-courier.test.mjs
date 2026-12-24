@@ -662,3 +662,13 @@ test("a tag inside the text can't close or open a message, and the chat shows wh
   const [direct] = parsers.claude([line('<hc from="t1 x">&lt;b></hc>', 9)]);
   assert.equal(direct.detail, "&lt;b>");
 });
+
+test("a message says that the app can't check the folder, and goes once when it can", async () => {
+  world.diskOf = "die";
+  await save("writer", "Hello");
+  await pass(8);
+  assert.deepEqual([sends(), await waits()], [[], ["folder"]]);
+  world.diskOf = null;
+  await pass(8);
+  assert.equal(sends().length, 1);
+});

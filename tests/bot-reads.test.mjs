@@ -11,6 +11,7 @@ const { Board } = await import(base + "board.js");
 const { Inbox } = await import(base + "inbox.js");
 const { boardFor } = await import(base + "phone-views.js");
 const { epicOverview } = await import(base + "epic-overview.js");
+const { saveUserName } = await import(base + "calls.js");
 
 const team = ["planner", "writer", "reviewer"];
 const mostForEachBot = { terminals: team.length, agents: team.length * 2 };
@@ -101,4 +102,19 @@ test("an open epic reads each bot of its tasks once", async () => {
     const plan = tasks.map(({ bot, title }) => ({ bot, title, done_when: "" }));
     return () => epicOverview({ epic: { ...epic, plan }, texts: {}, tasks, buttons: [], subagents: [] });
   }, (drawn) => assert.ok(texts(drawn).includes("Card 400")));
+});
+
+test("the Inbox doesn't read a bot for each call to the user", async () => {
+  await same(async () => {
+    await query`insert into calls (bot, place, target, message, text, created_at) select bot, 'room', 'room-' || id, id, '@jovic, call ' || id, strftime('%Y-%m-%dT%H:%M:%fZ', 'now') from tasks where state = 'done'`;
+    saveUserName("jovic");
+    const inbox = new Inbox();
+    inbox.init({ ...cx, timer: { every() {}, after() {} } }, { entries: new Map(), follow() {} });
+    inbox.waiting.follow(cx);
+    await settle();
+    return () => {
+      assert.ok(inbox.waiting.items().some((item) => item.kind === "call"));
+      return inbox.render(cx);
+    };
+  });
 });

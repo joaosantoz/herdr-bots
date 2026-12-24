@@ -128,6 +128,17 @@ const schema = `
     union all select bot, created_at from task_runs where state = 'waiting' and task not in (select task from held_tasks);
   create view if not exists messages_in_line as
     select receiver as bot, created_at from bot_messages where state = 'waiting' and coalesce(looked_at, created_at) >= strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-15 seconds');
+  create table if not exists calls (id integer primary key autoincrement, bot text not null, place text not null check (place in ('chat', 'room', 'card')), target text not null,
+    message text not null, text text not null, created_at text not null default (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')), ended_at text);
+  create unique index if not exists called_messages on calls (bot, place, message);
+  create unique index if not exists open_calls on calls (bot, place, target) where ended_at is null;
+  create trigger if not exists calls_answered_in_room after insert on room_messages when new.sender = '' begin
+    update calls set ended_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') where place = 'room' and target = new.room and ended_at is null; end;
+  create trigger if not exists calls_answered_in_card after insert on task_changes when new.author_kind = 'user' begin
+    update calls set ended_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') where place = 'card' and target = cast(new.task as text) and ended_at is null; end;
+  create trigger if not exists calls_follow_room after update of name on rooms begin update calls set target = new.name where place = 'room' and target = old.name; end;
+  create trigger if not exists calls_end_with_room after delete on rooms begin delete from calls where place = 'room' and target = old.name; end;
+  create trigger if not exists calls_end_with_card after delete on tasks begin delete from calls where place = 'card' and target = cast(old.id as text); end;
   create view if not exists occupied_bots as
     select bot from busy_bots union all select receiver from bot_messages where state = 'sending';
   create table if not exists read_instructions (bot text primary key, reader text not null, text text not null, previous text, delivery text);

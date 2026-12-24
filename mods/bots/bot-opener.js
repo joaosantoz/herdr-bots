@@ -6,7 +6,8 @@ import { problemWithStart, readBot } from "./team.js";
 
 const patience = 20000;
 const timeToReturn = 3000;
-const longestReason = 300;
+const longestReason = 10000;
+const cutNotice = "…\n(The rest of this reason was left out.)";
 
 function errorOfHc(problem) {
   try {
@@ -21,7 +22,8 @@ const isNameTaken = (problem) => errorOfHc(problem).kind === "name_taken";
 export function reasonIn(problem) {
   if (!problem) return "It closed before it received the task";
   if (isNameTaken(problem)) return "Another terminal already has this name";
-  return beginningOf(cleaned(errorOfHc(problem).message ?? problem), longestReason);
+  const reason = cleaned(errorOfHc(problem).message ?? problem);
+  return reason.length > longestReason ? `${beginningOf(reason, longestReason)}${cutNotice}` : reason;
 }
 
 export class BotOpener {
