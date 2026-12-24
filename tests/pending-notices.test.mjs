@@ -189,3 +189,15 @@ test("the list is shorter in a low window", async () => {
   view.fitList(900, cx);
   assert.deepEqual(find(view.render(cx), "pending-answers").node.calls.find(([name]) => name === "max_h")[1], [200]);
 });
+
+test("bots that wait keep the order of what they were asked, whatever holds them", async () => {
+  await failed(3);
+  await query`insert into room_members (room, bot) values ('one', 'tester')`;
+  await query`insert into room_deliveries (room, bot, message_id, state) values ('one', 'editor', 1, 'waiting'), ('one', 'tester', 1, 'sent')`;
+  world.bots.tester = "blocked";
+  world.shared["bots.texts"] = { editor: { address: "t-editor", hasText: false, looks: 9, since: Date.now() - 61000, nextLook: Date.now() + 5000, until: Date.now() + 8000 } };
+  const view = await open();
+  press(view.render(cx), "toggle-pending", cx);
+  const lines = texts(find(view.render(cx), "pending-answers")).filter((text) => /needs you|terminal/.test(text));
+  assert.deepEqual(lines.map((line) => line.match(/editor|tester/)[0]), ["editor", "tester"]);
+});
