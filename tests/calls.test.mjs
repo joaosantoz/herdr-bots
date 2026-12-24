@@ -13,6 +13,7 @@ const { problemWithUserName } = await import(base + "user-name.js");
 const { Waiting } = await import(base + "waiting.js");
 const { Alerts } = await import(base + "alerts.js");
 const { Inbox } = await import(base + "inbox.js");
+const { savePrefix } = await import(base + "card-keys.js");
 const { Questions } = await import(base + "questions.js");
 const { stateFor } = await import(base + "phone-views.js");
 const { endCallsOf, userName } = await import(base + "calls.js");
@@ -397,4 +398,19 @@ test("without a name the database isn't read for calls", async () => {
   reply("@jovic?");
   await read();
   assert.equal(latest.calls.open, null);
+});
+
+test("a call of a card shows the key of the card, as the other screens", async () => {
+  await query`insert into tasks (id, title, details, bot, state) values (7, 'Key', '', 'editor', 'doing')`;
+  await query`insert into calls (bot, place, target, message, text, created_at) values ('editor', 'card', '7', '1', '@jovic?', ${new Date().toISOString()})`;
+  const originOf = async () => {
+    const inbox = new Inbox();
+    inbox.init(cx, new Questions());
+    inbox.render(cx);
+    await settle();
+    return texts(inbox.render(cx));
+  };
+  assert.ok((await originOf()).includes("Card 7"));
+  await savePrefix("guild");
+  assert.ok((await originOf()).includes("GUILD-7"));
 });

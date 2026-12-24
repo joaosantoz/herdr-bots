@@ -562,7 +562,7 @@ Click the inbox icon at the top right of any view. The Inbox opens in a panel on
 
 Write your name in **Settings**, under **Your name**. When a bot writes `@` and that name in an answer, in a chat, a room or a card, the Inbox shows **dante needs you** with the paragraph that has it. A click opens the chat or the room at that message, or the card. The call also counts in the number, makes an alert and marks the bot in the list and on the phone.
 
-- It stays until you write in that chat, room or card, also from the terminal or the phone, or press **Done**. Reading the message doesn't take it off.
+- It stays until you write in that chat or room, also from the terminal or the phone, or press **Done**. In a card, any change that you make to it also ends the call, such as moving it. Reading the message doesn't take it off.
 - Each bot has one call in each chat, room or card, the newest one.
 - The name counts in any capitals, but not inside code or a quote. Messages between bots, unfinished answers and what was written before you saved the name don't call you.
 - A bot that calls you is still free: messages, cards and changes of model reach it as before.

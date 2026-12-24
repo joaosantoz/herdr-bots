@@ -31,7 +31,7 @@ export function callIn(text) {
   return place < 0 ? null : paragraphOf(lines, place).slice(0, longestText);
 }
 
-export const readOpenCalls = (read = query) => read`select id, bot, place, target, message, text, created_at as since from calls where ended_at is null order by id`;
+export const readOpenCalls = (read = query) => read`select id, bot, place, target, case place when 'card' then (select coalesce(key, 'Card ' || number) from card_keys where card_keys.task = target) end as card, message, text, created_at as since from calls where ended_at is null order by id`;
 
 export async function endCall(id) {
   await query`update calls set ended_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') where id = ${String(id)} and ended_at is null`;

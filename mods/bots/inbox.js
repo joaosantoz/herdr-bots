@@ -98,7 +98,7 @@ const callOpeners = {
   },
 };
 
-const placeOfCall = { chat: () => null, room: ({ target }) => `Room ${target}`, card: ({ target }) => `Card ${target}` };
+const placeOfCall = { chat: () => null, room: ({ target }) => `Room ${target}`, card: ({ card: label }) => label };
 
 async function finishCall({ id, bot }) {
   try {
