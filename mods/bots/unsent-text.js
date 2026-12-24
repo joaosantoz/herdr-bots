@@ -1,5 +1,6 @@
 import { setShared, shared } from "herdr";
 import { isFromBefore } from "./arrivals.js";
+import { closingOf } from "./closings.js";
 import { readDraft } from "./draft.js";
 import { isRecognized } from "./known-folders.js";
 
@@ -55,7 +56,9 @@ function recordReading(bot, draft, purpose) {
 
 export const isClear = async (bot, purpose) => recordReading(bot, await readDraft(bot), purpose);
 
-export const canSendTo = async (bot) => !isHeldByText(bot.name) && (await isRecognized(bot.name)) && isClear(bot, "send");
+const isClosing = (bot) => Boolean(bot.address) && closingOf(bot.name)?.address === bot.address;
+
+export const canSendTo = async (bot) => !isClosing(bot) && !isHeldByText(bot.name) && (await isRecognized(bot.name)) && isClear(bot, "send");
 
 const isUnread = (seen, purpose) => isFresh(seen) && !mayHaveText(seen) && seen.looks >= looksToShow && !allows(seen, purpose);
 

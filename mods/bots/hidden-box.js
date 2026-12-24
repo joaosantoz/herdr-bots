@@ -4,10 +4,16 @@ import { hasBox } from "./draft.js";
 import { isFree, readBot } from "./team.js";
 
 const timeToLookAgain = 5000;
+const timeBetweenLooks = 1000;
 const looksToMark = 2;
 const fewestLines = 10;
 
 const marks = () => shared("bots.hidden") ?? {};
+const boxes = () => shared("bots.boxes") ?? {};
+
+function keepBox({ name, address }) {
+  if (boxes()[name] !== address) setShared("bots.boxes", { ...boxes(), [name]: address });
+}
 
 function mark(name, seen) {
   const { [name]: previous, ...others } = marks();
@@ -37,6 +43,7 @@ export class HiddenBoxes {
   constructor() {
     this.entries = new Map();
     this.nextTurn = 0;
+    this.nextLook = 0;
   }
 
   follow(bots, cx) {
@@ -58,11 +65,13 @@ export class HiddenBoxes {
   }
 
   next() {
+    if (Date.now() < this.nextLook) return null;
     const ready = [...this.entries].filter(([name, entry]) => !entry.isLooking && !isHeld(name));
+    const [turn] = Date.now() < this.nextTurn ? [] : ready.filter(([, entry]) => entry.nextLook === Infinity).sort(([, one], [, other]) => one.lookedAt - other.lookedAt);
     const [due] = ready.filter(([, entry]) => Date.now() >= entry.nextLook).sort(([, one], [, other]) => one.nextLook - other.nextLook);
-    if (due || Date.now() < this.nextTurn) return due;
-    this.nextTurn = Date.now() + timeToLookAgain;
-    return ready.filter(([, entry]) => entry.nextLook === Infinity).sort(([, one], [, other]) => one.lookedAt - other.lookedAt)[0];
+    if (turn) this.nextTurn = Date.now() + timeToLookAgain;
+    if (turn || due) this.nextLook = Date.now() + timeBetweenLooks;
+    return turn ?? due;
   }
 
   async look(name, entry) {
@@ -71,12 +80,12 @@ export class HiddenBoxes {
     const box = boxIn(await screenOf(entry.address));
     const bot = readBot(name);
     if (!canLook(bot) || bot.address !== entry.address) return;
-    if (box === "hidden") entry.looks += 1;
+    entry.looks = box === "hidden" ? entry.looks + 1 : 0;
     if (box === "shown") {
-      entry.looks = 0;
+      keepBox(bot);
       mark(name, null);
     }
-    if (entry.looks >= looksToMark && !bot.hidesBox) mark(name, { address: entry.address, since: Date.now() });
+    if (entry.looks >= looksToMark && !bot.hidesBox && boxes()[name] === bot.address) mark(name, { address: entry.address, since: Date.now() });
     if (!entry.looks && !readBot(name).hidesBox) entry.nextLook = Infinity;
   }
 }

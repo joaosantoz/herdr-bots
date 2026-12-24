@@ -3,6 +3,7 @@ import { forgetDelivered, keepDelivered, keepFirstReading, readChange } from "./
 import { isHeld, releaseEveryone, whenFree } from "./bot-lock.js";
 import { BotOpener } from "./bot-opener.js";
 import { ConversationOpener } from "./conversation-opener.js";
+import { CutRestarts } from "./cut-restarts.js";
 import { settleDelegations } from "./delegations.js";
 import { describedBot } from "./description.js";
 import { awaitsHandoff, deliverHandoff } from "./handoff.js";
@@ -181,6 +182,7 @@ export class RoomCourier {
     this.notices = new StartNotices();
     this.silent = new SilentStarts();
     this.hidden = new HiddenBoxes();
+    this.cut = new CutRestarts();
     this.models = new ModelChanger();
     this.conversations = new ConversationOpener();
     this.messages = new MessageCourier((name) => this.models.letsRoomsPass(name) || this.conversations.letsRoomsPass(name));
@@ -213,6 +215,7 @@ export class RoomCourier {
 
   followStarts(cx) {
     const bots = Object.keys(shared("bots.agents") ?? {}).map(readBot);
+    this.cut.follow(cx);
     this.silent.follow(bots, cx);
     this.hidden.follow(bots, cx);
     bots.filter((bot) => !hasStopped(bot) && !isBusy(bot)).forEach((bot) => this.readers.delete(bot.name));

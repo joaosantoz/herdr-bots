@@ -57,7 +57,7 @@ beforeEach(async () => {
   const begin = realNow();
   Date.now = () => begin + ahead;
   Object.assign(world, {
-    shared: { ...world.shared, "bots.agents": { writer: "claude", planner: "claude" } },
+    shared: { ...world.shared, "bots.agents": { writer: "claude", planner: "claude" }, "bots.boxes": { writer: "t1", planner: "t2" } },
     bots: { writer: "idle", planner: "done" },
     addresses: { writer: "t1", planner: "t2" },
     hc: [],
@@ -124,6 +124,66 @@ test("the two looks have to be one after the other", async () => {
   const before = looks().filter((address) => address === "t1").length;
   for (let second = 0; second < 20 && looks().filter((address) => address === "t1").length === before; second += 1) await pass(1);
   assert.equal(statusOf("writer"), "idle");
+});
+
+test("a look that says nothing between two others starts the two looks again", async () => {
+  screens.writer = setup;
+  await pass(1);
+  failure = { code: 1, stdout: "" };
+  const count = () => looks().filter((address) => address === "t1").length;
+  while (count() < 2 && ahead < 60000) await pass(1);
+  failure = null;
+  while (count() < 3 && ahead < 60000) await pass(1);
+  assert.deepEqual([count(), statusOf("writer")], [3, "idle"]);
+  while (count() < 4 && ahead < 60000) await pass(1);
+  assert.equal(statusOf("writer"), "blocked");
+});
+
+test("a terminal that never showed a box the app knows is not marked, until it shows one", async () => {
+  world.shared["bots.boxes"] = { planner: "t2", writer: "t0" };
+  screens.writer = invented;
+  await pass(60);
+  assert.equal(statusOf("writer"), "idle");
+  screens.writer = empty;
+  await pass(16);
+  screens.writer = invented;
+  await pass(20);
+  assert.equal(statusOf("writer"), "blocked");
+});
+
+test("with many screens open the other bots are still read, with one reading each second at most", async () => {
+  const names = Array.from({ length: 12 }, (_bot, index) => `bot${index}`);
+  const addressOf = (name) => `t-${name}`;
+  Object.assign(world, { bots: Object.fromEntries(names.map((name) => [name, "idle"])), addresses: Object.fromEntries(names.map((name) => [name, addressOf(name)])) });
+  world.shared["bots.agents"] = Object.fromEntries(names.map((name) => [name, "claude"]));
+  world.shared["bots.boxes"] = world.addresses;
+  const open = names.slice(0, 7);
+  world.answerHc = ([name, ...options]) => (name === "read" ? { stdout: JSON.stringify({ text: open.includes(options.at(-1).slice(2)) ? setup : empty }) } : null);
+  await pass(60);
+  assert.deepEqual(names.filter((name) => statusOf(name) === "blocked"), open);
+  world.hc = [];
+  for (let second = 0; second < 60; second += 1) {
+    const before = looks().length;
+    await pass(1);
+    assert.ok(looks().length - before <= 1);
+  }
+  names.slice(7).forEach((name) => assert.ok(looks().filter((address) => address === addressOf(name)).length >= 2, name));
+  open.push("bot11");
+  await pass(60);
+  assert.equal(statusOf("bot11"), "blocked");
+});
+
+test("the app reads one screen each second also when it looks more often", async () => {
+  const work = [];
+  const follow = () => hidden.follow(["writer", "planner"].map(readBot), { spawn: (run) => work.push(run()) });
+  follow();
+  follow();
+  await Promise.all(work);
+  assert.equal(looks().length, 1);
+  ahead += 1000;
+  follow();
+  await Promise.all(work);
+  assert.equal(looks().length, 2);
 });
 
 test("a bot that only finished, or has text not sent, needs nobody", async () => {
@@ -372,7 +432,7 @@ test("an open screen counts as the end of the work, and doesn't make the app rea
   const courier = await openCourier();
   await follow(courier, 2);
   screens.writer = setup;
-  await follow(courier, 10);
+  await follow(courier, 16);
   const bot = readBot("writer");
   assert.deepEqual([bot.hidesBox, courier.readers.get("writer")], [true, "t1"]);
   const delivery = { kind: "room", id: 1 };

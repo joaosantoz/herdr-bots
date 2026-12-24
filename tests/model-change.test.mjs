@@ -3,11 +3,11 @@ import test, { afterEach, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { appendFileSync, mkdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, readFileSync, renameSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { bots, card, cleanUp, cx, prepare, settle } from "./support/command.mjs";
 import { appHome } from "./support/herdr.mjs";
-const { listed, shown, started } = await import("./support/hc-shapes.mjs");
+const { listed, marked, shown, started } = await import("./support/hc-shapes.mjs");
 const { world } = await import("herdr");
 const base = "../mods/bots/";
 const { query } = await import(base + "database.js");
@@ -25,6 +25,7 @@ const { changeBot, deliverHandoff } = await import(base + "handoff.js");
 const { PhonePage } = await import(base + "phone-page.js");
 const phoneFiles = await import(base + "phone-files.js");
 const { actionsFor, noteFor } = await import(base + "board.js");
+const { readFolder } = await import(base + "known-folders.js");
 const { keepConversation } = await import("./support/conversations.mjs");
 const { cancelChange, undoChange } = await import(base + "model-changes.js");
 const { continueAll, pauseAll } = await import(base + "pause.js");
@@ -80,6 +81,12 @@ const edge = `\x1b[0m\x1b[38;2;136;136;136m${"─".repeat(60)}`;
 const painted = (prompt) => ({ stdout: ["Hello", edge, `❯\u00a0${prompt}`, edge, "\x1b[0m  ⏵⏵ auto mode on (shift+tab to cycle)"].join("\r\n") });
 const live = (name) => machine.terminals.find((terminal) => terminal.name === name && terminal.state === "live");
 const programs = {
+  label(args) {
+    if (machine.refusesMarks) return { code: 1, stderr: "can't set labels" };
+    const [address, label] = args.slice(-2);
+    machine.terminals = machine.terminals.map((terminal) => (terminal.address === address ? marked(terminal, label.split("=")) : terminal));
+    return {};
+  },
   ls: (args) => ({ stdout: JSON.stringify({ terminals: machine.terminals.filter(({ state, label }) => (args.includes("--all") || state === "live") && (!args.includes("--label") || label === args.at(-1))).map(listed) }) }),
   get(args) {
     const terminal = machine.terminals.find(({ address }) => address === args.at(-1));
@@ -88,7 +95,7 @@ const programs = {
   kill(args) {
     const terminal = machine.terminals.find(({ address, state }) => address === args.at(-1) && state === "live");
     if (!terminal || machine.refusesToStop) return { code: 1, stderr: "no such terminal" };
-    terminal.state = "finished";
+    Object.assign(terminal, { state: "finished", finished_ms: Date.now() });
     if (!machine.lag) world.bots[terminal.name] = "offline";
     return {};
   },
@@ -100,6 +107,13 @@ const programs = {
     return { stdout: JSON.stringify(started(live(name).address)) };
   },
 };
+
+async function closeForRestart(label, name = "writer") {
+  const { address } = live(name);
+  world.shared["bots.closings"] = { [name]: { id: "1", address, label, time: Date.now(), ...(await readFolder(name)) } };
+  programs.label(["label", address, "herdr-bots.closing=1"]);
+  programs.kill(["kill", address]);
+}
 
 beforeEach(async () => {
   await prepare();
@@ -308,10 +322,9 @@ test("an agent that is gone or a screen that never arrives leaves the bot as it 
 for (const state of ["restarting", "starting"]) {
   test(`Herdr closed while a new conversation was ${state}: it opens once and the task goes to it`, async () => {
     await start();
-    live("writer").state = "finished";
-    world.bots.writer = "offline";
+    await closeForRestart("herdr.conversation=1");
     await query`insert into bot_conversations (bot, agent, run, state, terminal) values ('writer', 'claude', 1, ${state}, 't2')`;
-    await advance();
+    await rest();
     await rest();
     assert.deepEqual([calls("run").length, resumes(), sent().length], [1, [false], 1]);
   });
@@ -1463,7 +1476,7 @@ test("closed before the bot stopped, the change waits again and restarts it once
 
 test("closed after the bot stopped, the change starts it once", async () => {
   await request({ state: "restarting", terminal: "t2" });
-  programs.kill(["kill", "t2"]);
+  await closeForRestart("herdr.model-change=1");
   await rest();
   await rest();
   assert.deepEqual([calls("kill").length, calls("run").length, await states(), (await saved()).model], [0, 1, ["applied"], "opus"]);
@@ -1480,11 +1493,270 @@ test("closed after the bot started again, the change only ends, also when the bo
 
 test("closed just before the start, the change starts the bot once, also while everything is paused", async () => {
   await request({ state: "starting", terminal: "t2" });
-  programs.kill(["kill", "t2"]);
+  await closeForRestart("herdr.model-change=1");
   await pauseAll();
   await rest();
   await rest();
   assert.deepEqual([calls("kill").length, calls("run").length, await states()], [0, 1, ["applied"]]);
+});
+
+const reload = async () => {
+  courier = new RoomCourier();
+  world.shared["bots.held"] = {};
+  courier.init(cx);
+  await settle();
+};
+const attempt = async (work) => {
+  try {
+    await work();
+  } catch (error) {
+    return error.message;
+  }
+  return null;
+};
+const sonnet = { model: "sonnet", effort: "", label: "Sonnet" };
+const follow = async (seconds = 8) => {
+  for (let second = 0; second < seconds; second += 1) {
+    ahead += 1000;
+    courier.followStarts(cx);
+    await settle();
+  }
+};
+const cutWhileSaving = async (sql) => {
+  const { promise, resolve } = Promise.withResolvers();
+  world.beforeExec = (text) => {
+    if (!text.includes(sql)) return null;
+    resolve();
+    return new Promise(() => {});
+  };
+  changeBot(readBot("writer"), "claude", sonnet);
+  await promise;
+  world.beforeExec = null;
+  await reload();
+};
+const marksOf = (address) => machine.terminals.find((terminal) => terminal.address === address).labels ?? {};
+
+test("a bot that the user closed before the app marked its terminal stays closed, and starts later with the new model", async () => {
+  await request({ state: "restarting", terminal: "t2" });
+  programs.kill(["kill", "t2"]);
+  for (let look = 0; look < 4; look += 1) await rest();
+  assert.deepEqual([calls("run").length, await states(), (await saved()).model], [0, ["applied"], "opus"]);
+});
+
+test("Herdr closed after the user's change closed the terminal: the bot opens with the model of before, and the user is told", async () => {
+  await cutWhileSaving("insert or replace into bot_models");
+  assert.equal(readBot("writer").status, "offline");
+  await follow();
+  assert.deepEqual([calls("run").length, readBot("writer").status, await saved(), world.notified.map(({ title }) => title)], [1, "idle", null, ["Couldn't change writer"]]);
+});
+
+test("a save that fails in the user's change opens the bot with the model of before", async () => {
+  world.beforeExec = (sql) => {
+    if (sql.includes("insert or replace into bot_models")) throw new Error("disk full");
+  };
+  assert.equal(await attempt(() => changeBot(readBot("writer"), "claude", sonnet)), "disk full");
+  world.beforeExec = null;
+  await follow();
+  assert.deepEqual([calls("kill").length, calls("run").length, readBot("writer").status, await saved(), world.shared["bots.closings"]], [1, 1, "idle", null, {}]);
+});
+
+for (const [times, model, told] of [[1, "opus", []], [Infinity, null, ["Couldn't change the model of writer"]]]) {
+  test(`a change asked by a bot whose save fails ${times} time(s) ends with the bot on`, async () => {
+    await request();
+    let failed = 0;
+    world.beforeExec = (sql) => {
+      if (sql.includes("temp table saved") && failed++ < times) throw new Error("disk full");
+    };
+    for (let look = 0; look < 6; look += 1) await attempt(rest);
+    world.beforeExec = null;
+    assert.deepEqual([calls("kill").length, calls("run").length, readBot("writer").status, (await saved())?.model ?? null, world.notified.map(({ title }) => title)], [1, 1, "idle", model, told]);
+  });
+}
+
+test("a bot asks, no save works for a while, and the bot is not restarted again and again", async () => {
+  await request();
+  world.beforeExec = (sql) => {
+    if (["temp table saved", "problem = nullif"].some((part) => sql.includes(part))) throw new Error("disk full");
+  };
+  for (let look = 0; look < 8; look += 1) await attempt(rest);
+  world.beforeExec = null;
+  for (let look = 0; look < 4; look += 1) await attempt(rest);
+  assert.deepEqual([calls("kill").length, calls("run").length, readBot("writer").status, await states()], [1, 1, "idle", ["failed"]]);
+});
+
+for (const refusesMarks of [false, true]) {
+  test(`a close that fails leaves nothing that opens the bot days later${refusesMarks ? ", also when the mark can't be removed" : ""}`, async () => {
+    machine.refusesToStop = true;
+    const kill = programs.kill;
+    programs.kill = (args) => {
+      machine.refusesMarks = refusesMarks;
+      return kill(args);
+    };
+    assert.equal(await attempt(() => changeBot(readBot("writer"), "claude", sonnet)), "no such terminal");
+    programs.kill = kill;
+    assert.deepEqual([world.shared["bots.closings"], Object.keys(marksOf("t2")).length], [{}, refusesMarks ? 1 : 0]);
+    machine.refusesToStop = false;
+    ahead += 3 * 24 * 60 * minute;
+    programs.kill(["kill", "t2"]);
+    await reload();
+    await follow();
+    await rest();
+    assert.deepEqual([calls("run").length, readBot("writer").status, world.notified], [0, "offline", []]);
+  });
+}
+
+test("a mark that stayed on a live terminal opens nothing when the user closes the bot days later, with the app closed", async () => {
+  await closeForRestart("herdr-bots.start=1");
+  Object.assign(machine.terminals.find(({ address }) => address === "t2"), { finished_ms: Date.now() + 3 * 24 * 60 * minute });
+  ahead += 4 * 24 * 60 * minute;
+  await reload();
+  await follow();
+  assert.deepEqual([calls("run").length, readBot("writer").status, world.shared["bots.closings"], world.notified], [0, "offline", {}, []]);
+});
+
+test("a bot that the user closed just before the mark is not opened", async () => {
+  const mark = programs.label;
+  const stop = programs.kill;
+  programs.label = (args) => {
+    if (live("writer")) {
+      stop(["kill", live("writer").address]);
+      machine.terminals.find(({ address }) => address === "t2").finished_ms = Date.now() - 1000;
+    }
+    return mark(args);
+  };
+  programs.kill = () => ({ stdout: JSON.stringify(shown(machine.terminals.find(({ address }) => address === "t2"))) });
+  assert.equal(await attempt(() => changeBot(readBot("writer"), "claude", sonnet)), "The terminal closed before the restart");
+  Object.assign(programs, { label: mark, kill: stop });
+  await follow();
+  assert.deepEqual([calls("run").length, readBot("writer").status, world.shared["bots.closings"]], [0, "offline", {}]);
+});
+
+test("a folder that can't be read once doesn't leave the bot off", async () => {
+  await closeForRestart("herdr-bots.start=1");
+  const path = process.env.PATH;
+  process.env.PATH = "/bin";
+  await follow(6);
+  process.env.PATH = path;
+  assert.equal(calls("run").length, 0);
+  await follow();
+  assert.deepEqual([calls("run").length, readBot("writer").status], [1, "idle"]);
+});
+
+test("a change of a bot whose folder was deleted ends with one notice", async () => {
+  await request();
+  rmSync(folder("writer"), { recursive: true });
+  for (let look = 0; look < 6; look += 1) await rest();
+  assert.deepEqual([await states(), calls("kill").length, world.notified.map(({ title, body }) => [title, body])], [["failed"], 0, [["Couldn't change the model of writer", "The folder of writer is missing"]]]);
+});
+
+test("the end of a change keeps the record of another restart, and the bot opens", async () => {
+  await request({ state: "starting", terminal: "t1" });
+  await closeForRestart("herdr-bots.start=9");
+  await rest();
+  await follow();
+  assert.deepEqual([await states(), calls("run").length, readBot("writer").status, world.shared["bots.closings"]], [["applied"], 1, "idle", {}]);
+});
+
+test("a copy of the app that starts in the middle of the user's change lets the first one finish", async () => {
+  let isLate = true;
+  world.beforeExec = async (sql) => {
+    if (!isLate || !sql.includes("insert or replace into bot_models")) return;
+    isLate = false;
+    const copy = new RoomCourier();
+    copy.init(cx);
+    copy.followStarts(cx);
+    await settle();
+  };
+  await changeBot(readBot("writer"), "claude", sonnet);
+  world.beforeExec = null;
+  await follow();
+  assert.deepEqual([calls("run").length, calls("run")[0].slice(-2), readBot("writer").status, world.notified], [1, ["--model", "sonnet"], "idle", []]);
+});
+
+test("nothing is sent to a terminal that still closes after a reload, and a room message goes once to the new one", async () => {
+  await closeForRestart("herdr-bots.start=1");
+  Object.assign(machine.terminals.find(({ address }) => address === "t2"), { state: "live", finished_ms: null });
+  world.bots.writer = "idle";
+  await createRoom("team", ["writer", "reviewer"]);
+  await postMessage("team", "", "Hi @writer", 0, ["writer"]);
+  await reload();
+  await advance();
+  await advance(1);
+  assert.deepEqual([sent().length, await canSendTo(readBot("writer"))], [0, false]);
+  programs.kill(["kill", "t2"]);
+  await follow();
+  for (let look = 0; look < 3; look += 1) await rest();
+  assert.deepEqual([calls("run").length, sent().map(([address]) => address)], [1, [live("writer").address]]);
+});
+
+test("the mark of another restart opens nothing", async () => {
+  await closeForRestart("herdr-bots.start=1");
+  world.shared["bots.closings"].writer.id = "2";
+  await follow();
+  assert.deepEqual([calls("run").length, readBot("writer").status, world.shared["bots.closings"]], [0, "offline", {}]);
+});
+
+for (const [what, change] of [
+  ["deleted", (path) => rmSync(path, { recursive: true })],
+  ["renamed", (path) => renameSync(path, `${path}-two`)],
+  ["replaced", (path) => {
+    renameSync(path, `${path}-two`);
+    mkdirSync(path);
+  }],
+]) {
+  test(`a bot whose folder was ${what} during the restart is not opened, and the user is told`, async () => {
+    await closeForRestart("herdr-bots.start=1");
+    change(folder("writer"));
+    await reload();
+    await follow();
+    assert.deepEqual([calls("run").length, world.shared["bots.closings"], world.notified.map(({ title }) => title)], [0, {}, ["writer is off"]]);
+  });
+}
+
+test("a terminal that Herdr no longer knows leaves the bot off with a notice", async () => {
+  await closeForRestart("herdr-bots.start=1");
+  machine.terminals = machine.terminals.filter(({ address }) => address !== "t2");
+  await follow();
+  assert.deepEqual([calls("run").length, world.notified.map(({ title }) => title)], [0, ["writer is off"]]);
+});
+
+test("a bot that was opened and then closed by the user stays closed after a reload", async () => {
+  await closeForRestart("herdr-bots.start=1");
+  open("writer", "herdr-bots.start=1");
+  programs.kill(["kill", live("writer").address]);
+  await reload();
+  await follow();
+  assert.deepEqual([calls("run").length, readBot("writer").status], [0, "offline"]);
+});
+
+for (const [name, label, change] of [["the user's change", "herdr-bots.start=1", null], ["a change that a bot asked for", "herdr.model-change=1", "restarting"]]) {
+  test(`two copies of the app open one terminal after a cut in ${name}`, async () => {
+    if (change) await request({ state: change, terminal: "t2" });
+    await closeForRestart(label);
+    const copies = [new RoomCourier(), new RoomCourier()];
+    copies.forEach((copy) => copy.init(cx));
+    ahead += 6000;
+    await Promise.all(copies.map(async (copy) => {
+      world.shared["bots.held"] = {};
+      copy.followStarts(cx);
+      await copy.advance();
+    }));
+    await settle();
+    courier = copies[0];
+    await follow();
+    assert.deepEqual([machine.terminals.filter(({ name: bot }) => bot === "writer").length, readBot("writer").status, world.notified], [2, "idle", []]);
+  });
+}
+
+test("the card of a bot that works is not sent twice when Herdr closes during the user's change", async () => {
+  await card();
+  await t.startTask(1, "todo");
+  for (let look = 0; look < 3; look += 1) await rest();
+  assert.deepEqual([sent().length, readBot("writer").status], [1, "working"]);
+  await cutWhileSaving("insert or replace into bot_models");
+  await follow();
+  for (let look = 0; look < 6; look += 1) await rest();
+  assert.deepEqual([sent().length, readBot("writer").status, (await t.readTasks())[0].run_state], [1, "idle", "failed"]);
 });
 
 test("a bot that can't be stopped keeps its model, and the user is told once", async () => {

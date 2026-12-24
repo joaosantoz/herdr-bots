@@ -180,9 +180,9 @@ export async function appearance(name, address) {
   for (let look = 0; look < mostLooks && readBot(name).address !== address; look += 1) await exec("sleep", ["0.2"]);
 }
 
-export async function restartBot(bot) {
+export async function restartBot(bot, label = null) {
   try {
-    const address = await openTerminal(bot);
+    const address = await openTerminal(bot, label);
     explainEarlyExit(bot, address);
     await appearance(bot.name, address);
   } catch (error) {
