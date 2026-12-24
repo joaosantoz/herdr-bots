@@ -1,8 +1,9 @@
 import { div } from "gpui-kit";
 import { ScrollHandle, TextareaState, h_flex, v_flex } from "gpui-base";
-import { notify, theme, settings } from "herdr";
+import { notify, settings } from "herdr";
 import { withActions } from "./actions.js";
 import { avatar } from "./avatar.js";
+import { theme } from "./drawing.js";
 import { worksIn } from "./places.js";
 import { keepDraft, readDraft, roomDraft, saveDraft } from "./drafts.js";
 import { FoundMessage, chooseFound } from "./found.js";

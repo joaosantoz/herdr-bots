@@ -1,5 +1,6 @@
 import { div, svg } from "gpui-kit";
-import { theme, window } from "herdr";
+import { window } from "herdr";
+import { theme } from "./drawing.js";
 
 export const arcGap = 3;
 const motions = [

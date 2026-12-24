@@ -1,6 +1,7 @@
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { shared, theme } from "herdr";
+import { shared } from "herdr";
+import { theme } from "./drawing.js";
 import { agentNames, botsRoot, clockTime, dayOf, shortTime } from "./team.js";
 import { today } from "./usage.js";
 import { shownName } from "./names.js";

@@ -1,6 +1,7 @@
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { closeOverlay, openOverlay, props, shared, theme } from "herdr";
+import { closeOverlay, openOverlay, props, shared } from "herdr";
+import { theme } from "./drawing.js";
 import { canReportTo, managersOf } from "./hierarchy.js";
 import { choiceButton } from "./pieces.js";
 import { readProfile, saveProfile } from "./profiles.js";

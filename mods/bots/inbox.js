@@ -1,9 +1,10 @@
 import { div, svg } from "gpui-kit";
 import { ScrollHandle, TextareaState, h_flex, v_flex } from "gpui-base";
-import { notify, theme } from "herdr";
+import { notify } from "herdr";
 import { answerDraft, keepDraft, readDraft, saveDraft, timesForgotten } from "./drafts.js";
 import { avatar } from "./avatar.js";
 import { endCall } from "./calls.js";
+import { theme } from "./drawing.js";
 import { clearFinished, unseenOf } from "./finished-marks.js";
 import { actionButton, actionsFor, ageOf, noteFor, openTask, shortened, stopAction } from "./board.js";
 import { withKey } from "./card-keys.js";

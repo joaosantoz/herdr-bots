@@ -1,13 +1,14 @@
 import { div, svg } from "gpui-kit";
 import { ScrollHandle, h_flex, v_flex } from "gpui-base";
-import { notify, settings, theme } from "herdr";
+import { notify, settings } from "herdr";
 import { avatar } from "./avatar.js";
 import { openRoomWith } from "./create.js";
+import { theme } from "./drawing.js";
 import { arrange, canReportTo, cardAt, cardSize, reportsOf } from "./hierarchy.js";
 import { currentManagers, openManager, saveManager, teamNames } from "./manager.js";
 import { coversArcs } from "./motions.js";
-import { readProfile } from "./profiles.js";
-import { botsRoot, readBot, selectBot, statusLabels } from "./team.js";
+import { drawnProfile } from "./profiles.js";
+import { botsRoot, drawnBot, selectBot, statusLabels } from "./team.js";
 import { quietButton } from "./pieces.js";
 import { openUsage } from "./usage-panel.js";
 import { isUnlisted, todayText } from "./usage-view.js";
@@ -158,8 +159,8 @@ export class TeamView {
   botCard(card, managers) {
     const colors = theme();
     const { name } = card;
-    const bot = readBot(name);
-    const { role } = readProfile(name);
+    const bot = drawnBot(name);
+    const { role } = drawnProfile(name);
     const reports = reportsOf(managers, name);
     const usage = todayText(name);
     return this.frame(card)
@@ -207,7 +208,7 @@ export class TeamView {
       .bg(colors.popover)
       .text_size(12)
       .text_color(colors.foreground)
-      .child(avatar(readBot(name), 20))
+      .child(avatar(drawnBot(name), 20))
       .child(shownName(name));
   }
 
