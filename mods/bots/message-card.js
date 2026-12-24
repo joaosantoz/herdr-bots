@@ -5,6 +5,7 @@ import { drawing } from "./avatar.js";
 import { lookOf } from "./look.js";
 import { quietButton, timeOf } from "./pieces.js";
 import { readProfile } from "./profiles.js";
+import { shownName } from "./names.js";
 
 const shownLines = 3;
 const lineLength = 95;
@@ -37,9 +38,9 @@ export function messageCard({ id, time, from, to, text }, expanded, toggle) {
       .text_size(12)
       .text_color(colors.foreground)
       .child(div().relative().size(20).flex_none().child(drawing(lookOf(from, readProfile(from)), "open", 20)))
-      .child(div().min_w(0).truncate().child(from))
+      .child(div().min_w(0).truncate().child(shownName(from)))
       .child(div().flex_none().text_color(colors.muted).child("→"))
-      .child(div().flex_1().min_w(0).truncate().child(to))
+      .child(div().flex_1().min_w(0).truncate().child(shownName(to)))
       .child(timeOf({ id, time })))
     .child(div().min_w(0).text_size(13).text_color(colors.foreground).child(expanded ? text : beginning))
     .when(beginning !== text, (element) => element.child(h_flex().child(quietButton(`more-${id}`, expanded ? "Show less" : "Show more", toggle))));

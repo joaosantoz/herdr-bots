@@ -3,6 +3,7 @@ import { h_flex, v_flex } from "gpui-base";
 import { shared, theme } from "herdr";
 import { agentNames, botsRoot, clockTime, dayOf, shortTime } from "./team.js";
 import { today } from "./usage.js";
+import { shownName } from "./names.js";
 
 const oneDay = 24 * 60 * 60 * 1000;
 const periods = { today: "Today", week: "Last 7 days", total: "Total" };
@@ -58,7 +59,7 @@ export function teamFailures(names, usage) {
   if (hasFailed(usage)) return [failureText("the usage", usage.error, usage.read)];
   const failed = names.filter((name) => valueOf(usage.failed, name) !== null);
   const groups = Map.groupBy(failed, (name) => failureText("*", usage.failed[name], valueOf(usage.reads, name)));
-  return [...groups].map(([text, bots]) => text.replace("*", () => `all the usage of ${bots.join(", ")}`));
+  return [...groups].map(([text, bots]) => text.replace("*", () => `all the usage of ${bots.map(shownName).join(", ")}`));
 }
 
 const pendingText = () => (isUnlisted() ? "Not read" : "Reading");

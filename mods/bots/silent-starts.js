@@ -4,6 +4,7 @@ import { readDraft } from "./draft.js";
 import { runsInBackground } from "./subagents.js";
 import { opened, terminalOf, wasStarted } from "./safe-restart.js";
 import { appearance, neverReported, readBot } from "./team.js";
+import { shownName } from "./names.js";
 
 const timeToLookAgain = 5000;
 const timeToOpen = 20000;
@@ -30,6 +31,8 @@ const seenIn = (bot) => (silent()[bot.name]?.address === bot.address ? silent()[
 
 export const isSilent = (bot) => isStuck(bot) && seenIn(bot)?.draft === "none";
 
+export const staysSilent = (bot) => isSilent(bot) && seenIn(bot).restarted;
+
 export function mayStillRestart(bot) {
   if (!isStuck(bot)) return false;
   const seen = seenIn(bot);
@@ -37,7 +40,7 @@ export function mayStillRestart(bot) {
   return !seen?.restarted;
 }
 
-export const silentNotice = (name) => `${name} is on, but the app can't see its state. Type /exit in its terminal, then press Start`;
+export const silentNotice = (name) => `${shownName(name)} is on, but the app can't see its state. Type /exit in its terminal, then press Start`;
 
 async function readTerminal(address, command) {
   const result = await hc([...command, "--", address]);
@@ -78,7 +81,7 @@ export class SilentStarts {
     const told = this.told.get(name) ?? [];
     if (told.includes(body)) return;
     this.told.set(name, [...told, body]);
-    notify({ title: `Couldn't restart ${name}`, body, level: "error" });
+    notify({ title: `Couldn't restart ${shownName(name)}`, body, level: "error" });
   }
 
   async look(bot) {

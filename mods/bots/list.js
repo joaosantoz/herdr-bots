@@ -9,7 +9,7 @@ import { avatar } from "./avatar.js";
 import { worksIn } from "./places.js";
 import { loadChoices } from "./choices.js";
 import { queryTogether } from "./database.js";
-import { compareConversations, conversationKey, isUnread, needsUser, togglePinned, updatedRead } from "./conversations.js";
+import { compareConversations, conversationKey, isUnread, needsUser, titleOf, togglePinned, updatedRead } from "./conversations.js";
 import { RoomCourier } from "./courier.js";
 import { addRecruiter } from "./create.js";
 import { DockCount } from "./dock-count.js";
@@ -38,6 +38,7 @@ import { nextChange } from "./transcript.js";
 import { UsageReader } from "./usage.js";
 import { isChatOnScreen, shareInboxCount, viewButtons } from "./views.js";
 import { Waiting } from "./waiting.js";
+import { shownName } from "./names.js";
 
 const loadedAt = new Date().toISOString();
 const widthForLayoutName = 250;
@@ -337,15 +338,15 @@ export class BotsList {
   room({ name, members, last }) {
     const bots = members.map(readBot);
     const blocked = bots.some((bot) => bot.status === "blocked");
-    const preview = last.text && { time: last.time, text: last.sender ? `${last.sender}: ${last.text}` : last.text };
+    const preview = last.text && { time: last.time, text: last.sender ? `${shownName(last.sender)}: ${last.text}` : last.text };
     return {
       name,
       bots,
       room: true,
       pinned: isPinned(conversationKey({ name, room: true })),
       status: blocked ? "blocked" : "idle",
-      action: members.join(", "),
-      last: { ...(preview || { time: last.time, text: members.join(", ") }), received: Boolean(last.sender) },
+      action: members.map(shownName).join(", "),
+      last: { ...(preview || { time: last.time, text: members.map(shownName).join(", ") }), received: Boolean(last.sender) },
     };
   }
 
@@ -438,7 +439,7 @@ export class BotsList {
     const showPin = bot.pinned || this.hovered === key;
     const notice = noticeOf(bot);
     const selected = bot.name === (bot.room ? selectedRoom() : selectedBot());
-    const title = div().min_w(0).truncate().text_size(14).font_medium().when(unread, (element) => element.font_bold()).text_color(colors.foreground).child(bot.name);
+    const title = div().min_w(0).truncate().text_size(14).font_medium().when(unread, (element) => element.font_bold()).text_color(colors.foreground).child(titleOf(bot));
     return h_flex()
       .id(`${bot.room ? "room" : "bot"}-${bot.name}`)
       .h(60)

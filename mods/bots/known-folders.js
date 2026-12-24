@@ -104,7 +104,7 @@ export async function isRecognized(name) {
 }
 
 export async function refuseUnknown(name) {
-  if (!(await isRecognized(name))) throw new Error(isUnknown(name) ? `Say first if ${name} is the same bot or a new one` : `Couldn't check the folder of ${name}`);
+  if (!(await isRecognized(name))) throw new Error(isUnknown(name) ? "Say first if it is the same bot or a new one" : "Couldn't check its folder");
 }
 
 export async function acceptFolders(names) {

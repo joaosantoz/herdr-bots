@@ -1,6 +1,7 @@
+import "./support/register.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
-import { beginningOf, messageRequest, noteRequest, requestStatus } from "../mods/bots/requests.js";
+const { beginningOf, messageRequest, noteRequest, requestStatus } = await import("../mods/bots/requests.js");
 const body = (r) => r.slice(r.indexOf("\n\n") + 2);
 test("lines", () => assert.equal(noteRequest("/b/editor/MEMORY.md", " a\r\n\r\nb  \n"), "Save this in /b/editor/MEMORY.md, in one short line:\n\n> a\n>\n> b"));
 test("fence", () => {
