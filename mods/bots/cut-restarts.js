@@ -18,7 +18,7 @@ async function belongsToWork({ label }) {
 
 async function explainChoice(name, choice) {
   if (!choice || ((await agentOf(name)) === choice.agent && sameChoice(readChoice(name, choice.agent), choice))) return;
-  notify({ title: `Couldn't change ${name}`, body: "Herdr closed before it saved the change. The bot keeps the agent and the model of before", level: "error" });
+  notify({ title: `Couldn't change ${name}`, body: `Herdr closed before it saved ${choice.label || "the change"}. The bot keeps what it had before`, level: "error" });
 }
 
 export class CutRestarts {
@@ -62,7 +62,8 @@ export class CutRestarts {
     if (fate === "closed") await this.open(bot, closing);
     forgetClosing(name);
     if (closing.isSilent) noteRestart(name, closing.address, fate !== "open");
-    if (!explainFate(name, fate)) await explainChoice(name, closing.choice);
+    explainFate(name, fate);
+    if (fate !== "replaced") await explainChoice(name, closing.choice);
   }
 
   async open(bot, { address: closed, label }) {
