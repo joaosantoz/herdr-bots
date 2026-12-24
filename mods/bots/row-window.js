@@ -21,16 +21,23 @@ export const heightOfText = (text) => heightAround + heightOfLine * text.slice(0
 const zoom = () => settings().zoom || 1;
 
 const atTheEnd = Infinity;
+const nothing = { rows: [], drawn: new Set(), fixed: new Map(), lead: 0, gap: 0, groups: [[], [], []] };
+const placeOfAsked = 1;
+const placeOfEnd = 3;
+
 function partsOf(places, drawn) {
   return places.reduce((parts, { id, start, end }, index) => {
     const isDrawn = drawn.has(id);
     const last = parts.at(-1);
-    if (isDrawn || !last || last.isDrawn) return [...parts, { first: index, last: index, start, end, isDrawn }];
-    return [...parts.slice(0, -1), { ...last, last: index, end }];
+    if (isDrawn || !last || last.isDrawn) return [...parts, { first: index, start, end, isDrawn }];
+    return [...parts.slice(0, -1), { ...last, end }];
   }, []);
 }
 
-const nothing = { rows: [], drawn: new Set(), fixed: new Map(), lead: 0, parts: [] };
+function groupsAround(asked, places, drawn) {
+  const partsBetween = (from, to) => partsOf(places.slice(from, to), drawn).map((part) => ({ ...part, first: from + part.first }));
+  return [partsBetween(0, asked), partsBetween(asked, asked + 1), partsBetween(asked + 1)];
+}
 
 export class RowWindow {
   constructor(scroll, estimate, { gap = 0, top = 0, followsEnd = false } = {}) {
@@ -48,6 +55,7 @@ export class RowWindow {
     this.shown = nothing;
     this.next = nothing;
     this.aim = null;
+    this.asked = atTheEnd;
     this.kept = null;
     this.sizeCorrected = null;
     this.hasScrolled = false;
@@ -140,10 +148,11 @@ export class RowWindow {
 
   place(rows, heightOf = (row, previous) => this.heightOf(row, previous)) {
     let end = this.top;
+    const gap = this.gapOnScreen();
     return rows.map((row, index) => {
       const start = end;
       const height = heightOf(row, rows[index - 1]);
-      end += height + this.gap;
+      end += height + gap;
       return { id: row.id, start, end: start + height, height };
     });
   }
@@ -230,14 +239,21 @@ export class RowWindow {
     const offset = this.scroll.offset().y - lead;
     const isAbove = (place) => this.aim === null && place.end <= offset;
     const fixed = new Map(places.filter((place) => !drawn.has(place.id) || isAbove(place)).map((place) => [place.id, place.height]));
-    this.next = { rows, drawn, fixed, lead, parts: partsOf(places, drawn) };
-    if (this.aim !== null) this.scroll.scroll_to_item(this.partOf(this.target(rows)));
+    const asked = this.placeOfAsked(rows);
+    this.next = { rows, drawn, fixed, lead, gap: this.gapOnScreen(), groups: groupsAround(asked, places, drawn) };
+    if (this.aim !== null) this.scroll.scroll_to_item(asked < rows.length ? placeOfAsked : placeOfEnd);
   }
 
-  partOf(index) {
-    const { parts } = this.next;
-    const position = parts.findIndex((part) => index <= part.last);
-    return position < 0 ? parts.length : position;
+  placeOfAsked(rows) {
+    if (this.aim !== null) this.asked = rows[this.aim]?.id ?? atTheEnd;
+    this.asked = this.nearestTo(this.asked, rows) ?? atTheEnd;
+    if (this.aim !== null) return this.target(rows);
+    const index = rows.findIndex((row) => row.id === this.asked);
+    return index < 0 ? rows.length : index;
+  }
+
+  gapOnScreen() {
+    return Math.round(this.gap * this.zoom) / this.zoom;
   }
 
   finish() {
@@ -247,14 +263,18 @@ export class RowWindow {
     if (this.isMeasuring) this.tried = new Set([...this.tried, ...this.shown.drawn]);
   }
 
-  draw(content) {
-    const { rows, parts, lead } = this.next;
-    return parts.map((part) => {
-      const row = rows[part.first];
-      const outer = this.box(part, row.id).when(part.first === 0, (element) => element.mt(this.top + lead));
-      if (!part.isDrawn) return outer;
-      return outer.child(v_flex().w_full().flex_none().on_size_change((size) => this.measure(row.id, size)).child(content(row, part.first)));
-    });
+  draw(content, ending) {
+    const [above, asked, below] = this.next.groups.map((parts) => parts.map((part) => this.part(part, content)));
+    const group = (parts) => v_flex().w_full().flex_none().children(parts);
+    return [group(above), asked[0] ?? group([]), group(below), ending.mt(this.next.gap)];
+  }
+
+  part(part, content) {
+    const { rows, lead, gap } = this.next;
+    const row = rows[part.first];
+    const outer = this.box(part, row.id).mt(part.first === 0 ? this.top + lead : gap);
+    if (!part.isDrawn) return outer;
+    return outer.child(v_flex().w_full().flex_none().on_size_change((size) => this.measure(row.id, size)).child(content(row, part.first)));
   }
 
   box({ start, end, isDrawn }, id) {
