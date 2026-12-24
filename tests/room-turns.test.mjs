@@ -472,3 +472,39 @@ for (const extra of [false, true]) {
     assert.deepEqual((await rows()).map(({ state }) => state), ["answered", "passed"]);
   });
 }
+
+test("the calls that the previous version left in line go together, and none is left out", async () => {
+  world.bots.bia = "offline";
+  const call = async (text) => {
+    await user(text, []);
+    await query`insert into room_deliveries (room, bot, message_id, state) select 'lab', 'bia', max(id), 'waiting' from room_messages`;
+  };
+  await call("@bia, first");
+  await call("@bia, MIDDLE");
+  for (let index = 0; index < 35; index += 1) await rooms.postMessage("lab", "ana", `note ${index}.`, 1, []);
+  await call("@bia, third");
+  world.bots.bia = "idle";
+  await pass();
+  assert.match(lastPrompt("bia"), /@bia, first[\s\S]*@bia, MIDDLE[\s\S]*@bia, third/);
+  await answer("bia", "for the three");
+  await pass(3);
+  assert.deepEqual(receivers(), ["bia"]);
+});
+
+test("a delivery that ends without a send marks nothing as read", async () => {
+  await user("one", ["bia"]);
+  const [first] = await rooms.readOpenDeliveries();
+  await rooms.claimDelivery(first);
+  await rooms.changeDelivery(first.id, "failed");
+  world.bots.bia = "offline";
+  await user("two", ["bia"]);
+  await query`update room_deliveries set state = 'waiting' where id = ${String(first.id)}`;
+  world.bots.bia = "idle";
+  await pass();
+  await user("CONTEXT", []);
+  await answer("bia", "for both");
+  await pass(2);
+  await user("@bia, three", ["bia"]);
+  await pass();
+  assert.match(lastPrompt("bia"), /CONTEXT[\s\S]*three/);
+});

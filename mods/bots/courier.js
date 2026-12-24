@@ -14,7 +14,7 @@ import { nameWithFolder, shownName } from "./names.js";
 import { loadProfiles, readDescribed } from "./profiles.js";
 import { quotedText, shortQuote } from "./quotes.js";
 import { beginningOf } from "./requests.js";
-import { changeDelivery, claimDelivery, markedDelivery, markerFor, mentionedBots, postAnswer, readOpenDeliveries, readUnseen, roomsVersion } from "./rooms.js";
+import { changeDelivery, claimDelivery, endUnsent, markedDelivery, markerFor, mentionedBots, postAnswer, readOpenDeliveries, readUnseen, roomsVersion } from "./rooms.js";
 import { HiddenBoxes } from "./hidden-box.js";
 import { SilentStarts } from "./silent-starts.js";
 import { StartNotices } from "./start-notices.js";
@@ -125,8 +125,7 @@ async function deliver(delivery, bot) {
   if (!(await canSendTo(bot)) || !(await claimDelivery(delivery, absentBots(JSON.parse(delivery.members))))) return false;
   const messages = await readUnseen(delivery.id);
   if (!messages.some((message) => message.is_asked && !message.known)) {
-    await changeDelivery(delivery.id, "stopped");
-    await changeDelivery(delivery.id, "passed");
+    await endUnsent(delivery.id);
     return true;
   }
   const result = await hc(["send", "--json", "--", bot.address, promptFor(delivery, messages, notes, change?.notice)]);

@@ -226,10 +226,16 @@ export const readUnseen = async (id) => withQuotes(await query`
           and earlier.id < delivery.id and earlier.sent_at >= opening.created_at)) as is_new
     from room_line as delivery where id = ${String(id)} and state = 'sending'
   ),
+  calls_to_bot as (
+    select other.message_id as message from current join room_line as other on other.room = current.room and other.bot = current.bot and other.state = 'waiting'
+    union select other.first_message from current join room_line as other on other.room = current.room and other.bot = current.bot and other.state = 'waiting'
+    union select message from room_calls where delivery in (
+      select id from current union select room_deliveries.id from current join room_deliveries on room_deliveries.room = current.room and room_deliveries.bot = current.bot and room_deliveries.state = 'waiting')
+  ),
   found as (
     select room_messages.id, sender, text, current.room, count(*) over () as total, sender = current.bot or room_messages.id <= seen as known,
       room_messages.id in (users_last, users_first) as is_users_last, room_messages.id = first_message as is_first, room_messages.id = message_id as is_asked,
-      room_messages.id in (select message_id union select first_message union select message from room_calls where delivery = current.id) as is_call,
+      room_messages.id in (select message_id union select first_message union select message from calls_to_bot) as is_call,
       (select json_group_array(bot) from room_calls join room_deliveries on room_deliveries.id = delivery where message = room_messages.id) as receivers,
       row_number() over (order by room_messages.id desc) as place,
       (select json_group_array(bot) from room_members where room_members.room = current.room) as members
@@ -267,6 +273,15 @@ export async function failWaitingDeliveriesOf(bot) {
 
 export async function failDeliveriesOf(bot) {
   await query`update room_deliveries set state = 'failed' where bot = ${bot} and state in ('sending', 'sent')`;
+  announce();
+}
+
+export async function endUnsent(id) {
+  await query`
+    begin immediate;
+    update room_turns set read_to = null where delivery = ${String(id)} and exists (select 1 from room_deliveries where id = ${String(id)} and state in ('sending', 'stopping'));
+    update room_deliveries set state = case state when 'sending' then 'passed' else 'stopped' end where id = ${String(id)} and state in ('sending', 'stopping');
+    commit;`;
   announce();
 }
 
