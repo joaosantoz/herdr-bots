@@ -7,6 +7,7 @@ import { worksIn } from "./places.js";
 import { chooseBot, chooseEpic, emptyMessage, filtered, showEverything } from "./board-filter.js";
 import { CardDrag, dropLine } from "./board-drag.js";
 import { BoardWindow } from "./board-window.js";
+import { withKey } from "./card-keys.js";
 import { delegateTask } from "./delegations.js";
 import { fittingHeight } from "./dialog-height.js";
 import { epicsRow } from "./epics-row.js";
@@ -362,7 +363,7 @@ export class Board {
         if (!this.drag.moved) openTask(task.id);
       })
       .when(Boolean(line), (element) => element.child(dropLine(line)))
-      .when(Boolean(task.parent), (element) => element.child(div().min_w(0).truncate().text_size(11).text_color(colors.dim).child(task.parent ?? "")))
+      .when(Boolean(task.key || task.parent), (element) => element.child(div().min_w(0).truncate().text_size(11).text_color(colors.dim).child(withKey(task, task.parent))))
       .child(div().id("title").min_w(0).max_h(titleLines * titleLineHeight).overflow_hidden().line_height(`${titleLineHeight}px`).text_size(13).font_semibold().text_color(colors.foreground).child(shortened(task.title, this.longestTitle())))
       .child(this.botLine(task, bot))
       .when(Boolean(note), (element) => element.child(div().min_w(0).text_size(12).text_color(column === "attention" || task.skill_problem ? colors.blocked : colors.muted).child(shortened(note ?? "", 90))))

@@ -2,6 +2,7 @@ import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { theme } from "herdr";
 import { drawing } from "./avatar.js";
+import { typedView } from "./labels.js";
 import { lookOf } from "./look.js";
 import { quietButton, timeOf } from "./pieces.js";
 import { readProfile } from "./profiles.js";
@@ -42,6 +43,6 @@ export function messageCard({ id, time, from, to, text }, expanded, toggle) {
       .child(div().flex_none().text_color(colors.muted).child("→"))
       .child(div().flex_1().min_w(0).truncate().child(shownName(to)))
       .child(timeOf({ id, time })))
-    .child(div().min_w(0).text_size(13).text_color(colors.foreground).child(expanded ? text : beginning))
+    .child(div().min_w(0).text_size(13).text_color(colors.foreground).child(typedView(`message-text-${id}`, expanded ? text : beginning)))
     .when(beginning !== text, (element) => element.child(h_flex().child(quietButton(`more-${id}`, expanded ? "Show less" : "Show more", toggle))));
 }
