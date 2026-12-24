@@ -78,10 +78,10 @@ export class Alerts {
     return !this.known.has(keyOf(item)) && (!hasExactStart(item) || item.since > this.startedAt);
   }
 
-  follow(cx) {
+  follow(cx, botOf) {
     this.waiting.follow(cx);
     if (!this.waiting.loaded) return;
-    const items = [...this.waiting.items(), ...this.waiting.finished, ...longUnread()].filter((item) => item.kind !== "question" || !mayStillRestart(item.bot));
+    const items = [...this.waiting.items(botOf), ...this.waiting.finished, ...longUnread()].filter((item) => item.kind !== "question" || !mayStillRestart(item.bot));
     this.known ??= new Set(items.filter((item) => !hasExactStart(item)).map(keyOf));
     const fresh = items.filter((item) => this.isNew(item));
     const missed = fresh.filter((item) => alertsAreOn() && !isOnScreen(item));

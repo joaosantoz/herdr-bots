@@ -28,8 +28,7 @@ export async function openForRun(run, bot) {
 export async function openForNextRun(bot) {
   const [run] = await query`
     select id, task from task_runs where bot = ${bot.name} and state = 'waiting' and task not in (select task from held_tasks)
-      and not exists (select 1 from room_deliveries join room_messages on room_messages.id = message_id
-        where bot = ${bot.name} and state = 'waiting' and room_messages.created_at < task_runs.created_at) order by id limit 1`;
+      and not exists (select 1 from room_line where room_line.bot = ${bot.name} and room_line.state = 'waiting' and room_line.created_at < task_runs.created_at) order by id limit 1`;
   if (run) await openForRun(run, bot);
 }
 

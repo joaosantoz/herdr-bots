@@ -73,7 +73,7 @@ beforeEach(async () => {
   writeFileSync(`${world.home}/programs/hc`, `#!/bin/sh\necho used >> '${world.home}/hc.log'\ncat '${world.home}/terminal.json'\n`);
   chmodSync(`${world.home}/programs/hc`, 0o755);
   Object.assign(world, {
-    shared: { "bots.agents": { editor: "claude" } },
+    shared: { "bots.agents": { editor: "claude" }, "bots.requestRecords": false },
     bots: { editor: "idle" },
     pids: {},
     notified: [],

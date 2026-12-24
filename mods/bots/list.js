@@ -37,7 +37,7 @@ import { readRooms, roomsVersion } from "./rooms.js";
 import { SearchResults } from "./search-results.js";
 import { followSubagents } from "./subagents.js";
 import { Requests } from "./shortcuts.js";
-import { botsRoot, drawnBot, followStarts, loadAgents, readBot, selectBot, selectRoom, selectedBot, selectedRoom, shortTime, statusLabels, writesSilently } from "./team.js";
+import { botsNow, botsRoot, drawnBot, followStarts, loadAgents, readBot, selectBot, selectRoom, selectedBot, selectedRoom, shortTime, statusLabels, writesSilently } from "./team.js";
 import { showTabBefore } from "./terminal-guard.js";
 import { nextChange } from "./transcript.js";
 import { UsageReader } from "./usage.js";
@@ -133,7 +133,11 @@ export class BotsList {
     this.outside = new OutsideChanges();
     this.outside.init(cx);
     this.phone = new PhonePage();
-    this.phone.init(cx, () => this.listed && ({ bots: this.names.map((name) => this.bot(name)), roomRow: (room) => this.room(room), waiting: this.waiting.items() }));
+    this.phone.init(cx, () => {
+      if (!this.listed) return false;
+      const botOf = botsNow();
+      return { bots: this.names.map((name) => this.bot(name, botOf)), roomRow: (room) => this.room(room), waiting: this.waiting.items(botOf) };
+    });
     this.copies = new DailyCopy();
     this.copies.init(cx);
     this.awake = new KeepAwake();
@@ -155,15 +159,16 @@ export class BotsList {
     this.mustRecognize = false;
     cx.timer.every(500, writeDrafts);
     cx.timer.every(1500, (cx) => {
-      followStarts(this.names);
+      const botOf = botsNow();
+      followStarts(this.names, botOf);
       this.followCutCreations(cx);
       this.changes.follow(cx);
-      this.alerts.follow(cx);
-      const waiting = this.waiting.items().length;
+      this.alerts.follow(cx, botOf);
+      const waiting = this.waiting.items(botOf).length;
       shareInboxCount(waiting);
       this.dock.follow(waiting);
       const pending = this.silentWrites;
-      this.silentWrites = this.names.some((name) => writesSilently(readBot(name)));
+      this.silentWrites = this.names.some((name) => writesSilently(botOf(name)));
       if (pending || this.silentWrites) cx.spawn((cx) => this.loadMessages(cx));
     });
   }
@@ -326,12 +331,13 @@ export class BotsList {
     const version = roomsVersion();
     const together = queryTogether();
     await Promise.all([this.loadTeam(together), loadProfiles(together), loadPermissions(together), loadChoices(together), this.readRooms(together)]);
-    [this.last, this.written] = await Promise.all([this.latest.read(this.names.map(readBot)), this.writes.read(this.names)]);
+    [this.last, this.written] = await Promise.all([this.latest.read(this.names.map(botsNow())), this.writes.read(this.names)]);
     if (this.listed) this.usage.follow(this.names);
     if (version !== roomsVersion()) await this.readRooms();
     this.results.refresh(cx);
     this.settleGroups();
-    const [first] = this.names.map((name) => this.bot(name)).sort(compareConversations);
+    const botOf = botsNow();
+    const [first] = this.names.map((name) => this.bot(name, botOf)).sort(compareConversations);
     const known = selectedRoom() ? this.rooms.some((room) => room.name === selectedRoom()) : this.names.includes(selectedBot());
     if (!known && this.listed) setShared("bots.selected", first?.name ?? null);
     cx.notify();

@@ -1,0 +1,16 @@
+# The board: open a card, filter by bot, mark one done by its button.
+bot writer scout planner
+open chat
+sql "insert into tasks (id, title, details, bot, state) values (1, 'Fix the login page', '', 'scout', 'backlog'), (2, 'Review the billing flow', '', 'writer', 'backlog'), (3, 'Write the release notes', '', 'planner', 'todo')"
+icon board
+see "Fix the login page"
+click "Review the billing flow"
+see "Delete"
+key Escape
+gone "Delete"
+click "planner" near "Board"
+gone "Fix the login page"
+click "All bots"
+click "Mark done" near "Fix the login page"
+see "Send back"
+errors

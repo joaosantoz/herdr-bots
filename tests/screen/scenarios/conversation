@@ -1,0 +1,13 @@
+# A formatted conversation, and a search with accents.
+bot writer scout
+say writer user "Please write the release notes for today." 3
+say writer assistant "## Release summary\n\nThe build is **ready to ship**.\n\n- Faster startup\n- Relatório de ações" 2
+open chat writer
+see "Release summary"
+see "Faster startup"
+see "Relatório de ações"
+click "Search"
+paste "ações"
+see "Relatório de ações"
+gone "scout"
+errors

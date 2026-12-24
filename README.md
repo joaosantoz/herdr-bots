@@ -38,7 +38,7 @@ cd herdr-bots
 herdr-app do layout.switch --name bots
 ```
 
-The script copies only the `bots` layout and mod, and adds Devin and Droid to `programs.json` if they are missing. Then the previous version of that file is kept as `programs.json.before`. If the file isn't valid JSON, the script says so and installs nothing. Other layouts and mods are not changed.
+The script copies only the `bots` layout and mod, and adds Devin and Droid to `programs.json` if they are missing. Then the previous version of that file is kept as `programs.json.before`. If the file isn't valid JSON, the script says so and installs nothing. Other layouts and mods are not changed. To see if something is missing on your Mac, press **Check** under **Check this Mac** in the [settings](#settings).
 
 It also links the [command of the bots](#the-bots-command) as `~/.local/bin/bots`. If that folder has another `bots`, can't be written or isn't in your `PATH`, the script says so and goes on. With `HERDR_APP_HOME` set to another folder, the link is not made or changed, so a test copy never replaces the command you use. To remove the command, delete the link: `rm ~/.local/bin/bots`.
 
@@ -117,13 +117,16 @@ Click **+**, then **New room**.
 - `@name` calls one bot, and `@everyone` calls them all. After `@`, the list finds a bot by its name and by its folder.
 - While you write, the line above the field says who will receive the message. If you write the name of a member without `@`, **Mention** next to it adds the `@` for you, and only that bot and the ones you named with `@` receive it.
 - Without a mention, only one bot answers: the last one that spoke, or the first member.
+- When a message calls more than one bot, they answer one at a time, in the order of the `@` in your message, or of the room with `@everyone`. Each one receives the answers that came before, and passes when it has nothing to add. A line in the room says who answers now and who comes next.
+- A bot that is offline, busy, waiting for you or with unsent text in its terminal is passed over, and the line says why. It answers when it can. After 2 minutes without an answer, the next bot goes too.
+- If you write again before a bot answers, it gives one answer to both messages.
 - A bot can call another with `@name`. The chain stops after a few answers.
-- To name a bot without calling it, write `@@name`. `@name` inside code, a link or a line that starts with `>` calls nobody. A code block that doesn't close, or a lone backtick, counts as common text, so an `@name` after it calls.
+- To name a bot without calling it, write `@@name`. `@name` inside code, a link or a line that starts with `>` calls nobody. A code block that doesn't close, or a lone backtick, counts as common text, so an `@name` after it calls. In the answer of a bot, only a name with a label calls, and that code block is the one exception.
 - The button at the top of a room renames it, changes its bots or deletes it. Deleting a room keeps the bots.
 - **Stop** interrupts only the bots that are answering in that room.
 - With 4 or more answers that need attention, the room shows one line with how many failed, were stopped or wait for you, and the bots. **Show** opens the list, with the same buttons, and **Hide** closes it.
-- If you stop a bot in its own conversation or terminal while it answers a room, the unfinished answer is not posted and calls no other bot. The room says that the bot was stopped, with **Try again**. With Devin, the app doesn't see the stop, so a text cut while it is being written may still be posted.
-- The message that calls a bot arrives whole, and so does your last message in the room, unless the bot already answered or passed after receiving it. The others are the newest that the bot has not seen, each one up to 6,000 characters. Up to 30 messages go in all, or 31 when yours is older than those. If something was left out, the bot is told how much.
+- If you stop a bot in its own conversation or terminal while it answers a room, the unfinished answer is not posted and calls no other bot. The room says that the bot was stopped, with **Try again**. It sends again only what the bot did not answer. With Devin, the app doesn't see the stop, so a text cut while it is being written may still be posted.
+- The message that calls a bot arrives whole, and so does your last message in the room, unless the bot already answered or passed after receiving it. The others are the newest that the bot has not seen, each one up to 6,000 characters. Up to 30 messages go in all, plus those that must arrive whole when they are older. If something was left out, the bot is told how much. When many calls wait for one bot, up to 200 kB of them go at a time, and the rest goes after its answer. One longer call goes alone.
 - The first message after the app opens [a new conversation](#tasks) also carries up to 10 of the latest messages that the bot already saw or wrote, marked as a record. Your last message in the room goes too, whole, even if it is older than those.
 - Rooms share the conversation. Memory stays with each bot.
 - Each message to a bot includes the role of the other members and how other bots see them, so it can call the right one. Write both in the [profile](#profile) of each bot, or how other bots see it in its `AGENTS.md`.
@@ -575,7 +578,7 @@ Click the inbox icon at the top right of any view. The Inbox opens in a panel on
 - When there is little room, the Inbox covers the chat instead of squeezing it. Then it closes when you choose a bot, a room or another view. An answer that you are typing stays there.
 - Permissions and questions have the same card as in the conversation. Answer in either place.
 - The app answers only the request that the card shows. If the text, the command, the file, the options or their descriptions changed, it answers nothing, shows the new request with a notice, and the buttons wait one second so that you can read it. While the card is on the screen, it reads the terminal once a second, one card at a time.
-- **There is no button to approve what you can't read.** The card has buttons only when it shows the whole request: the app compares it with the one in the conversation of the bot. If a part is missing, such as the address of a link in a plan, if the request is taller than the terminal, or if a command has invisible characters, the card says it and offers only **Open terminal**. In a command of Droid, the card also shows its summary, its level of risk and its time limit. The bot writes the summary and the risk, so they are marked, and they never take the place of the command. If a request has a field that the app doesn't know, the card shows its name and its text, without buttons. The screens of Devin and Droid were not tested in the real programs, so their permissions may have to be answered in the terminal.
+- **There is no button to approve what you can't read.** The card has buttons only when it shows the whole request: the app compares it with the one in the conversation of the bot, or with the one that a hook of Claude Code wrote. Claude Code can write the request in the conversation only after you answer, so the app adds a `PermissionRequest` hook to `.claude/settings.local.json` in the folder of the bot. The hook approves and refuses nothing. It writes the request in `~/.herdr-bots/requests`, where only your user can read it, and the app removes it after the answer. A bot that can run commands could write there, as it can in its own conversation, and the buttons still need the terminal to show the same request. If what the hook wrote and another open request differ only in spaces, the card has no buttons. To turn the hook off, use **Permission buttons from a hook** in the [settings](#settings). Do it before you remove the app. If a part is missing, such as the address of a link in a plan, if the request is taller than the terminal, or if a command has invisible characters, the card says it and offers only **Open terminal**. In a command of Droid, the card also shows its summary, its level of risk and its time limit. The bot writes the summary and the risk, so they are marked, and they never take the place of the command. If a request has a field that the app doesn't know, the card shows its name and its text, without buttons. The screens of Devin and Droid were not tested in the real programs, so their permissions may have to be answered in the terminal.
 - The card also says what the terminal doesn't show: that a command runs in the background or until it is stopped, its time limit, the mode of a web search, and the whole name of a tool or of a notebook cell that was cut. If the request has something else that the card can't show, it has no buttons. It is the same for a tool whose card has another name than the one in the conversation.
 - The approval of a plan shows the whole plan. A question that the app can't read says so and offers **Open terminal**.
 - **A long request has to be read to its end.** The card says how many lines are below, such as **12 more lines**. Click it, or press Enter on it, to open the card up to the size of the window, and then scroll. The options that approve wait until the last line was on the screen, in the chat or in the Inbox. A refusal, such as **No**, never waits. A request that fits is answered with one click, as before.
@@ -621,6 +624,7 @@ The gear at the bottom of the list opens the settings. They belong to this compu
 - **Prefix of the cards:** gives each card a key, such as `GUILD-96`. See [Keys of the cards](#keys-of-the-cards).
 - **Changes to AGENTS.md in any message:** on or off. See [Changes to AGENTS.md](#changes-to-agentsmd).
 - **Phone page:** talk to your bots from a phone on the same Wi-Fi. It comes off. See [Phone](#phone).
+- **Check this Mac:** press **Check** to see if the app has what it needs: Herdr, `hc`, `sqlite3`, `perl`, the programs of macOS, the `bots` command and the agents. For each thing that is missing, it says what stops working and how to solve it. It installs nothing and sends nothing. Only Claude Code tells the app if you are signed in, so for Devin and Droid the list says **Don't know**. `sqlite3` must be 3.38 or later, and 3.42 or later for the list of skills and connectors.
 
 ### Keep the Mac awake
 
@@ -803,6 +807,33 @@ It asks only `hc ls` and `hc get`, prints names of fields and never their values
 The tests need Node 22.16 or later and `sqlite3`. Most queries run in the SQLite of Node, which is faster, and `tests/database.test.mjs` compares its answers with the ones of the program. What Node does differently (`regexp`, `readfile` and `generate_series`) goes to the program by itself, and a test can ask for it with `world.usesProgram`. JSON from a subquery inside other JSON changes with the version of SQLite: put it in `json(...)`, as in `json((select json_group_array(...)))`. They install nothing, start no agent and use temporary folders instead of `~/botz`. The Herdr app is replaced by the small stand-ins in `tests/support`, so also open the app to check what a change looks like. To run one file: `node --test tests/rooms.test.mjs`.
 
 GitHub runs the whole suite on macOS for each pull request and for each new commit in it, in four parts at the same time. For a commit on `main` it runs in one part, so that a pull request doesn't wait for machines. It doesn't run the tests when a pull request already passed with exactly the same files, and a newer commit on `main` stops the run of the older one. The result is the check named **Tests** in the pull request, and a part that failed shows its tests in the log. On your computer, run only the files of what you changed. `herdr-app check` doesn't run on GitHub, because Herdr isn't there. To run one part as GitHub does: `./tests/run.sh --part=1/4`. The parts take about the same time, by the seconds of each file in `tests/file-times.txt`. A new file runs without being there. When the parts get uneven, copy the seconds that each log prints at its end.
+
+### Screen scenarios
+
+`tests/screen/run` opens the app on a virtual screen in a container, runs a scenario and prints one line with the result. It needs Docker. The first run builds the image, which needs the network. The scenarios run without it, and read `mods/` and `layouts/` without changing them. Nothing opens on your computer.
+
+```sh
+tests/screen/run conversation board inbox
+tests/screen/run -n 10 board
+```
+
+A scenario is a file in `tests/screen/scenarios`, with one command a line:
+
+| Command | What it does |
+|---|---|
+| `bot NAME...` | Creates bots |
+| `say BOT user\|assistant "TEXT" [MINUTES]` | Adds a message to the conversation of a bot |
+| `sql "..."` | Runs SQL on the database of the bots |
+| `open [VIEW] [BOT] [WIDTH HEIGHT]` | Opens the app |
+| `see TEXT`, `gone TEXT` | Waits until the text is, or is no longer, on the screen |
+| `click NAME [near TITLE]` | Clicks a button or a text by its name, or the one below a title |
+| `icon NAME` | Clicks an icon without text: `chat`, `team`, `board`, `settings`, `inbox` or `board-inbox` |
+| `paste TEXT`, `key KEY...` | Writes in the focused field, or presses keys |
+| `wheel TEXT up\|down [NOTCHES]`, `drag FROM TO` | Scrolls over a text, or drags from one text to another |
+| `shot NAME` | Keeps a picture, for a change that you have to see |
+| `errors` | Fails if the app has errors |
+
+The app gives the place of each button but not its name, so the name is read from the picture of the button. Other texts are read from the whole screen, which misses some. A command never clicks the most likely place. When a name is in two places, or in none, the scenario fails, says where it found it and keeps a picture. The places of the icons are for a window of 1300 by 900. To test another copy of the code, set `CODE` to its folder.
 
 ## Status
 

@@ -11,10 +11,12 @@ const { Board } = await import(base + "board.js");
 const { Inbox } = await import(base + "inbox.js");
 const { boardFor } = await import(base + "phone-views.js");
 const { epicOverview } = await import(base + "epic-overview.js");
+const { BotsList } = await import(base + "list.js");
+const { botsNow, readBot } = await import(base + "team.js");
 const { saveUserName } = await import(base + "calls.js");
 
 const team = ["planner", "writer", "reviewer"];
-const mostForEachBot = { terminals: team.length, agents: team.length };
+const once = { terminals: 1, agents: 1 };
 
 async function fill(count) {
   await query`
@@ -65,8 +67,8 @@ beforeEach(() => {
 });
 after(cleanUp);
 
-test("the board reads each bot once in a drawing, whatever the number of cards", async () => {
-  assert.deepEqual(await same(openBoard, (drawn) => assert.ok(texts(drawn).includes("Card 400"))), mostForEachBot);
+test("the board asks Herdr once in a drawing, whatever the number of cards and bots", async () => {
+  assert.deepEqual(await same(openBoard, (drawn) => assert.ok(texts(drawn).includes("Card 400"))), once);
 });
 
 test("the epics of the board share the same reading", async () => {
@@ -74,7 +76,7 @@ test("the epics of the board share the same reading", async () => {
     await query`insert into epics (task) select id from tasks where id % 2 = 0`;
     return openBoard();
   });
-  assert.deepEqual(counts, mostForEachBot);
+  assert.deepEqual(counts, once);
 });
 
 test("the board of the phone doesn't read a bot for each card", async () => {
@@ -117,4 +119,38 @@ test("the Inbox doesn't read a bot for each call to the user", async () => {
       return inbox.render(cx);
     };
   });
+});
+
+function timersOf(list) {
+  const timers = [];
+  list.init({ ...cx, spawn() {}, timer: { every: (time, run) => timers.push({ time, run }), after() {} } });
+  return timers;
+}
+
+for (const count of [2, 12]) {
+  test(`a pass of the timer of the list asks Herdr once with ${count} bots`, async () => {
+    await prepare();
+    const names = Array.from({ length: count }, (_, index) => `bot-${index}`);
+    world.bots = Object.fromEntries(names.map((name) => [name, "working"]));
+    world.shared["bots.agents"] = Object.fromEntries(names.map((name) => [name, "claude"]));
+    const list = new BotsList();
+    const { run } = timersOf(list).find(({ time }) => time === 1500);
+    Object.assign(list, { names, listed: true });
+    Object.assign(list.waiting, { loaded: true, follow() {} });
+    assert.deepEqual(asked(() => run({ ...cx, spawn() {} })).counts, once);
+    world.bots["bot-0"] = "blocked";
+    assert.deepEqual(asked(() => run({ ...cx, spawn() {} })).counts, once);
+    assert.equal(world.shared["bots.inboxCount"], 1);
+  });
+}
+
+test("the bots of now are the same that each question finds, in every state", async () => {
+  await prepare();
+  const states = ["idle", "done", "working", "blocked", "error", "offline"];
+  world.bots = Object.fromEntries(states.map((state) => [state, state]));
+  world.shared["bots.agents"] = Object.fromEntries(states.map((state) => [state, "claude"]));
+  const botOf = botsNow();
+  [...states, "nobody"].forEach((name) => assert.deepEqual(botOf(name), readBot(name)));
+  world.bots.idle = "working";
+  assert.equal(botsNow()("idle").status, "working");
 });
