@@ -1,4 +1,5 @@
 import { accentedLetters } from "./accented-letters.js";
+import { beginningOf } from "./requests.js";
 
 const markRange = "\\u0300-\\u036f";
 const marks = new RegExp(`[${markRange}]`, "g");
@@ -54,7 +55,7 @@ function excerptOf(text, matches, any) {
   const first = source.search(any);
   const before = source.slice(Math.max(0, first - wordsBefore), first);
   const start = first > wordsBefore ? first - before.length + before.indexOf(" ") + 1 : 0;
-  const shown = source.slice(start).slice(0, excerptLength);
+  const shown = beginningOf(source.slice(start, start + excerptLength * 2), excerptLength);
   const prefix = start > 0 ? "…" : "";
   const suffix = start + shown.length < source.length ? "…" : "";
   const marked = [...shown.matchAll(any)].map((match) => ({ start: match.index + prefix.length, end: match.index + prefix.length + match[0].length }));
