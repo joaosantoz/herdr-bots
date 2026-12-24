@@ -1,5 +1,6 @@
 """Runs one scenario inside the container. Each line is a command and its arguments."""
 import csv, io, json, os, shlex, shutil, subprocess, sys, time, uuid
+from bisect import bisect
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from PIL import Image, ImageOps, ImageStat
@@ -7,7 +8,7 @@ from PIL import Image, ImageOps, ImageStat
 HOME = Path("/home/qa")
 APP = HOME / ".config/herdr-app"
 ICONS = {"chat": (23, 873), "team": (58, 873), "board": (93, 873), "settings": (128, 873), "inbox": (1196, 25), "board-inbox": (1231, 25)}
-ROW = 140
+GAP = 40
 WAIT = 15
 
 
@@ -78,15 +79,18 @@ class Screen:
         if not boxes:
             return []
         cuts = [cut(self.image, box) for box in boxes]
-        sheet = Image.new("L", (max(part.width for part in cuts) + 80, ROW * len(cuts)), 255)
-        for index, part in enumerate(cuts):
-            sheet.paste(part, (40, ROW * index + (ROW - part.height) // 2))
+        sheet = Image.new("L", (max(part.width for part in cuts) + 2 * GAP, sum(part.height + GAP for part in cuts)), 255)
+        ends = []
+        for part in cuts:
+            top = ends[-1] if ends else 0
+            sheet.paste(part, (GAP, top + GAP // 2))
+            ends.append(top + part.height + GAP)
         names = [[] for _ in boxes]
         for row in tesseract(sheet, 6, "buttons"):
             word = row["text"].strip("|[](){} ")
             if word:
-                names[(int(row["top"]) + int(row["height"]) // 2) // ROW].append(word)
-        return [(plain(" ".join(words)), (x + width // 2, y + height // 2)) for words, (x, y, width, height) in zip(names, boxes)]
+                names[min(bisect(ends, int(row["top"]) + int(row["height"]) // 2), len(boxes) - 1)].append(word)
+        return [(plain(" ".join(words)), (box[0] + box[2] // 2, box[1] + box[3] // 2), box) for words, box in zip(names, boxes)]
 
 
 def cut(image, box):
@@ -156,9 +160,16 @@ def until(check, what):
                 raise Doubt(f"{what}: {doubt}") from None
 
 
+def inside(point, box):
+    x, y, width, height = box
+    return x <= point[0] <= x + width and y <= point[1] <= y + height
+
+
 def target(screen, name, title=None):
     lines = screen.lines()
-    found = once([point for label, point in screen.buttons() if label == plain(name)]) or places(lines, name)
+    named = [(point, box) for label, point, box in screen.buttons() if label == plain(name)]
+    elsewhere = [point for point in places(lines, name) if not any(inside(point, box) for _, box in named)]
+    found = once([point for point, _ in named] + elsewhere)
     if title:
         anchors = places(lines, title)
         if len(anchors) != 1:

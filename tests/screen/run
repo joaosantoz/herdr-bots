@@ -15,7 +15,8 @@ for turn in $(seq 1 "$times"); do
     name=herdr-bots-screen-$$
     docker run -d --name "$name" --network none --memory 3g --cpus 4 --pids-limit 1024 \
       -v "$code/mods:/code/mods:ro" -v "$code/layouts:/code/layouts:ro" -v "$here:/screen:ro" "$image" >/dev/null
-    trap 'docker rm -f "$name" >/dev/null 2>&1' EXIT INT TERM
+    trap 'docker rm -f "$name" >/dev/null 2>&1' EXIT
+    trap 'exit 130' INT TERM
     began=$(date +%s)
     if docker exec "$name" python3 /screen/ui.py "/screen/scenarios/$scenario"; then result=passed; else result=FAILED; failed=1; fi
     echo "$scenario $turn: $result in $(($(date +%s) - began)) s"
