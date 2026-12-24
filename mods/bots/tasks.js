@@ -158,14 +158,14 @@ export async function changeTask(id, changes) {
   if (!changed) throw new Error("The bot has this task now. Stop it first");
 }
 
-export async function approveTask(id, seen) {
+export async function approveTask(id, { title, details, done_when }) {
   const [approved] = await query`
     begin immediate;
     insert into task_changes (task, author_kind, field, value) select tasks.id, 'user', 'approval', 'user' from tasks where tasks.id = ${String(id)}
-      and not exists (select 1 from task_changes as later where later.task = tasks.id and later.id > cast(${String(seen)} as integer) and later.field in ('title', 'details', 'done_when')) returning id;
+      and title = ${title} and details = ${details} and coalesce((select done_when from task_conditions where task_conditions.task = tasks.id), '') = ${done_when} returning id;
     commit;`;
   announce();
-  if (!approved) throw new Error("The card changed after you opened it. Read it again, and then approve it");
+  if (!approved) throw new Error("The card changed, and now you see the new text. Read it, and then approve it");
 }
 
 export async function takeBackApproval(id) {
