@@ -1,7 +1,7 @@
 import "./support/register.mjs";
 import test, { after, afterEach, beforeEach } from "node:test";
 import assert from "node:assert/strict";
-import { card, cleanUp, cx, prepare } from "./support/command.mjs";
+import { cleanUp, cx, prepare } from "./support/command.mjs";
 import { rest } from "./support/rest.mjs";
 const { world } = await import("herdr");
 const { find, press, texts } = await import("gpui-kit");
@@ -9,9 +9,6 @@ const base = "../mods/bots/";
 const { Conversation } = await import(base + "conversation.js");
 const { Questions } = await import(base + "questions.js");
 const { createRoom } = await import(base + "rooms.js");
-const { savePrefix } = await import(base + "card-keys.js");
-const { startTask } = await import(base + "tasks.js");
-const { query } = await import(base + "database.js");
 const { selectBot, selectRoom } = await import(base + "team.js");
 const { followWidth, inboxCovers, isInboxOpen, isShown, openView, showView, viewButtons } = await import(base + "views.js");
 
@@ -265,17 +262,4 @@ test("both screens hear about a question that only one of them read", async () =
   await until(() => refreshed);
   assert.deepEqual([read, refreshed], [1, 1]);
   world.screen = null;
-});
-
-test("the Inbox shows the key of a card that needs the user", async () => {
-  await savePrefix("GUILD");
-  await card();
-  await startTask(1, "todo");
-  await query`update task_runs set state = 'failed', problem = 'Broke' where state = 'waiting'`;
-  const conversation = open();
-  press(conversation.render(host), "toggle-inbox", host);
-  await until(() => {
-    draw(conversation);
-    return texts(conversation.render(host)).includes("GUILD-1");
-  });
 });

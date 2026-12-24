@@ -18,6 +18,7 @@ const { Board } = await import(base + "board.js");
 const { TaskDialog } = await import(base + "task-dialog.js");
 const { boardFor, cardFor } = await import(base + "phone-views.js");
 const { noticeFor } = await import(base + "start-notices.js");
+const { Inbox } = await import(base + "inbox.js");
 const { epicsRow } = await import(base + "epics-row.js");
 const { searchMessages } = await import(base + "search.js");
 
@@ -245,4 +246,15 @@ test("the row of epics shows the key", async () => {
   const epic = { ...(await task(3)), is_epic: true, parts: 0 };
   const row = epicsRow([{ epic, lead: { name: "writer", agent: "claude" }, note: "", alert: false, buttons: [] }], null, () => {}, []);
   assert.ok(texts(row).includes("GUILD-2 · Third"));
+});
+
+test("the Inbox shows the key of a card that needs the user", async () => {
+  await apart();
+  await t.startTask(2, "todo");
+  await query`update task_runs set state = 'failed', problem = 'Broke' where state = 'waiting'`;
+  const inbox = new Inbox();
+  inbox.init(cx, { follow: () => null, isUnknown: () => false });
+  inbox.render(cx);
+  await settle();
+  assert.ok(texts(inbox.render(cx)).includes("GUILD-1"));
 });
