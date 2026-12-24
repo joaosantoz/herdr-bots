@@ -58,7 +58,7 @@ beforeEach(async () => {
 
 afterEach(async () => {
   Date.now = realNow;
-  Object.assign(world, { paint: null, answerHc: null, failedHc: null, addresses: null, programs: null, shared: {} });
+  Object.assign(world, { paint: null, answerHc: null, failedHc: null, onHc: null, beforeExec: null, afterExec: null, afterShell: null, addresses: null, programs: null, shared: {} });
   await cleanUp();
 });
 
@@ -409,6 +409,132 @@ test("the terminal stays held while a send waits for more than five minutes", as
   assert.equal(isStillHeld, true);
 });
 
+async function begin() {
+  ahead += 1000;
+  followLastMessage((await readLastChange()).message);
+  const work = [];
+  const cx = { spawn: (run) => work.push(run(cx)) };
+  courier.follow(cx);
+  return work;
+}
+
+async function until(isDone) {
+  for (const end = realNow() + 5000; !(await isDone()); ) {
+    if (realNow() > end) throw new Error("It took too long");
+    await new Promise((done) => setTimeout(done, 5));
+  }
+}
+
+function stopOnce(isStep) {
+  const step = { isStopped: false };
+  step.wait = (given) => {
+    if (step.isStopped || !isStep(given)) return null;
+    step.isStopped = true;
+    return new Promise((done) => (step.goOn = done));
+  };
+  return step;
+}
+
+const isClaim = (sql) => sql.includes("update bot_messages set state = 'sending'");
+
+function stopQuery(isStep) {
+  const step = stopOnce(isStep);
+  world.beforeExec = step.wait;
+  return step;
+}
+
+function stopBox() {
+  const step = stopOnce(() => true);
+  world.paint = async () => (await step.wait()) ?? box();
+  return step;
+}
+
+for (const [what, stop] of [
+  ["the check of its folder", () => stopQuery((sql) => sql.includes("from bot_folders"))],
+  ["the reading of its text box", stopBox],
+  ["the claim", () => stopQuery(isClaim)],
+]) {
+  test(`when ${what} never answers, the bot is freed after one minute, and its messages go out once and in order`, async () => {
+    world.bots.writer = "working";
+    await save("writer", "one");
+    await save("writer", "two");
+    const step = stop();
+    await begin();
+    await until(() => step.isStopped);
+    ahead += 57000;
+    await begin();
+    assert.deepEqual([sends(), courier.busy.has("writer")], [[], true]);
+    ahead += 2000;
+    await pass(9);
+    assert.deepEqual(sends().map(({ text }) => text.match(/>(\w+)</)[1]), ["one", "two"]);
+    assert.deepEqual(world.shared["bots.freedMessages"].map(({ bot, message }) => [bot, message]), [["writer", 1]]);
+    step.goOn();
+    await until(() => world.running === 0);
+    await pass(12);
+    assert.deepEqual([sends().length, await states()], [2, ["sent", "sent"]]);
+  });
+}
+
+test("a claim that comes back after the bot was freed sends nothing, and gives the message back", async () => {
+  world.bots.writer = "working";
+  await save("writer", "one");
+  const claim = stopOnce(isClaim);
+  world.afterExec = claim.wait;
+  await begin();
+  await until(() => claim.isStopped);
+  ahead += 60000;
+  courier.freeStopped();
+  assert.deepEqual([sends(), await states()], [[], ["sending"]]);
+  claim.goOn();
+  await until(async () => (await states())[0] === "waiting");
+  world.afterExec = null;
+  await pass(6);
+  assert.deepEqual([sends().length, await states()], [1, ["sent"]]);
+});
+
+test("a bot that was removed and came back receives its message, and the old search for its folder doesn't end it", async () => {
+  let end;
+  const known = world.shared["bots.agents"];
+  const search = stopOnce(() => true);
+  Object.assign(world, { afterShell: search.wait, onHc: ([name]) => (name === "send" ? new Promise((done) => (end = done)) : null) });
+  world.shared["bots.agents"] = { planner: null };
+  world.bots.writer = "offline";
+  rmSync(`${world.home}/botz/writer`, { recursive: true });
+  await save("writer", "one");
+  const old = await begin();
+  await until(() => search.isStopped);
+  mkdirSync(`${world.home}/botz/writer`);
+  world.shared["bots.agents"] = known;
+  world.bots.writer = "working";
+  ahead += 60000;
+  await begin();
+  await until(() => end);
+  search.goOn();
+  await Promise.all(old);
+  assert.deepEqual([sends().length, await states()], [1, ["sending"]]);
+  end();
+  await until(async () => (await states())[0] === "sent");
+  assert.equal((await saved()).length, 1);
+});
+
+test("a send that takes an hour keeps the bot, and is never repeated", async () => {
+  let end;
+  world.onHc = ([name]) => (name === "send" ? new Promise((done) => (end = done)) : null);
+  world.bots.writer = "working";
+  await save("writer", "one");
+  await save("writer", "two");
+  await begin();
+  await until(() => end);
+  ahead += 3600000;
+  await begin();
+  assert.deepEqual([sends().length, courier.busy.has("writer"), world.shared["bots.freedMessages"]], [1, true, undefined]);
+  world.onHc = null;
+  end();
+  await until(async () => (await states())[0] === "sent");
+  await pass(6);
+  assert.deepEqual([sends().length, await states()], [2, ["sent", "sent"]]);
+});
+
 test("after the app closed in the middle, a message that arrived is sent, also when it is in an older conversation", async () => {
   await save("writer", "Hello");
   await query`update bot_messages set state = 'sending', sent_at = ${minutesAgo(1)}`;
@@ -591,7 +717,7 @@ test("while a send takes long, what waits behind it is still looked at", async (
   world.bots.writer = "working";
   await save("writer", "one");
   await save("writer", "two");
-  courier.busy.add("writer");
+  courier.busy.set("writer", { until: Infinity });
   await pass(7);
   assert.deepEqual([sends(), await waits(), (await saved()).every(({ looked_at }) => looked_at)], [[], ["busy", "busy"], true]);
 });
@@ -600,7 +726,7 @@ test("the time of the search goes on while the receiver is busy", async () => {
   await save("writer", "Hello");
   await query`update bot_messages set state = 'sending', sent_at = ${minutesAgo(5)}`;
   await pass(2);
-  courier.busy.add("writer");
+  courier.busy.set("writer", { until: Infinity });
   await pass(18);
   courier.busy.delete("writer");
   await pass(8);

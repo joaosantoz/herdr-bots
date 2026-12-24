@@ -1,11 +1,11 @@
-import { exec, hc, shared } from "herdr";
+import { exec, hc, setShared, shared } from "herdr";
 import { hold, isHeld, isResting, release } from "./bot-lock.js";
 import { canReceive } from "./direct-messages.js";
 import { awaitsHandoff } from "./handoff.js";
 import { uncheckedOf } from "./known-folders.js";
 import { taggedText } from "./message-tag.js";
 import { givenName } from "./names.js";
-import { announceMessages, claimMessage, endMessage, keepWaits, markMessageSent, messagesVersion, readOpenMessages } from "./messages.js";
+import { announceMessages, claimMessage, endMessage, giveBackMessage, keepWaits, markMessageSent, messagesVersion, readOpenMessages } from "./messages.js";
 import { outgoingQueues } from "./outgoing.js";
 import { isPaused } from "./pause.js";
 import { staysSilent } from "./silent-starts.js";
@@ -19,6 +19,8 @@ const timeToStart = 5000;
 const timeToFind = 20000;
 const longestSend = 75000;
 const longestHold = 3900000;
+const longestPreparation = 60000;
+const mostRecords = 20;
 const oldMessage = 60000;
 const appName = "herdr-bots";
 
@@ -91,12 +93,23 @@ export class MessageCourier {
     this.isOpen = false;
     this.nextLook = 0;
     this.running = false;
-    this.busy = new Set();
+    this.busy = new Map();
     this.lost = new Map();
     this.unstarted = new Set();
   }
 
+  // Herdr can cut a function in the middle, and then no finally runs. So the timer frees the bot, and not the work itself.
+  freeStopped() {
+    [...this.busy].filter(([, { until }]) => Date.now() >= until).forEach(([bot, { message, turn }]) => {
+      this.busy.delete(bot);
+      if (turn) release(turn);
+      this.nextLook = 0;
+      setShared("bots.freedMessages", [...(shared("bots.freedMessages") ?? []), { bot, message, time: new Date().toISOString() }].slice(-mostRecords));
+    });
+  }
+
   follow(cx) {
+    this.freeStopped();
     if (this.running || !this.isDue()) return;
     this.running = true;
     cx.spawn((cx) => this.look(cx));
@@ -119,11 +132,11 @@ export class MessageCourier {
       this.isOpen = open.length > 0;
       const lost = open.filter(({ state }) => state === "sending");
       this.lost = new Map(lost.map(({ id }) => [id, this.lost.get(id) ?? Date.now()]));
-      lost.filter(({ receiver }) => !this.busy.has(receiver)).forEach((message) => this.begin(message, () => this.find(message), cx));
+      lost.filter(({ receiver }) => !this.busy.has(receiver)).forEach((message) => this.begin(message, (work) => this.find(message, work), cx));
       const waits = open.filter(({ state }) => state === "waiting").map((message) => ({ message, bot: message.receiver, wait: this.busy.has(message.receiver) ? "busy" : this.waitFor(message) }));
       if (waits.some(({ bot }) => isResting(bot))) this.nextLook = Date.now() + timeToRepeat;
       await keepWaits(waits.map(({ bot, wait }) => ({ bot, wait })));
-      waits.filter(({ wait }) => !wait || wait === "closed").forEach(({ message, wait }) => this.begin(message, () => (wait ? this.endIfRemoved(message) : this.deliver(message)), cx));
+      waits.filter(({ wait }) => !wait || wait === "closed").forEach(({ message, wait }) => this.begin(message, (work) => (wait ? this.endIfRemoved(message, work) : this.deliver(message, work)), cx));
     } finally {
       this.running = false;
     }
@@ -135,19 +148,24 @@ export class MessageCourier {
     return stateWait(bot) ?? lineWait(message, this.keepsLine(bot)) ?? ownWait(bot);
   }
 
-  begin({ receiver }, work, cx) {
-    this.busy.add(receiver);
+  begin({ id, receiver }, run, cx) {
+    const work = { message: id, until: Date.now() + longestPreparation, turn: null };
+    this.busy.set(receiver, work);
     cx.spawn(async () => {
       try {
-        await work();
+        await run(work);
       } finally {
-        this.busy.delete(receiver);
+        if (this.isCurrent(receiver, work)) this.busy.delete(receiver);
       }
     });
   }
 
-  async endIfRemoved(message) {
-    if (await isRemoved(message.receiver)) await endMessage(message, "removed");
+  isCurrent(receiver, work) {
+    return this.busy.get(receiver) === work;
+  }
+
+  async endIfRemoved(message, work) {
+    if ((await isRemoved(message.receiver)) && this.isCurrent(message.receiver, work)) await endMessage(message, "removed");
   }
 
   async hasArrived(message) {
@@ -159,19 +177,21 @@ export class MessageCourier {
     }
   }
 
-  async find(message) {
+  async find(message, work) {
     if (await this.hasArrived(message)) {
       await markMessageSent(message.id);
       return;
     }
+    if (!this.isCurrent(message.receiver, work)) return;
     const isUnstarted = this.unstarted.has(message.id);
     const isOver = (isUnstarted || Date.now() - Date.parse(message.sent_at) >= longestSend) && Date.now() - this.lost.get(message.id) >= timeToFind;
     if (isOver) await endMessage(message, isUnstarted ? "unstarted" : "doubt");
   }
 
-  async deliver(message) {
-    const turn = hold(message.receiver, longestHold);
+  async deliver(message, work) {
+    const turn = this.isCurrent(message.receiver, work) ? hold(message.receiver, longestHold) : null;
     if (!turn) return;
+    work.turn = turn;
     let rest = 0;
     try {
       const seen = readBot(message.receiver);
@@ -179,10 +199,16 @@ export class MessageCourier {
         await keepWaits([{ bot: seen.name, wait: textWait(seen.name) }]);
         return;
       }
+      if (!this.isCurrent(message.receiver, work)) return;
       const bot = readBot(message.receiver);
       if (stateWait(bot) || bot.address !== seen.address) return;
       const isStart = canStart(bot);
       if (!(await claimMessage(message, this.keepsLine(bot)))) return;
+      if (!this.isCurrent(message.receiver, work)) {
+        await giveBackMessage(message);
+        return;
+      }
+      work.until = Infinity;
       rest = isStart ? timeToStart : 0;
       const result = await hc(["send", "--json", "--", bot.address, promptFor(message)]).catch((error) => ({ code: 1, stderr: error.message }));
       if (result.code === 0 && hasNotStarted(result)) {

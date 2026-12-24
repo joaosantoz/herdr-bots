@@ -106,6 +106,7 @@ async function execute(command, args, options = {}) {
   const isInside = command === "sqlite3" && !world.usesProgram && !needsProgram(args);
   const result = isInside ? await answerQuery(args) : await runProgram(command, args, options);
   if (command === "sqlite3") await world.afterExec?.(sql);
+  if (command === "sh") await world.afterShell?.(args);
   if (world.cutOutput?.(command, args)) result.stdout = command === "find" ? result.stdout.split("\n")[0].padEnd(8 * 1024 * 1024, "x") : result.stdout.slice(0, -5);
   world.outputs?.push(result.stdout);
   world.errors?.push(result.stderr);
