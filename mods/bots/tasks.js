@@ -1,4 +1,5 @@
 import { checking, setShared, shared } from "herdr";
+import { callIn } from "./calls.js";
 import { query } from "./database.js";
 import { readSkills, skillProblem } from "./skills.js";
 import { readBot } from "./team.js";
@@ -328,6 +329,9 @@ export async function finishRun(id, reply) {
     begin immediate;
     insert into task_changes (task, author_kind, field, previous, value, run) select task, 'app', 'column', 'doing', 'done', id from task_runs where id = ${String(id)} and state in ('sending', 'sent', 'stopping');
     update tasks set state = 'done' where id = (select task from task_runs where id = ${String(id)} and state in ('sending', 'sent', 'stopping'));
+    create temp table called as select task, bot, ${callIn(reply) ?? ""} as text from task_runs where id = ${String(id)} and state in ('sending', 'sent') and ${callIn(reply) ?? ""} <> '';
+    update calls set ended_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') where place = 'card' and ended_at is null and (bot, target) in (select bot, cast(task as text) from called);
+    insert or ignore into calls (bot, place, target, message, text) select bot, 'card', cast(task as text), ${String(id)}, text from called;
     update task_runs set state = 'answered', reply = ${reply}, ended_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
       where id = ${String(id)} and state in ('sending', 'sent', 'stopping');
     commit;`;
@@ -344,6 +348,9 @@ export async function leaveUnfinished(id, reply, problem) {
     insert into task_changes (task, author_kind, field, previous, value, note, run)
       select task, 'app', 'column', 'doing', 'attention', ${problem}, id from task_runs where id = ${String(id)} and state in ('sending', 'sent');
     update tasks set state = 'todo' where id = (select task from task_runs where id = ${String(id)} and state = 'stopping');
+    create temp table called as select task, bot, ${callIn(reply) ?? ""} as text from task_runs where id = ${String(id)} and state in ('sending', 'sent') and ${callIn(reply) ?? ""} <> '';
+    update calls set ended_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') where place = 'card' and ended_at is null and (bot, target) in (select bot, cast(task as text) from called);
+    insert or ignore into calls (bot, place, target, message, text) select bot, 'card', cast(task as text), ${String(id)}, text from called;
     update task_runs set state = case state when 'stopping' then 'stopped' else 'failed' end, reply = ${reply}, problem = ${problem},
       ended_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') where id = ${String(id)} and state in ('sending', 'sent', 'stopping');
     commit;`;

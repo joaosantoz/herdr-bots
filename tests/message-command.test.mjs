@@ -93,6 +93,13 @@ test("the command says that a message waits for a text box that the user has to 
   assert.match(stdout, /It waits: a message that the user stopped may be in the text box of writer, until the user says that the box is clean\./);
 });
 
+for (const [wait, reason] of [["folder", "the app can't check the folder of writer"], ["database", "the app can't read its database"]]) {
+  test(`the command says that a message waits because ${reason}`, async () => {
+    await query`insert into bot_messages (sender, receiver, text, wait) values ('planner', 'writer', 'Hello', ${wait})`;
+    assert.ok((await message(["list"])).stdout.includes(`It waits: ${reason}.`));
+  });
+}
+
 test("while everything is paused the command answers at once", async () => {
   await pauseAll();
   const result = await message(["writer", "Hello"], quickly());

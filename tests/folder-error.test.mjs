@@ -6,6 +6,7 @@ import { chmodSync, mkdirSync, renameSync, rmSync, writeFileSync } from "node:fs
 const { world } = await import("herdr");
 const { texts } = await import("gpui-kit");
 const { query } = await import("../mods/bots/database.js");
+const { rest } = await import("./support/rest.mjs");
 const { BotsList } = await import("../mods/bots/list.js");
 
 const root = () => `${world.home}/botz`;
@@ -13,7 +14,7 @@ const warning = () => `Couldn't open ${root()}`;
 let list;
 let waits;
 let cx;
-const contextWith = (queue) => ({ notify() {}, spawn() {}, timer: { every() {} }, sleep: () => new Promise((resolve) => queue.push(resolve)) });
+const contextWith = (queue) => ({ notify() {}, spawn() {}, timer: { every() {} }, sleep: (time) => new Promise((resolve) => (time === 1000 ? setTimeout(resolve, 10) : queue.push(resolve))) });
 const never = () => new Promise(() => {});
 const retire = (old) => ["persist", "folderChange", "loadFolder", "loadMessages"].forEach((step) => (old[step] = never));
 const drawn = () => texts(list.render(cx));
@@ -35,7 +36,10 @@ beforeEach(async () => {
   list.init(cx);
   await list.load(cx);
 });
-afterEach(() => retire(list));
+afterEach(async () => {
+  retire(list);
+  await rest();
+});
 after(() => rmSync(world.home, { recursive: true, force: true }));
 
 async function unreadable(run) {
@@ -202,4 +206,72 @@ test("a database locked by another program for some seconds is read when it is f
   await tried;
   assert.equal(list.failures.size, 0);
   assert.equal((await query`select count(*) as kept from bot_permissions`)[0].kept, 1);
+});
+
+const failingWatch = () => Object.assign(Promise.reject(new Error("no watches left")), { cancel() {} });
+const shown = () => drawn().find((text) => text.startsWith("Couldn't read the bots:"));
+
+for (const [name, follow] of [
+  ["the folder", (following) => list.followFolders(following)],
+  ["the conversations", (following) => list.followMessages(following)],
+]) {
+  test(`a watcher of ${name} that keeps failing is said on top, waits longer each time and comes back`, async () => {
+    list.prepare = async () => {};
+    const retries = [];
+    const starts = [];
+    const queue = waits;
+    const sleep = async (time) => {
+      if (time === 1000) return new Promise((resolve) => starts.push(resolve));
+      retries.push(time);
+      await new Promise((resolve) => queue.push(resolve));
+    };
+    world.watchFolder = failingWatch;
+    follow({ ...cx, sleep });
+    for (let turn = 0; turn < 5; turn += 1) {
+      await until(() => waits.length === 1);
+      assert.equal(shown(), "Couldn't read the bots: no watches left");
+      waits.shift()();
+    }
+    await until(() => waits.length === 1);
+    assert.deepEqual(retries, [2000, 4000, 8000, 16000, 30000, 30000]);
+    starts.length = 0;
+    world.watchFolder = null;
+    waits.shift()();
+    await until(() => starts.length === 1);
+    assert.ok(shown());
+    starts.shift()();
+    await until(() => !shown());
+  });
+}
+
+test("with two problems the text shows the newest one", () => {
+  list.fail("folders", "first", cx);
+  list.fail("watch", "second", cx);
+  assert.equal(shown(), "Couldn't read the bots: second");
+  list.fail("folders", "third", cx);
+  assert.equal(shown(), "Couldn't read the bots: third");
+});
+
+test("a reading that fails after the watcher started keeps the reason and the longer wait", async () => {
+  let fail;
+  world.beforeExec = (sql) => String(sql).includes("left join run_reminders") && new Promise((_resolve, reject) => (fail = reject));
+  const retries = [];
+  const sleep = async (time) => {
+    if (time === 1000) return;
+    retries.push(time);
+    await new Promise((resolve) => waits.push(resolve));
+  };
+  list.persist = async () => {};
+  list.followMessages({ ...cx, sleep });
+  for (let turn = 0; turn < 3; turn += 1) {
+    await until(() => fail);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    if (turn) assert.ok(shown());
+    fail(new Error("database is locked"));
+    fail = null;
+    await until(() => waits.length === 1);
+    waits.shift()();
+  }
+  assert.deepEqual(retries, [2000, 4000, 8000]);
+  world.beforeExec = null;
 });

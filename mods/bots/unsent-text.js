@@ -101,4 +101,4 @@ export function forgetClosedTerminal(name, address) {
   if (terminals()[name]?.address !== address) keep(name, null);
 }
 
-export const unreadTerminals = () => Object.entries(terminals()).filter(([, seen]) => isUnread(seen, "send")).map(([name, { since }]) => ({ name, since }));
+export const unreadTerminals = () => Object.entries(terminals()).filter(([, seen]) => isUnread(seen, "send")).map(([name, { since, nextLook }]) => ({ name, since, lookedAt: nextLook - timeToLookAgain }));

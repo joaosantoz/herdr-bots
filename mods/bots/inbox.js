@@ -3,6 +3,7 @@ import { ScrollHandle, TextareaState, h_flex, v_flex } from "gpui-base";
 import { notify, theme } from "herdr";
 import { answerDraft, keepDraft, readDraft, saveDraft, timesForgotten } from "./drafts.js";
 import { avatar } from "./avatar.js";
+import { endCall } from "./calls.js";
 import { clearFinished, unseenOf } from "./finished-marks.js";
 import { actionButton, actionsFor, ageOf, noteFor, openTask, shortened, stopAction } from "./board.js";
 import { withKey } from "./card-keys.js";
@@ -13,13 +14,15 @@ import { questionCard, unknownNotice } from "./question-card.js";
 import { markOf } from "./questions.js";
 import { answersFor, whatHappens } from "./returning-view.js";
 import { RequestViews } from "./request-view.js";
+import { chooseFound } from "./found.js";
 import { changeDelivery } from "./rooms.js";
 import { RowWindow } from "./row-window.js";
 import { hiddenNotice, oncePerBot, openTerminalOf, selectBot, selectRoom, startBot } from "./team.js";
-import { closeInbox, isInboxOpen } from "./views.js";
+import { closeInbox, isInboxOpen, showView } from "./views.js";
 import { Waiting } from "./waiting.js";
 import { shownName } from "./names.js";
 
+const longestCall = 600;
 const usualItem = 130;
 const itemGap = 14;
 const spaceAbove = 4;
@@ -79,6 +82,42 @@ function answerCard(item) {
     open: () => selectRoom(answer.room),
   });
 }
+
+const callOpeners = {
+  chat: ({ bot, message, since }) => {
+    chooseFound(bot, { id: message, time: since });
+    selectBot(bot);
+  },
+  room: ({ target, message, since }) => {
+    chooseFound(`#${target}`, { id: message, time: since });
+    selectRoom(target);
+  },
+  card: ({ target }) => {
+    showView("board");
+    openTask(Number(target));
+  },
+};
+
+const placeOfCall = { chat: () => null, room: ({ target }) => `Room ${target}`, card: ({ card: label }) => label };
+
+async function finishCall({ id, bot }) {
+  try {
+    await endCall(id);
+  } catch (error) {
+    notify({ title: `Couldn't take the call of ${shownName(bot)} off the Inbox`, body: error.message, level: "error" });
+  }
+}
+
+const callCard = (item) => card(item, {
+  origin: placeOfCall[item.call.place](item.call),
+  title: `${shownName(item.bot.name)} needs you`,
+  text: shortened(plainPreview(item.call.text, longestCall + 1), longestCall),
+  actions: [
+    { id: `open-call-${item.call.id}`, label: "Open", main: true, press: () => callOpeners[item.call.place](item.call) },
+    { id: `done-call-${item.call.id}`, label: "Done", press: () => finishCall(item.call) },
+  ],
+  open: () => callOpeners[item.call.place](item.call),
+});
 
 const returnedCard = (item) => card(item, {
   title: `Is ${shownName(item.bot.name)} the same bot or a new one?`,
@@ -282,6 +321,7 @@ export class Inbox {
 
   item(item, cx) {
     if (item.kind === "question") return this.questionItem(item, cx);
+    if (item.kind === "call") return callCard(item);
     if (item.kind === "returned") return returnedCard(item);
     if (item.kind === "finished-header") return finishedHeader(item);
     if (item.kind === "finished") return finishedCard(item);

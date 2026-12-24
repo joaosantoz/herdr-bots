@@ -48,11 +48,12 @@ const widthForLayoutName = 250;
 const stopWindowDrag = (_event, cx) => cx.stop_propagation();
 
 
-function noticeOf({ room, status, action }) {
-  if (room) return null;
-  if (status === "offline") return { text: statusLabels.offline };
+function noticeOf({ room, status, action, called }) {
+  if (room) return called ? { label: statusLabels.blocked } : null;
+  if (status === "offline") return { ...(called && { label: statusLabels.blocked }), text: statusLabels.offline };
   if (status === "blocked") return { label: statusLabels.blocked, text: (action ?? "").replace(/\s+/g, " ") };
   if (needsUser({ status })) return { text: statusLabels[status], alert: true };
+  if (called) return { label: statusLabels.blocked };
   return null;
 }
 
@@ -95,6 +96,7 @@ export function openCreate(names) {
 }
 const firstRetry = 2000;
 const longestRetry = 30000;
+const timeToStart = 1000;
 
 export class BotsList {
   failures = new Map();
@@ -178,9 +180,9 @@ export class BotsList {
 
   async folderChange(cx) {
     try {
-      await watchFolder(botsRoot());
-      this.watchWait = firstRetry;
-    } catch {
+      await this.follow(cx, "watch", watchFolder(botsRoot()), () => (this.watchWait = firstRetry));
+    } catch (error) {
+      this.fail("watch", error.message, cx);
       await cx.sleep(this.watchWait);
       this.watchWait = Math.min(this.watchWait * 2, longestRetry);
     }
@@ -207,17 +209,12 @@ export class BotsList {
 
   async followMessages(cx) {
     let wait = firstRetry;
-    const followed = () => {
-      wait = firstRetry;
-      if (this.failures.delete("changes")) cx.notify();
-    };
     for (;;) {
       try {
         this.watched ??= nextChange([botsRoot()]).finally(() => (this.watched = null));
-        await Promise.all([this.watched, followSubagents().then(followed)]);
+        await this.follow(cx, "changes", this.watched, () => (wait = firstRetry), followSubagents());
       } catch (error) {
-        this.failures.set("changes", error.message);
-        cx.notify();
+        this.fail("changes", error.message, cx);
         await cx.sleep(wait);
         wait = Math.min(wait * 2, longestRetry);
       }
@@ -232,11 +229,25 @@ export class BotsList {
         if (this.failures.delete(loop)) cx.notify();
         return;
       } catch (error) {
-        this.failures.set(loop, error.message);
-        cx.notify();
+        this.fail(loop, error.message, cx);
         await cx.sleep(wait);
       }
     }
+  }
+
+  async follow(cx, loop, watch, started, reading) {
+    const ended = Promise.all([watch, reading]);
+    const isUp = Promise.all([reading, this.failures.has(loop) && cx.sleep(timeToStart)]);
+    await Promise.race([ended, isUp]);
+    started();
+    if (this.failures.delete(loop)) cx.notify();
+    await ended;
+  }
+
+  fail(loop, reason, cx) {
+    this.failures.delete(loop);
+    this.failures.set(loop, reason);
+    cx.notify();
   }
 
   async warnOnce(title, work) {
@@ -251,7 +262,7 @@ export class BotsList {
 
   problem() {
     if (this.error) return `Couldn't open ${botsRoot()}`;
-    const [reason] = this.failures.values();
+    const reason = [...this.failures.values()].at(-1);
     return reason ? `Couldn't read the bots: ${reason.split("\n")[0].slice(0, 200)}` : null;
   }
 
@@ -354,6 +365,7 @@ export class BotsList {
       room: true,
       pinned: isPinned(conversationKey({ name, room: true })),
       status: blocked ? "blocked" : "idle",
+      called: this.waiting.isCalled("room", name),
       action: members.map(shownName).join(", "),
       last: { ...(preview || { time: last.time, text: members.map(shownName).join(", ") }), received: Boolean(last.sender) },
     };
@@ -361,7 +373,7 @@ export class BotsList {
 
   bot(name) {
     const last = this.last[name];
-    return { ...readBot(name), category: readProfile(name).category, pinned: isPinned(conversationKey({ name })), last: last && { ...last, received: last.kind === "reply" } };
+    return { ...readBot(name), called: this.waiting.isCalled("chat", name), category: readProfile(name).category, pinned: isPinned(conversationKey({ name })), last: last && { ...last, received: last.kind === "reply" } };
   }
 
   readTimes(conversations) {

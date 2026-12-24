@@ -31,6 +31,8 @@ export function requestStatus(name, messageState, botStatus) {
   if (messageState === "text") return `Waits for text not sent in the terminal of ${shownName(name)}`;
   if (messageState === "stopped") return `Waits: the message that you stopped may be in the text box of ${shownName(name)}`;
   if (messageState === "unread") return `Waits: can't see the text box in the terminal of ${shownName(name)}. A menu may be open there`;
+  if (messageState === "folder") return `Waits: can't check the folder of ${shownName(name)}. The app tries again by itself`;
+  if (messageState === "database") return "Waits: can't read the app's database. The app tries again by itself";
   if (messageState === "waiting") return `Will be sent when ${shownName(name)} is ready`;
   if (messageState === "sending") return `Sending to ${shownName(name)}`;
   if (messageState === "checking") return "Checking if it arrived before Herdr closed";

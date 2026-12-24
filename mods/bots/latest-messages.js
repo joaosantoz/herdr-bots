@@ -1,5 +1,6 @@
 import { exec, setShared, shared, terminals } from "herdr";
 import { birthOf, since } from "./birth.js";
+import { ChatCalls } from "./chat-calls.js";
 import { devinDatabase } from "./devin.js";
 import { droidProject } from "./droid.js";
 import { linesOf } from "./older-lines.js";
@@ -66,6 +67,8 @@ async function readMarks(bots) {
 
 export class LatestMessages {
   constructor() {
+    this.calls = new ChatCalls();
+    this.missed = new Set();
     this.marks = new Map();
     this.emptyMarks = new Map();
     this.bots = [];
@@ -77,7 +80,7 @@ export class LatestMessages {
   }
 
   isSame(bot, marks) {
-    return marks.has(bot.name) && marks.get(bot.name) === this.marks.get(bot.name) && !writesSilently(bot);
+    return !this.missed.has(bot.name) && marks.has(bot.name) && marks.get(bot.name) === this.marks.get(bot.name) && !writesSilently(bot);
   }
 
   async read(bots) {
@@ -125,9 +128,19 @@ export class LatestMessages {
     }));
   }
 
+  async followCalls(bot, items) {
+    try {
+      await this.calls.follow(bot, items);
+      this.missed.delete(bot.name);
+    } catch {
+      this.missed.add(bot.name);
+    }
+  }
+
   async readLast(bot) {
     const before = this.shown[bot.name];
     const [items, birth] = await Promise.all([readTranscript(bot, linesRead), birthOf(bot.folder)]);
+    await this.followCalls(bot, items.filter(since(birth)));
     const recent = [before, ...items.filter((found) => found.kind !== "event")].filter(Boolean).findLast(since(birth));
     if (recent) this.older.delete(bot.name);
     if (!recent) this.older.set(bot.name, this.readingOfEarlier(bot, birth));
