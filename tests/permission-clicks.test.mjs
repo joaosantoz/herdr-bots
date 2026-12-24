@@ -741,7 +741,7 @@ test("the card opens up to the window, also with zoom", async () => {
   globalThis.window = { viewport_size: () => ({ height: 900 }) };
   const { views, draw } = await longCard();
   draw();
-  const height = () => views.look("editor", { asked: views.views.get("editor").asked, see() {} }, cx).height;
+  const height = () => views.look("editor", { ...views.views.get("editor"), see() {} }, cx).height;
   assert.equal(height(), 220);
   press(draw(), "question-more", cx);
   assert.deepEqual([height(), measures.items], [460, []]);
@@ -755,7 +755,7 @@ test("a new request is not measured by the size of the one before", async () => 
   const { views, draw } = await openCard();
   draw();
   const seen = [];
-  const { below } = views.look("editor", { asked: { text: "other" }, see: () => seen.push("end") }, cx);
+  const { below } = views.look("editor", { asked: { text: "other" }, place: {}, see: () => seen.push("end") }, cx);
   assert.deepEqual([below, seen], [null, []]);
 });
 
@@ -988,4 +988,29 @@ test("a typed answer sent to a question that was equal to the next one is not in
     screen = () => next().replace("2. Blue", "2. Type something.");
   });
   assert.deepEqual([back, says(draw(), "dark green"), noticeOf(draw())], [[], false, [changed]]);
+});
+
+test("an ignored answer to a request without an id doesn't say that the request changed", async () => {
+  screen = () => [line, " Trust this folder?", "", "   /work/w", "", " ❯ 1. Yes", "   2. No, exit", "", " Esc to cancel"].join("\n");
+  onEnter = () => {};
+  const { draw } = await openCard();
+  click(draw());
+  await settle();
+  assert.deepEqual([enters, noticeOf(draw()), Boolean(find(draw(), "question-again")), canClick(draw())], [1, [ignored], false, false]);
+  pass(1050);
+  assert.ok(canClick(draw()));
+});
+
+test("the text of a long question stays where it was when an option is marked", async () => {
+  let marked = " ";
+  screen = () => [line, "Which ones?", `❯ 1. [${marked}] One`, "  2. [ ] Two", "     Submit"].join("\n");
+  onEnter = () => (marked = "✓");
+  const { views, draw } = await longCard();
+  draw();
+  const { scroll } = views.views.get("editor");
+  click(draw());
+  await settle();
+  draw();
+  assert.equal(marked, "✓");
+  assert.equal(views.views.get("editor").scroll, scroll);
 });

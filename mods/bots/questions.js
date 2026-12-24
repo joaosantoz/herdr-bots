@@ -65,7 +65,7 @@ export class Questions {
 
   replace(bot, entry, question, notice, cx) {
     if (entry.question) left.set(bot.address, { time: Date.now(), question: null });
-    Object.assign(entry, { question, notice, tried: null, typed: null, mustRead: true, readFrom: null, hasSeen: false, isUnknown: false });
+    Object.assign(entry, { question, place: {}, notice, tried: null, typed: null, mustRead: true, readFrom: null, hasSeen: false, isUnknown: false });
     this.check(bot, entry, cx);
   }
 
@@ -75,7 +75,7 @@ export class Questions {
     if (outcome === "answered" && isOwnMark(entry.question, question, index)) return Object.assign(entry, { question, tried: null });
     if (outcome === "answered" && readDraft(answerDraft(bot.name))?.question === markOf(entry.question)) saveDraft(answerDraft(bot.name), null);
     if (outcome === "unsure" && !isOther) return Object.assign(entry, { notice: outcome, typed: { text, index } });
-    if (isOther) return this.replace(bot, entry, question, "changed", cx);
+    if (isOther) return this.replace(bot, entry, question, entry.ids.length ? "changed" : "ignored", cx);
     if (outcome === "ignored" && isSame(entry.question, question)) return Object.assign(entry, { notice: outcome, tried: text ? null : index });
     return this.replace(bot, entry, question, outcome === "answered" ? null : outcome, cx);
   }
@@ -86,7 +86,7 @@ export class Questions {
       entry.readFrom = Date.now();
       cx.timer.after(timeToRedraw, (cx) => this.redraw(cx));
     }
-    return { ...entry.question, asked: entry.question, approves: entry.approves, hasSeen: entry.hasSeen, see: (cx) => this.see(bot, entry, cx), notice: entry.notice, notes: entry.notes, tried: entry.tried, typed: entry.typed?.text ?? null, isPartial: entry.proof === "partial", isReady: this.isReady(entry) };
+    return { ...entry.question, asked: entry.question, place: entry.place, approves: entry.approves, hasSeen: entry.hasSeen, see: (cx) => this.see(bot, entry, cx), notice: entry.notice, notes: entry.notes, tried: entry.tried, typed: entry.typed?.text ?? null, isPartial: entry.proof === "partial", isReady: this.isReady(entry) };
   }
 
   see(bot, entry, cx) {
@@ -121,7 +121,7 @@ export class Questions {
     this.leave(bot);
     const before = left.get(bot.address);
     const wasShown = Boolean(before) && isRecent(before.time);
-    const entry = { key, question: null, proof: null, approves: true, hasSeen: false, ids: [], notes: [], notice: null, tried: null, typed: null, mustRead: wasShown, readFrom: null, read: false, readAt: 0, onRead };
+    const entry = { key, question: null, place: {}, proof: null, approves: true, hasSeen: false, ids: [], notes: [], notice: null, tried: null, typed: null, mustRead: wasShown, readFrom: null, read: false, readAt: 0, onRead };
     this.entries.set(bot.name, entry);
     cx.spawn(async (cx) => {
       try {
