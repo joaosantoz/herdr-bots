@@ -74,7 +74,7 @@ jobs:
   result:
     name: Tests
     needs: [before, part]
-    if: always()
+    if: ${{ !cancelled() || github.event_name == 'pull_request' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     env:
