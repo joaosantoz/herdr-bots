@@ -1,6 +1,6 @@
 import { checking, shared } from "herdr";
 import { callsVersion, readOpenCalls, userName } from "./calls.js";
-import { query } from "./database.js";
+import { queryTogether } from "./database.js";
 import { keepMarks } from "./finished-marks.js";
 import { unknownBots } from "./known-folders.js";
 import { roomsVersion } from "./rooms.js";
@@ -9,7 +9,7 @@ import { readBot } from "./team.js";
 
 const currentVersion = () => `${roomsVersion()} ${tasksVersion()} ${callsVersion()}`;
 
-const readFailedAnswers = () => query`
+const readFailedAnswers = (read) => read`
   select failed.id, failed.room, failed.bot, asked.sender, substr(asked.text, 1, 400) as text, coalesce(failed.sent_at, asked.created_at) as since
   from room_deliveries as failed join room_messages as asked on asked.id = failed.message_id
   where failed.state = 'failed' and failed.message_id >= (select max(id) from room_messages where room = failed.room and sender = '')`;
@@ -49,7 +49,8 @@ export class Waiting {
     this.version = version;
     cx.spawn(async (cx) => {
       try {
-        const [tasks, answers, calls] = await Promise.all([readTasks(), readFailedAnswers(), userName() ? readOpenCalls() : []]);
+        const together = queryTogether();
+        const [tasks, answers, calls] = await Promise.all([readTasks(), readFailedAnswers(together), userName() ? readOpenCalls(together) : []]);
         if (this.version !== version) return;
         this.tasks = tasks.filter((task) => task.state === "doing");
         this.finished = finishedByBot(tasks);

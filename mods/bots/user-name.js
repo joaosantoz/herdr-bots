@@ -13,7 +13,7 @@ export async function problemWithUserName(name) {
 }
 
 export class UserNameSetting {
-  init() {
+  constructor() {
     this.problem = null;
     this.field = InputState.new({ placeholder: "Your name", value: userName() });
     this.field.on("change", (_event, cx) => {

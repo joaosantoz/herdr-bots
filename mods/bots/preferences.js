@@ -43,7 +43,6 @@ export class Preferences {
 
   init(cx) {
     this.phone.init(cx);
-    this.userName.init();
   }
 
   render() {

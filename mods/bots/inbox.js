@@ -21,6 +21,7 @@ import { closeInbox, isInboxOpen, showView } from "./views.js";
 import { Waiting } from "./waiting.js";
 import { shownName } from "./names.js";
 
+const longestCall = 600;
 const usualItem = 130;
 const itemGap = 14;
 const spaceAbove = 4;
@@ -109,7 +110,7 @@ async function finishCall({ id, bot }) {
 const callCard = (item) => card(item, {
   origin: placeOfCall[item.call.place](item.call),
   title: `${shownName(item.bot.name)} needs you`,
-  text: shortened(plainPreview(item.call.text), 400),
+  text: shortened(plainPreview(item.call.text, longestCall + 1), longestCall),
   actions: [
     { id: `open-call-${item.call.id}`, label: "Open", main: true, press: () => callOpeners[item.call.place](item.call) },
     { id: `done-call-${item.call.id}`, label: "Done", press: () => finishCall(item.call) },

@@ -23,14 +23,15 @@ const paragraphOf = (lines, place) => {
 
 export function callIn(text) {
   const name = userName();
-  if (!name || !text.includes("@")) return null;
-  const mark = new RegExp(`(?:^|[^\\w@./-])@${name}(?![\\w-])`, "i");
+  if (!name) return null;
+  const mark = new RegExp(`(?:^|[^\\w@./-])@${name}(?![\\w-])`, "im");
+  if (!mark.test(text)) return null;
   const lines = text.split("\n");
   const place = withoutCode(text).split("\n").findLastIndex((line) => !isQuoted(line) && mark.test(line));
   return place < 0 ? null : paragraphOf(lines, place).slice(0, longestText);
 }
 
-export const readOpenCalls = () => query`select id, bot, place, target, message, text, created_at as since from calls where ended_at is null order by id`;
+export const readOpenCalls = (read = query) => read`select id, bot, place, target, message, text, created_at as since from calls where ended_at is null order by id`;
 
 export async function endCall(id) {
   await query`update calls set ended_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') where id = ${String(id)} and ended_at is null`;

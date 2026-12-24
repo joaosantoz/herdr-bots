@@ -48,7 +48,7 @@ const stopWindowDrag = (_event, cx) => cx.stop_propagation();
 
 function noticeOf({ room, status, action, called }) {
   if (room) return called ? { label: statusLabels.blocked } : null;
-  if (status === "offline") return { text: statusLabels.offline };
+  if (status === "offline") return { ...(called && { label: statusLabels.blocked }), text: statusLabels.offline };
   if (status === "blocked") return { label: statusLabels.blocked, text: (action ?? "").replace(/\s+/g, " ") };
   if (needsUser({ status })) return { text: statusLabels[status], alert: true };
   if (called) return { label: statusLabels.blocked };

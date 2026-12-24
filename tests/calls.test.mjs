@@ -18,6 +18,7 @@ const { stateFor } = await import(base + "phone-views.js");
 const { endCallsOf, userName } = await import(base + "calls.js");
 const { UserNameSetting } = await import(base + "user-name.js");
 const { needsUser } = await import(base + "conversations.js");
+const { newBot } = await import(base + "returning-bots.js");
 const rooms = await import(base + "rooms.js");
 const tasks = await import(base + "tasks.js");
 
@@ -153,6 +154,7 @@ test("Done is final, also after the app opens again and after the summary of the
   reopen();
   await read();
   assert.deepEqual(await open(), []);
+  assert.equal(latest.missed.size, 0);
 });
 
 test("an answer from while the app was closed ends the call, also when it is far behind", async () => {
@@ -293,6 +295,15 @@ test("the Inbox shows the question, opens the message and Done takes it off", as
   const drawn = inbox.render(cx);
   assert.ok(texts(drawn).includes("editor needs you"));
   assert.ok(texts(drawn).includes("Shall I, @jovic?"));
+  const shown = async (text) => {
+    await query`update calls set text = ${text}`;
+    inbox.waiting.version = null;
+    inbox.render(cx);
+    await settle();
+    return texts(inbox.render(cx)).find((line) => line.startsWith("@jovic"));
+  };
+  assert.equal(await shown(`@jovic ${"word ".repeat(60)}end`), `@jovic ${"word ".repeat(60)}end`);
+  assert.match(await shown(`@jovic ${"word ".repeat(300)}end`), /^.{500,601}…$/);
   const [{ id, message }] = await readOpenCalls();
   press(drawn, `open-call-${id}`, cx);
   assert.equal(world.shared["bots.found"].id, message);
@@ -324,7 +335,6 @@ test("a call in a room shows on the row of the room, also on the phone, and not 
 
 test("the setting saves a good name with its time, and refuses the name of a bot", async () => {
   const setting = new UserNameSetting();
-  setting.init();
   assert.equal(find(setting.render(), "save-user-name"), null);
   setting.field.set_value("scout");
   press(setting.render(), "save-user-name", cx);
@@ -336,4 +346,53 @@ test("the setting saves a good name with its time, and refuses the name of a bot
   await settle();
   assert.equal(userName(), "ana");
   assert.ok(Date.now() - Date.parse(world.shared["bots.userName"].since) < 5000);
+});
+
+test("a call that was already answered when the app reads it opens nothing", async () => {
+  write("Go");
+  reply("@jovic?");
+  write("Yes");
+  reply("Done");
+  await read();
+  assert.deepEqual(await open(), []);
+});
+
+test("a question in the chat while a room waits for the bot is a call of the chat", async () => {
+  await roomWithDelivery();
+  write("Go");
+  reply("@jovic?");
+  await read();
+  assert.deepEqual(await open(), [["chat", "editor", "@jovic?"]]);
+});
+
+test("a call that couldn't be saved is tried again without a new message", async () => {
+  write("Go");
+  reply("@jovic?");
+  const { follow } = latest.calls;
+  latest.calls.follow = () => Promise.reject(new Error("The database is locked"));
+  await read();
+  latest.calls.follow = follow;
+  await read();
+  assert.equal((await open()).length, 1);
+});
+
+test("a call of a bot that is gone isn't shown, and a new bot with its name doesn't have it", async () => {
+  write("Go");
+  reply("@jovic?");
+  await read();
+  world.shared["bots.agents"] = { scout: "claude" };
+  assert.deepEqual(await waitingItems(), []);
+  world.shared["bots.agents"] = { editor: "claude", scout: "claude" };
+  assert.equal((await waitingItems()).length, 1);
+  world.bots.editor = "offline";
+  await newBot("editor");
+  assert.deepEqual(await open(), []);
+});
+
+test("without a name the database isn't read for calls", async () => {
+  saveUserName("");
+  write("Go");
+  reply("@jovic?");
+  await read();
+  assert.equal(latest.calls.open, null);
 });
