@@ -11,8 +11,12 @@ export function readDescribed(name) {
   return { ...profile, name, description: profile.description ?? profile.introduction };
 }
 
+const keptIntroductions = () => Object.entries(shared("bots.profiles") ?? {}).filter(([, { introduction }]) => introduction).map(([name, { introduction }]) => [name, introduction]);
+
 async function readIntroductions() {
-  const folders = (await readdir(botsRoot(), { withFileTypes: true })).filter((entry) => entry.isDirectory() && !entry.name.startsWith("."));
+  const entries = await readdir(botsRoot(), { withFileTypes: true }).catch(() => null);
+  if (!entries) return keptIntroductions();
+  const folders = entries.filter((entry) => entry.isDirectory() && !entry.name.startsWith("."));
   const introductions = await Promise.all(folders.map(async ({ name }) => {
     const instructions = await readTextFile(`${botsRoot()}/${name}/AGENTS.md`).catch(() => null);
     return [name, introductionFrom(instructions ?? "")];
