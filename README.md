@@ -363,7 +363,7 @@ Click the board icon at the foot of the list, then **+** to write a **Task** or 
 - With Claude Code, a command or a monitor left running in the background also counts as work, but only until the bot says `done` or `needs you`. A server that never stops doesn't hold a finished task. The card says how many commands are running, and the app waits at most 30 minutes after the last thing the bot wrote.
 - With Droid and Devin, the app doesn't know yet how a background subagent is recorded. It lists none, and the card can move before a subagent ends.
 - Waiting tasks and room messages are sent, and answers collected, only while Herdr shows the `bots` layout. In another layout a bot finishes what it already received, and the rest continues when you come back.
-- When Claude Code or Droid stops with its own error, such as a reached limit, the card shows that error as the reason. It is never kept as the answer.
+- When Claude Code or Droid stops with its own error, such as a reached limit, the card shows that error as the reason. It is never kept as the answer. The chat shows it too.
 - **Stop** interrupts the bot and returns the card to **To do**.
 - A task that waits for other tasks stays in **To do** and says which ones.
 - While a card is open, something else can change it. **Save** writes only the fields you changed. The command and the folder of a **Check** count as one field.

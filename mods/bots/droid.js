@@ -83,6 +83,6 @@ export async function droidSessions(folder, most = mostSessions) {
 export async function readDroidLines(folder, limit) {
   const sessions = (await droidSessions(folder)).reverse();
   if (!sessions.length) return [];
-  const output = await exec("sh", ["-c", 'limit=$1; shift; grep -ah \'"type":"message"\' "$@" | tail -n "$limit"', "sh", String(limit), ...sessions]);
+  const output = await exec("sh", ["-c", 'limit=$1; shift; grep -ahE \'"type":"(message|agent_turn_outcome)"\' "$@" | tail -n "$limit"', "sh", String(limit), ...sessions]);
   return output.stdout.split("\n");
 }
