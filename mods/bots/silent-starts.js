@@ -85,7 +85,10 @@ export class SilentStarts {
   async restart(bot) {
     keep(bot.name, { address: bot.address, restarted: true, isOpening: true });
     const stopped = await hc(["kill", "--json", "--", bot.address]);
-    if (stopped.code !== 0) throw new Error(stopped.stderr.trim());
+    if (stopped.code !== 0) {
+      keep(bot.name, { address: bot.address, restarted: true });
+      throw new Error(stopped.stderr.trim());
+    }
     this.screens.delete(bot.address);
     await this.open(bot);
   }

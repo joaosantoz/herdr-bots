@@ -55,7 +55,7 @@ export function openTerminalOf(name) {
 const agentAt = (address) => agents().find((candidate) => candidate.address === address);
 
 const starter = "herdr-bots";
-const stateThenProgram = `printf '\\033]7501;state=idle:app=${starter}\\033\\\\'; exec "$@"`;
+const stateThenProgram = `printf '\\033]7501;state=working:app=${starter}\\033\\\\'; exec "$@"`;
 
 function reportedBy(terminal) {
   const agent = agentAt(terminal.address);

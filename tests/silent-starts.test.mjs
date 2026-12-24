@@ -6,7 +6,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { cleanUp, prepare } from "./support/command.mjs";
 const { world } = await import("herdr");
 const { isSilent, SilentStarts } = await import("../mods/bots/silent-starts.js");
-const { followStarts, openTerminal, readBot } = await import("../mods/bots/team.js");
+const { followStarts, openTerminal, problemWithStart, readBot } = await import("../mods/bots/team.js");
 const { runsInBackground } = await import("../mods/bots/subagents.js");
 
 const realNow = Date.now;
@@ -112,14 +112,14 @@ test("the first thing that a terminal says is a state, and then its program runs
   await openTerminal(readBot("writer"));
   const [program, ...args] = world.hc.at(-1).slice(world.hc.at(-1).indexOf("--") + 1, -1);
   const output = execFileSync(program, [...args, "sh", "-c", "echo $PPID; printf 'my  words'"], { encoding: "utf8" });
-  assert.equal(output, `\x1b]7501;state=idle:app=herdr-bots\x1b\\${process.pid}\nmy  words`);
+  assert.equal(output, `\x1b]7501;state=working:app=herdr-bots\x1b\\${process.pid}\nmy  words`);
 });
 
 test("the first state is still a start, until the agent tells its own", async () => {
-  Object.assign(world, { bots: { writer: "idle" }, apps: { writer: "herdr-bots" }, shared: { ...world.shared, "bots.stuck": [] } });
+  Object.assign(world, { bots: { writer: "working" }, apps: { writer: "herdr-bots" }, shared: { ...world.shared, "bots.stuck": [] } });
   assert.equal(readBot("writer").status, "starting");
   world.apps.writer = "claude-code";
-  assert.equal(readBot("writer").status, "idle");
+  assert.equal(readBot("writer").status, "working");
 });
 
 test("a new terminal that fails once is tried again", async () => {
@@ -193,4 +193,41 @@ test("an app that reloads after the new terminal opened keeps that terminal", as
   world.answerHc = (args) => (args[0] === "ls" ? { stdout: JSON.stringify({ terminals: [{ state: "live", name: "writer", cwd: readBot("writer").folder, address: "t2" }] }) } : answer(args));
   await pass(20);
   assert.equal(did("run"), 0);
+});
+
+test("an agent that closes right after starting is noticed, because the first state doesn't end the wait", async () => {
+  const answer = world.answerHc;
+  let said;
+  let hasExited = false;
+  world.answerHc = (args) => {
+    const [name] = args;
+    if (name === "run") {
+      const program = args.slice(args.lastIndexOf("-c"), args.lastIndexOf("--") + 1);
+      said = execFileSync("sh", [...program, "echo", "Invalid API key"], { encoding: "utf8" });
+      return { stdout: JSON.stringify({ address: "t2" }) };
+    }
+    if (name === "wait") hasExited = !/7501;state=(?!working)/.test(said);
+    if (name === "get") return { stdout: JSON.stringify({ exit_code: hasExited ? 1 : null }) };
+    if (name === "read") return { stdout: JSON.stringify({ text: said.split("\\").at(-1) }) };
+    return answer(args);
+  };
+  assert.equal(await problemWithStart(readBot("writer")), "It closed right after starting: Invalid API key");
+});
+
+test("a terminal that couldn't be closed is not opened again when the user closes it", async () => {
+  const answer = world.answerHc;
+  world.answerHc = (args) => (args[0] === "kill" ? { code: 1, stderr: "not allowed" } : answer(args));
+  await pass(40);
+  assert.deepEqual([did("kill"), world.notified.map(({ body }) => body)], [1, ["not allowed"]]);
+  world.bots.writer = "offline";
+  await pass(40);
+  assert.equal(did("run"), 0);
+});
+
+test("the closed terminal that is still listed doesn't count as the new one", async () => {
+  const answer = world.answerHc;
+  next = "idle";
+  world.answerHc = (args) => (args[0] === "ls" && !did("run") ? { stdout: JSON.stringify({ terminals: [{ state: "live", name: "writer", cwd: readBot("writer").folder, address: "t1" }] }) } : answer(args));
+  await pass(40);
+  assert.deepEqual([did("kill"), did("run"), readBot("writer").status], [1, 1, "idle"]);
 });
