@@ -8,7 +8,7 @@ use strict;
 my ($since, $count, @rest) = @ARGV;
 my @folders = splice(@rest, 0, $count);
 my %positions = @rest;
-my $space = 4_000_000;
+my $space = 300_000;
 for my $folder (@folders) {
   opendir(my $entries, $folder) or next;
   for my $path (map { "$folder/$_" } sort grep { /\.jsonl$/ } readdir $entries) {

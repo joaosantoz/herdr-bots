@@ -47,6 +47,11 @@ const fields = {
   Read: { file_path: "string", offset: "number", limit: "number", pages: "string", allow_large: "boolean" },
   WebSearch: { query: "string", mode: "string", allowed_domains: "list", blocked_domains: "list" },
 };
+const droidCommandFields = { command: "string", summary: "string", riskLevel: "string", timeout: "number" };
+const longestSummary = 300;
+const longestValue = 200;
+const longestField = 60;
+const mostUnknown = 3;
 const cellChanges = { replace: "Replace cell contents for cell", insert: "Insert new cell for cell", delete: "Delete cell for cell" };
 const withoutEmojiParts = (text) => text.replace(partsOfEmoji, "");
 const isHidden = (value) => invisible.test(withoutEmojiParts(value));
@@ -62,13 +67,42 @@ function typeOf(value) {
   return Array.isArray(value) && value.every((item) => typeof item === "string") ? "list" : typeof value;
 }
 
-function hasUnknownField({ name, input }) {
-  const known = fields[name] ?? (isCommand({ name, input }) ? commandFields : null);
-  return Boolean(known) && Object.entries(input).some(([field, value]) => typeOf(value) !== known[field]);
+function knownFields({ agent }, { name, input }) {
+  if (isCommand({ name, input }) && agent === "droid") return droidCommandFields;
+  return fields[name] ?? (isCommand({ name, input }) ? commandFields : null);
+}
+
+const cut = (text, longest) => (text.length > longest ? `${text.slice(0, longest)}…` : text);
+const visible = (text) => Array.from(text, (letter) => (invisible.test(letter) || letter === "\n" || letter === "\t" ? `\\u{${letter.codePointAt(0).toString(16)}}` : letter)).join("");
+const shownField = (field, value) => `${visible(cut(field, longestField))}: ${visible(cut(formatted(value), longestValue))}`;
+
+function unknownFields(bot, tool) {
+  const known = knownFields(bot, tool);
+  if (!known) return [];
+  return Object.entries(tool.input).filter(([field, value]) => !Object.hasOwn(known, field) || typeOf(value) !== known[field]).map(([field, value]) => shownField(field, value));
+}
+
+function fewest(told) {
+  return told.length > mostUnknown ? [...told.slice(0, mostUnknown), `and ${told.length - mostUnknown} more`] : told;
+}
+
+async function partsNotKnown(bot, request, tools) {
+  const strange = tools.filter((tool) => unknownFields(bot, tool).length);
+  if (!strange.length) return null;
+  const shown = await Promise.all(strange.map((tool) => isShown(bot, request, tool)));
+  return { unknown: fewest(strange.filter((_tool, index) => shown[index]).flatMap((tool) => unknownFields(bot, tool))) };
 }
 
 function cellOf({ cell_id: id = "", cell_type: type, edit_mode: mode = "replace" }) {
   return `${cellChanges[mode]} ${id}${type ? ` (${type})` : ""}`;
+}
+
+function droidNotes({ summary, riskLevel, timeout }) {
+  return [
+    ...(summary === undefined ? [] : [`Summary written by the bot: ${JSON.stringify(summary)}`]),
+    ...(riskLevel === undefined ? [] : [`Risk level written by the bot: ${JSON.stringify(riskLevel)}`]),
+    ...(timeout === undefined ? [] : [`Time limit in the request, without its unit: ${timeout}`]),
+  ];
 }
 
 function notesOf({ agent }, { title, text }, { name, input }) {
@@ -76,12 +110,14 @@ function notesOf({ agent }, { title, text }, { name, input }) {
   if (name === "NotebookEdit" && filled(text).some((row) => isCutCell(row, input))) return [cellOf(input)];
   if (name.startsWith("mcp__") && title.startsWith("Tool use") && filled(text)[1]?.includes("…")) return [`Tool: ${name}`];
   if (!isCommand({ name, input })) return [];
+  if (agent === "droid") return droidNotes(input);
   const time = Number(input.timeout ?? input.timeout_ms);
-  const limit = agent !== "droid" && time > 0 && input.persistent !== true ? [`Stops after ${time / 1000} s`] : [];
+  const limit = time > 0 && input.persistent !== true ? [`Stops after ${time / 1000} s`] : [];
   return [...(input.run_in_background === true ? ["Runs in the background"] : []), ...(input.persistent === true ? ["Runs until it is stopped"] : []), ...limit];
 }
 
-function hidesPart({ title }, { name, input }) {
+function hidesPart({ agent }, { title }, { name, input }) {
+  if (agent === "droid" && [input.summary, input.riskLevel].some((text) => text?.length > longestSummary)) return true;
   if (writers.includes(name)) return invisible.test(input.file_path ?? input.notebook_path ?? "") || textsOf(input).some((text) => hiddenInFile.test(text));
   return textsOf(input).some(isHidden) || (input.dangerouslyDisableSandbox === true && !/sandbox/i.test(title));
 }
@@ -222,6 +258,8 @@ function isShown(bot, request, { name, input }) {
   return hasValues(request, name, input);
 }
 
+const isOnlyQuestion = ({ text }, { questions }) => [questions].flat().some((asked) => Boolean(asked?.question) && packed(text) === packed(asked.question));
+
 const isAsked = ({ text }, { questions }) => [questions].flat().some((asked) => Boolean(asked?.question) && packed(text).includes(packed(asked.question)));
 
 function hasName({ title, text }, { name }) {
@@ -231,6 +269,14 @@ function hasName({ title, text }, { name }) {
   if (!title.startsWith("Tool use") || !tool) return true;
   const whole = wordsOf(`${server}${tool}tool`).toLowerCase();
   return cut.length ? row.length > wordsOf(server).length && whole.startsWith(row) : row.startsWith(whole);
+}
+
+function hasDroidName({ text }, { name, input }) {
+  if (isCommand({ name, input })) return name === "Execute";
+  const [, server, tool] = name.match(/^mcp__(.+?)__(.+)$/) ?? [];
+  if (!tool) return true;
+  const whole = wordsOf(`${server}${tool}`).toLowerCase();
+  return filled(text).some((row) => [whole, `${whole}tool`].includes(wordsOf(row).toLowerCase()));
 }
 
 async function matching(bot, request) {
@@ -247,26 +293,33 @@ async function matching(bot, request) {
   if (open.some(({ name }) => name === tooLong)) return null;
   const isKind = kindOf(request.title) ?? (() => true);
   const tools = open.filter((tool) => !asking.includes(tool) && isKind(tool.name));
-  if (!tools.length) return !isApproval && asking.length ? { tools: asking, approves: false } : null;
-  if (tools.some((tool) => hasUnknownField(tool) || hidesPart(request, tool))) return null;
-  const shown = await Promise.all(tools.map((tool) => hasName(request, tool) && isShown(bot, request, tool)));
+  const isDroid = bot.agent === "droid";
+  const answerable = isDroid ? asking.filter(({ input }) => isOnlyQuestion(request, input)) : asking;
+  if (!tools.length) return !isApproval && answerable.length ? { tools: answerable, approves: false } : null;
+  const strange = await partsNotKnown(bot, request, tools);
+  if (strange) return strange;
+  if (tools.some((tool) => hidesPart(bot, request, tool))) return null;
+  const shown = await Promise.all(tools.map((tool) => (isDroid ? hasDroidName(request, tool) : hasName(request, tool)) && isShown(bot, request, tool)));
   const found = tools.filter((_tool, index) => shown[index]);
-  const isAnyEnough = request.dashes > 0 || !tools.some(isCommand);
+  if (isDroid && new Set(found.map((tool) => notesOf(bot, request, tool).join("\n"))).size > 1) return null;
+  const isAnyEnough = !isDroid && (request.dashes > 0 || !tools.some(isCommand));
   return found.length && (isAnyEnough || found.length === tools.length) ? { tools: found, approves: true } : null;
 }
 
 const idsOf = (tools) => (tools.every(({ id }) => id) ? tools.map(({ id }) => id).sort() : []);
 
-export const unproven = { proof: "partial", approves: true, ids: [], notes: [] };
+export const unproven = { proof: "partial", approves: true, ids: [], notes: [], unknown: [] };
 
 export async function prove(bot, { request }, first = 0) {
   if (request.isCut || request.dashes % 2) return unproven;
+  let unknown = [];
   for (let attempt = first; attempt < attempts; attempt += 1) {
     const found = await matching(bot, request).catch(() => null);
-    if (found) return { proof: "whole", approves: found.approves, ids: idsOf(found.tools), notes: [...new Set(found.tools.flatMap((tool) => notesOf(bot, request, tool)))] };
+    unknown = found?.unknown ?? [];
+    if (found?.tools) return { proof: "whole", approves: found.approves, ids: idsOf(found.tools), notes: [...new Set(found.tools.flatMap((tool) => notesOf(bot, request, tool)))], unknown };
     await exec("sleep", ["0.4"]);
   }
-  return unproven;
+  return { ...unproven, unknown };
 }
 
 export const proveNow = (bot, question) => prove(bot, question, attempts - 1);
