@@ -615,11 +615,11 @@ test("a cell of a notebook that Claude Code cuts is said whole on the card", asy
   assert.equal(await proof(saved("cut-cell")), "partial");
 });
 
-test("the time limit of Droid is not said, because its unit is not known", async () => {
+test("the time limit of Droid is said without a unit, because its unit is not known", async () => {
   const sessions = `${world.home}/.factory/sessions/${folder().replaceAll("/", "-")}`;
   const question = parseBoxedQuestion(boxed(["EXECUTE", "ls", "", "Allow this command?"]));
   mkdirSync(sessions, { recursive: true });
   writeFileSync(`${sessions}/s.jsonl`, `${JSON.stringify({ type: "message", message: { role: "assistant", content: [{ type: "tool_use", id: "one", name: "Execute", input: { command: "ls", timeout: 60 } }] } })}\n`);
   const found = await prove(bot("droid"), question);
-  assert.deepEqual([found.proof, found.notes], ["whole", []]);
+  assert.deepEqual([found.proof, found.notes], ["whole", ["Time limit in the request, without its unit: 60"]]);
 });
