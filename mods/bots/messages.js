@@ -37,6 +37,8 @@ export async function claimMessage({ id }, keepsLine) {
   return Boolean(claimed);
 }
 
+export const giveBackMessage = ({ id }) => query`update bot_messages set state = 'waiting', sent_at = null where id = ${String(id)} and state = 'sending'`;
+
 export async function keepWaits(waits) {
   if (!waits.length) return;
   await query`
