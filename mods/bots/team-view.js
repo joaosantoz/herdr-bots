@@ -5,6 +5,7 @@ import { avatar } from "./avatar.js";
 import { openRoomWith } from "./create.js";
 import { arrange, canReportTo, cardAt, cardSize, reportsOf } from "./hierarchy.js";
 import { currentManagers, openManager, saveManager, teamNames } from "./manager.js";
+import { coversArcs } from "./motions.js";
 import { readProfile } from "./profiles.js";
 import { botsRoot, readBot, selectBot, statusLabels } from "./team.js";
 import { quietButton } from "./pieces.js";
@@ -192,7 +193,7 @@ export class TeamView {
   draggedBot() {
     const colors = theme();
     const { name, point } = this.drag;
-    return h_flex()
+    return coversArcs(h_flex())
       .absolute()
       .left(point.x + 12)
       .top(point.y + 12)
