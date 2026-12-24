@@ -604,6 +604,7 @@ for (const [View, item] of [[BotsChat, "chat"], [RoomChat, "room"]]) {
   test(`Back to the latest lets a ${item} go on when a reading is stuck`, async () => {
     save("one", talk(4));
     await query`insert into rooms (name) values ('writer')`;
+    await query`insert into room_messages (room, sender, text, depth) values ('writer', 'writer', 'Hello', 0)`;
     const view = new View();
     view.init(host([]));
     view.name = "writer";
@@ -627,4 +628,18 @@ test("a file that is gone when the user scrolls to the end returns to the latest
   shown.state.live = [];
   for (let turn = 0; turn < 150 && shown.older.past; turn += 1) await shown.wheel(520, false);
   assert.deepEqual([shown.older.past, shown.older.error, world.notified.length], [null, null, 1]);
+});
+
+test("an update that finds no conversation leaves the older messages and says why", async () => {
+  save("one", talk(1500));
+  const view = new BotsChat();
+  view.init(host([]));
+  view.name = "writer";
+  await view.load("writer", host([]));
+  const shown = screen(view.older.readerOf, view.items);
+  await upTo(shown, () => shown.older.past);
+  view.older = shown.older;
+  rmSync(pathOf("one"));
+  await view.load("writer", host([]));
+  assert.deepEqual([view.items, view.older.past, view.older.notices(() => view.items, () => {}).length, world.notified.length], [[], null, 0, 1]);
 });
