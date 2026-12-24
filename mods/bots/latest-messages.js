@@ -5,7 +5,7 @@ import { devinDatabase } from "./devin.js";
 import { droidProject } from "./droid.js";
 import { linesOf } from "./older-lines.js";
 import { writesSilently } from "./team.js";
-import { parsers, projectFolder, readTranscript } from "./transcript.js";
+import { parsers, projectFolder, readConverted, readTranscript } from "./transcript.js";
 
 const linesRead = 60;
 const linesOfPart = 500;
@@ -143,7 +143,7 @@ export class LatestMessages {
 
   async readLast(bot) {
     const before = this.shown[bot.name];
-    const [items, birth] = await Promise.all([readTranscript(bot, linesRead), birthOf(bot.folder)]);
+    const [items, birth] = await Promise.all([readTranscript(bot, linesRead, readConverted), birthOf(bot.folder)]);
     await this.followCalls(bot, items.filter(since(birth)));
     const recent = [before, ...items.filter((found) => found.kind !== "event")].filter(Boolean).findLast(since(birth));
     const reply = items.findLast((found) => found.kind === "reply" && since(birth)(found));
