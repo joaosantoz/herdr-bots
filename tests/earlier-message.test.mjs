@@ -5,6 +5,7 @@ import { appendFileSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 const { world } = await import("herdr");
 const { LatestMessages } = await import("../mods/bots/latest-messages.js");
 const { readBot } = await import("../mods/bots/team.js");
+const { query } = await import("../mods/bots/database.js");
 
 const project = (bot) => `${world.home}/.claude/projects/${`${world.home}/botz/${bot}`.replace(/[^a-zA-Z0-9]/g, "-")}`;
 let latest;
@@ -113,9 +114,12 @@ test("a bot made again with the same name doesn't take the earlier reading", asy
 
 test("a bot that only works on cards shows the last real message, or none", async () => {
   const card = () => asked("[task #1] Write the notes") + tools(40) + reply("the card is done");
+  await query`insert into tasks (id, title, details, bot, state) values (1, 'Write the notes', '', 'editor', 'done')`;
+  await query`insert into task_runs (task, bot, state, comment, sent_at, ended_at) values (1, 'editor', 'answered', '', '2026-12-01T00:00:00.000Z', '2026-12-31T00:00:00.000Z')`;
   write(card() + card() + card());
   assert.equal(await shown(), undefined);
   latest = new LatestMessages();
-  writeFileSync(`${project("editor")}/s.jsonl`, asked("a real question") + reply("a real answer") + card() + card() + card());
+  writeFileSync(`${project("editor")}/s.jsonl`, `${asked("a real question")}${reply("a real answer")}${card()}${card()}${card()}`);
+  await query`update task_runs set sent_at = ${new Date(Date.UTC(2026, 11, 1) + (records - 240) * 1000).toISOString()}`;
   assert.equal(await shown(), "a real answer");
 });
