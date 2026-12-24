@@ -233,7 +233,7 @@ export class BotsList {
   problem() {
     if (this.error) return `Couldn't open ${botsRoot()}`;
     const [reason] = this.failures.values();
-    return reason ? `Couldn't read the bots: ${reason.slice(0, 200)}` : null;
+    return reason ? `Couldn't read the bots: ${reason.split("\n")[0].slice(0, 200)}` : null;
   }
 
   async load(cx) {

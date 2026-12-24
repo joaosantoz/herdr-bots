@@ -23,7 +23,7 @@ const until = async (isReady) => {
 beforeEach(async () => {
   rmSync(world.home, { recursive: true, force: true, maxRetries: 5 });
   mkdirSync(`${root()}/writer`, { recursive: true });
-  Object.assign(world, { shared: { "bots.selected": "writer", "bots.agents": { writer: "claude" } }, bots: { writer: "idle" }, hc: [], notified: [], watchFolder: null, props: { botsRoot: "~/botz" } });
+  Object.assign(world, { shared: { "bots.selected": "writer", "bots.agents": { writer: "claude" } }, bots: { writer: "idle" }, hc: [], notified: [], watchFolder: null, beforeExec: null, props: { botsRoot: "~/botz" } });
   await query`insert into bot_permissions (bot, permission) values ('writer', 'board')`;
   await query`insert into bot_profiles (bot, role) values ('writer', 'Author')`;
   waits = [];
@@ -138,23 +138,22 @@ test("a database that keeps failing warns once, says why on top and waits longer
 test("never more than one watcher of each folder, whatever fails", async () => {
   const live = new Set();
   world.watchFolder = () => {
-    let wake;
-    const watch = new Promise((resolve) => (wake = resolve));
+    const watch = new Promise(() => {});
     watch.cancel = () => live.delete(watch);
-    watch.wake = () => wake([`${world.home}/.claude/projects`]);
     live.add(watch);
     return watch;
   };
+  world.beforeExec = (sql) => {
+    if (String(sql).includes("left join run_reminders")) throw new Error("database is locked");
+  };
   list.followMessages(cx);
-  await corrupt(async () => {
-    for (let turn = 0; turn < 6; turn += 1) {
-      await until(() => live.size || waits.length);
-      [...live].forEach((watch) => watch.wake());
-      waits.splice(0).forEach((resolve) => resolve());
-      await new Promise((resolve) => setTimeout(resolve, 600));
-      assert.ok(live.size <= 2, `${live.size} watchers`);
-    }
-  });
+  for (let turn = 0; turn < 6; turn += 1) {
+    await until(() => live.size || waits.length);
+    waits.splice(0).forEach((resolve) => resolve());
+    await new Promise((resolve) => setTimeout(resolve, 600));
+    assert.ok(live.size <= 1, `${live.size} watchers`);
+  }
+  world.beforeExec = null;
 });
 
 test("messages that fail while the folder is quiet are read again", async () => {
