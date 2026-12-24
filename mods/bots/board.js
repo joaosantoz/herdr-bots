@@ -10,6 +10,7 @@ import { BoardWindow } from "./board-window.js";
 import { delegateTask } from "./delegations.js";
 import { fittingHeight } from "./dialog-height.js";
 import { epicsRow } from "./epics-row.js";
+import { nameWithTag } from "./group-view.js";
 import { isPaused } from "./pause.js";
 import { choiceButton, quietButton, solidButton } from "./pieces.js";
 import { openPlan } from "./plan-dialog.js";
@@ -312,7 +313,7 @@ export class Board {
           if (!this.drag.moved) selectBot(bot.name);
         })
         .child(avatar(bot, 22, undefined, worksIn(bot, { card: task.id })))
-        .child(div().min_w(0).truncate().text_size(12).child(bot.name)))
+        .child(nameWithTag(bot.name, div().min_w(0).truncate().text_size(12).child(bot.name))))
       .child(div().flex_none().text_size(11).text_color(colors.dim).child(ageOf(task.time)));
   }
 
