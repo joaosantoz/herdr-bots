@@ -1,10 +1,11 @@
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { closeOverlay, props, run, terminals, theme } from "herdr";
+import { closeOverlay, props, run, terminals, theme, window } from "herdr";
 import { shortened } from "./board.js";
 import { openReason } from "./reason-dialog.js";
 import { roomMembers } from "./rooms.js";
 import { selectedBot, selectedRoom } from "./team.js";
+import { isChatOnScreen, isTerminalExpanded } from "./views.js";
 
 const levelColors = { error: "blocked", warning: "working", success: "done", info: "accent" };
 const reasonLines = 2;
@@ -46,12 +47,17 @@ function reasonOf(level, body) {
   return line.max_h(reasonLines * reasonLineHeight).overflow_hidden().line_height(`${reasonLineHeight}px`).child(startOf(body.trim().replace(/\s+/g, " ")));
 }
 
+function isOnScreen(name) {
+  if (isTerminalExpanded()) return Boolean(window()?.visible) && selectedBot() === name;
+  if (!isChatOnScreen()) return false;
+  return selectedRoom() ? roomMembers(selectedRoom()).includes(name) : selectedBot() === name;
+}
+
 export class BotNotice {
   init() {
     const { action, overlay } = props();
     const terminal = terminals().find((candidate) => candidate.address === action?.args?.terminal);
-    const visible = selectedRoom() ? roomMembers(selectedRoom()) : [selectedBot()];
-    if (terminal?.name && visible.includes(terminal.name)) closeOverlay(overlay);
+    if (terminal?.name && isOnScreen(terminal.name)) closeOverlay(overlay);
   }
 
   render() {
