@@ -3,6 +3,8 @@ const address = String.raw`(?:<((?:\\.|[^<>\\\n])*)>|((?:\\.|[^\s()\\<]|\((?:\\.
 const title = String.raw`(?:\s+(?:"(?:\\[\s\S]|[^"\\])*"|'(?:\\[\s\S]|[^'\\])*'|\((?:\\[\s\S]|[^()\\])*\)))?`;
 const name = String.raw`((?:\\[\s\S]|[^\[\]\\])*)`;
 
+export const linkPattern = String.raw`!?\[${label}\](?:\(\s*${address}${title}\s*\)|\[${name}\])`;
+
 const images = new RegExp(String.raw`(?<!${"`"})(${"`"}+)(?!${"`"})[\s\S]*?(?<!${"`"})\1(?!${"`"})|${"`"}+|\\[\s\S]|(!*)!\[${label}\](?:\(\s*${address}${title}\s*\)|\[${name}\])?|!+`, "g");
 const definition = new RegExp(String.raw`^ {0,3}\[${name}\]:\s*${address}`);
 const listItem = /^ *(?:[-*+]|\d{1,9}[.)])(?: +|$)/;
@@ -136,7 +138,7 @@ class Reader {
 
 const startsBlock = (line) => listItem.test(line.replace(quoteMarks, "")) || /^ *\|/.test(line);
 
-function partsOf(text) {
+export function partsOf(text) {
   const reader = new Reader();
   return text.split("\n").reduce((parts, line) => {
     const kind = reader.kindOf(line);

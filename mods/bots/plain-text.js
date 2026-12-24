@@ -1,3 +1,4 @@
+import { withCurrentNames } from "./labels.js";
 import { beginningOf } from "./requests.js";
 
 const readPerShown = 4;
@@ -50,7 +51,7 @@ function preview(start, limit) {
 }
 
 export function plainPreview(text, limit = 120) {
-  const start = text.slice(0, limit * readPerShown).toWellFormed().replace(/\ufffd$/, "");
+  const start = withCurrentNames(text.slice(0, limit * readPerShown).toWellFormed().replace(/\ufffd$/, ""));
   const key = `${limit} ${start}`;
   if (shown.has(key)) return shown.get(key);
   if (shown.size >= mostKept) shown.clear();
