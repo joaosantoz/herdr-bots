@@ -48,7 +48,7 @@ export const run = (name, args) => {
 };
 export const spaces = () => world.spaces ?? [];
 export const focused = () => world.focused ?? null;
-export const layout = () => ({});
+export const layout = () => world.layout ?? {};
 export const knownAgents = async () => world.knownAgents ?? [];
 export const openOverlay = (spec) => world.opened.push(spec);
 export const closeOverlay = (id) => world.closed.push(id);

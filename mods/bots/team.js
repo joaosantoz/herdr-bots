@@ -8,6 +8,7 @@ import { readDraft } from "./draft.js";
 import { hasConversation } from "./transcript.js";
 import { isShown, showView } from "./views.js";
 import { shownName } from "./names.js";
+import { showTerminal } from "./terminal-guard.js";
 
 const mostLooks = 25;
 
@@ -50,7 +51,7 @@ export const selectBot = (name) => select(name);
 
 export function openTerminalOf(name) {
   selectBot(name);
-  run("layout.show", { id: "panel" });
+  showTerminal(readBot(name).address);
 }
 
 const agentAt = (address) => agents().find((candidate) => candidate.address === address);
