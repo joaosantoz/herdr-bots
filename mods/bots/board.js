@@ -9,6 +9,7 @@ import { BoardWindow } from "./board-window.js";
 import { delegateTask } from "./delegations.js";
 import { fittingHeight } from "./dialog-height.js";
 import { epicsRow } from "./epics-row.js";
+import { narrowestTag, tagBesideName } from "./group-view.js";
 import { isPaused } from "./pause.js";
 import { choiceButton, quietButton, solidButton } from "./pieces.js";
 import { openPlan } from "./plan-dialog.js";
@@ -27,6 +28,7 @@ const cardsShown = 40;
 const titleLines = 2;
 const titleLineHeight = 18;
 const widthOfCharacter = 8;
+const widthAroundName = 76;
 const longestUnmeasuredTitle = 120;
 const boardPadding = 36;
 const cardPadding = 26;
@@ -308,15 +310,23 @@ export class Board {
           if (!this.drag.moved) selectBot(bot.name);
         })
         .child(avatar(bot, 22, undefined, worksIn(bot, { card: task.id })))
-        .child(div().min_w(0).truncate().text_size(12).child(bot.name)))
+        .child(div().min_w(0).truncate().text_size(12).child(bot.name))
+        .children(this.fitsTag(bot.name) ? tagBesideName(bot.name) : []))
       .child(div().flex_none().text_size(11).text_color(colors.dim).child(ageOf(task.time)));
   }
 
   longestTitle() {
     if (!this.width) return longestUnmeasuredTitle;
+    return titleLines * Math.max(1, Math.floor(this.widthInCard() / widthOfCharacter));
+  }
+
+  widthInCard() {
     const count = this.width >= widthForColumns ? columns.length : 1;
-    const width = (this.width - boardPadding - columnGap * (count - 1)) / count - cardPadding;
-    return titleLines * Math.max(1, Math.floor(width / widthOfCharacter));
+    return (this.width - boardPadding - columnGap * (count - 1)) / count - cardPadding;
+  }
+
+  fitsTag(name) {
+    return !this.width || this.widthInCard() - widthAroundName >= name.length * widthOfCharacter + narrowestTag;
   }
 
   space(task, column, index, last) {

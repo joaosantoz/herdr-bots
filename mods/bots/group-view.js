@@ -1,6 +1,10 @@
 import { div, svg } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { theme } from "herdr";
+import { readProfile } from "./profiles.js";
+
+const widestBesideName = 160;
+export const narrowestTag = 40;
 
 export function categoryTag(name, category) {
   const colors = theme();
@@ -17,6 +21,11 @@ export function categoryTag(name, category) {
     .text_color(colors.muted)
     .tooltip(category)
     .child(category);
+}
+
+export function tagBesideName(name) {
+  const { category } = readProfile(name);
+  return category ? [categoryTag(name, category).min_w(narrowestTag).max_w(widestBesideName).flex_shrink(1000)] : [];
 }
 
 const mark = (id, label, color) => div().id(id).role("image").accessibility_label(label).size(8).flex_none().rounded(4).bg(color);

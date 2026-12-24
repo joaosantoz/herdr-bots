@@ -17,6 +17,7 @@ import { messageCard } from "./message-card.js";
 import { endDoubts, forgetArrived, forgetOldBot, forgetOldSent, freeAbandoned, identify, namesInDoubt, namesWithSent, outgoingQueues, overdueDoubts, saveOutgoing } from "./outgoing.js";
 import { bubble, centered, heightOfDay, heightOfTime, messageField, notice, quietButton, restoreText, roundButton, solidButton, submittedText, timed, timedReply } from "./pieces.js";
 import { ProfileView, describeButton } from "./profile.js";
+import { tagBesideName } from "./group-view.js";
 import { readDescribed, readProfile } from "./profiles.js";
 import { askInChat } from "./returning-view.js";
 import { RowWindow, heightOfText } from "./row-window.js";
@@ -744,6 +745,7 @@ export class BotsChat {
       .on_click((_event, cx) => this.toggleProfile(cx))
       .child(avatar(bot, 26, undefined, worksIn(bot, "chat")))
       .child(div().min_w(0).truncate().text_size(15).font_semibold().text_color(colors.foreground).child(bot.name))
+      .children(tagBesideName(bot.name))
       .when(Boolean(role), (element) => element.child(div().min_w(0).flex_shrink(10000).truncate().text_size(12).text_color(colors.muted).child(role ?? "")));
   }
 
