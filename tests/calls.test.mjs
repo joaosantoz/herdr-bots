@@ -69,6 +69,8 @@ test("the mark is a whole word, in any capitals, outside code and quotes", () =>
   assert.equal(callIn("Done.\n\n@Jovic, may I\nmerge it?\n\nBye"), "@Jovic, may I\nmerge it?");
   assert.equal(callIn("one @jovic\n\ntwo @jovic."), "two @jovic.");
   ["@jovics", "a@jovic.dev", "@jovic-two", "`@jovic`", "> @jovic", "```\n@jovic\n```", "jovic", "https://x.dev/@jovic"].forEach((text) => assert.equal(callIn(text), null, text));
+  assert.equal(callIn("some `code that\nwraps` here\n\n@jovic, and now?"), "@jovic, and now?");
+  assert.equal(callIn("- a list\n  ```\n  @jovic\n\n@jovic, look"), "@jovic, look");
   saveUserName("");
   assert.equal(callIn("@jovic?"), null);
 });
