@@ -2,7 +2,7 @@ import "./support/register.mjs";
 import test, { after, afterEach, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { chmodSync, mkdirSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { cleanUp, command, environment, folder, openTerminals, prepare, run, showLayout } from "./support/command.mjs";
 const { world } = await import("herdr");
 const source = "../mods/bots/";
@@ -54,7 +54,7 @@ beforeEach(async () => {
   Object.assign(world, { paint: () => box(), answerHc: null, failedHc: null });
   courier = new MessageCourier(() => false);
   mkdirSync(`${folder()}/quick`);
-  writeFileSync(`${folder()}/quick/sleep`, "#!/bin/sh\n");
+  writeFileSync(`${folder()}/quick/sleep`, `#!/bin/sh\necho slept >> "${folder()}/slept"\n`);
   chmodSync(`${folder()}/quick/sleep`, 0o755);
 });
 
@@ -89,24 +89,24 @@ test("the command says why a message waits, and it goes out by itself later", as
 
 test("while everything is paused the command answers at once", async () => {
   await pauseAll();
-  const result = await message(["writer", "Hello"]);
+  const result = await message(["writer", "Hello"], quickly());
+  assert.equal(existsSync(`${folder()}/slept`), false);
   assert.deepEqual([result.code, result.stdout], [0, "Saved as message 1 to writer. It waits: everything is paused. It goes out after the user continues.\n"]);
 });
 
 test("when nobody delivers, the command says it with its own exit code and keeps the message", async () => {
   const result = await message(["writer", "Hello"], quickly());
+  assert.equal(existsSync(`${folder()}/slept`), true);
   assert.deepEqual([result.code, result.stdout], [3, "Saved as message 1 to writer, but nobody delivers now. If it can't wait, run bots message cancel 1, and then use hc send.\n"]);
   assert.equal((await saved())[0].state, "waiting");
 });
 
 test("in another layout the command doesn't wait to say that nobody delivers", async () => {
   showLayout("code");
-  writeFileSync(`${folder()}/quick/sleep`, `#!/bin/sh\necho slept >> "${folder()}/slept"\n`);
   const result = await message(["writer", "Hello"], quickly());
   assert.equal(result.code, 3);
   assert.match(result.stdout, /nobody delivers now\. Herdr is in another layout now\. Messages go out only when the user opens the bots layout\./);
   assert.equal((await run(["message", "list"])).stdout.includes("Message 1 to writer"), true);
-  const { existsSync } = await import("node:fs");
   assert.equal(existsSync(`${folder()}/slept`), false);
 });
 
