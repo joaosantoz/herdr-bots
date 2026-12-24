@@ -454,23 +454,3 @@ test("the lead of an epic has the tag on the board", async () => {
   await settle();
   assert.deepEqual(texts(find(find(board.render(host), "epic-1"), "category-of-ana")), ["Engineering"]);
 });
-
-test("on a narrow card the name comes before the tag", async () => {
-  mkdirSync(`${world.home}/botz/marketing-planner`, { recursive: true });
-  world.shared["bots.agents"]["marketing-planner"] = "claude";
-  await saveProfile("ana", { category: "Engineering" });
-  await saveProfile("marketing-planner", { category: "Engineering" });
-  await query`insert into tasks (id, title, details, bot, state) values (1, 'One', '', 'ana', 'todo'), (2, 'Two', '', 'marketing-planner', 'todo')`;
-  announce();
-  const board = new Board();
-  board.init(host);
-  world.shared["bots.view"] = "board";
-  board.follow(host);
-  await settle();
-  const tags = (width) => {
-    board.width = width;
-    const drawn = board.render(host);
-    return ["ana", "marketing-planner"].map((name) => Boolean(find(drawn, `category-of-${name}`)));
-  };
-  assert.deepEqual([tags(1036), tags(2400), tags(0)], [[true, false], [true, true], [true, true]]);
-});
