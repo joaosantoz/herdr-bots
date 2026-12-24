@@ -43,8 +43,10 @@ function cut(text, limit) {
   return text.length <= limit ? text : beginningOf(text.slice(0, limit * 2), limit);
 }
 
+export const plainText = (text) => oneLine(withoutMarks(text)) || oneLine(text);
+
 function preview(start, limit) {
-  return cut(oneLine(withoutMarks(start)) || oneLine(start), limit);
+  return cut(plainText(start), limit);
 }
 
 export function plainPreview(text, limit = 120) {

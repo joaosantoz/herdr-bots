@@ -30,3 +30,10 @@ test("without a role the tooltip says only what the click does", async () => {
   await saveProfile("writer", { role: "" });
   assert.ok(callsOf(header(false)).includes("tooltip Profile"));
 });
+
+test("the button of the agent gives its space before the name does", () => {
+  const smallest = (name) => BotsChat.prototype.profileButton.call({ showProfile: false }, { name, status: "offline" });
+  assert.ok(callsOf(smallest("planner")).includes("min_w 102"));
+  assert.ok(callsOf(smallest("a-bot-with-a-very-long-name-here")).includes("min_w 150"));
+  assert.ok(callsOf(smallest("planner")).includes("flex_shrink 1000"));
+});
