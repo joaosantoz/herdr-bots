@@ -2,7 +2,7 @@ import "./support/register.mjs";
 import test, { afterEach, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { appendFileSync, mkdirSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { cleanUp, cx, prepare } from "./support/command.mjs";
 import { keepConversation } from "./support/conversations.mjs";
 const { world } = await import("herdr");
@@ -427,6 +427,110 @@ test("a message in the queue of Claude Code is not text that was not sent", () =
   assert.equal(draftIn(screen("\x1b[7mP\x1b[0m\x1b[2mress up to edit queued messages\x1b[0m")), "");
   assert.equal(draftIn(screen("half\x1b[7m \x1b[0m")), "half");
 });
+
+const screens = new URL("./screens/", import.meta.url);
+const screenOf = (name) => readFileSync(new URL(name, screens), "utf8");
+
+test("no question is taken for the text box", () => {
+  const read = readdirSync(screens).filter((name) => name.endsWith(".txt")).map((name) => [name, draftIn(screenOf(name))]);
+  assert.ok(read.length > 30);
+  assert.deepEqual(read.filter(([, draft]) => draft !== null), []);
+});
+
+for (const [what, output] of [
+  ["the sign of the box", `     ${"─".repeat(40)}\n     ❯ `],
+  ["the sign of the box at the start of a line", `     ${"─".repeat(40)}\n❯ `],
+  ["dashes at the start of a line", `${"─".repeat(40)}\n     ❯ `],
+  ["dashes at the start of a line and the sign two lines below", `${"─".repeat(40)}\n\n❯ `],
+  ["dashes at the start of a line and another sign", `${"─".repeat(40)}\n❯❯`],
+]) {
+  test(`a question after an output with ${what} is not the text box`, () => {
+    assert.equal(draftIn(`⏺ Bash\n${output}\n\n${edge}\n Bash command\n\n Do you want to proceed?\n ❯ 1. Yes\n   2. No`), null);
+  });
+}
+
+for (const [what, lines, draft] of [
+  ["empty", ["❯\u00a0 "], ""],
+  ["empty, with only its sign", ["❯\u00a0"], ""],
+  ["empty, with a dim sign", ["\x1b[0m\x1b[2m\x1b[38;5;7m❯ \x1b[0m\x1b[7m \x1b[0m"], ""],
+  ["with a suggestion", ['❯\u00a0\x1b[7mT\x1b[0m\x1b[2mry "fix the tests"\x1b[0m'], ""],
+  ["with text", ["❯\u00a0half a word "], "half a word"],
+  ["with a command", ["!\u00a0ls "], "!\u00a0ls"],
+  ["with only the sign of a command", ["!\u00a0 "], "!"],
+  ["with the sign of a command and a space", ["!\u00a0  "], "!"],
+  ["with the sign of a command and nothing after it", ["!"], "!"],
+  ["with a slash", ["❯\u00a0/ "], "/"],
+  ["with a hash", ["❯\u00a0# "], "#"],
+  ["with an ampersand", ["❯\u00a0& "], "&"],
+  ["with several lines", ["❯\u00a0one     ", "  two", "  three "], "one     \n  two\n  three"],
+  ["with an empty first line", ["❯\u00a0", "  two "], "two"],
+]) {
+  test(`the text box of the real Claude Code is read ${what}, also in a narrow terminal`, () => {
+    for (const width of [20, 200]) {
+      const side = `\x1b[38;2;136;136;136m${"─".repeat(width)}\x1b[0m`;
+      assert.equal(draftIn(["⏺ Done", "", side, ...lines, side, "  ⏵⏵ auto mode on"].join("\r\n")), draft);
+    }
+  });
+}
+
+const chatOf = (text) => {
+  const spawned = [];
+  const view = { ...cx, notify() {}, spawn: (work) => spawned.push(work(view)) };
+  const chat = new BotsChat();
+  chat.init(view, null);
+  chat.enqueue("writer", text, null);
+  const deliver = async () => {
+    chat.deliverWaiting(view);
+    await Promise.all(spawned.splice(0));
+  };
+  return Object.assign(deliver, { shown: () => texts(chat.pending(readBot("writer"), chat.outgoingOf("writer")[0])) });
+};
+
+const ways = {
+  "a message of the chat": async () => chatOf("Hello"),
+  "a room message": async () => {
+    await createRoom("team", ["writer", "planner"]);
+    await postMessage("team", "", "Hi", 0, ["writer"]);
+    return advance;
+  },
+  "a card": async () => {
+    await tasks.createTask({ title: "Count", details: "", bot: "writer" });
+    await tasks.startTask(1, "todo");
+    return advance;
+  },
+};
+
+test("a message waits while the terminal has only the sign of a command, the chat says why, and it goes once when the sign is gone", async () => {
+  world.paint = () => ({ stdout: ["Hello", edge, "!\u00a0 ", edge, "  ! for shell mode"].join("\n") });
+  const deliver = await ways["a message of the chat"]();
+  await deliver();
+  ahead += 6000;
+  await deliver();
+  assert.deepEqual(sent(), []);
+  assert.ok(deliver.shown().includes("Waits for text not sent in the terminal"));
+  type("");
+  ahead += 6000;
+  await deliver();
+  await deliver();
+  assert.equal(sent().length, 1);
+});
+
+for (const [what, prepareWay, status] of [...Object.entries(ways).map((way) => [...way, "idle"]), ["a message of the chat", ways["a message of the chat"], "working"]]) {
+  test(`${what} waits for a permission that the app can't recognize in a bot that is ${status}, and goes once after the answer`, async () => {
+    world.bots.writer = status;
+    world.paint = () => ({ stdout: screenOf("long-line.txt") });
+    const deliver = await prepareWay();
+    for (let look = 0; look < 5; look += 1) {
+      await deliver();
+      ahead += 6000;
+    }
+    assert.deepEqual(world.hc.filter(([name]) => ["send", "keys", "interrupt"].includes(name)), []);
+    type("");
+    await deliver();
+    await deliver();
+    assert.equal(sent().length, 1);
+  });
+}
 
 test("the reading ends when the box arrives, also in two parts, and doesn't wait for the program", () => {
   const program = `${world.home}/screen.sh`;
