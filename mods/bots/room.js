@@ -295,6 +295,10 @@ export class RoomChat {
     this.version = null;
   }
 
+  ending(active) {
+    return v_flex().min_h(1).flex_none().gap(8).children((this.found.past ? [] : active).map((bot) => this.activity(bot)));
+  }
+
   timeline(active) {
     const messages = this.found.past ?? this.messages;
     this.rows.choose(messages);
@@ -302,12 +306,10 @@ export class RoomChat {
       .id(`room-${this.name}`)
       .flex_1()
       .min_h(0)
-      .gap(rowGap)
       .overflow_y_scroll()
       .track_scroll(this.scroll)
       .on_scroll_wheel((_event, cx) => this.rows.followScroll(cx))
-      .children(messages.map((message, index) => this.rows.draw(message, () => this.found.mark(message, this.row(message, messages[index - 1]), -8))))
-      .child(v_flex().min_h(1).flex_none().gap(8).children((this.found.past ? [] : active).map((bot) => this.activity(bot))));
+      .children(this.rows.draw((message, index) => this.found.mark(message, this.row(message, messages[index - 1]), -8), this.ending(active)));
   }
 
   render(cx) {
