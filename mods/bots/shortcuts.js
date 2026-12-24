@@ -21,7 +21,7 @@ const bindings = [...bind(Object.keys(chords), ["BotsKeys", "BotsKeys > Input"],
 export const onScreen = { stop: null, message: false };
 
 function ask(name, cx) {
-  setShared("bots.shortcut", { name, at: `${Date.now()} ${Math.random()}` });
+  setShared("bots.shortcut", { name, from: shared("bots.selected"), at: Date.now(), turn: Math.random() });
   cx.notify();
 }
 
@@ -34,16 +34,19 @@ export function messageKeys(message, child) {
   }), element);
 }
 
+const freshFor = 1000;
+
 export class Requests {
   constructor() {
-    this.seen = shared("bots.shortcut")?.at;
+    this.seen = shared("bots.shortcut")?.turn;
   }
 
   take(names) {
     const asked = shared("bots.shortcut");
-    if (!asked || asked.at === this.seen) return null;
-    this.seen = asked.at;
-    return names.includes(asked.name) ? asked.name : null;
+    if (!asked || asked.turn === this.seen) return null;
+    this.seen = asked.turn;
+    const isStale = Date.now() - asked.at > freshFor || asked.from !== shared("bots.selected");
+    return !isStale && names.includes(asked.name) ? asked.name : null;
   }
 }
 

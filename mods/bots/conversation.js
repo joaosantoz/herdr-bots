@@ -20,6 +20,8 @@ const timeToDraw = 100;
 
 const placeOfInbox = () => `${isInboxOpen()} ${inboxCovers()}`;
 
+const placeOfKeys = () => `${shared("bots.selected")} ${openView()} ${inboxCovers()}`;
+
 const screens = { team: TeamView, board: Board, settings: Preferences };
 
 export class Conversation extends Steady {
@@ -34,6 +36,7 @@ export class Conversation extends Steady {
     Object.values(this.screens).forEach((screen) => screen.init(cx, questions));
     this.inbox = cx.new(inboxPanel(questions));
     this.requests = new Requests();
+    this.keysPlace = placeOfKeys();
     this.place = placeOfInbox();
     this.guard = new TerminalGuard();
     cx.timer.every(retryInterval, (cx) => this.keepDrawn(cx));
@@ -79,19 +82,18 @@ export class Conversation extends Steady {
 
   followShortcuts(cx) {
     this.keepKeys(cx);
-    const asked = this.requests?.take(["previous", "next", "stop"]);
-    if (!asked) return;
     const press = onScreen.stop;
-    if (asked !== "stop") this.leaving = shared("bots.selected");
-    if (asked === "stop" && press) cx.spawn(async (cx) => press(cx));
+    if (this.requests?.take(["stop"]) && press) cx.spawn(async (cx) => press(cx));
   }
 
   keepKeys(cx) {
-    if (this.leaving === undefined || this.leaving === shared("bots.selected")) return;
-    this.leaving = undefined;
+    const place = placeOfKeys();
+    if (this.keysPlace === place) return;
+    this.keysPlace = place;
     cx.spawn(async (cx) => {
       await cx.sleep(timeToDraw);
-      if (!onScreen.message) this.takeFocus?.();
+      if (onScreen.message) return this.current()?.message.focus();
+      this.takeFocus?.();
     });
   }
 

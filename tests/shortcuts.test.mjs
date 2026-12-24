@@ -161,25 +161,42 @@ test("the tooltips show the keys", () => {
   assert.ok(viewButtons().flatMap(tooltips).includes("Board (⌘⇧O)"));
 });
 
-test("after a switch to a chat without a message field, the chat keeps the keys", async () => {
-  let taken = 0;
-  const view = Object.assign(new Conversation(), { requests: new Requests(), takeFocus: () => (taken += 1) });
+test("a request that waited, or was made in another chat, is dropped", (context) => {
+  const { press } = start();
+  const requests = new Requests();
+  let now = 1000;
+  context.mock.method(Date, "now", () => now);
+  world.shared["bots.selected"] = "ana";
+  press("search");
+  now += 5000;
+  assert.equal(requests.take(["search"]), null);
+  press("search");
+  world.shared["bots.selected"] = "bia";
+  assert.equal(requests.take(["search"]), null);
+});
+
+test("after a switch the message field has the keyboard, and without one the chat keeps it", async () => {
+  const done = [];
+  const view = Object.assign(new Conversation(), {
+    takeFocus: () => done.push("chat"),
+    chat: { message: { focus: () => done.push("bot field") } },
+    room: { message: { focus: () => done.push("room field") } },
+    keysPlace: "ana chat false",
+  });
+  view.current = () => (world.shared["bots.selected"].startsWith("#") ? view.room : view.chat);
   const go = async (selected, message) => {
     world.shared["bots.selected"] = selected;
     onScreen.message = message;
     view.followShortcuts(cx);
     await settle();
   };
-  world.shared["bots.selected"] = "ana";
-  start().press("search");
-  focused = true;
-  start().press("next");
   await go("ana", true);
-  assert.equal(taken, 0);
-  await go("bia", false);
-  assert.equal(taken, 1);
-  start().press("next");
-  await go("bia", false);
   await go("#plans", true);
-  assert.equal(taken, 1);
+  await go("ana", true);
+  await go("bia", false);
+  await go("bia", false);
+  assert.deepEqual(done, ["room field", "bot field", "chat"]);
+  world.shared["bots.view"] = "board";
+  await go("bia", false);
+  assert.deepEqual(done, ["room field", "bot field", "chat", "chat"]);
 });
