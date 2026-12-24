@@ -84,6 +84,14 @@ export function readBot(name) {
   return { name, folder, agent: savedAgent, address: terminal.address, status, since: agent?.since ?? null, action };
 }
 
+export function oncePerBot(known = []) {
+  const read = new Map(known.map((bot) => [bot.name, bot]));
+  return (name) => {
+    if (!read.has(name)) read.set(name, readBot(name));
+    return read.get(name);
+  };
+}
+
 export const hasTerminal = (name) => terminals().some((terminal) => terminal.state === "live" && terminal.name === name);
 
 export function followStarts(names) {
