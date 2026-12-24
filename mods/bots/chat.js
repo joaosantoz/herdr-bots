@@ -35,13 +35,15 @@ import { botsRoot, hiddenNotice, interruptBot, isFree, memoryPath, readBot, sele
 import { RequestViews } from "./request-view.js";
 import { isSilent, silentNotice } from "./silent-starts.js";
 import { showTerminal } from "./terminal-guard.js";
-import { readTranscript, transcriptsChanged } from "./transcript.js";
+import { nextChange, readTranscript, transcriptsChanged } from "./transcript.js";
 import { isHeldByText, terminalWait } from "./unsent-text.js";
 import { inboxButton } from "./views.js";
 import { terminalNotice, wayToContinue } from "./waits.js";
 import { shownName } from "./names.js";
 
 const transcriptLines = 400;
+const firstRetry = 2000;
+const longestRetry = 30000;
 
 const timeToCheckSent = 30000;
 
@@ -223,13 +225,26 @@ export class BotsChat {
       if (this.opening !== opening) return;
       restoreText(this.message, draft);
       this.filled = name;
+      let watched;
+      let wait = firstRetry;
+      const failed = (error) => {
+        this.error = error.message;
+        cx.notify();
+      };
       while (this.opening === opening) {
-        const changed = transcriptsChanged(foldersToFollow(name));
-        await this.followChange(name, cx).catch((error) => {
-          this.error = error.message;
-          cx.notify();
-        });
-        await changed;
+        const folders = foldersToFollow(name);
+        watched ??= nextChange(folders).finally(() => (watched = null));
+        const changed = transcriptsChanged(folders, watched);
+        changed.catch(() => {});
+        await this.followChange(name, cx).catch(failed);
+        try {
+          await changed;
+          wait = firstRetry;
+        } catch (error) {
+          failed(error);
+          await cx.sleep(wait);
+          wait = Math.min(wait * 2, longestRetry);
+        }
       }
     });
   }
