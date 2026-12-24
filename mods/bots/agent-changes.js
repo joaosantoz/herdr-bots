@@ -19,10 +19,10 @@ function forget(name) {
   setShared("bots.changes", others);
 }
 
-export async function requestChange({ name }, agent, choice) {
+export async function requestChange({ name }, agent, choice, anyway = false) {
   if (isOpen(changes()[name])) throw new Error(`${shownName(name)} is already changing. Try again in a moment`);
   const id = `${Date.now()}-${Math.random()}`;
-  keep(name, { id, agent, choice, state: "waiting" });
+  keep(name, { id, agent, choice, anyway, state: "waiting" });
   while (isCurrent(name, id) && isOpen(changes()[name])) await exec("sleep", [String(pause)]);
   if (!isCurrent(name, id)) return;
   const { problem } = changes()[name];
@@ -32,7 +32,7 @@ export async function requestChange({ name }, agent, choice) {
 
 async function apply(name, change) {
   try {
-    await changeBot(readBot(name), change.agent, change.choice);
+    await changeBot(readBot(name), change.agent, change.choice, change.anyway);
     forget(name);
   } catch (error) {
     keep(name, { ...change, state: "failed", problem: error.message });
