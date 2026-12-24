@@ -96,3 +96,19 @@ test("New bot no longer suggests it", () => {
   dialog.forms.bot.agent = "claude";
   assert.doesNotMatch(texts(dialog.render()).join("\n"), /Suggestion|Bot Resources/);
 });
+
+test("New bot says that no agent is installed also after a name is typed, and one that is found takes it away", async () => {
+  const open = async () => {
+    const works = [];
+    const typing = { ...cx, spawn: (work) => works.push(work(typing)) };
+    const dialog = new CreateDialog();
+    dialog.init(typing);
+    await Promise.all(works);
+    dialog.forms.bot.name.type("scout", typing);
+    return texts(dialog.render()).join("\n");
+  };
+  world.knownAgents = [];
+  assert.match(await open(), /No agent is installed on this computer/);
+  world.knownAgents = [claude];
+  assert.doesNotMatch(await open(), /No agent is installed/);
+});

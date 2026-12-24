@@ -38,7 +38,7 @@ cd herdr-bots
 herdr-app do layout.switch --name bots
 ```
 
-The script copies only the `bots` layout and mod, and adds missing agents to `programs.json`. The previous version of that file is kept as `programs.json.before`. Other layouts and mods are not changed.
+The script copies only the `bots` layout and mod, and adds Devin and Droid to `programs.json` if they are missing. Then the previous version of that file is kept as `programs.json.before`. If the file isn't valid JSON, the script says so and installs nothing. Other layouts and mods are not changed.
 
 It also links the [command of the bots](#the-bots-command) as `~/.local/bin/bots`. If that folder has another `bots`, can't be written or isn't in your `PATH`, the script says so and goes on. With `HERDR_APP_HOME` set to another folder, the link is not made or changed, so a test copy never replaces the command you use. To remove the command, delete the link: `rm ~/.local/bin/bots`.
 
@@ -744,7 +744,7 @@ After the `touch`, wait a few seconds and look again. If the time of the app cha
 
 ## Agents in programs.json
 
-If `jq` is not installed, add this to `~/.config/herdr-app/programs.json`:
+The script adds this to `~/.config/herdr-app/programs.json`, so that Devin and Droid appear in **New bot**. An entry that you changed stays as it is:
 
 ```json
 {"programs": {"devin": {"name": "Devin", "run": ["devin"]}, "droid": {"name": "Droid", "run": ["droid"]}}}
