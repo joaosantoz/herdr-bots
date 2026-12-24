@@ -1,6 +1,6 @@
 import { div, svg } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { setShared, shared, theme } from "herdr";
+import { setShared, shared, theme, window } from "herdr";
 
 export const views = [
   { id: "chat", label: "Conversations", icon: "mods/workspace-chrome/square-pen.svg" },
@@ -29,6 +29,8 @@ export const isShown = (id) => openView() === id && !inboxCovers();
 export const closeInbox = () => setShared("bots.inbox", false);
 
 export const toggleInbox = () => setShared("bots.inbox", !isInboxOpen());
+
+export const isChatOnScreen = () => Boolean(window()?.visible) && !isTerminalExpanded() && isShown("chat");
 
 export function followWidth(width) {
   const covers = width < (isCovering() ? widthToReturn : widthBeside);
