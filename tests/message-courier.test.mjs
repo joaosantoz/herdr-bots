@@ -173,6 +173,17 @@ for (const [what, begin] of [
   });
 }
 
+test("a bot that works on a request of the user receives the message in the middle of it, before older work that waits", async () => {
+  world.bots.writer = "working";
+  world.shared["bots.outgoing"] = { [`${world.home}/botz`]: { token: "a", queues: { writer: [{ id: 1, text: "Do it", state: "sent", sentAt: Date.now(), folder: "1" }] } } };
+  await createRoom("one", ["writer", "reviewer"]);
+  await roomFor("writer", "waiting", minutesAgo(1));
+  await cardFor("waiting", minutesAgo(1));
+  await save("writer", "Hello");
+  await pass(1);
+  assert.deepEqual([sends().length, world.bots.writer], [1, "working"]);
+});
+
 test("a message waits while a card is stopping", async () => {
   world.bots.writer = "working";
   await cardFor("stopping", minutesAgo(0));
