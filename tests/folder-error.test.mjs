@@ -100,8 +100,10 @@ test("a folder with no access at all, database included, is tried again and noth
     chmodSync(root(), 0o700);
   }
   mkdirSync(`${root()}/scout`);
-  waits.splice(0).forEach((wake) => wake());
-  await until(() => drawn().includes("scout") && !drawn().includes(warning()));
+  await until(() => {
+    waits.splice(0).forEach((wake) => wake());
+    return drawn().includes("scout") && !drawn().includes(warning());
+  });
   assert.equal((await query`select count(*) as kept from bot_permissions`)[0].kept, 1);
 });
 
