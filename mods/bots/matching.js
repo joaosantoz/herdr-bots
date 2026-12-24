@@ -7,7 +7,7 @@ const marks = new RegExp(`[${markRange}]`, "g");
 const excerptLength = 90;
 const wordsBefore = 24;
 const readAround = 600;
-const fences = /^\s*```[^`\n]*$/gm;
+const fences = /^[ \t]*```[^`\n]*$/gm;
 
 const withoutAccents = (text) => text.normalize("NFD").replace(marks, "").normalize("NFC").toLowerCase();
 
@@ -52,11 +52,14 @@ export function matcher(words) {
   return { matches, excerpt: (text) => excerptOf(text, keeps, any) };
 }
 
+const wholePairAt = (text, place) => (/[\udc00-\udfff]/.test(text.charAt(place)) ? place - 1 : place);
+
 function around(text, any) {
   const first = Math.max(0, text.search(any));
-  const from = Math.max(0, first - readAround);
+  const from = wholePairAt(text, Math.max(0, first - readAround));
+  const to = wholePairAt(text, first + readAround);
   const isInCode = (text.slice(0, from).match(fences)?.length ?? 0) % 2 === 1;
-  return { part: `${isInCode ? "```\n" : ""}${text.slice(from, first + readAround)}`, isCutBefore: from > 0, isCutAfter: first + readAround < text.length };
+  return { part: `${isInCode ? "```\n" : ""}${text.slice(from, to)}`, isCutBefore: from > 0, isCutAfter: to < text.length };
 }
 
 function excerptOf(text, keeps, any) {

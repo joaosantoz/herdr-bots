@@ -25,3 +25,14 @@ test("a word far inside a block of code keeps the characters of the code", () =>
 test("a result that starts inside a long word starts at the match, not inside an emoji", () => {
   assert.equal(excerptOf("zebra", `${"👨‍👩‍👧‍👦".repeat(4)}xxxxxzebra`), "…zebra");
 });
+
+test("many empty lines before the word don't make the search slow", () => {
+  const start = Date.now();
+  excerptOf("zebra", `${"\n".repeat(20000)}${"x ".repeat(400)}zebra`);
+  assert.ok(Date.now() - start < 100);
+});
+
+test("the part that is read around the word doesn't cut a pair in half", () => {
+  const found = excerptOf("zebra", `a 🎉${" ".repeat(599)}zebra${" ".repeat(594)}🎉 b`);
+  assert.equal(found.isWellFormed(), true);
+});
