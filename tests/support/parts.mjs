@@ -1,0 +1,32 @@
+import { readFileSync, readdirSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+
+const folder = fileURLToPath(new URL("..", import.meta.url));
+
+export const testFiles = () => readdirSync(folder).filter((name) => name.endsWith(".test.mjs")).sort();
+
+export function readTimes() {
+  const lines = readFileSync(`${folder}file-times.txt`, "utf8").split("\n").filter((line) => /^\d/.test(line));
+  return new Map(lines.map((line) => line.split(" ")).map(([seconds, name]) => [name, Number(seconds)]));
+}
+
+export function partsOf(files, times, count) {
+  const known = files.filter((name) => times.has(name)).map((name) => times.get(name));
+  const usual = known.length ? known.reduce((sum, time) => sum + time, 0) / known.length : 1;
+  const timeOf = (name) => times.get(name) ?? usual;
+  const parts = Array.from({ length: count }, () => ({ time: 0, files: [] }));
+  files.toSorted((first, second) => timeOf(second) - timeOf(first)).forEach((name) => {
+    const shortest = parts.reduce((best, part) => (part.time < best.time ? part : best));
+    shortest.time += timeOf(name);
+    shortest.files.push(name);
+  });
+  return parts.map((part) => part.files);
+}
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  const [number, count] = (process.argv[2] ?? "").split("/").map(Number);
+  if (!(number >= 1 && number <= count)) throw new Error("Say the part as 1/4");
+  const files = partsOf(testFiles(), readTimes(), count)[number - 1];
+  if (!files.length) throw new Error(`Part ${number} has no file`);
+  console.log(files.map((name) => `tests/${name}`).join("\n"));
+}

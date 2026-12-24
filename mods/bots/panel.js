@@ -3,11 +3,7 @@ import { h_flex, v_flex } from "gpui-base";
 import { layout, props, run, setShared, shared, theme } from "herdr";
 import { readBot, selectedBot } from "./team.js";
 import { shownName } from "./names.js";
-
-function findNode(node, id) {
-  if (node.id === id) return node;
-  return (node.children ?? []).map((child) => findNode(child, id)).find(Boolean) ?? null;
-}
+import { findNode } from "./terminal-guard.js";
 
 function withComputer(node, computer) {
   if (node.id === "panel") return { ...node, children: [...node.children.filter((child) => child.id !== "computer"), computer] };

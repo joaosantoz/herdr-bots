@@ -951,3 +951,4 @@ case "$subcommand" in
   stop | delete | epic | pause | continue) refuse "A bot can't use $subcommand. Only the user can do that, in the app. Nothing was changed." ;;
   *) misuse "$subcommand is not a command of bots board." ;;
 esac
+exit
