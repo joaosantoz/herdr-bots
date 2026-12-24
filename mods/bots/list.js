@@ -31,6 +31,7 @@ import { askInList } from "./returning-view.js";
 import { readRooms, roomsVersion } from "./rooms.js";
 import { SearchResults } from "./search-results.js";
 import { followSubagents } from "./subagents.js";
+import { Requests } from "./shortcuts.js";
 import { botsRoot, followStarts, loadAgents, readBot, selectBot, selectRoom, selectedBot, selectedRoom, shortTime, statusLabels, writesSilently } from "./team.js";
 import { showTabBefore } from "./terminal-guard.js";
 import { nextChange } from "./transcript.js";
@@ -128,6 +129,7 @@ export class BotsList {
     this.error = null;
     this.hovered = null;
     this.search = InputState.new({ placeholder: "Search" });
+    this.requests = new Requests();
     this.results = new SearchResults();
     this.search.on("change", (_event, cx) => {
       this.results.follow(this.search.value(), this.names, cx);
@@ -386,6 +388,7 @@ export class BotsList {
     const rows = keys.map((key) => conversations.get(key)).filter(Boolean);
     const places = keys.map((key) => (conversations.has(key) ? this.row(conversations.get(key), read) : div().h(60).flex_none()));
     const closed = closedGroups().includes(id);
+    if (!title || !closed) this.shown.push(...rows.map(conversationKey));
     if (!title) return places;
     const state = {
       id,
@@ -400,7 +403,12 @@ export class BotsList {
   }
 
   rows(conversations, query, read) {
-    if (query) return conversations.filter(({ name }) => name.toLowerCase().includes(query)).toSorted(compareConversations).map((conversation) => this.row(conversation, read));
+    this.shown = [];
+    if (query) {
+      const found = conversations.filter(({ name }) => name.toLowerCase().includes(query)).toSorted(compareConversations);
+      this.shown = found.map(conversationKey);
+      return found.map((conversation) => this.row(conversation, read));
+    }
     const known = new Map(conversations.map((conversation) => [conversationKey(conversation), conversation]));
     const pointed = this.pointed && Boolean(window()?.visible);
     return this.groups.follow(conversations, pointed).flatMap((group) => this.group(group, known, read));
@@ -466,6 +474,24 @@ export class BotsList {
           .when(Boolean(bot.last) && showPin, (line) => line.child(this.pinButton(bot))))));
   }
 
+  followShortcuts(cx) {
+    const asked = this.requests?.take(["previous", "next", "search"]);
+    if (!asked) return;
+    cx.spawn(async () => {
+      await null;
+      if (asked === "search") return this.search.focus();
+      this.step(asked === "next" ? 1 : -1);
+    });
+  }
+
+  step(by) {
+    const count = this.shown.length;
+    if (!count) return;
+    const open = this.shown.indexOf(shared("bots.selected"));
+    const key = this.shown[open < 0 ? (by > 0 ? 0 : count - 1) : (open + by + count) % count];
+    return key.startsWith("#") ? selectRoom(key.slice(1)) : selectBot(key);
+  }
+
   emptyMessage(found) {
     if (!this.names.length) return this.problem() ? null : "No bots yet";
     if (this.results.isActive()) return this.results.message(found.length);
@@ -482,6 +508,7 @@ export class BotsList {
     const bots = [...this.names.map((name) => this.bot(name)), ...this.rooms.map((room) => this.room(room))];
     const read = this.readTimes(bots);
     const found = this.rows(bots, query, read);
+    this.followShortcuts(cx);
     const message = this.emptyMessage(found);
     if (spaces().some((space) => space.id === "bots" && !space.named)) run("space.rename", { id: "bots", name: "Bots" });
     return v_flex()
@@ -498,6 +525,7 @@ export class BotsList {
       .gap(8)
       .child(h_flex().w_full().flex_none().gap(6).child(h_flex()
         .id("search")
+        .tooltip("Search (⌘⇧F)")
         .flex_1()
         .min_w(0)
         .h(34)

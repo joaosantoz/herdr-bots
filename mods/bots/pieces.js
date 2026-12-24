@@ -54,7 +54,7 @@ export function quietButton(id, label, press) {
     .child(label);
 }
 
-export function roundButton(name, label, ready, press) {
+export function roundButton(name, label, ready, press, tooltip = label) {
   const colors = theme();
   return div()
     .id(name)
@@ -65,7 +65,7 @@ export function roundButton(name, label, ready, press) {
     .justify_center()
     .rounded(15)
     .bg(ready ? colors.solid : colors.raised)
-    .tooltip(label)
+    .tooltip(tooltip)
     .when(ready, (element) => element.cursor_pointer().on_click((_event, cx) => press(cx)))
     .child(svg(`mods/bots/art/${name}.svg`).size(14).text_color(ready ? colors.solid_foreground : colors.dim));
 }

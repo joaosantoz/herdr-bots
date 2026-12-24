@@ -17,6 +17,7 @@ import { MemoryView } from "./memory.js";
 import { messageCard } from "./message-card.js";
 import { endDoubts, forgetArrived, forgetOldBot, forgetOldSent, freeAbandoned, identify, namesInDoubt, namesWithSent, outgoingQueues, overdueDoubts, saveOutgoing } from "./outgoing.js";
 import { bubble, centered, heightOfDay, heightOfTime, messageField, notice, quietButton, restoreText, roundButton, solidButton, submittedText, timed, timedReply } from "./pieces.js";
+import { messageKeys, onScreen } from "./shortcuts.js";
 import { ProfileView, describeButton } from "./profile.js";
 import { readDescribed, readProfile } from "./profiles.js";
 import { askInChat } from "./returning-view.js";
@@ -679,12 +680,14 @@ export class BotsChat {
     const written = Boolean(this.message.value().trim());
     const ready = enabled && written;
     const stoppable = bot.status === "working" && !written;
-    const button = stoppable ? roundButton("stop", "Stop", true, (cx) => cx.spawn(() => this.interrupt(bot))) : roundButton("send", "Send", ready, (cx) => this.send(this.message.value().trim(), cx));
+    const stop = (cx) => cx.spawn(() => this.interrupt(bot));
+    if (stoppable) onScreen.stop = stop;
+    const button = stoppable ? roundButton("stop", "Stop", true, stop, "Stop (⌘⇧.)") : roundButton("send", "Send", ready, (cx) => this.send(this.message.value().trim(), cx));
     const quote = readQuote(chatDraft(bot.name));
     return v_flex()
       .gap(8)
       .children(quote ? [quoteInField(quote, (cx) => this.cancelQuote(cx))] : [])
-      .child(messageField(this.message, enabled, button));
+      .child(messageKeys(this.message, messageField(this.message, enabled, button)));
   }
 
   footer(bot, question, view) {

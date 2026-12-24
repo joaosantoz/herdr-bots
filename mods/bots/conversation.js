@@ -1,12 +1,13 @@
 import { div } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { settings, theme } from "herdr";
+import { settings, shared, theme } from "herdr";
 import { Board } from "./board.js";
 import { BotsChat } from "./chat.js";
 import { inboxPanel } from "./inbox-panel.js";
 import { Preferences } from "./preferences.js";
 import { Questions } from "./questions.js";
 import { RoomChat } from "./room.js";
+import { Requests, onScreen } from "./shortcuts.js";
 import { Steady, retryInterval } from "./steady.js";
 import { selectedRoom } from "./team.js";
 import { TeamView } from "./team-view.js";
@@ -15,6 +16,7 @@ import { followWidth, inboxCovers, isInboxOpen, isShown, openView } from "./view
 
 const widthOfInbox = 360;
 const timeToChangeTab = 150;
+const timeToDraw = 100;
 
 const placeOfInbox = () => `${isInboxOpen()} ${inboxCovers()}`;
 
@@ -31,6 +33,7 @@ export class Conversation extends Steady {
     this.screens = Object.fromEntries(Object.entries(screens).map(([id, Screen]) => [id, new Screen()]));
     Object.values(this.screens).forEach((screen) => screen.init(cx, questions));
     this.inbox = cx.new(inboxPanel(questions));
+    this.requests = new Requests();
     this.place = placeOfInbox();
     this.guard = new TerminalGuard();
     cx.timer.every(retryInterval, (cx) => this.keepDrawn(cx));
@@ -57,18 +60,39 @@ export class Conversation extends Steady {
     const covers = inboxCovers();
     const screen = this.current();
     if (screen !== this.chat) this.chat.deliverWaiting(cx);
+    Object.assign(onScreen, { stop: null, message: false });
+    const drawn = screen ? [div().id("screen").flex_1().min_w(0).h_full().child(screen.render(cx))] : [];
+    this.followShortcuts(cx);
     return h_flex()
       .id("conversation")
       .size_full()
       .bg(colors.background)
       .on_size_change((size) => followWidth(size.width / (settings().zoom || 1)))
-      .children(screen ? [div().id("screen").flex_1().min_w(0).h_full().child(screen.render(cx))] : [])
+      .children(drawn)
       .when(isInboxOpen(), (element) => element.child(div()
         .id("inbox-panel")
         .h_full()
         .when(covers, (panel) => panel.w_full())
         .when(!covers, (panel) => panel.w(widthOfInbox).flex_none().border_l(1).border_color(colors.border))
         .child(this.inbox)));
+  }
+
+  followShortcuts(cx) {
+    this.keepKeys(cx);
+    const asked = this.requests?.take(["previous", "next", "stop"]);
+    if (!asked) return;
+    const press = onScreen.stop;
+    if (asked !== "stop") this.leaving = shared("bots.selected");
+    if (asked === "stop" && press) cx.spawn(async (cx) => press(cx));
+  }
+
+  keepKeys(cx) {
+    if (this.leaving === undefined || this.leaving === shared("bots.selected")) return;
+    this.leaving = undefined;
+    cx.spawn(async (cx) => {
+      await cx.sleep(timeToDraw);
+      if (!onScreen.message) this.takeFocus?.();
+    });
   }
 
   async refreshInbox(cx) {
