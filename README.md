@@ -89,6 +89,8 @@ If the terminal of a bot has text that you typed and did not send, a message wou
 - The room, the card and the direct message say why they wait, with **Open terminal**. The phone page says why too. The conversation of the bot says it too when something else waits, such as a change of model or the messages for a new agent.
 - The app reads the terminal just before it sends, and every 5 seconds while there is text. What you start to type in the last moment can still go out together with the message.
 - **A menu can hide the box where you type,** such as the ones of `/model`, `/cost` and `/status`. A message sent there is lost, and Enter can confirm the menu. So the app also waits when it can't see the box, and says so. Open the terminal and close the menu with Esc: the queue goes on in a few seconds.
+- A `!` alone in the box counts as text too: a message sent there would run as a command of the shell.
+- Only the box with its sign, `❯` or `!`, counts as the place where you type. So a permission request on the screen holds the message too, also when the bot hasn't said yet that it waits for you.
 - **Continue anyway** sends without seeing the box for 30 seconds. It ends before that if the app can read that terminal again, or if the app closes. What still waits after that says why again. When the bot has to restart, the button is **Restart and lose any text**, and your messages wait for the new terminal. Neither is there if the app had already seen text in that terminal.
 - After 1 minute without seeing the box, the Mac tells you, once in each wait, if the alerts are on.
 - **Stop** never erases that text. If the terminal can't be read at that moment, the message that you stopped can stay in it, and the next ones wait for it.

@@ -159,6 +159,23 @@ test("a message waits for text not sent in the terminal, the page says why, and 
   assert.deepEqual([sends().length, stateOf(id)], [1, "sent"]);
 });
 
+test("a message of the phone waits for a permission that the app can't recognize, and goes once after the answer", async () => {
+  const screen = readFileSync(new URL("./screens/long-line.txt", import.meta.url), "utf8");
+  world.paint = () => ({ stdout: screen });
+  await turnedOn();
+  const page = pageNow();
+  const id = receive();
+  world.bots.ana = "working";
+  await advance(page);
+  await advance(page);
+  assert.deepEqual([sends().length, stateOf(id)], [0, "waiting"]);
+  world.paint = null;
+  world.shared["bots.texts"] = {};
+  await advance(page);
+  await advance(page);
+  assert.deepEqual([sends().length, stateOf(id)], [1, "sent"]);
+});
+
 test("two lists open at the same time send a message only once", async () => {
   await turnedOn();
   const id = receive();
