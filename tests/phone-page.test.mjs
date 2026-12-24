@@ -135,7 +135,7 @@ test("a message goes once, as the user's, and leaves the queue when the conversa
   assert.equal(existsSync(messagePath(id)), false);
   assert.equal(existsSync(join(folder, "done", id)), true);
   const conversation = load(files.conversationFile("bot:ana"));
-  assert.deepEqual(conversation.items.map(({ kind, text }) => [kind, text]), [["mine", "ask @bia"], ["reply", "the answer"]]);
+  assert.deepEqual(conversation.items.map(({ kind, text }) => [kind, text]), [["mine", "ask \ue000bia\ue001@bia\ue002"], ["reply", "the answer"]]);
   assert.deepEqual(conversation.outgoing, []);
 });
 
@@ -587,7 +587,7 @@ test("a room message is recorded once as the user's and calls the bot it names",
   await advance(page);
   assert.deepEqual([existsSync(messagePath(id)), existsSync(join(folder, "done", id))], [false, true]);
   const view = load(files.conversationFile("room:team"));
-  assert.deepEqual([view.items.map(({ kind, text }) => [kind, text]), view.outgoing], [[["mine", "look at this @bia"]], []]);
+  assert.deepEqual([view.items.map(({ kind, text }) => [kind, text]), view.outgoing], [[["mine", "look at this \ue000bia\ue001@bia\ue002"]], []]);
 });
 
 test("a room message without a name goes to the last bot that spoke, or to the first one", async () => {

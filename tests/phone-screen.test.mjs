@@ -180,3 +180,15 @@ test("every message shows its time, and a line divides the days", async () => {
   assert.deepEqual(content.all("time").map(({ textContent }) => textContent), items.map(({ time }) => hour(time)));
   assert.ok(content.all("time").every(({ title }) => title.includes(String(new Date().getFullYear())) || new Date().getMonth() === 0));
 });
+
+test("the name of a bot in a message is a label with its name of today, and a tap opens the bot", async () => {
+  const text = (words) => words.replaceAll("@ana", "\ue000ana\ue001@poppy\ue002");
+  mac.views["room:team"] = { older: false, items: [{ kind: "mine", id: 1, time: "2026-12-23T10:00:00Z", text: text("ask @ana now") }, { kind: "reply", id: 2, sender: "bia", time: "2026-12-23T10:01:00Z", text: text("**@ana** and @ana, not `@ana`") .replace(/`[^`]*`/, "`@ana`") }], outgoing: [], activity: [] };
+  await open("room/team");
+  await poll();
+  const labels = content.all("bot-name");
+  assert.deepEqual(labels.map((label) => label.textContent), ["@poppy", "@poppy", "@poppy"]);
+  assert.equal(content.all("bubble")[0].textContent.replaceAll("|", ""), "ask @poppy now");
+  await press(labels[1]);
+  assert.equal(location.hash.replace("#", ""), "bot/ana");
+});
