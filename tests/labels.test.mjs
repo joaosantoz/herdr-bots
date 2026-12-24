@@ -115,13 +115,33 @@ test("copy and the screen leave the same code and addresses alone", () => {
   assert.equal(typedNames("`@dante` *@dante*"), "`@dante` *@mango*");
 });
 
-test("a name right after an address, with any sign between them, calls", () => {
-  for (const sign of ['"', "'", "!", "?", "…", "|", ",", ")", "**", "”"]) {
-    assert.deepEqual(calledNames(`see https://x.y/a${sign}@dante`), ["dante"], sign);
-    assert.match(markdown(`see https://x.y/a${sign}@dante`), /\]\(dante\)$/, sign);
-  }
-  for (const text of ["https://x.y/@dante", "https://x.y/?u=@dante", "https://x.y/a&@dante", "https://me@dante.com"]) assert.deepEqual(calledNames(text), [], text);
-});
+const readings = [
+  ["a comma after an address", "https://x.y/p,@dante", true],
+  ["a semicolon after an address", "https://x.y/p;@dante", true],
+  ["an exclamation mark after an address", "https://x.y/p!@dante", true],
+  ["a question mark after an address", "https://x.y/p?@dante", true],
+  ["a colon after an address", "https://x.y/p:@dante", true],
+  ["a closing parenthesis after an address", "(https://x.y/p)@dante", true],
+  ["a full stop after an address", "https://x.y/p.@dante", false],
+  ["a slash in an address", "https://x.y/@dante", false],
+  ["an equals sign in an address", "https://x.y/?u=@dante", false],
+  ["an ampersand in an address", "https://x.y/?a&@dante", false],
+  ["a hash in an address", "https://x.y/#@dante", false],
+  ["a single quote in an address", "https://x.y/?q='@dante'", false],
+  ["a double quote in an address", "https://x.y/?q=\"@dante\"", false],
+  ["an opening parenthesis in an address", "https://x.y/p/(@dante)", false],
+  ["an address without https", "www.x.y/?u=@dante", false],
+  ["a package", "install @dante/pkg", false],
+  ["a longer name", "@dante-two", false],
+  ["code", "`@dante`", false],
+];
+
+for (const [place, text, calls] of readings) {
+  test(`${place}: the name ${calls ? "calls and has a label" : "doesn't call and has no label"}`, () => {
+    assert.deepEqual(mentionedBots(`@bia see ${text}`, team), calls ? team : ["bia"]);
+    for (const read of [markdown, typed]) assert.equal(read(text).includes("](dante)"), calls);
+  });
+}
 
 test("a message of the user that ends in a line break shows no sign for it", () => {
   assert.equal(typed("@dante hi\n\n"), "[\\@mango](dante)\u00a0hi");
