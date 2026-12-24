@@ -51,6 +51,12 @@ export async function identityOf(folder) {
   return places?.[0].split(" ")[1] ?? null;
 }
 
+export async function readFolder(name) {
+  const [places, birth] = await Promise.all([placesOf([folderOf(name)]), birthIdOf(folderOf(name))]);
+  if (!places) throw new Error(`Couldn't read the folder of ${name}`);
+  return { place: places[0] || null, birth };
+}
+
 async function readFound(names) {
   const folders = names.map(folderOf);
   const [places, births] = await Promise.all([placesOf(folders), Promise.all(folders.map(birthIdOf))]);
@@ -60,6 +66,8 @@ async function readFound(names) {
 const readSaved = async () => new Map((await query`select bot, place, birth from bot_folders`).map((row) => [row.bot, row]));
 
 const isSame = (saved, { place, birth }) => !saved || saved.place === place || Boolean(birth && saved.birth === birth);
+
+export const isSameFolder = (saved, folder) => Boolean(folder.place) && isSame(saved, folder);
 
 const isSaved = (saved, { place, birth }) => saved?.place === place && saved.birth === birth;
 
