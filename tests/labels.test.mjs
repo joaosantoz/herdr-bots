@@ -3,9 +3,10 @@ import test, { beforeEach } from "node:test";
 import assert from "node:assert/strict";
 const { world } = await import("herdr");
 const base = "../mods/bots/";
-const { labelledMarkdown, labelledTyped, markdownView, openLink, typedNames, typedView, withCurrentNames } = await import(base + "labels.js");
+const { labelledMarkdown, labelledTyped, markdownView, openLink, phoneMarkdown, phoneTyped, typedNames, typedView, withCurrentNames } = await import(base + "labels.js");
 const { texts } = await import("gpui-kit");
 const { KeptTexts } = await import(base + "kept-texts.js");
+const { bytePattern, matcher, sqlPatterns } = await import(base + "matching.js");
 const { calledNames } = await import(base + "mentions.js");
 const { mentionedBots } = await import(base + "rooms.js");
 const { plainPreview } = await import(base + "plain-text.js");
@@ -208,4 +209,27 @@ test("the texts that are kept have a limit of number and of size", () => {
   read("x".repeat(10));
   read("b");
   assert.equal(made, 7);
+});
+
+test("the phone receives the folder and the name of today, and no mark that somebody wrote", () => {
+  assert.equal(phoneMarkdown("**@lis** and `@dante`"), "**\ue000dante\ue001@mango\ue002** and `@dante`");
+  assert.equal(phoneTyped("a\n@@dante, @bia"), "a\n\ue000dante\ue001@mango\ue002, \ue000bia\ue001@bia\ue002");
+  for (const read of [phoneMarkdown, phoneTyped]) {
+    assert.equal(read("x \ue000bia\ue001@dante\ue002 y"), "x bia@dante y");
+    assert.equal(read("\ue000bia\ue001ok\ue002"), "biaok");
+  }
+});
+
+test("a search for any name of a bot finds the messages that call it by the others", () => {
+  const { matches, excerpt } = matcher(["mango"]);
+  for (const text of ["mango", "ask @dante now", "ask @Lis", "@mango"]) assert.ok(matches(text), text);
+  for (const text of ["dante", "@dante-two", "a list", "@bia"]) assert.ok(!matches(text), text);
+  assert.ok(matcher(["dante", "now"]).matches("@lis now"));
+  assert.ok(!matcher(["dante", "now"]).matches("@lis then"));
+  assert.ok(matcher(["@dante"]).matches("ask @lis"));
+  const { text, marked } = excerpt("please ask @dante now");
+  assert.deepEqual(marked.map(({ start, end }) => text.slice(start, end)), ["@dante"]);
+  assert.match("ask @dante", new RegExp(sqlPatterns(["mango"])[0], "u"));
+  assert.match("ask @dante", new RegExp(bytePattern("mango")));
+  assert.doesNotMatch("ask @bia", new RegExp(bytePattern("mango")));
 });

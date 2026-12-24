@@ -83,6 +83,21 @@ function keeping(kind, text, work) {
   return found.labels.length ? found : null;
 }
 
+const phoneMarks = /[\ue000-\ue002]/g;
+
+function markNames(source, placesIn) {
+  const text = source.replace(phoneMarks, "");
+  const places = placesIn(text);
+  const shown = places.map(({ start, end, folder }, index) => `${text.slice(places[index - 1]?.end ?? 0, start)}\ue000${folder}\ue001@${shownName(folder)}\ue002`);
+  return { text: `${shown.join("")}${text.slice(places.at(-1)?.end ?? 0)}`, labels: places };
+}
+
+const forPhone = (kind, text, placesIn) => (text.includes("@") && keeping(kind, text, () => markNames(text, placesIn))?.text) || text.replace(phoneMarks, "");
+
+export const phoneMarkdown = (text) => forPhone("phone markdown", text, placesInMarkdown);
+
+export const phoneTyped = (text) => forPhone("phone typed", text, placesInTyped);
+
 export function openLink(url, cx) {
   if (!url.toLowerCase().startsWith(scheme)) return cx.open_url(url);
   const folder = url.startsWith(bots) && knownBots().folders.get(decodeURIComponent(url.slice(bots.length)).toLowerCase());

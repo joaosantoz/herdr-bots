@@ -1,4 +1,5 @@
 import { accentedLetters } from "./accented-letters.js";
+import { knownBots, namesOf } from "./names.js";
 import { plainText } from "./plain-text.js";
 import { beginningOf } from "./requests.js";
 
@@ -33,11 +34,26 @@ export const wordsIn = (text) => [...new Set(withoutAccents(text).split(/\s+/).f
 
 export const isSearchable = (words) => words.join("").length >= 2;
 
-export const bytePattern = (word) => lettersOf(word).map((forms) => `(?:${forms.map((form) => bytesOf(jsonEscaped(form))).join("|")})(?:\\xcc[\\x80-\\xbf]|\\xcd[\\x80-\\xaf])*`).join("");
+function otherMentions(word) {
+  const written = word.replace(/^@/, "");
+  const folder = knownBots().folders.get(written);
+  if (!folder) return [];
+  return [...new Set(namesOf(folder).map((name) => `@${name.toLowerCase()}`))].filter((name) => name !== `@${written}`);
+}
 
-const textPattern = (word) => lettersOf(word).map((forms) => `[${forms.map((form) => `\\u{${codeOf(form)}}`).join("")}][${markRange}]*`).join("");
+const anyName = (word, patternOf, end) => [patternOf(word), ...otherMentions(word).map((name) => `${patternOf(name)}${end}`)].join("|");
 
-const sqlPattern = (word) => lettersOf(word).map((forms) => `[${forms.map(sqlLetter).join("")}][${markRange}]*`).join("");
+const byteLetters = (word) => lettersOf(word).map((forms) => `(?:${forms.map((form) => bytesOf(jsonEscaped(form))).join("|")})(?:\\xcc[\\x80-\\xbf]|\\xcd[\\x80-\\xaf])*`).join("");
+
+export const bytePattern = (word) => anyName(word, byteLetters, "(?![\\w-])");
+
+const textLetters = (word) => lettersOf(word).map((forms) => `[${forms.map((form) => `\\u{${codeOf(form)}}`).join("")}][${markRange}]*`).join("");
+
+const textPattern = (word) => anyName(word, textLetters, "(?![\\w-])");
+
+const sqlLetters = (word) => lettersOf(word).map((forms) => `[${forms.map(sqlLetter).join("")}][${markRange}]*`).join("");
+
+const sqlPattern = (word) => anyName(word, sqlLetters, "([^-A-Za-z0-9_]|$)");
 
 export function sqlPatterns(words) {
   const patterns = words.map(sqlPattern);

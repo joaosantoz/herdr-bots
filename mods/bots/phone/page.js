@@ -80,11 +80,25 @@ function timeOf(item) {
   return label;
 }
 
+function botName(folder, shown) {
+  const button = made("button", "bot-name", shown);
+  button.addEventListener("click", () => go("bot", folder));
+  return button;
+}
+
+function appendNames(parent, text) {
+  text.split(/(\ue000[^\ue002]*\ue002)/).filter(Boolean).forEach((part) => {
+    if (part[0] !== "\ue000") return parent.append(part);
+    return parent.append(botName(...part.slice(1, -1).split("\ue001")));
+  });
+  return parent;
+}
+
 function appendInline(parent, text) {
   text.split(/(`[^`\n]+`|\*\*[^*\n]+\*\*)/).filter(Boolean).forEach((part) => {
     if (/^`[^`]+`$/.test(part)) return parent.append(made("code", "", part.slice(1, -1)));
-    if (/^\*\*[^*]+\*\*$/.test(part)) return parent.append(made("b", "", part.slice(2, -2)));
-    return parent.append(part);
+    if (/^\*\*[^*]+\*\*$/.test(part)) return parent.append(appendNames(made("b"), part.slice(2, -2)));
+    return appendNames(parent, part);
   });
   return parent;
 }
@@ -225,6 +239,7 @@ function sendingLabel(message) {
   if (message.state === "sending") return "Sending";
   if (message.held) return "Waits for the message above, which may not have arrived";
   if (message.wait === "text") return "Waits for text not sent in the terminal of the bot, on the Mac";
+  if (message.wait === "stopped") return "Waits: the message that you stopped may be in the text box of the bot. Say on the Mac that it is clean";
   if (message.wait === "unread") return "Waits: can't see the text box in the terminal of the bot. A menu may be open there, on the Mac";
   if (message.wait === "folder") return "Waits: the Mac can't check the folder of the bot. It tries again by itself";
   if (message.wait === "database") return "Waits: the Mac can't read the app's database. It tries again by itself";
@@ -265,13 +280,13 @@ function bubbleWithQuote({ text, quote }) {
   const bubble = made("div", "bubble");
   const quoted = made("div", "quote");
   quoted.append(made("strong", "", quote.author), made("span", "", quote.text));
-  bubble.append(quoted, made("span", "", text));
+  bubble.append(quoted, appendNames(made("span"), text));
   return bubble;
 }
 
 function myMessage(item) {
   const own = made("div", "mine");
-  own.append(item.quote ? bubbleWithQuote(item) : made("div", "bubble", item.text), timeOf(item));
+  own.append(item.quote ? bubbleWithQuote(item) : appendNames(made("div", "bubble"), item.text), timeOf(item));
   if (!["pending", "lost"].includes(item.kind)) return own;
   const failed = ["failed", "unsent"].includes(item.state) || Boolean(item.problem);
   own.append(made("span", `sending${failed ? " failed" : ""}`, sendingLabel(item)));

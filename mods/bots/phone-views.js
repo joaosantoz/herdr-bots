@@ -12,13 +12,14 @@ import { turnLines } from "./room-turns.js";
 import { uncheckedOf } from "./known-folders.js";
 import { terminalWait } from "./unsent-text.js";
 import { roomWaitOf } from "./waits.js";
+import { phoneMarkdown, phoneTyped, withCurrentNames } from "./labels.js";
 import { shownName } from "./names.js";
 
 const mostCharacters = 200000;
 const longestPreview = 120;
 const longestNote = 90;
 
-const preview = (text) => text.replace(/[*_`#>]/g, "").replace(/\s+/g, " ").trim().slice(0, longestPreview);
+const preview = (text) => withCurrentNames(text).replace(/[*_`#>]/g, "").replace(/\s+/g, " ").trim().slice(0, longestPreview);
 
 const previewOf = (last) => (last ? { text: preview(last.text), time: last.time, received: last.received, ...(last.written && { written: true }) } : null);
 
@@ -76,6 +77,8 @@ function newest(items) {
   return items.slice(Math.min(first + 1, items.length - 1));
 }
 
+const withNames = (item) => (item.text ? { ...item, text: item.kind === "reply" ? phoneMarkdown(item.text) : phoneTyped(item.text) } : item);
+
 const outgoingFor = (messages) => messages.map((message) => {
   const { id, bot, room, text, time, state } = message;
   const wait = bot && state === "waiting" ? uncheckedOf(bot) ?? terminalWait(bot) : null;
@@ -85,7 +88,7 @@ const outgoingFor = (messages) => messages.map((message) => {
 export function conversationFor(items, outgoing) {
   const shown = groupEvents(items).map(itemFor);
   const kept = newest(shown);
-  return { older: kept.length < shown.length, items: kept, outgoing: outgoingFor(outgoing) };
+  return { older: kept.length < shown.length, items: kept.map(withNames), outgoing: outgoingFor(outgoing) };
 }
 
 export const roomItems = (messages) => messages.map(({ id, sender, text, time, quote }) => ({ kind: sender ? "reply" : "mine", id, sender: shownName(sender), text, time, ...quoteFor({ quote }) }));
@@ -106,7 +109,7 @@ function activityOf({ bot: name, state }) {
 export function roomFor(items, deliveries, outgoing) {
   const kept = newest(items);
   const latest = deliveries.filter((delivery, index) => deliveries.findIndex((other) => other.bot === delivery.bot && isOver(other) === isOver(delivery)) === index);
-  return { older: kept.length < items.length, items: kept, activity: [...latest.map(activityOf), ...turnLines(deliveries).map((text) => ({ text, alert: false }))], outgoing: outgoingFor(outgoing) };
+  return { older: kept.length < items.length, items: kept.map(withNames), activity: [...latest.map(activityOf), ...turnLines(deliveries).map((text) => ({ text, alert: false }))], outgoing: outgoingFor(outgoing) };
 }
 
 function cardLine(task, bot, column) {
@@ -148,10 +151,10 @@ export function cardFor(task, full) {
     column: stateLabel(task, bot),
     note: noteFor(task, bot),
     alert,
-    details: full.details.slice(0, mostCharacters),
-    done_when: full.done_when,
+    details: phoneMarkdown(full.details.slice(0, mostCharacters)),
+    done_when: full.done_when && phoneMarkdown(full.done_when),
     skill: full.skill,
     unfinished: Boolean(full.unfinished_answer),
-    answer: (full.unfinished_answer || full.reply || "").slice(0, mostCharacters),
+    answer: phoneMarkdown((full.unfinished_answer || full.reply || "").slice(0, mostCharacters)),
   };
 }

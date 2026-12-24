@@ -35,6 +35,8 @@ main { flex: 1; min-height: 0; overflow-x: hidden; overflow-y: auto; -webkit-ove
 .sending.failed { color: var(--alert); }
 .again { min-height: 44px; padding: 0 12px; font-size: 14px; text-decoration: underline; color: var(--alert); }
 .reply p, .reply li { white-space: pre-wrap; }
+.bot-name { padding: 0 3px; border-radius: 4px; background: var(--raised); text-align: inherit; text-decoration: underline; text-underline-offset: 3px; }
+.bubble .bot-name { padding: 0; background: none; }
 .reply { display: flex; flex-direction: column; gap: 10px; }
 .reply h3 { font-size: 16px; }
 .reply pre { padding: 12px; border-radius: 10px; background: var(--raised); white-space: pre-wrap; overflow-wrap: anywhere; }

@@ -105,7 +105,7 @@ If the terminal of a bot has text that you typed and did not send, a message wou
 - After 1 minute without seeing the box, the Mac tells you, once in each wait, if the alerts are on.
 - **Stop** never erases that text. If the terminal can't be read at that moment, the message that you stopped can stay in it, and the next ones wait for it.
 - If a card ended without saying its result and you send the text, instead of erasing it, the card goes to **Needs you**: the bot moved on to your message.
-- Only in Claude Code: in Devin and Droid the app can't see that text. There, if you press **Stop** before the first answer, the app erases nothing. It tells you to look at the terminal, because the message that you stopped may be back in it.
+- Only in Claude Code: in Devin and Droid the app can't see that text. There, if you press **Stop**, the app erases nothing, because the message that you stopped may be back in it. The next messages of that bot wait after every **Stop**, also after you close Herdr, until you press **The box is clean** or its terminal closes. The button appears when the bot has stopped.
 - If a bot goes on working for 5 seconds after **Stop**, its chat says so, and so does the room or the card where you stopped it. **Stop again** and **Open terminal** are there. The notice goes away when the bot stops, and the app doesn't press anything else by itself.
 
 **Pasted text stays out of a hidden terminal.** Herdr gives a paste to the last terminal used when no text field has the keyboard, for example from a dictation app. In this layout that terminal can be hidden, so the app keeps a tab called **No terminal** as the active one. A text pasted at that moment goes nowhere: click the message field and paste again. The tab also appears in the main layout of Herdr. If you close it, the app makes it again.
@@ -140,7 +140,7 @@ Press the name of a bot at the top of its conversation.
   - The folder and the old names still call the bot. A name that a bot used can't be given to another one, not even after the bot is deleted.
   - If you make a folder with the name of another bot, the folder wins, and that bot shows its own folder until yours goes away.
   - When the app asks if [a folder that came back](#a-folder-that-comes-back) is the same bot, the bot shows its folder until you answer. **Same bot** gives the name back. **New bot** doesn't, and nobody else can use it.
-  - In the messages, cards, notes and memory, `@name` of a bot is a label with its name of today, also in old messages, and a click opens the bot. The saved text doesn't change. **Copy** gives the name of today as plain text. Code, links, e-mail addresses and the names of deleted bots stay as they were written. Outside a room, a mention calls nobody.
+  - In the messages, cards, notes and memory, `@name` of a bot is a label with its name of today, also in old messages, and a click opens the bot, also with a tap on the [phone](#phone). The saved text doesn't change. **Copy** gives the name of today as plain text. Code, links, e-mail addresses and the names of deleted bots stay as they were written. Outside a room, a mention calls nobody.
 - **Role** is a short label, shown next to the name.
 - **How other bots see it** says what the bot does and when to call it. The other bots read it in rooms, and its manager reads it before splitting a task. They receive the first 400 characters, as information and not as orders.
 - While **How other bots see it** is empty, the app uses the section with that title in the bot's `AGENTS.md`, such as `## How other bots see it`, up to the next heading. Bot Resources writes it in every new bot. The text in the profile always wins.
@@ -282,6 +282,7 @@ Type at least 2 letters in the field at the top of the list. Names come first, t
 - Case and accents don't matter. With more than one word, a message must have them all.
 - Each group shows its newest results, up to 20.
 - Press a result to open it. An older message opens with the messages around it, and **Back to the latest** returns to the conversation.
+- A search for the name, an old name or the folder of a bot also finds the messages that mention it with `@` and any of the others.
 - Only the bots' own conversations, the rooms and the tasks are searched.
 - A search that gives no answer starts again by itself, and typing something else starts a new one.
 
@@ -758,6 +759,36 @@ The script adds this to `~/.config/herdr-app/programs.json`, so that Devin and D
 ## Data
 
 Each bot is a folder in `~/botz`. The agent, the model, the category and the permissions chosen for each one, the changes of model, the rooms, the tasks, the pause, the team notes, the number of each folder, the names of bots that are not their folders and the version of `AGENTS.md` that each running bot knows are stored in `~/botz/bots.db`. The model for Droid is also written to `~/botz/.droid`, because Droid reads it from a file. The mod reads the conversations that agents save on this computer and never changes them.
+
+### Daily copy
+
+Once a day, while it is open in the `bots` layout, the app copies `bots.db` to `~/.config/herdr-app/bots-backups`, in a file such as `bots-2026-12-24.db`. A new copy needs at least as many cards, messages and bots as `bots.db` had when the copy started. The app keeps the last 7 and deletes the older ones.
+
+- The copies have your conversations in rooms and your cards. Only your macOS user can read them.
+- If a copy fails, for example with the disk full, a notification says why, and the app tries again every 30 minutes. The copies of the other days stay.
+- If `bots.db` has less than 80% of the cards, the messages or the bots of an older copy, or a copy can't be read or has a date after today, the app keeps the new copy, deletes none and tells you once what happened. A drop can be on purpose, such as after you delete a large room. The app then keeps every copy until you delete the older ones yourself.
+- Seven copies take seven times the size of `bots.db`, on the same disk. They don't replace a backup of the computer.
+
+To go back to a copy, close Herdr and run this, with the date of the copy in the first line:
+
+```sh
+copy=~/.config/herdr-app/bots-backups/bots-2026-12-24.db
+before=~/.config/herdr-app/bots-before-$(date +%Y-%m-%d-%H%M%S)
+(
+  set -e
+  mkdir -m 700 "$before"
+  cp "$copy" ~/botz/bots-returning.db
+  [ ! -e ~/botz/bots.db ] || mv ~/botz/bots.db "$before/"
+  sleep 15
+  for end in journal wal shm; do [ ! -e ~/botz/bots.db-$end ] || mv ~/botz/bots.db-$end "$before/"; done
+  mv ~/botz/bots-returning.db ~/botz/bots.db
+)
+```
+
+- The terminals of the bots stay alive with Herdr closed, and the `bots` command can still write. Without `bots.db` it refuses, and the 15 seconds let a command that had already started finish.
+- If a step fails, the ones after it don't run. The current file is then still in `~/botz` or already in a `bots-before` folder. You can run all of them again. Each run makes its own folder, and the files in the `bots-before` folders belong together, so keep all the folders.
+- `bots.db-journal`, `bots.db-wal` and `bots.db-shm` belong to the old file. If one stayed, SQLite could apply it to the copy.
+- What was written after the copy is only in the `bots-before` folders. A message that was waiting when the copy was made is waiting again, so a bot can receive it twice.
 
 ## Tests
 
