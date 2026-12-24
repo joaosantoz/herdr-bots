@@ -176,6 +176,7 @@ export class MessageCourier {
       const result = await hc(["send", "--json", "--", bot.address, promptFor(message)]).catch((error) => ({ code: 1, stderr: error.message }));
       if (result.code === 0 && hasNotStarted(result)) {
         this.unstarted.add(message.id);
+        this.lost.delete(message.id);
         return;
       }
       if (result.code === 0) {

@@ -670,7 +670,15 @@ why_it_waits="case wait when 'paused' then 'everything is paused. It goes out af
     when 'unread' then 'the app can''t see the text box in the terminal of ' || shown
     else 'the app can''t see the state of ' || shown end"
 
-shown_messages="(select bot_messages.*, coalesce((select name from bot_names where bot = receiver and state = 'current'), receiver) as shown from bot_messages)"
+read_names() {
+  folders=
+  for folder in "$root"/*/; do
+    folder=${folder%/}
+    folders="$folders$line_break${folder##*/}"
+  done
+  given_names="(select name, bot from bot_names where state = 'current' and instr(lower($(text_value "$folders$line_break")), char(10) || lower(name) || char(10)) = 0)"
+  shown_messages="(select bot_messages.*, coalesce((select name from $given_names where bot = receiver), receiver) as shown from bot_messages)"
+}
 
 need_sender() {
   [ -n "$caller" ] || refuse "Only a bot can use bots message, from its own terminal, and this one was not recognized. Nothing was sent. Use hc send."
@@ -679,7 +687,7 @@ need_sender() {
 find_receiver() {
   receiver=$1
   is_bot "$receiver" && return 0
-  receiver=$(ask -readonly "$database" "select bot from bot_names where state = 'current' and name = $(text_value "$1") collate binary") || refuse "Couldn't read the names of the bots: $receiver"
+  receiver=$(ask -readonly "$database" "select bot from $given_names where name = $(text_value "$1") collate binary") || refuse "Couldn't read the names of the bots: $receiver"
   [ -n "$receiver" ] && is_bot "$receiver" && return 0
   refuse "There is no bot named $1. Nothing was sent to anyone."
 }
@@ -725,6 +733,7 @@ send_message() {
   case "$caller" in
     *[\"\<\>]*) refuse "The name of your folder has quotes or < >, which can't go in a message. Nothing was sent." ;;
   esac
+  read_names
   read_receivers "$names"
   sent=$(ask "$database" "begin immediate" \
     "create temp table before as select coalesce(max(id), 0) as id from bot_messages" \
@@ -751,6 +760,7 @@ list_messages() {
   [ $# -eq 0 ] || misuse "bots message list has no options."
   open_database
   need_sender
+  read_names
   mine="from $shown_messages where sender = $(text_value "$caller") and state in ('waiting', 'sending')"
   text=$(ask -readonly "$database" "begin" \
     "select 'Nobody delivers messages since ' || strftime('%H:%M:%S', min(coalesce(looked_at, created_at)), 'localtime') || '. Open Herdr in the bots layout. If one can''t wait, cancel it, and then use hc send.' from bot_messages

@@ -151,6 +151,12 @@ test("a bot is also found by the name that the user gave it, with the same capit
   assert.equal((await saved())[0].receiver, "writer");
 });
 
+test("a given name that is the folder of another bot is not used, as in the app", async () => {
+  await query`insert into bot_names (name, bot, state) values ('Reviewer', 'writer', 'current')`;
+  await refused(await message(["Reviewer", "Hello"]), "There is no bot named Reviewer. Nothing was sent to anyone.");
+  assert.equal((await delivered(["writer", "Hello"])).stdout, "Delivered to writer.\n");
+});
+
 test("a sender whose name would break the mark of the message is refused", async () => {
   for (const name of ['a"b', "a<b", "a>b"]) {
     mkdirSync(`${world.home}/botz/${name}`);

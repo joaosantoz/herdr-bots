@@ -351,6 +351,26 @@ for (const isFound of [true, false]) {
   });
 }
 
+test("the search for a message starts when its send ends, also after a long one", async () => {
+  let end;
+  world.answerHc = ([name]) => (name === "send" ? { stdout: '{"started":false}' } : null);
+  world.onHc = ([name]) => (name === "send" ? new Promise((done) => (end = done)) : null);
+  await save("writer", "Hello");
+  const begun = pass(1);
+  while (!end) await new Promise((done) => setTimeout(done, 5));
+  followLastMessage("another");
+  courier.follow({ spawn: (start) => start({ spawn: (run) => run() }) });
+  while (!courier.lost.size) await new Promise((done) => setTimeout(done, 5));
+  ahead += 40000;
+  world.onHc = null;
+  end();
+  await begun;
+  await pass(15);
+  assert.deepEqual(await states(), ["sending"]);
+  await pass(15);
+  assert.equal((await states())[0], "doubt");
+});
+
 test("while a message is going out, no room message, card or restart enters", async () => {
   await save("writer", "Hello");
   await roomFor("writer", "waiting", minutesAgo(1));
