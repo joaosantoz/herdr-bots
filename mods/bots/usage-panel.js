@@ -1,7 +1,8 @@
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { openOverlay, props, theme } from "herdr";
+import { openOverlay, props } from "herdr";
 import { fittingHeight } from "./dialog-height.js";
+import { theme } from "./drawing.js";
 import { teamNames } from "./manager.js";
 import { choiceButton } from "./pieces.js";
 import { agentNames, readBot } from "./team.js";

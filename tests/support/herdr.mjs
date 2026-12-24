@@ -25,7 +25,11 @@ export const world = {
 process.on("exit", () => rmSync(temporaryHome, { recursive: true, force: true }));
 export const home = () => world.home;
 export const appHome = () => `${world.home}/.config/herdr-app`;
-export const shared = (key) => world.shared[key];
+const asked = (question) => world.asked?.push(question);
+export const shared = (key) => {
+  asked(key);
+  return world.shared[key];
+};
 export const setShared = (key, value) => {
   world.shared[key] = structuredClone(value);
 };
@@ -33,19 +37,22 @@ export const props = () => world.props;
 export const checking = () => false;
 const addressOf = (name) => world.addresses?.[name] ?? `t-${name}`;
 export const terminals = () => {
-  world.asked?.push("terminals");
+  asked("terminals");
   return Object.entries(world.bots)
     .filter(([, status]) => status !== "offline")
     .map(([name]) => inApp({ name, cwd: `${home()}/botz/${name}`, address: addressOf(name), pid: world.pids?.[name] ?? null, message: world.reports?.[name] ?? null }));
 };
 export const agents = () => {
-  world.asked?.push("agents");
+  asked("agents");
   return Object.entries(world.bots).map(([name, status]) => ({ address: addressOf(name), status, app: world.apps?.[name] ?? null, since: world.since?.[name] ?? null }));
 };
 export const setBadge = (text) => world.badges?.push(text);
 export const window = () => world.window ?? { visible: true };
 export const notify = (message) => world.notified.push(message);
-export const theme = () => new Proxy({}, { get: (_target, key) => String(key) });
+export const theme = () => {
+  asked("theme");
+  return new Proxy({}, { get: (_target, key) => String(key) });
+};
 export const settings = () => world.settings ?? {};
 export const run = (name, args) => {
   world.ran?.push([name, args]);

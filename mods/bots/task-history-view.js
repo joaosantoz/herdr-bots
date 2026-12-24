@@ -1,7 +1,7 @@
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { theme } from "herdr";
 import { shortened } from "./board.js";
+import { theme } from "./drawing.js";
 import { quietButton } from "./pieces.js";
 import { cleaned } from "./requests.js";
 import { describeChange, groupedChanges } from "./task-history.js";
