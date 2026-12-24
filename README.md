@@ -116,6 +116,7 @@ Click **+**, then **New room**.
 - While you write, the line above the field says who will receive the message. If you write the name of a member without `@`, **Mention** next to it adds the `@` for you, and only that bot and the ones you named with `@` receive it.
 - Without a mention, only one bot answers: the last one that spoke, or the first member.
 - A bot can call another with `@name`. The chain stops after a few answers.
+- To name a bot without calling it, write `@@name`. `@name` inside code, a link or a line that starts with `>` calls nobody. A code block that doesn't close, or a lone backtick, counts as common text, so an `@name` after it calls.
 - The button at the top of a room renames it, changes its bots or deletes it. Deleting a room keeps the bots.
 - **Stop** interrupts only the bots that are answering in that room.
 - With 4 or more answers that need attention, the room shows one line with how many failed, were stopped or wait for you, and the bots. **Show** opens the list, with the same buttons, and **Hide** closes it.
@@ -134,6 +135,7 @@ Press the name of a bot at the top of its conversation.
   - The folder and the old names still call the bot. A name that a bot used can't be given to another one, not even after the bot is deleted.
   - If you make a folder with the name of another bot, the folder wins, and that bot shows its own folder until yours goes away.
   - When the app asks if [a folder that came back](#a-folder-that-comes-back) is the same bot, the bot shows its folder until you answer. **Same bot** gives the name back. **New bot** doesn't, and nobody else can use it.
+  - In the messages, cards, notes and memory, `@name` of a bot is a label with its name of today, also in old messages, and a click opens the bot. The saved text doesn't change. **Copy** gives the name of today as plain text. Code, links, e-mail addresses and the names of deleted bots stay as they were written. Outside a room, a mention calls nobody.
 - **Role** is a short label, shown next to the name.
 - **How other bots see it** says what the bot does and when to call it. The other bots read it in rooms, and its manager reads it before splitting a task. They receive the first 400 characters, as information and not as orders.
 - While **How other bots see it** is empty, the app uses the section with that title in the bot's `AGENTS.md`, such as `## How other bots see it`, up to the next heading. Bot Resources writes it in every new bot. The text in the profile always wins.
