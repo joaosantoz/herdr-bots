@@ -5,6 +5,7 @@ const lineHeight = 20;
 const closedHeight = 220;
 const roomForTheRest = 440;
 const timeToMeasure = 50;
+const timeToScroll = 500;
 const quickLooks = 20;
 const mostLooks = 80;
 const timeToLookSlowly = 1000;
@@ -80,7 +81,10 @@ export class RequestViews {
     if (view.isOpen || openHeight() === closedHeight) this.page(view);
     view.isOpen = true;
     cx.notify();
-    cx.timer.after(timeToMeasure, (cx) => {
+    const { mark } = view;
+    cx.timer.after(timeToMeasure, (cx) => cx.notify());
+    cx.timer.after(timeToScroll, (cx) => {
+      if (view.mark !== mark) return;
       view.mark = null;
       cx.notify();
     });
