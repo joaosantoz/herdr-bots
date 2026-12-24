@@ -25,14 +25,29 @@ const isProvenOther = (one, other) => one.ids.length === 1 && other.ids.length =
 const isSameRequest = (one, other) => one.ids.length === 1 && other.ids.join() === one.ids.join();
 
 function sentTo(bot, question) {
-  const { text, index, asked } = sent.get(bot.address) ?? {};
-  return asked && (isSame(asked, question) || isOnlyTyped(asked, question, index)) ? text : null;
+  const { address, text, index, asked } = sent.get(bot.name) ?? {};
+  return asked && address === bot.address && (isSame(asked, question) || isOnlyTyped(asked, question, index)) ? text : null;
+}
+
+function dropSent(bot) {
+  if (sent.get(bot.name)?.address === bot.address) sent.delete(bot.name);
 }
 
 function forgetSent(bot, question, found) {
-  const kept = sent.get(bot.address);
-  if (kept && (!sentTo(bot, question) || isProvenOther(kept, found))) sent.delete(bot.address);
+  const kept = sent.get(bot.name);
+  if (kept && (!sentTo(bot, question) || isProvenOther(kept, found))) dropSent(bot);
 }
+
+function forgetTaken(bot) {
+  if (!["blocked", "offline", "unknown"].includes(bot.status)) dropSent(bot);
+}
+
+export function answerInDoubt(bot) {
+  const kept = sent.get(bot.name);
+  return kept && bot.status !== "unknown" && kept.address !== bot.address ? kept.text : null;
+}
+
+export const dismissAnswer = (name) => sent.delete(name);
 
 export const isAnswering = (bot) => answering.has(bot.address);
 
@@ -88,8 +103,8 @@ export class Questions {
     if (outcome === "changed" && current) current.notice = outcome;
     if (outcome === "answered" && isOwnMark(entry.question, question, index)) return Object.assign(entry, { question, tried: null });
     if (outcome === "answered" && readDraft(answerDraft(bot.name))?.question === markOf(entry.question)) saveDraft(answerDraft(bot.name), null);
-    if (outcome === "unsure" && !isOther) return sent.set(bot.address, { text, index, asked: entry.question, ids: entry.ids });
-    if (outcome === "answered" || isOther) sent.delete(bot.address);
+    if (outcome === "unsure" && !isOther) return sent.set(bot.name, { address: bot.address, text, index, asked: entry.question, ids: entry.ids });
+    if (outcome === "answered" || isOther) dropSent(bot);
     if (isOther) return this.replace(bot, entry, question, entry.ids.length ? "changed" : "ignored", cx);
     if (outcome === "ignored" && isSame(entry.question, question)) return Object.assign(entry, { notice: outcome, tried: text ? null : index });
     return this.replace(bot, entry, question, outcome === "answered" ? null : outcome, cx);
@@ -126,7 +141,7 @@ export class Questions {
     if (bot.status !== "blocked") {
       this.leave(bot);
       seen.delete(bot.address);
-      sent.delete(bot.address);
+      forgetTaken(bot);
       return null;
     }
     const key = keyOf(bot);
@@ -159,9 +174,21 @@ export class Questions {
   readShown(cx) {
     if (this.hasNewEnd) this.redraw(cx);
     this.hasNewEnd = false;
+    this.tellDoubts(cx);
     const shown = [...this.entries].map(([name, entry]) => ({ bot: readBot(name), entry })).filter(({ bot, entry }) => this.canReadAgain(bot, entry));
     const [next] = shown.sort((one, other) => one.entry.readAt - other.entry.readAt);
     if (next) cx.spawn((cx) => this.readAgain(next.bot, next.entry, cx));
+  }
+
+  tellDoubts(cx) {
+    [...sent].forEach(([name, kept]) => {
+      const bot = readBot(name);
+      forgetTaken(bot);
+      if (kept.isTold || !answerInDoubt(bot)) return;
+      sent.set(name, { ...kept, isTold: true });
+      notify({ title: `Can't tell if ${name} got your answer`, body: `Its terminal closed. What you wrote is in the chat with ${name}.`, level: "error" });
+      this.redraw(cx);
+    });
   }
 
   canReadAgain(bot, entry) {
@@ -200,6 +227,11 @@ export class Questions {
     return found.proof === "whole" && !isTheSame ? "changed" : found.proof;
   }
 
+  async settled(bot, entry, text, result) {
+    if (!text || result.outcome !== "answered" || !isSame(entry.question, result.question)) return result;
+    return isSameRequest(entry, await proveNow(bot, result.question)) ? { ...result, outcome: "unsure" } : result;
+  }
+
   async isOther(bot, entry, { outcome, question }) {
     if (outcome === "unsure") return isProvenOther(entry, await proveNow(bot, question));
     if (outcome !== "ignored" || !isSame(entry.question, question)) return false;
@@ -225,7 +257,7 @@ export class Questions {
     this.redraw(cx);
     cx.spawn(async (cx) => {
       try {
-        const result = await answerQuestion(bot, entry.question, index, text, () => this.proofNow(bot, entry));
+        const result = await this.settled(bot, entry, text, await answerQuestion(bot, entry.question, index, text, () => this.proofNow(bot, entry)));
         if (result.outcome === "partial") entry.proof = "partial";
         if (result.outcome !== "partial") this.finish(bot, entry, { ...result, isOther: await this.isOther(bot, entry, result) }, index, text, cx);
         if (!["answered", "unsure"].includes(result.outcome)) onFailure?.();
