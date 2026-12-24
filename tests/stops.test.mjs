@@ -104,6 +104,15 @@ test("the notice shows Open terminal", async () => {
   assert.ok(find(inChat()[0], "open-terminal"));
 });
 
+test("drawing a room asks Herdr nothing about its bots while no stop was ignored", async () => {
+  await createRoom("team", ["writer", "planner"]);
+  await readRooms();
+  selectRoom("team");
+  world.asked = [];
+  assert.deepEqual([new RoomChat().stopNotices(), world.asked], [[], []]);
+  world.asked = null;
+});
+
 test("a stop that works shows nothing new", async () => {
   world.bots.writer = "working";
   outcome = "stopped";
