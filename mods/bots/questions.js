@@ -44,7 +44,7 @@ function forgetSent(bot, question, found) {
 }
 
 function forgetTaken(bot) {
-  if (!["blocked", "starting", "unknown"].includes(bot.status)) dropSent(bot);
+  if (bot.hidesBox || !["blocked", "starting", "unknown"].includes(bot.status)) dropSent(bot);
 }
 
 export function answerInDoubt(bot) {
@@ -143,7 +143,7 @@ export class Questions {
   }
 
   follow(bot, cx, onRead) {
-    if (bot.status !== "blocked") {
+    if (bot.status !== "blocked" || bot.hidesBox) {
       this.leave(bot);
       seen.delete(bot.address);
       forgetTaken(bot);

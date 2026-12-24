@@ -37,7 +37,7 @@ export function agentButton(bot) {
 function effectOf(bot, agent) {
   if (bot.status === "offline") return `This is used the next time ${bot.name} starts.`;
   if (bot.status === "working") return `This stops what ${bot.name} is doing now and restarts it.`;
-  if (bot.status === "blocked") return `This drops the question ${bot.name} is asking and restarts it.`;
+  if (bot.status === "blocked" && !bot.hidesBox) return `This drops the question ${bot.name} is asking and restarts it.`;
   if (agent !== bot.agent) return `${bot.name} restarts and keeps its memory, its rooms and the last messages.`;
   return `${bot.name} restarts and continues the same conversation.`;
 }

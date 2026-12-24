@@ -33,7 +33,7 @@ export const isSilent = (bot) => isStuck(bot) && seenIn(bot)?.draft === "none";
 export function mayStillRestart(bot) {
   if (!isStuck(bot)) return false;
   const seen = seenIn(bot);
-  if (seen?.draft === "unknown") return seen.looks < looksToAsk;
+  if (["unknown", "text"].includes(seen?.draft)) return seen.looks < looksToAsk;
   return !seen?.restarted;
 }
 
@@ -93,7 +93,7 @@ export class SilentStarts {
 
   record(bot, draft) {
     const seen = seenIn(bot);
-    if (draft === "text" && seen?.draft === "none") return;
+    if (draft === "text" && seen?.draft === "none" && seen.restarted) return;
     keep(bot.name, { address: bot.address, restarted: Boolean(silent()[bot.name]?.restarted), draft, looks: seen?.draft === draft ? seen.looks + 1 : 1 });
   }
 

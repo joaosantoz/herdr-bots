@@ -12,6 +12,7 @@ import { loadProfiles, readDescribed } from "./profiles.js";
 import { quotedText, shortQuote } from "./quotes.js";
 import { beginningOf } from "./requests.js";
 import { changeDelivery, claimDelivery, markedDelivery, markerFor, mentionedBots, postAnswer, readOpenDeliveries, readUnseen, roomsVersion } from "./rooms.js";
+import { HiddenBoxes } from "./hidden-box.js";
 import { SilentStarts } from "./silent-starts.js";
 import { StartNotices } from "./start-notices.js";
 import { needsConversation, readOpenConversations } from "./task-conversations.js";
@@ -19,7 +20,7 @@ import { taskSteps } from "./task-courier.js";
 import { readOpenRuns, tasksVersion } from "./tasks.js";
 import { publishPlaces } from "./places.js";
 import { acceptNotes, currentNotes, savingInstruction } from "./team-notes.js";
-import { agentOf, interruptBot, isBusy, isFree, readBot } from "./team.js";
+import { agentOf, hasStopped, interruptBot, isBusy, isFree, readBot } from "./team.js";
 import { readTone } from "./tone.js";
 import { readTurn } from "./turns.js";
 import { canSendTo, isHeldByText } from "./unsent-text.js";
@@ -113,7 +114,7 @@ async function deliver(delivery, bot) {
 }
 
 async function collect(delivery, bot, isSettling) {
-  if (!isFree(bot) && bot.status !== "offline") return;
+  if (!hasStopped(bot) && bot.status !== "offline") return;
   const turn = await turnFor(delivery, bot);
   if (turn?.items.some((item) => item.interrupted)) {
     await changeDelivery(delivery.id, "interrupted");
@@ -178,6 +179,7 @@ export class RoomCourier {
     this.opener = new BotOpener();
     this.notices = new StartNotices();
     this.silent = new SilentStarts();
+    this.hidden = new HiddenBoxes();
     this.models = new ModelChanger();
     this.conversations = new ConversationOpener();
     if (checking()) return;
@@ -209,7 +211,8 @@ export class RoomCourier {
   followStarts(cx) {
     const bots = Object.keys(shared("bots.agents") ?? {}).map(readBot);
     this.silent.follow(bots, cx);
-    bots.filter((bot) => !isFree(bot) && !isBusy(bot)).forEach((bot) => this.readers.delete(bot.name));
+    this.hidden.follow(bots, cx);
+    bots.filter((bot) => !hasStopped(bot) && !isBusy(bot)).forEach((bot) => this.readers.delete(bot.name));
     bots.filter((bot) => isFree(bot) && this.readers.get(bot.name) !== bot.address).forEach((bot) => {
       this.readers.set(bot.name, bot.address);
       cx.spawn(() => keepFirstReading(bot));
@@ -250,7 +253,7 @@ export class RoomCourier {
 
   isSettling(delivery, bot) {
     const key = keyOf(delivery);
-    if (!isFree(bot) && bot.status !== "offline") {
+    if (!hasStopped(bot) && bot.status !== "offline") {
       this.settled.delete(key);
       return true;
     }

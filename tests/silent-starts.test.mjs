@@ -349,6 +349,20 @@ test("a silent bot may still be solved by the restart until the second silent st
   assert.deepEqual([did("run"), mayStillRestart(readBot("writer"))], [1, false]);
 });
 
+for (const [what, before] of [["from the start", 0], ["typed after the first look", 1]]) {
+  test(`a silent bot with text not sent, ${what}, isn't held back from the alerts after two looks`, async () => {
+    const withText = () => `${edge}\n❯ my text\n${edge}\n  auto mode on`;
+    if (!before) screen = withText;
+    while (before && !world.shared["bots.silent"]?.writer) await pass(1);
+    screen = withText;
+    await pass(30);
+    assert.deepEqual([readBot("writer").status, mayStillRestart(readBot("writer")), did("kill")], ["blocked", false, 0]);
+    screen = () => empty;
+    await pass(20);
+    assert.equal(did("kill"), 1);
+  });
+}
+
 test("text typed in a silent bot keeps the reason in the conversation", async () => {
   await pass(120);
   screen = () => `${edge}\n❯ my text\n${edge}\n  auto mode on`;

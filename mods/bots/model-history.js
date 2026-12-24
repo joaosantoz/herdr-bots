@@ -5,7 +5,7 @@ import { readChoice, sameChoice } from "./choices.js";
 import { cancelChange, readChanges, undoChange } from "./model-changes.js";
 import { isPaused } from "./pause.js";
 import { choiceButton, quietButton } from "./pieces.js";
-import { agentNames, isFree, openTerminalOf, shortTime } from "./team.js";
+import { agentNames, hiddenNotice, isFree, openTerminalOf, shortTime } from "./team.js";
 import { waitOf, waitsForText, wayToContinue } from "./waits.js";
 
 const changesShown = 5;
@@ -27,6 +27,7 @@ function progressOf(change, bot) {
   if (change.state !== "waiting") return `${bot.name} is restarting with it.`;
   if (isPaused()) return "Everything is paused, so it waits until you continue.";
   if (bot.status === "offline") return `${bot.name} is off and uses it when it starts.`;
+  if (bot.hidesBox) return `${hiddenNotice(bot.name)}. The change waits until it closes.`;
   return (isFree(bot) && waitOf(bot.name)) || `It waits until ${bot.name} is free.`;
 }
 
@@ -98,7 +99,7 @@ export class ModelHistory {
     const progress = div().text_size(12).text_color(theme().muted).child(progressOf(change, bot));
     const cancel = change.state === "waiting" ? choiceButton("cancel-model-change", "Cancel", false, (cx) => this.press(() => cancelChange(change), cx)) : null;
     const way = change.state === "waiting" && isFree(bot) ? wayToContinue(bot.name) : null;
-    const open = change.state === "waiting" && isFree(bot) && waitsForText(bot.name) ? choiceButton("open-terminal", "Open terminal", false, () => openTerminalOf(bot.name)) : null;
+    const open = change.state === "waiting" && (bot.hidesBox || (isFree(bot) && waitsForText(bot.name))) ? choiceButton("open-terminal", "Open terminal", false, () => openTerminalOf(bot.name)) : null;
     const buttons = h_flex().gap(8).flex_wrap().children([open, way && choiceButton("continue-anyway", way.label, false, () => way.press())].filter(Boolean));
     const previous = change.state === "starting" ? change.previous_label : readChoice(bot.name, change.agent).label;
     return line("waiting-model-change", `${nameOf(previous)} to ${nameOf(change.label)}`, [describe(change, change.created_at), progress, ...(open ? [buttons] : [])], cancel);
