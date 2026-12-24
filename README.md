@@ -112,7 +112,7 @@ If the terminal of a bot has text that you typed and did not send, a message wou
 
 Click **+**, then **New room**.
 
-- `@name` calls one bot, and `@everyone` calls them all.
+- `@name` calls one bot, and `@everyone` calls them all. After `@`, the list finds a bot by its name and by its folder.
 - While you write, the line above the field says who will receive the message. If you write the name of a member without `@`, **Mention** next to it adds the `@` for you, and only that bot and the ones you named with `@` receive it.
 - Without a mention, only one bot answers: the last one that spoke, or the first member.
 - A bot can call another with `@name`. The chain stops after a few answers.
@@ -129,6 +129,11 @@ Click **+**, then **New room**.
 
 Press the name of a bot at the top of its conversation.
 
+- **Name** is shown everywhere in place of the name of the folder, and `@name` calls the bot by it. It is one word of up to 32 letters without accents, numbers and hyphens. Clear the field to go back to the folder.
+  - The folder doesn't change, and neither does the name of its terminal: `hc` still uses the folder. In a room, the bots read both, such as `poppy (folder bot-resources)`. A message that a named bot sends to another carries `name="poppy"` in its `<hc>` tag.
+  - The folder and the old names still call the bot. A name that a bot used can't be given to another one, not even after the bot is deleted.
+  - If you make a folder with the name of another bot, the folder wins, and that bot shows its own folder until yours goes away.
+  - When the app asks if [a folder that came back](#a-folder-that-comes-back) is the same bot, the bot shows its folder until you answer. **Same bot** gives the name back. **New bot** doesn't, and nobody else can use it.
 - **Role** is a short label, shown next to the name.
 - **How other bots see it** says what the bot does and when to call it. The other bots read it in rooms, and its manager reads it before splitting a task. They receive the first 400 characters, as information and not as orders.
 - While **How other bots see it** is empty, the app uses the section with that title in the bot's `AGENTS.md`, such as `## How other bots see it`, up to the next heading. Bot Resources writes it in every new bot. The text in the profile always wins.

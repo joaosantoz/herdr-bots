@@ -80,7 +80,7 @@ read_json() {
 }
 
 ask() {
-  sqlite3 -batch -init /dev/null -noheader -list -cmd ".timeout 2000" "$@" 2>&1
+  sqlite3 -batch -init /dev/null -noheader -list -cmd ".timeout 2000" -cmd "$called_names" "$@" 2>&1
 }
 
 is_bot() {
@@ -123,16 +123,23 @@ open_database() {
   command -v sqlite3 >/dev/null || refuse "sqlite3 was not found."
   find_caller
   database=$root/bots.db
+  read_called_names
   [ -f "$database" ] || refuse "There is no bots.db in $root. Open Herdr in the bots layout once, then try again."
   missing=$(ask -readonly "$database" "with needed (place, field) as (values
       ('tasks', 'id'), ('tasks', 'title'), ('tasks', 'details'), ('tasks', 'bot'), ('tasks', 'state'), ('tasks', 'created_at'),
       ('task_runs', 'id'), ('task_runs', 'task'), ('task_runs', 'bot'), ('task_runs', 'state'), ('task_runs', 'comment'), ('task_conditions', 'done_when'), ('task_skills', 'skill'), ('task_checks', 'command'),
       ('task_needs', 'needs'), ('held_tasks', 'task'), ('kept_answers', 'reply'), ('epics', 'task'), ('delegations', 'state'), ('delegation_runs', 'run'), ('delegation_runs', 'purpose'), ('task_checks', 'folder'),
       ('task_changes', 'author_kind'), ('task_changes', 'author'), ('task_changes', 'field'), ('task_changes', 'previous'), ('task_changes', 'value'), ('task_changes', 'note'), ('task_changes', 'run'), ('card_writers', 'bot'), ('bot_starts', 'bot'), ('card_lines', 'line'), ('card_places', 'position'), ('task_places', 'chosen_by_user'), ('bot_cards', 'place'), ('delivery_pauses', 'id'),
-      ('bots', 'agent'), ('bot_models', 'effort'), ('agent_models', 'label'), ('model_changes', 'state'), ('model_changes', 'reason'), ('changing_bots', 'bot'),
+      ('bot_names', 'state'), ('bots', 'agent'), ('bot_models', 'effort'), ('agent_models', 'label'), ('model_changes', 'state'), ('model_changes', 'reason'), ('changing_bots', 'bot'),
       ('bot_permissions', 'bot'), ('bot_permissions', 'permission'))
     select count(*) from needed where not exists (select 1 from pragma_table_info(place) where name = field)") || refuse "Couldn't read $database: $missing"
   [ "$missing" = 0 ] || refuse "This command and $database are from different versions. Open Herdr in the bots layout to update the database. If this continues, install herdr-bots again. Nothing was changed."
+}
+
+read_called_names() {
+  folders=$(for folder in "$root"/*/; do folder=${folder%/}; printf '%s\n' "${folder##*/}"; done)
+  is_folder="instr(lower(char(10) || $(text_value "$folders") || char(10)), lower(char(10) || name || char(10)))"
+  called_names="create temp view called_names as select bot as folder, name as given, state as given_state from main.bot_names where state <> 'left' and (name = bot or not $is_folder);"
 }
 
 need_caller() {
@@ -168,9 +175,24 @@ need_title() {
   need_text title "$title" "$longest_title"
 }
 
-need_bot() {
-  is_bot "$1" || refuse "There is no bot named $1. Nothing was changed."
+find_bot() {
+  known=$1
+  is_bot "$known" && return 0
+  known=$(ask -readonly "$database" "select folder from called_names where given = $(text_value "$1")") || refuse "Couldn't read the names of the bots: $known"
+  is_bot "$known"
 }
+
+need_bot() {
+  find_bot "$1" || refuse "There is no bot named $1. Nothing was changed."
+}
+
+shown_name() {
+  printf "coalesce((select given from called_names where given_state = 'current' and folder = %s), %s)" "$1" "$1"
+}
+
+shown_bot=$(shown_name bot)
+shown_author=$(shown_name author)
+shown_caller=$(shown_name name)
 
 is_allowed() {
   for option in $allowed; do
@@ -239,7 +261,8 @@ list_cards() {
     *) misuse "$column is not a column. Use backlog, todo, doing, needs-you or done." ;;
   esac
   open_database
-  cards=$(ask -readonly "$database" "select printf('%-5d %-9s %-16s %s', id, $label_of, bot, title) || iif(is_epic, ' (epic)', '') from ($placed_tasks) as placed
+  if [ -n "$bot" ] && find_bot "$bot"; then bot=$known; fi
+  cards=$(ask -readonly "$database" "select printf('%-5d %-9s %-16s %s', id, $label_of, $shown_bot, title) || iif(is_epic, ' (epic)', '') from ($placed_tasks) as placed
     left join (select task, position from card_places) on task = id
     where $(text_value "$column") in ('', place) and $(text_value "$bot") in ('', bot)
     order by instr('backlog todo doing attention done', place), position is null, position, id desc") || refuse "Couldn't read the cards: $cards"
@@ -255,7 +278,7 @@ show_card() {
   open_database
   text=$(ask -readonly "$database" "begin" \
     "select 'Card ' || id || iif(is_epic, ', an epic', '') || char(10) || 'Version: ' || (select coalesce(max(id), 0) from task_changes where task = placed.id) || char(10) || 'Title: ' || title
-      || char(10) || 'Column: ' || $label_of || char(10) || 'Bot: ' || bot
+      || char(10) || 'Column: ' || $label_of || char(10) || 'Bot: ' || $shown_bot
       || coalesce(char(10) || 'Skill: ' || (select skill from task_skills where task = placed.id and skill <> ''), '')
       || coalesce(char(10) || 'Waits for: ' || (select group_concat(needs, ', ') from task_needs join tasks as needed on needed.id = needs where task = placed.id and needed.state <> 'done'), '')
       || iif(exists (select 1 from task_checks where task = placed.id), char(10) || 'Check: yes, the app runs it when the bot says done', '')
@@ -264,10 +287,10 @@ show_card() {
       || coalesce(char(10) || char(10) || 'Last answer:' || char(10) || '  ' || (select replace(reply, char(10), char(10) || '  ') from kept_answers where task = placed.id order by id desc limit 1), '')
       from ($placed_tasks) as placed where id = $card" \
     "select iif(row_number() over (order by id) = 1, char(10) || 'History:' || char(10), '') || strftime('%Y-%m-%d %H:%M', created_at, 'localtime') || '  '
-      || case author_kind when 'user' then 'the user' when 'app' then 'the app' else author || ', a bot,' end || ' '
-      || case field when 'created' then 'created it' when 'column' then 'moved it to ' || $label_of when 'sent' then 'sent it to ' || value when 'stop' then 'asked ' || value || ' to stop'
+      || case author_kind when 'user' then 'the user' when 'app' then 'the app' else $shown_author || ', a bot,' end || ' '
+      || case field when 'created' then 'created it' when 'column' then 'moved it to ' || $label_of when 'sent' then 'sent it to ' || $(shown_name value) when 'stop' then 'asked ' || $(shown_name value) || ' to stop'
         when 'comment' then 'commented' when 'order' then 'changed its place in ' || $label_of when 'hold' then 'put it on hold' when 'needs' then 'deleted a task it waited for' when 'plan' then value || ' the plan'
-        when 'bot' then 'changed the bot from ' || previous || ' to ' || value else 'changed the ' || replace(replace(field, 'check_', 'check '), 'done_when', 'Done when') end
+        when 'bot' then 'changed the bot from ' || $(shown_name previous) || ' to ' || $(shown_name value) else 'changed the ' || replace(replace(field, 'check_', 'check '), 'done_when', 'Done when') end
       || iif(coalesce(note, '') = '', '', ': ' || replace(note, char(10), char(10) || '    '))
       from (select *, value as place from task_changes where task = $card) order by id" \
     "commit") || refuse "Couldn't read card $card: $text"
@@ -291,14 +314,14 @@ confirm_task() {
   read_options "" "$@"
   open_database
   [ -n "$caller" ] || refuse "Can't check. This terminal was not recognized as the one of a bot, so the task was neither confirmed nor refused."
-  author="case author_kind when 'user' then 'the user' when 'app' then 'the app' else author || ', a bot' end"
-  written_by="coalesce(', written by ' || (select bot from card_writers where task = card.id and field ="
+  author="case author_kind when 'user' then 'the user' when 'app' then 'the app' else $shown_author || ', a bot' end"
+  written_by="coalesce(', written by ' || (select $shown_bot from card_writers where task = card.id and field ="
   is_plan="exists (select 1 from delegation_runs where run = $attempt and purpose = 'plan')"
   skill="(select skill from task_skills where task = card.id and not $is_plan)"
   check="(select 'Command: ' || command || char(10) || 'Folder: ' || folder from task_checks where task = card.id and not $is_plan)"
   text=$(ask -readonly "$database" "select case
       when run.id is null then '-There is no task $attempt on the board.'
-      when run.bot <> $(text_value "$caller") then '-Task $attempt was sent to ' || run.bot || ', not to you.'
+      when run.bot <> $(text_value "$caller") then '-Task $attempt was sent to ' || $(shown_name run.bot) || ', not to you.'
       when run.state = 'waiting' then '-Task $attempt was not sent yet.'
       when run.state in ('stopping', 'stopped') then '-Task $attempt was stopped.'
       when run.state not in ('sending', 'sent') then '-Task $attempt has already ended.'
@@ -338,13 +361,14 @@ create_card() {
   need_caller "the board" "list and show"
   is_given --bot || bot=$caller
   need_bot "$bot"
+  bot=$known
   change "select case when not is_owner and $(text_value "$bot") <> name then 'Only a board owner can create a card for another bot. Leave --bot out to create it for yourself.' end as reason, null as is_same from caller" \
     "insert into tasks (title, details, bot, state) select $(text_value "$title"), trim($(text_value "$details"), char(9, 10, 32)), $(text_value "$bot"), '$column' from decision where reason is null" \
     "create temp table created as select last_insert_rowid() as id from decision where reason is null" \
     "insert into task_skills (task, skill) select id, '' from created" \
     "insert into task_conditions (task, done_when) select id, trim($(text_value "$done_when"), char(9, 10, 32)) from created" \
     "insert into task_changes (task, author_kind, author, field) select id, 'bot', name, 'created' from created, caller" \
-    "select coalesce('-' || reason, '+Card ' || (select id from created) || ' was created for ' || $(text_value "$bot") || '. Its version is ' || (select max(id) from task_changes) || '.') from decision"
+    "select coalesce('-' || reason, '+Card ' || (select id from created) || ' was created for ' || $(shown_name "$(text_value "$bot")") || '. Its version is ' || (select max(id) from task_changes) || '.') from decision"
 }
 
 change() {
@@ -372,13 +396,13 @@ change_card() {
       from ($placed_tasks) as placed where id = $card)
     select case when card.id is null then 'Card $card was not found.'
         when is_epic then 'Card $card is an epic. A bot can only read it.'
-        when not is_owner and bot <> name then 'Card $card belongs to ' || bot || '. Only a board owner can change it.'
+        when not is_owner and bot <> name then 'Card $card belongs to ' || $shown_bot || '. Only a board owner can change it.'
         $refusals end as reason,
       $no_change as is_same, card.*
     from caller left join card" "$@"
 }
 
-is_with_bot="when run_state in ('sending', 'sent', 'stopping', 'planned') then 'Card ' || card.id || ' is with ' || bot || ' now. You can only comment on it.'"
+is_with_bot="when run_state in ('sending', 'sent', 'stopping', 'planned') then 'Card ' || card.id || ' is with ' || $shown_bot || ' now. You can only comment on it.'"
 
 is_old_version() {
   printf '%s' "when version <> $version then 'Card $card changed after you read it. Run bots board show $card, and decide again with its new version.'"
@@ -423,15 +447,16 @@ assign_card() {
   open_database
   need_caller "the board" "list and show"
   need_bot "$target"
+  target=$known
   change_card "$is_with_bot $(is_old_version)
       when bot = $(text_value "$target") then null
       when not is_owner then 'Only a board owner can give a card to another bot.'
-      when run_state = 'waiting' then 'Card $card was already started for ' || bot || '. Only the user can change its bot now.'
-      when assigned_by = 'user' then 'The user chose ' || bot || ' for card $card. Only the user can change it. Comment on the card to ask.'" \
+      when run_state = 'waiting' then 'Card $card was already started for ' || $shown_bot || '. Only the user can change its bot now.'
+      when assigned_by = 'user' then 'The user chose ' || $shown_bot || ' for card $card. Only the user can change it. Comment on the card to ask.'" \
     "(bot = $(text_value "$target"))" \
     "insert into task_changes (task, author_kind, author, field, previous, value) select id, 'bot', name, 'bot', bot, $(text_value "$target") from decision, caller where reason is null and not is_same" \
     "update tasks set bot = $(text_value "$target") where id in (select id from decision where reason is null and not is_same)" \
-    "select case when reason is not null then '-' || reason when is_same then '+Card $card already belongs to ' || bot || '. Nothing was changed.' else '+Card $card now belongs to ' || $(text_value "$target") || '. Its version is now ' || $new_version || '.' end from decision"
+    "select case when reason is not null then '-' || reason when is_same then '+Card $card already belongs to ' || $shown_bot || '. Nothing was changed.' else '+Card $card now belongs to ' || $(shown_name "$(text_value "$target")") || '. Its version is now ' || $new_version || '.' end from decision"
 }
 
 move_card() {
@@ -528,11 +553,11 @@ start_card() {
   starts_today="(select count(*) from bot_starts where bot = name and date(created_at, 'localtime') = date('now', 'localtime'))"
   kept_by_user="(select field = 'stop' or value = 'backlog' or (value = 'todo' and previous = 'doing') from task_changes where task = card.id and field in ('column', 'stop') and author_kind = 'user' order by id desc limit 1)"
   change_card "$is_with_bot
-      when state = 'doing' and run_state = 'waiting' then 'Card $card was already started, and waits for ' || bot || '.'
+      when state = 'doing' and run_state = 'waiting' then 'Card $card was already started, and waits for ' || $shown_bot || '.'
       $(is_old_version)
       when state = 'done' then 'Card $card is done. A bot starts only a card that is in the backlog, in To do or failed.'
       when $kept_by_user then 'The user stopped card $card or put it back in the backlog. Only the user can start it now. Comment on the card to ask.'
-      when $has_bot = 0 then 'The bot of card $card, ' || bot || ', no longer exists. Give the card to another bot first.'
+      when $has_bot = 0 then 'The bot of card $card, ' || $shown_bot || ', no longer exists. Give the card to another bot first.'
       when $failures >= $most_failures then 'Card $card failed ' || $failures || ' times in a row. Only the user can try again now. Comment on the card to say what you found.'
       when (select count(*) $open_cards) >= $most_open_cards then 'You started ' || (select count(*) $open_cards) || ' cards that are still open: ' || (select group_concat(task, ', ') $open_cards) || '. Wait until one of them is done. If one needs the user, tell the user.'
       when $starts_today >= $most_starts then 'You already started ' || $starts_today || ' cards today, and $most_starts is the most for one day. Start this one tomorrow, or ask the user to start it.'" 0 \
@@ -541,7 +566,7 @@ start_card() {
     "insert into task_changes (task, author_kind, author, field, previous, value, run) select id, 'bot', name, 'column', state, 'doing', run from decision, caller, started" \
     "insert into bot_starts (run, bot) select run, name from started, caller" \
     "update tasks set state = 'doing' where id in (select id from decision, started)" \
-    "select coalesce('-' || reason, '+Card $card was started for ' || bot || ', as task ' || (select run from started) || '. Its version is now ' || $new_version || '.'
+    "select coalesce('-' || reason, '+Card $card was started for ' || $shown_bot || ', as task ' || (select run from started) || '. Its version is now ' || $new_version || '.'
       || iif(bot = name, ' You receive it when you finish what you are doing.', ' You receive a message when it is done, fails or needs someone.')
       || coalesce(' It waits for other cards first: ' || (select group_concat(needs, ', ') from task_needs join tasks as needed on needed.id = needs where task = decision.id and needed.state <> 'done') || '.', '')
       || iif(exists (select 1 from delivery_pauses), ' Everything is paused now, so it goes out when the user continues.', '') || $(text_value "$(layout_notice "The task goes out")")) from decision, caller"
@@ -558,7 +583,7 @@ comment_card() {
   need_caller "the board" "list and show"
   change_card "" 0 \
     "insert into task_changes (task, author_kind, author, field, note) select id, 'bot', name, 'comment', trim($(text_value "$comment"), char(9, 10, 32)) from decision, caller where reason is null" \
-    "select coalesce('-' || reason, '+Your comment is on card $card. ' || bot || ' receives it when the card starts again.') from decision"
+    "select coalesce('-' || reason, '+Your comment is on card $card. ' || $shown_bot || ' receives it when the card starts again.') from decision"
 }
 
 named() {
@@ -580,10 +605,11 @@ list_models() {
   read_options "" "$@"
   open_database
   need_bot "$name"
+  name=$known
   read_target "$name"
   text=$(ask -readonly "$database" "begin" \
-    "select bot || ' runs on ' || $agent_name || '. Model: ' || $(named label) || '.' from $current" \
-    "select 'Waiting: ' || $(named label) || '. ' || iif(author_kind = 'user', 'The user asked for it: ', author || ', a bot, asked for it: ') || replace(reason, char(10), ' ') from model_changes where bot = $target and state in ('waiting', 'restarting', 'starting') order by id" \
+    "select $shown_bot || ' runs on ' || $agent_name || '. Model: ' || $(named label) || '.' from $current" \
+    "select 'Waiting: ' || $(named label) || '. ' || iif(author_kind = 'user', 'The user asked for it: ', $shown_author || ', a bot, asked for it: ') || replace(reason, char(10), ' ') from model_changes where bot = $target and state in ('waiting', 'restarting', 'starting') order by id" \
     "select case when agent not in ('claude', 'devin') then char(10) || 'Only the user can change the model of a bot that runs on ' || $agent_name || '.'
       when not exists (select 1 from agent_models where agent_models.agent = now.agent) then char(10) || 'The app has not read the models of ' || $agent_name || ' yet. Open Herdr in the bots layout and try again.'
       else char(10) || 'Models and their levels:' end from $current as now" \
@@ -610,29 +636,30 @@ change_model() {
   open_database
   need_caller "a model" "list"
   need_bot "$name"
+  name=$known
   read_target "$name"
   wanted_model=$(text_value "$model")
   wanted_level=$(text_value "$level")
   offered="from agent_models where agent = now.agent and model = $wanted_model"
-  change "select case when not changes_models then name || ' can''t change models. Only the user can allow it, in the profile of ' || name || '. Nothing was changed.'
-        when agent = 'droid' then bot || ' runs on Droid. There, a new model opens another conversation, so only the user can change it. Nothing was changed.'
+  change "select case when not changes_models then $shown_caller || ' can''t change models. Only the user can allow it, in the profile of ' || $shown_caller || '. Nothing was changed.'
+        when agent = 'droid' then $shown_bot || ' runs on Droid. There, a new model opens another conversation, so only the user can change it. Nothing was changed.'
         when agent not in ('claude', 'devin') then 'Only the user can change the model of a bot that runs on ' || agent || '. Nothing was changed.'
-        when exists (select 1 from model_changes where bot = now.bot and author_kind = 'user' and state in ('waiting', 'restarting', 'starting')) then 'The user chose another model for ' || bot || ', and that change is not finished yet. Nothing was changed.'
+        when exists (select 1 from model_changes where bot = now.bot and author_kind = 'user' and state in ('waiting', 'restarting', 'starting')) then 'The user chose another model for ' || $shown_bot || ', and that change is not finished yet. Nothing was changed.'
         when not exists (select 1 from agent_models where agent = now.agent) then 'The app has not read the models of ' || $agent_name || ' yet. Open Herdr in the bots layout and try again. Nothing was changed.'
-        when not exists (select 1 $offered) then $agent_name || ' does not offer the model ' || iif($wanted_model = '', 'default', $wanted_model) || '. Run bots model list ' || bot || ' to see the ones it offers. Nothing was changed.'
+        when not exists (select 1 $offered) then $agent_name || ' does not offer the model ' || iif($wanted_model = '', 'default', $wanted_model) || '. Run bots model list ' || $shown_bot || ' to see the ones it offers. Nothing was changed.'
         when not exists (select 1 $offered and effort = $wanted_level) then 'The model ' || iif($wanted_model = '', 'default', $wanted_model) || ' does not have the level ' || iif($wanted_level = '', 'default', $wanted_level) || '. Choose one of these: ' || (select group_concat(iif(effort = '', 'default', effort), ', ') from (select effort $offered order by position)) || '. Nothing was changed.'
         end as reason,
       (model = $wanted_model and effort = $wanted_level and not exists (select 1 from model_changes where bot = now.bot and state in ('restarting', 'starting'))) as is_same, now.*,
       (select label $offered and effort = $wanted_level) as new_label,
-      (select 'the change to ' || $(named label) || ', which ' || author || ' asked for' from model_changes where bot = now.bot and state = 'waiting') as replaced
+      (select 'the change to ' || $(named label) || ', which ' || $shown_author || ' asked for' from model_changes where bot = now.bot and state = 'waiting') as replaced
     from caller, $current as now" \
     "update model_changes set state = 'replaced', ended_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') where state = 'waiting' and bot in (select bot from decision where reason is null)" \
     "insert into model_changes (bot, agent, author_kind, author, reason, previous_model, previous_effort, previous_label, model, effort, label, state)
       select bot, agent, 'bot', name, trim($(text_value "$reason"), char(9, 10, 32)), model, effort, label, $wanted_model, $wanted_level, new_label, 'waiting' from decision, caller where reason is null and not is_same" \
     "select case when reason is not null then '-' || reason
-      when is_same then '+' || bot || ' already uses ' || $(named label) || '. ' || iif(replaced is null, 'Nothing was changed.', 'It cancels ' || replaced || '.')
-      else '+The change of ' || bot || ' from ' || $(named label) || ' to ' || $(named new_label) || ' is waiting for the app.' || coalesce(' It takes the place of ' || replaced || '.', '')
-        || ' The app makes it when ' || bot || ' is free, and restarts it in the same conversation. If ' || bot || ' is off, it uses the new model when it starts.'
+      when is_same then '+' || $shown_bot || ' already uses ' || $(named label) || '. ' || iif(replaced is null, 'Nothing was changed.', 'It cancels ' || replaced || '.')
+      else '+The change of ' || $shown_bot || ' from ' || $(named label) || ' to ' || $(named new_label) || ' is waiting for the app.' || coalesce(' It takes the place of ' || replaced || '.', '')
+        || ' The app makes it when ' || $shown_bot || ' is free, and restarts it in the same conversation. If ' || $shown_bot || ' is off, it uses the new model when it starts.'
         || iif(exists (select 1 from delivery_pauses), ' Everything is paused now, so it waits until the user continues.', '') || $(text_value "$(layout_notice "The app makes the change")") end from decision"
 }
 

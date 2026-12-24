@@ -123,6 +123,8 @@ function readAddress() {
   return { kind: tabs[kind] ? kind : "bots", name: "" };
 }
 
+const titleIn = (room) => (name) => room.titles?.[room.members.indexOf(name)] ?? name;
+
 const titleOf = (talk) => talk.title ?? talk.name;
 
 const statusOf = (bot) => (bot.needs ? capitalized(bot.needs) : bot.status === "working" && bot.action ? bot.action : statusLabels[bot.status] ?? bot.status);
@@ -392,7 +394,7 @@ function draw() {
   element("tabs").hidden = Boolean(parents[kind]);
   element("tabs").replaceChildren(...Object.entries(tabs).map(([id, label]) => tab(`tab-${id}`, label, null, id === kind, () => go(id))));
   element("title").textContent = tabs[kind] ?? (kind === "card" ? "Card" : titleOf(openTalk() ?? { name }));
-  show("subtitle", talk ? (kind === "room" ? talk.members.join(", ") : statusOf(talk)) : "");
+  show("subtitle", talk ? (kind === "room" ? talk.members.map(titleIn(talk)).join(", ") : statusOf(talk)) : "");
   element("composer").hidden = !talk;
   if (!page.data) return;
   if (isTalk() && talk) {
@@ -424,14 +426,14 @@ function draw() {
 function drawMentions() {
   const field = element("message");
   const mention = page.open.kind === "room" && document.activeElement === field ? activeMention(field.value, field.selectionStart) : null;
-  const options = mention ? mentionOptions(mention.query, openTalk()?.members ?? []) : [];
+  const options = mention ? mentionOptions(mention.query, openTalk()?.members ?? [], titleIn(openTalk())) : [];
   element("mentions").hidden = !options.length;
   element("mentions").replaceChildren(...options.map((option) => {
-    const button = made("button", "mention", `@${option.name}`);
+    const button = made("button", "mention", `@${option.shown}`);
     button.type = "button";
     if (option.wholeRoom) button.append(made("span", "count", "everyone in the room"));
     button.addEventListener("pointerdown", (event) => event.preventDefault());
-    button.addEventListener("click", () => choose(option.name));
+    button.addEventListener("click", () => choose(option.shown));
     return button;
   }));
 }

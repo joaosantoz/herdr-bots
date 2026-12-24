@@ -2,7 +2,8 @@ import { readdir } from "fs/promises";
 import { readTextFile, setShared, shared } from "herdr";
 import { query } from "./database.js";
 import { introductionFrom } from "./description.js";
-import { keepNames } from "./names.js";
+import { givenName, keepNames, problemWithName, writeName } from "./names.js";
+import { refuseUnknown } from "./known-folders.js";
 import { botsRoot } from "./team.js";
 
 export const readProfile = (name) => shared("bots.profiles")?.[name] ?? {};
@@ -31,11 +32,12 @@ async function readIntroductions(folders) {
 export async function loadProfiles(read = query) {
   const reading = readFolders();
   const [rows, folders, introductions] = await Promise.all([read`
-    select bot, role, description, reports_to, color, body, extra, category, name
-    from (select bot from bot_profiles union select bot from bot_categories union select bot from bot_names where state = 'current')
-      left join bot_profiles using (bot) left join bot_categories using (bot) left join (select bot, name from bot_names where state = 'current') using (bot)`, reading, reading.then(readIntroductions)]);
+    select bot, role, description, reports_to, color, body, extra, category, name, old_names
+    from (select bot from bot_profiles union select bot from bot_categories union select bot from bot_names where state <> 'left')
+      left join bot_profiles using (bot) left join bot_categories using (bot) left join (select bot, max(iif(state = 'current', name, null)) as name, json_group_array(name) filter (where state = 'old') as old_names
+        from bot_names where state <> 'left' group by bot) using (bot)`, reading, reading.then(readIntroductions)]);
   if (folders) keepNames(rows, folders);
-  const saved = Object.fromEntries(rows.map(({ bot, name: _name, ...profile }) => [bot, profile]));
+  const saved = Object.fromEntries(rows.map(({ bot, name: _name, old_names: _old, ...profile }) => [bot, profile]));
   const introduced = Object.fromEntries(introductions.map(([name, introduction]) => [name, { ...saved[name], introduction }]));
   const profiles = { ...saved, ...introduced };
   if (JSON.stringify(profiles) !== JSON.stringify(shared("bots.profiles"))) setShared("bots.profiles", profiles);
@@ -50,5 +52,17 @@ export async function saveProfile(name, changes) {
     delete from bot_categories where bot = ${name} and ${String("category" in changes)} = 'true';
     insert into bot_categories (bot, category) select ${name}, ${changes.category ?? ""} where ${changes.category ?? ""} <> '';
     commit;`;
+  await loadProfiles();
+}
+
+export async function saveName(bot, wanted) {
+  const name = wanted === bot ? "" : wanted;
+  if (name === (givenName(bot) ?? "")) return;
+  await refuseUnknown(bot);
+  const folders = await readFolders();
+  if (!folders) throw new Error("Couldn't read the folder of the bots");
+  const problem = name && problemWithName(bot, name, folders.filter((folder) => folder !== bot));
+  if (problem) throw new Error(problem);
+  await writeName(bot, name);
   await loadProfiles();
 }

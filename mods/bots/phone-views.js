@@ -47,6 +47,7 @@ export function stateFor({ bots, rooms, waiting }) {
     rooms: inOrder(rooms.map((room) => ({ shown: room, needs: roomNeeds(room, waiting) }))).map(({ shown, needs }) => ({
       name: shown.name,
       members: shown.bots.map((bot) => bot.name),
+      titles: shown.bots.map((bot) => shownName(bot.name)),
       needs,
       can_write: shown.bots.length > 0,
       last: previewOf(shown.last),

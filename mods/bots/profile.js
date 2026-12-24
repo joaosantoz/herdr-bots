@@ -10,7 +10,7 @@ import { lookChoices, lookOf, surprisingLook, unchosenLook } from "./look.js";
 import { ModelHistory } from "./model-history.js";
 import { allow, hasPermission, permissionChoices, refuse } from "./permissions.js";
 import { centered, choiceButton, notice, quietButton, solidButton, restoreText } from "./pieces.js";
-import { readProfile, saveProfile } from "./profiles.js";
+import { readProfile, saveName, saveProfile } from "./profiles.js";
 import { shownState } from "./direct-messages.js";
 import { requestStatus } from "./requests.js";
 import { roomsOf } from "./rooms.js";
@@ -18,18 +18,20 @@ import { agentNames, selectRoom } from "./team.js";
 import { openDuplicate, openSaveTemplate } from "./template-dialog.js";
 import { ToolsView } from "./tools-view.js";
 import { accountLimits, limitWarning, reachedLimit, usageSection } from "./usage-view.js";
-import { shownName } from "./names.js";
+import { givenName, shownName } from "./names.js";
 
 const partTitles = { color: "Color", body: "Body", extra: "Accessory" };
 
 export const describeButton = (bot, press) => choiceButton("describe", `Ask ${shownName(bot.name)} to describe its job`, false, press);
 
-const typedFields = ["role", "description", "category"];
+const typedFields = ["name", "role", "description", "category"];
 
 const only = (profile, fields) => Object.fromEntries(fields.map((field) => [field, profile[field]]));
 
+const savedFields = (bot) => ({ ...readProfile(bot), name: givenName(bot) });
+
 function unsavedFields(name, draft) {
-  const profile = readProfile(name);
+  const profile = savedFields(name);
   return Object.fromEntries(Object.entries(draft).filter(([field, value]) => (value ?? "").trim() !== (profile[field] ?? "").trim()));
 }
 
@@ -78,10 +80,13 @@ export class ProfileView {
     this.models.init();
     this.tools = new ToolsView();
     this.tools.init();
+    this.givenName = InputState.new({ placeholder: "Name" });
     this.role = InputState.new({ placeholder: "Role" });
     this.category = InputState.new({ placeholder: "Write a new category" });
     this.description = TextareaState.new({ placeholder: "What this bot does and when to call it", rows: 2 });
     this.description.set_auto_grow(2, 8);
+    this.givenName.on("change", (_event, cx) => this.change({ name: this.givenName.value() }, cx));
+    this.givenName.on("submit", (_event, cx) => this.save(cx));
     this.role.on("change", (_event, cx) => this.change({ role: this.role.value() }, cx));
     this.role.on("submit", (_event, cx) => this.save(cx));
     this.category.on("change", (_event, cx) => this.change({ category: this.category.value() }, cx));
@@ -97,7 +102,7 @@ export class ProfileView {
     this.fill(this.unsaved(), cx);
     cx.spawn(async () => {
       await null;
-      const fields = { role: this.role, description: this.description, category: this.category };
+      const fields = { name: this.givenName, role: this.role, description: this.description, category: this.category };
       Object.entries(this.unsaved()).filter(([field]) => field in fields && this.name === name).forEach(([field, value]) => restoreText(fields[field], value ?? ""));
     });
     cx.spawn((cx) => this.models.refresh(cx));
@@ -107,7 +112,7 @@ export class ProfileView {
   kept(name, changes) {
     const before = readDraft(profileDraft(name))?.from ?? {};
     const shown = name === this.name ? only(this.shown, typedFields) : {};
-    const known = { ...readProfile(name), ...shown, ...before };
+    const known = { ...savedFields(name), ...shown, ...before };
     const from = Object.fromEntries(Object.keys(changes).map((field) => [field, known[field] ?? ""]));
     return Object.keys(changes).length ? { changes, from } : null;
   }
@@ -118,20 +123,21 @@ export class ProfileView {
 
   changedSince() {
     const from = readDraft(profileDraft(this.name))?.from ?? {};
-    const saved = readProfile(this.name);
+    const saved = savedFields(this.name);
     return Object.keys(this.unsaved()).filter((field) => (saved[field] ?? "").trim() !== (from[field] ?? "").trim());
   }
 
   keepMine(cx) {
-    saveDraft(profileDraft(this.name), { changes: this.unsaved(), from: Object.fromEntries(Object.keys(this.unsaved()).map((field) => [field, readProfile(this.name)[field] ?? ""])) });
+    saveDraft(profileDraft(this.name), { changes: this.unsaved(), from: Object.fromEntries(Object.keys(this.unsaved()).map((field) => [field, savedFields(this.name)[field] ?? ""])) });
     cx.notify();
   }
 
   fill(draft, cx) {
     this.error = null;
-    this.shown = readProfile(this.name);
+    this.shown = savedFields(this.name);
     this.keep(this.name, draft);
-    const { role, description, category } = { ...readProfile(this.name), ...draft };
+    const { name, role, description, category } = { ...savedFields(this.name), ...draft };
+    this.givenName.set_value(name ?? "");
     this.role.set_value(role ?? "");
     this.description.set_value(description ?? "");
     this.category.set_value(category ?? "");
@@ -166,8 +172,15 @@ export class ProfileView {
     }
   }
 
+  settleName(cx) {
+    if (this.unsaved().name?.trim() !== this.name) return;
+    this.givenName.set_value("");
+    this.change({ name: "" }, cx);
+  }
+
   save(cx) {
     if (this.saving || this.changedSince().length || !this.settleCategory(cx)) return;
+    this.settleName(cx);
     const name = this.name;
     const draft = this.unsaved();
     if (!Object.keys(draft).length) return;
@@ -176,6 +189,7 @@ export class ProfileView {
     cx.spawn(async (cx) => {
       try {
         const saved = Object.fromEntries(Object.entries(draft).map(([field, value]) => [field, value?.trim() ?? null]));
+        if ("name" in saved) await saveName(name, saved.name ?? "");
         await saveProfile(name, saved);
         this.settleSaved(name, saved);
       } catch (error) {
@@ -317,8 +331,8 @@ export class ProfileView {
       .child(solidButton("save-profile", this.saving ? "Saving" : "Save").on_click((_event, cx) => this.save(cx)));
     const changed = this.changedSince();
     if (!changed.length) return centered(notice(this.error ?? "Unsaved changes", buttons)).pt(12);
-    const names = { role: "Role", description: "How other bots see it", category: "Category", color: "Color", body: "Body", extra: "Extra" };
-    const now = changed.map((field) => `${names[field] ?? field} changed after you typed. It now says: ${readProfile(this.name)[field] || "nothing"}`).join("\n");
+    const names = { name: "Name", role: "Role", description: "How other bots see it", category: "Category", color: "Color", body: "Body", extra: "Extra" };
+    const now = changed.map((field) => `${names[field] ?? field} changed after you typed. It now says: ${savedFields(this.name)[field] || "nothing"}`).join("\n");
     const choices = h_flex()
       .flex_none()
       .gap(14)
@@ -330,7 +344,7 @@ export class ProfileView {
   render(bot, enabled, items, outgoing) {
     const colors = theme();
     const draft = this.unsaved();
-    const profile = { ...readProfile(bot.name), ...draft };
+    const profile = { ...savedFields(bot.name), ...draft };
     const look = lookOf(bot.name, profile);
     const describing = this.describing(bot, enabled, items, outgoing);
     const introduction = this.description.value().trim() ? null : profile.introduction;
@@ -354,6 +368,10 @@ export class ProfileView {
             .gap(8)
             .child(div().truncate().text_size(18).font_semibold().text_color(colors.foreground).child(shownName(bot.name)))
             .child(inputBox(Input.new(this.role))))))
+        .child(centered(v_flex()
+          .gap(8)
+          .child(div().text_size(12).text_color(colors.muted).child(`Name, shown and called in place of its folder, ${bot.name}`))
+          .child(inputBox(Input.new(this.givenName)))))
         .child(centered(v_flex()
           .gap(8)
           .child(div().text_size(12).text_color(colors.muted).child("How other bots see it"))
