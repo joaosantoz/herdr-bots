@@ -3,6 +3,7 @@ import { hold, release } from "./bot-lock.js";
 import { awaitsHandoff } from "./handoff.js";
 import { readBot } from "./team.js";
 import { canSendTo, terminalWait } from "./unsent-text.js";
+import { shownName } from "./names.js";
 
 const timeToStart = 5000;
 
@@ -19,7 +20,14 @@ export function groupEvents(items) {
   }, []);
 }
 
-export const groupTitle = (group) => (group.events.findLast((item) => item.detail) ?? group.events[0]).title;
+const sender = /^(?:\S+ )?(\S+)$/;
+
+export function eventTitle({ title, message }) {
+  const folder = message?.from.match(sender)?.[1];
+  return folder && title.endsWith(folder) ? `${title.slice(0, -folder.length)}${shownName(folder)}` : title;
+}
+
+export const groupTitle = (group) => eventTitle(group.events.findLast((item) => item.detail) ?? group.events[0]);
 
 export const isHeldByFailed = (messages, message) => message.state === "waiting" && messages.slice(0, messages.indexOf(message)).some((earlier) => earlier.state === "failed");
 

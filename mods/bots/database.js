@@ -17,6 +17,8 @@ const schema = `
     created_at text not null default (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')));
   create table if not exists bot_profiles (bot text primary key, role text, description text, reports_to text, color text, body text, extra text);
   create table if not exists bot_categories (bot text primary key, category text not null);
+  create table if not exists bot_names (name text primary key collate nocase, bot text not null, state text not null check (state in ('current', 'old', 'left')));
+  create unique index if not exists current_bot_names on bot_names (bot) where state = 'current';
   create table if not exists former_bots (id integer primary key autoincrement, bot text not null, data text not null,
     created_at text not null default (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')));
   create table if not exists bot_folders (bot text primary key, place text not null, birth text);

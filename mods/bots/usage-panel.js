@@ -6,6 +6,7 @@ import { teamNames } from "./manager.js";
 import { choiceButton } from "./pieces.js";
 import { agentNames, readBot } from "./team.js";
 import { accountLimits, agentName, isUnlisted, missingText, notes, readText, readUsage, rowsIn, teamFailures, unlistedText } from "./usage-view.js";
+import { shownName } from "./names.js";
 
 const periods = { today: "Today", week: "Last 7 days", total: "All time" };
 const columns = { total: "Total", input: "Input", output: "Output", cached: "Cached" };
@@ -95,7 +96,7 @@ export class UsagePanel {
       .flex_1()
       .min_w(0)
       .gap(6)
-      .child(div().min_w(0).truncate().text_size(13).font_semibold().text_color(colors.foreground).child(`${isOpen ? "▾" : "▸"} ${name}`))
+      .child(div().min_w(0).truncate().text_size(13).font_semibold().text_color(colors.foreground).child(`${isOpen ? "▾" : "▸"} ${shownName(name)}`))
       .when(!isListed && !isUnlisted(), (element) => element.child(small("removed").flex_none()));
     return v_flex()
       .flex_none()
@@ -103,8 +104,8 @@ export class UsagePanel {
         .id(`usage-${name}`)
         .rounded(6)
         .role("button")
-        .accessibility_label(isOpen ? `Close ${name}` : `Open ${name}`)
-        .tooltip(name)
+        .accessibility_label(isOpen ? `Close ${shownName(name)}` : `Open ${shownName(name)}`)
+        .tooltip(shownName(name))
         .cursor_pointer()
         .hover((style) => style.bg(colors.hover))
         .on_click((_event, cx) => this.toggle(name, cx)))

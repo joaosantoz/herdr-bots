@@ -644,7 +644,7 @@ If `jq` is not installed, add this to `~/.config/herdr-app/programs.json`:
 
 ## Data
 
-Each bot is a folder in `~/botz`. The agent, the model, the category and the permissions chosen for each one, the changes of model, the rooms, the tasks, the pause, the team notes, the number of each folder and the version of `AGENTS.md` that each running bot knows are stored in `~/botz/bots.db`. The model for Droid is also written to `~/botz/.droid`, because Droid reads it from a file. The mod reads the conversations that agents save on this computer and never changes them.
+Each bot is a folder in `~/botz`. The agent, the model, the category and the permissions chosen for each one, the changes of model, the rooms, the tasks, the pause, the team notes, the number of each folder, the names of bots that are not their folders and the version of `AGENTS.md` that each running bot knows are stored in `~/botz/bots.db`. The model for Droid is also written to `~/botz/.droid`, because Droid reads it from a file. The mod reads the conversations that agents save on this computer and never changes them.
 
 ## Tests
 

@@ -3,6 +3,7 @@ import { beginningOf, cleaned } from "./requests.js";
 import { failConversationOf, openForRun } from "./task-conversations.js";
 import { canBeSent, failUnsentRun } from "./tasks.js";
 import { problemWithStart, readBot } from "./team.js";
+import { shownName } from "./names.js";
 
 const patience = 20000;
 const timeToReturn = 3000;
@@ -59,6 +60,6 @@ export class BotOpener {
   async giveUp(run, bot, problem) {
     this.starts.delete(run.id);
     await failConversationOf(run.id);
-    await failUnsentRun(run.id, `Couldn't start ${bot.name}. ${reasonIn(problem)}`, "waiting");
+    await failUnsentRun(run.id, `Couldn't start ${shownName(bot.name)}. ${reasonIn(problem)}`, "waiting");
   }
 }

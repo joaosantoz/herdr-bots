@@ -9,7 +9,7 @@ import { avatar } from "./avatar.js";
 import { worksIn } from "./places.js";
 import { loadChoices } from "./choices.js";
 import { queryTogether } from "./database.js";
-import { compareConversations, conversationKey, isUnread, needsUser, togglePinned, updatedRead } from "./conversations.js";
+import { compareConversations, conversationKey, isUnread, needsUser, titleOf, togglePinned, updatedRead } from "./conversations.js";
 import { RoomCourier } from "./courier.js";
 import { addRecruiter } from "./create.js";
 import { DockCount } from "./dock-count.js";
@@ -36,6 +36,7 @@ import { transcriptsChanged } from "./transcript.js";
 import { UsageReader } from "./usage.js";
 import { isChatOnScreen, shareInboxCount, viewButtons } from "./views.js";
 import { Waiting } from "./waiting.js";
+import { shownName } from "./names.js";
 
 const loadedAt = new Date().toISOString();
 const widthForLayoutName = 250;
@@ -280,15 +281,15 @@ export class BotsList {
   room({ name, members, last }) {
     const bots = members.map(readBot);
     const blocked = bots.some((bot) => bot.status === "blocked");
-    const preview = last.text && { time: last.time, text: last.sender ? `${last.sender}: ${last.text}` : last.text };
+    const preview = last.text && { time: last.time, text: last.sender ? `${shownName(last.sender)}: ${last.text}` : last.text };
     return {
       name,
       bots,
       room: true,
       pinned: isPinned(conversationKey({ name, room: true })),
       status: blocked ? "blocked" : "idle",
-      action: members.join(", "),
-      last: { ...(preview || { time: last.time, text: members.join(", ") }), received: Boolean(last.sender) },
+      action: members.map(shownName).join(", "),
+      last: { ...(preview || { time: last.time, text: members.map(shownName).join(", ") }), received: Boolean(last.sender) },
     };
   }
 
@@ -397,7 +398,7 @@ export class BotsList {
         .child(h_flex()
           .gap(8)
           .items_center()
-          .child(div().flex_1().min_w(0).truncate().text_size(14).font_medium().when(unread, (element) => element.font_bold()).text_color(colors.foreground).child(bot.name))
+          .child(div().flex_1().min_w(0).truncate().text_size(14).font_medium().when(unread, (element) => element.font_bold()).text_color(colors.foreground).child(titleOf(bot)))
           .when(!bot.last && showPin, (element) => element.child(this.pinButton(bot)))
           .when(Boolean(bot.last), (element) => element.child(div().flex_none().text_size(11).text_color(colors.dim).child(shortTime(bot.last.time)))))
         .when(Boolean(bot.last || bot.category || notice), (element) => element.child(h_flex()

@@ -8,6 +8,7 @@ import { moveDraft, roomDraft } from "./drafts.js";
 import { quoteKey } from "./quotes.js";
 import { changeRoom, deleteRoom, roomMembers } from "./rooms.js";
 import { botsRoot } from "./team.js";
+import { inShownOrder, shownName } from "./names.js";
 
 export function openSettings(room) {
   openOverlay({ mod: "bots", kind: "dialog", width: 400, height: 330, props: { part: "settings", room, botsRoot: props()?.botsRoot } });
@@ -127,7 +128,7 @@ export class RoomSettings {
     const typed = this.name.value().trim();
     const name = folderName(typed);
     const hint = name && name !== typed ? `It will be named ${name}` : `Choose ${fewestMembers} to ${mostMembers} bots`;
-    const choices = this.choices.map((bot) => choiceButton(`member-${bot}`, bot, this.members.includes(bot), (cx) => this.toggle(bot, cx)));
+    const choices = this.choices.toSorted(inShownOrder).map((bot) => choiceButton(`member-${bot}`, shownName(bot), this.members.includes(bot), (cx) => this.toggle(bot, cx)));
     return v_flex()
       .size_full()
       .p(20)

@@ -16,12 +16,13 @@ import { readHistory } from "./task-history.js";
 import { historySection } from "./task-history-view.js";
 import { changeTask, columnOf, createTask, deleteTask, isWithBot, readTask, readTasks, startTask, tasksVersion } from "./tasks.js";
 import { agentNames, readBot, selectedBot } from "./team.js";
+import { inShownOrder, shownName } from "./names.js";
 
 const kinds = [{ id: "task", label: "Task" }, { id: "epic", label: "Epic" }];
 const longestTeam = 160;
 const tallestReason = 120;
 
-const botNames = () => Object.keys(shared("bots.agents") ?? {}).sort((first, second) => first.localeCompare(second));
+const botNames = () => Object.keys(shared("bots.agents") ?? {}).sort(inShownOrder);
 
 const textFields = ["title", "details", "done_when"];
 const checkFields = ["check_command", "check_folder"];
@@ -359,23 +360,23 @@ export class TaskDialog {
 
   hint() {
     if (this.error) return this.error;
-    if (this.task && isWithBot(this.task)) return `${this.task.bot} has this ${this.isEpic ? "epic" : "task"} now. Stop it to change it.`;
+    if (this.task && isWithBot(this.task)) return `${shownName(this.task.bot)} has this ${this.isEpic ? "epic" : "task"} now. Stop it to change it.`;
     if (!this.names.length) return "Create a bot first";
-    if (isGone(this.bot)) return this.reason().includes(`${this.bot} no longer exists`) ? "Choose another bot." : `${this.bot} no longer exists. Choose another bot.`;
+    if (isGone(this.bot)) return this.reason().includes(`${shownName(this.bot)} no longer exists`) ? "Choose another bot." : `${shownName(this.bot)} no longer exists. Choose another bot.`;
     if (this.skillProblem()) return this.reason().includes(this.skillProblem()) ? "Choose another or None." : `${this.skillProblem()}. Choose another or None.`;
     return this.notice || (this.isEpic ? this.team() : "");
   }
 
   team() {
     const reports = directReports(this.bot);
-    if (!reports.length) return `No bot reports to ${this.bot}, so it plans tasks for itself.`;
-    return shortened(`Team: ${[this.bot, ...reports].join(", ")}`, longestTeam);
+    if (!reports.length) return `No bot reports to ${shownName(this.bot)}, so it plans tasks for itself.`;
+    return shortened(`Team: ${[this.bot, ...reports].map(shownName).join(", ")}`, longestTeam);
   }
 
   form() {
     const colors = theme();
     const field = () => div().flex_none().px(12).py(8).rounded(9).bg(colors.raised).text_size(14).text_color(colors.foreground);
-    const choices = this.names.map((name) => choiceButton(`bot-${name}`, name, name === this.bot, (cx) => {
+    const choices = this.names.map((name) => choiceButton(`bot-${name}`, shownName(name), name === this.bot, (cx) => {
       this.bot = name;
       this.loadSkills(cx);
       this.edited(cx);
@@ -476,7 +477,7 @@ export class TaskDialog {
     const column = columnOf(card, bot);
     const note = column !== "attention" && noteFor(card, bot);
     const running = card.state === "doing" && runningNote(card, bot);
-    const line = [stateLabel(card, bot), card.bot, note, running].filter(Boolean).join(" · ");
+    const line = [stateLabel(card, bot), shownName(card.bot), note, running].filter(Boolean).join(" · ");
     return [div().id("task-state").flex_none().text_size(12).text_color(card.skill_problem ? theme().blocked : theme().muted).child(line)];
   }
 

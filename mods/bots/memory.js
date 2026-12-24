@@ -8,6 +8,7 @@ import { centered, markdown, messageField, restoreText, roundButton } from "./pi
 import { noteRequest, requestStatus } from "./requests.js";
 import { TeamNotes } from "./team-notes-view.js";
 import { botsRoot, memoryPath, readBot, selectedBot } from "./team.js";
+import { shownName } from "./names.js";
 
 const instructionFiles = ["AGENTS.md", "CLAUDE.md"];
 
@@ -20,7 +21,7 @@ async function readDocuments(bot) {
   const entries = await readdir(botsRoot());
   const shared = entries.filter((name) => name.endsWith(".md") && !instructionFiles.includes(name)).sort();
   return Promise.all([
-    readDocument(`What ${bot.name} remembers`, memoryPath(bot)),
+    readDocument(`What ${shownName(bot.name)} remembers`, memoryPath(bot)),
     ...shared.map((name) => readDocument(`Shared: ${name}`, `${botsRoot()}/${name}`)),
   ]);
 }

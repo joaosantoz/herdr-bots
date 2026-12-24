@@ -4,16 +4,17 @@ import { closeOverlay, openOverlay, props, shared, theme } from "herdr";
 import { canReportTo, managersOf } from "./hierarchy.js";
 import { choiceButton } from "./pieces.js";
 import { readProfile, saveProfile } from "./profiles.js";
+import { inShownOrder, shownName } from "./names.js";
 
-export const teamNames = () => Object.keys(shared("bots.agents") ?? {}).sort((first, second) => first.localeCompare(second));
+export const teamNames = () => Object.keys(shared("bots.agents") ?? {}).sort(inShownOrder);
 
 export const currentManagers = () => managersOf(teamNames(), (name) => readProfile(name).reports_to);
 
 export async function saveManager(name, manager) {
   const managers = currentManagers();
-  if (!(name in managers)) throw new Error(`${name} no longer exists`);
-  if (manager && !(manager in managers)) throw new Error(`${manager} no longer exists`);
-  if (!canReportTo(managers, name, manager)) throw new Error(`${manager} already reports to ${name}`);
+  if (!(name in managers)) throw new Error(`${shownName(name)} no longer exists`);
+  if (manager && !(manager in managers)) throw new Error(`${shownName(manager)} no longer exists`);
+  if (!canReportTo(managers, name, manager)) throw new Error(`${shownName(manager)} already reports to ${shownName(name)}`);
   await saveProfile(name, { reports_to: manager });
 }
 
@@ -54,12 +55,12 @@ export class ManagerDialog {
       .p(20)
       .gap(14)
       .bg(colors.popover)
-      .child(div().flex_none().truncate().text_size(15).font_semibold().text_color(colors.foreground).child(`${bot} reports to`))
+      .child(div().flex_none().truncate().text_size(15).font_semibold().text_color(colors.foreground).child(`${shownName(bot)} reports to`))
       .child(div().id("managers").flex_1().min_h(0).overflow_y_scroll().child(h_flex()
         .flex_wrap()
         .gap(8)
         .child(choiceButton("manager-user", "You", current === null, (cx) => this.choose(null, cx)))
-        .children(choices.map((name) => choiceButton(`manager-bot-${name}`, name, current === name, (cx) => this.choose(name, cx))))))
+        .children(choices.map((name) => choiceButton(`manager-bot-${name}`, shownName(name), current === name, (cx) => this.choose(name, cx))))))
       .when(Boolean(this.error), (element) => element.child(div().flex_none().text_size(12).text_color(colors.blocked).child(this.error ?? "")));
   }
 }

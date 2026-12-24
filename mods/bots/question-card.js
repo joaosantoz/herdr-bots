@@ -4,6 +4,7 @@ import { theme } from "herdr";
 import { quietButton } from "./pieces.js";
 import { isAnswering } from "./questions.js";
 import { refuses } from "./request-view.js";
+import { shownName } from "./names.js";
 
 function optionButton(option, index, enabled, isHeld, answer) {
   const colors = theme();
@@ -41,7 +42,7 @@ const notices = {
   partial: "The app can't see the whole request. Read it and answer in the terminal.",
 };
 
-export const unknownNotice = (name) => `${name} asks something that the app can't read. Answer in the terminal`;
+export const unknownNotice = (name) => `${shownName(name)} asks something that the app can't read. Answer in the terminal`;
 
 function noticeOf(bot, { notice: told, tried, isPartial }, isLate, enabled, openTerminal, answer) {
   if (isAnswering(bot)) return [div().id("question-notice").text_size(12).text_color(theme().muted).child("Answering…")];
@@ -117,7 +118,7 @@ export function questionCard(bot, question, view, link, openTerminal, answer) {
     .child(h_flex()
       .justify_between()
       .items_center()
-      .child(div().text_size(13).font_semibold().text_color(colors.foreground).child(`${bot.name} needs you`))
+      .child(div().text_size(13).font_semibold().text_color(colors.foreground).child(`${shownName(bot.name)} needs you`))
       .child(div()
         .id("question-link")
         .cursor_pointer()

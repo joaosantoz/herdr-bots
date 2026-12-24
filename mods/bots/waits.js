@@ -1,11 +1,12 @@
 import { setShared, shared } from "herdr";
 import { continueAnyway, isRestartAllowed, terminalWait } from "./unsent-text.js";
+import { shownName } from "./names.js";
 
 const reasons = {
-  text: (name) => `Waiting: text not sent in the terminal of ${name}`,
-  unread: (name) => `Waiting: can't see the text box in the terminal of ${name}. A menu may be open there`,
-  unopened: (name) => `Waiting: can't check if ${name} has work in the background`,
-  background: (name) => `Waiting: ${name} has work in the background`,
+  text: (name) => `Waiting: text not sent in the terminal of ${shownName(name)}`,
+  unread: (name) => `Waiting: can't see the text box in the terminal of ${shownName(name)}. A menu may be open there`,
+  unopened: (name) => `Waiting: can't check if ${shownName(name)} has work in the background`,
+  background: (name) => `Waiting: ${shownName(name)} has work in the background`,
 };
 
 const roomReasons = {
@@ -14,8 +15,8 @@ const roomReasons = {
 };
 
 const notices = {
-  text: (name) => `${name} has text not sent in its terminal`,
-  unread: (name) => `Can't see the text box in the terminal of ${name}. A menu may be open there`,
+  text: (name) => `${shownName(name)} has text not sent in its terminal`,
+  unread: (name) => `Can't see the text box in the terminal of ${shownName(name)}. A menu may be open there`,
 };
 
 const waits = () => shared("bots.waits") ?? {};

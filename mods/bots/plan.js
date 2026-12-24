@@ -1,6 +1,7 @@
 import { describedBot } from "./description.js";
 import { cleaned, quoted } from "./requests.js";
 import { shownTitle } from "./task-history.js";
+import { shownName } from "./names.js";
 
 export const mostSubtasks = 6;
 export const longestTitle = 120;
@@ -19,7 +20,7 @@ export function problemWithPlan(subtasks, manager, team) {
   if (!subtasks.length) return "Keep at least one task";
   if (subtasks.length > mostSubtasks) return `The plan has more than ${mostSubtasks} tasks`;
   const stranger = subtasks.find((subtask) => !team.includes(subtask.bot));
-  if (stranger) return `${stranger.bot.slice(0, 40)} doesn't report to ${manager}`;
+  if (stranger) return `${shownName(stranger.bot).slice(0, 40)} doesn't report to ${shownName(manager)}`;
   if (subtasks.some((subtask) => !subtask.title)) return "A task has no title";
   if (subtasks.some((subtask) => subtask.title.length > longestTitle)) return `A title is longer than ${longestTitle} characters`;
   if (subtasks.some((subtask) => subtask.details.length > longestDetails)) return `The details of a task are longer than ${longestDetails} characters`;
@@ -79,7 +80,7 @@ function readSubtasks(answer) {
 
 export function readPlan(answer, manager, team) {
   const subtasks = readSubtasks(answer);
-  if (!subtasks) return { subtasks: [], problem: `${manager} didn't answer with a valid plan` };
+  if (!subtasks) return { subtasks: [], problem: `${shownName(manager)} didn't answer with a valid plan` };
   const problem = problemWithPlan(subtasks, manager, team);
   return { subtasks: problem ? [] : subtasks, problem };
 }

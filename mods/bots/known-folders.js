@@ -3,6 +3,7 @@ import { birthIdOf } from "./birth.js";
 import { query } from "./database.js";
 import { HeldNames } from "./held-names.js";
 import { botsRoot } from "./team.js";
+import { shownName } from "./names.js";
 
 const readPlaces = String.raw`
   my ($shared) = stat shift;
@@ -104,7 +105,7 @@ export async function isRecognized(name) {
 }
 
 export async function refuseUnknown(name) {
-  if (!(await isRecognized(name))) throw new Error(isUnknown(name) ? `Say first if ${name} is the same bot or a new one` : `Couldn't check the folder of ${name}`);
+  if (!(await isRecognized(name))) throw new Error(isUnknown(name) ? `Say first if ${shownName(name)} is the same bot or a new one` : `Couldn't check the folder of ${shownName(name)}`);
 }
 
 export async function acceptFolders(names) {

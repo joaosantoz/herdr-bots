@@ -11,6 +11,7 @@ import { quietButton } from "./pieces.js";
 import { openUsage } from "./usage-panel.js";
 import { isUnlisted, todayText } from "./usage-view.js";
 import { inboxButton } from "./views.js";
+import { shownName } from "./names.js";
 
 const shortestDrag = 6;
 
@@ -114,7 +115,7 @@ export class TeamView {
       try {
         await saveManager(name, manager);
       } catch (error) {
-        notify({ title: `Couldn't move ${name}`, body: error.message, level: "error" });
+        notify({ title: `Couldn't move ${shownName(name)}`, body: error.message, level: "error" });
       }
       cx.notify();
     });
@@ -173,7 +174,7 @@ export class TeamView {
         .flex_1()
         .min_w(0)
         .gap(1)
-        .child(div().truncate().text_size(13).font_semibold().text_color(colors.foreground).child(name))
+        .child(div().truncate().text_size(13).font_semibold().text_color(colors.foreground).child(shownName(name)))
         .when(Boolean(role), (element) => element.child(div().truncate().text_size(12).text_color(colors.muted).child(role ?? "")))
         .child(h_flex()
           .gap(6)
@@ -206,7 +207,7 @@ export class TeamView {
       .text_size(12)
       .text_color(colors.foreground)
       .child(avatar(readBot(name), 20))
-      .child(name);
+      .child(shownName(name));
   }
 
   tree(managers) {
