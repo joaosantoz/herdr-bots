@@ -182,3 +182,35 @@ test("a deleted room takes its line along, also after the app opens again", asyn
   assert.deepEqual(order(), ["bia", "ana", "caio"]);
   assert.deepEqual(await reopened(), ["bia", "ana", "caio"]);
 });
+
+test("the list draws again when the time that moves a bot changes and its line doesn't", async () => {
+  say("caio", "user", 10, "one more thing");
+  await list.load(cx);
+  const first = () => list.groups.follow(list.names.toSorted().map((name) => ({ name, ...bot(name) })), false)[0].keys[0];
+  assert.equal(first(), "ana");
+  await inRoom("caio", 5);
+  await list.load(cx);
+  assert.equal(bot("caio").last.text, "one more thing");
+  assert.equal(first(), "caio");
+});
+
+test("a message that takes the number of the last one that was read is read", async () => {
+  await inRoom("caio", 5);
+  await inRoom("", 6);
+  await list.load(cx);
+  await query`delete from room_messages where sender = ''`;
+  await inRoom("bia", 7);
+  await list.load(cx);
+  assert.equal(order()[0], "bia");
+});
+
+test("when the room of the line of a bot is deleted, its line is the one of before", async () => {
+  await inRoom("caio", 5);
+  await query`insert into room_messages (room, sender, text, depth, created_at) values ('other', 'caio', 'later', '0', ${at(6)})`;
+  await query`insert into room_messages (room, sender, text, depth, created_at) values ('launch', '', 'thanks', '0', ${at(7)})`;
+  await list.load(cx);
+  assert.equal(lineOf("caio"), "room other: later");
+  await query`delete from room_messages where room = 'other'`;
+  await list.load(cx);
+  assert.equal(lineOf("caio"), "room launch: done");
+});
