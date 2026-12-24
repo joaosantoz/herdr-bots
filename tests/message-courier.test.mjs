@@ -1,7 +1,7 @@
 import "./support/register.mjs";
 import test, { afterEach, beforeEach } from "node:test";
 import assert from "node:assert/strict";
-import { appendFileSync, mkdirSync, rmSync } from "node:fs";
+import { appendFileSync, mkdirSync, readFileSync, rmSync } from "node:fs";
 import { cleanUp, prepare } from "./support/command.mjs";
 const { world } = await import("herdr");
 const source = "../mods/bots/";
@@ -402,6 +402,20 @@ const silentWriter = () => {
   Object.assign(world, { bots: { ...world.bots, writer: "starting" }, addresses: { writer: "t1" } });
   Object.assign(world.shared, { "bots.stuck": ["t1"], "bots.silent": { writer: { address: "t1", restarted: true, draft: "none", looks: 1 } } });
 };
+
+for (const [what, prepareBot] of [["a silent bot", silentWriter], ["a bot that still says that it works", () => (world.bots.writer = "working")]]) {
+  test(`a message waits for a permission request on the screen of ${what}, and goes once after the answer`, async () => {
+    prepareBot();
+    const screen = readFileSync(new URL("./screens/long-line.txt", import.meta.url), "utf8");
+    world.paint = () => ({ stdout: screen });
+    await save("writer", "Hello");
+    await pass(8);
+    assert.deepEqual([sends(), await waits()], [[], ["unread"]]);
+    world.paint = () => box();
+    await pass(8);
+    assert.equal(sends().length, 1);
+  });
+}
 
 test("a silent bot receives the message also when older work or a message of the user can't go out, and then rests", async () => {
   silentWriter();
