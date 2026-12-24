@@ -35,7 +35,7 @@ beforeEach(() => {
   mkdirSync(project(), { recursive: true });
   mkdirSync(`${world.home}/.claude/sessions`, { recursive: true });
   writeFileSync(`${world.home}/.claude/sessions/${process.pid}.json`, JSON.stringify({ sessionId: "s1" }));
-  Object.assign(world, { sleep: async () => ({ code: 0, stdout: "", stderr: "" }), shared: { "bots.agents": { editor: "claude" } }, bots: { editor: "idle" }, props: { botsRoot: "~/botz" }, notified: [], writeTextFile: (path, text) => writeFileSync(path, text) });
+  Object.assign(world, { sleep: async () => ({ code: 0, stdout: "", stderr: "" }), shared: { "bots.agents": { editor: "claude" } }, bots: { editor: "idle" }, props: { botsRoot: "~/botz" }, notified: [], pids: { editor: process.pid }, writeTextFile: (path, text) => writeFileSync(path, text) });
 });
 after(() => rmSync(world.home, { recursive: true, force: true, maxRetries: 5 }));
 
@@ -66,11 +66,10 @@ test("a request that is cut has no buttons, with a record too", async () => {
   assert.equal((await proof("echo start && rm -rf")).proof, "partial");
 });
 
-test("once the file has the line, it counts once and the file wins", async () => {
+test("once the file has the line, the request counts once", async () => {
   record();
   asked({ command });
-  const found = await proof();
-  assert.deepEqual(found.ids, ["one"]);
+  assert.equal((await proof()).ids.length, 1);
 });
 
 test("a record ends when the same request is answered after it, and not before it or with other fields", async () => {
@@ -133,26 +132,66 @@ test("only what is older than the answer is removed", async () => {
   assert.equal(kept().length, 0);
 });
 
-test("the app removes the records when the bot stops waiting, and when it opens", async () => {
+test("the app removes the records after the bot stopped waiting for some seconds, and when it opens", async (context) => {
+  let later = 0;
+  const now = Date.now;
+  context.mock.method(Date, "now", () => now() + later);
   const jobs = [];
   const courier = new RoomCourier();
-  const tick = async () => {
+  const tick = async (seconds = 0) => {
+    later += seconds * 1000;
     courier.followRecords({ spawn: (work) => jobs.push(work()) });
     await Promise.all(jobs);
   };
-  const later = () => new Promise((done) => setTimeout(done, 5));
+  const pause = () => new Promise((done) => setTimeout(done, 5));
   record();
-  await later();
+  await pause();
   await tick();
+  await tick(6);
   assert.equal(kept().length, 0);
   world.bots.editor = "blocked";
-  record();
-  await later();
   await tick();
-  assert.equal(kept().length, 1);
+  later = 0;
   world.bots.editor = "working";
-  await tick();
+  await tick(7);
   assert.equal(kept().length, 0);
+  world.bots.editor = "blocked";
+  await tick(1);
+  later += 1000;
+  record();
+  writeFileSync(`${records()}/${Date.now()}-${process.pid}-9.json`, payload({ command }));
+  world.bots.editor = "working";
+  await tick(1);
+  assert.equal(kept().length, 2);
+  await tick(6);
+  assert.equal(kept().length, 1);
+});
+
+test("records of a bot that isn't there any more are removed", async () => {
+  const gone = recordsFolder(`${world.home}/botz/gone`);
+  mkdirSync(gone, { recursive: true });
+  writeFileSync(`${gone}/1-1-1.json`, payload({ command }));
+  record();
+  const jobs = [];
+  new RoomCourier().followRecords({ spawn: (work) => jobs.push(work()) });
+  await Promise.all(jobs);
+  assert.equal(readdirSync(gone).length, 0);
+  assert.equal(kept().length, 1);
+});
+
+test("a record of another Claude Code in the folder of the bot proves nothing", async () => {
+  record();
+  world.pids = { editor: 1 };
+  assert.equal((await proof()).proof, "partial");
+  world.pids = { editor: process.pid };
+  assert.equal((await proof()).proof, "whole");
+});
+
+test("the request keeps its name when the file gets the line", async () => {
+  record();
+  const { ids } = await proof();
+  asked({ command });
+  assert.deepEqual((await proof()).ids, ids);
 });
 
 test("the hook is added beside the settings of the user, and can be turned off", async () => {

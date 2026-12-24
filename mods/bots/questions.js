@@ -89,10 +89,11 @@ export class Questions {
   check(bot, entry, cx) {
     const { question } = entry;
     if (!entry.isMissing) entry.proof = null;
-    entry.checkedAt = Date.now();
     if (!question) return;
     cx.spawn(async (cx) => {
+      entry.isProving = true;
       const found = await prove(bot, question).catch(() => unproven);
+      Object.assign(entry, { isProving: false, checkedAt: Date.now() });
       if (entry.question !== question) return;
       forgetSent(bot, question, found);
       Object.assign(entry, { isMissing: false }, found, { hasSeen: seen.get(bot.address) === seenKey(question, found) });
@@ -215,7 +216,7 @@ export class Questions {
       if (!latest || isAnswering(bot) || entry.question !== question) return;
       if (isSame(latest, question)) {
         this.keepCountdown(entry, latest, cx);
-        if (entry.isMissing && Date.now() - entry.checkedAt >= timeToTryAgain) this.check(bot, entry, cx);
+        if (entry.isMissing && !entry.isProving && Date.now() - entry.checkedAt >= timeToTryAgain) this.check(bot, entry, cx);
         return;
       }
       this.replace(bot, entry, latest, question ? "changed" : null, cx);

@@ -1,4 +1,4 @@
-import { exec } from "herdr";
+import { exec, terminals } from "herdr";
 import { exists } from "fs/promises";
 import { readFrom } from "./database.js";
 import { devinDatabase } from "./devin.js";
@@ -80,15 +80,18 @@ async function readLines(folder, since = "") {
 
 const openInFiles = async (folder) => (await readLines(folder)).open;
 
-async function openInClaude(folder) {
+async function openInClaude({ folder, address }) {
+  const process = terminals().find((terminal) => terminal.address === address)?.foreground?.pid;
   const records = await readRecords(folder);
   const since = records.length ? new Date(Math.min(...records.map(({ time }) => time))).toISOString() : "";
   const { open, ended } = await readLines(projectFolder(folder), since);
   const isOver = (record) => !record.isCurrent || ended.some(({ key, time }) => key === requestKey(record) && time >= record.time);
   await removeRecords(records.filter(isOver).map(({ path }) => path));
+  const current = records.filter((record) => !isOver(record) && record.process === process);
   const written = new Set(open.map(requestKey));
-  const added = records.filter((record) => !isOver(record) && !written.has(requestKey(record)));
-  return [...open, ...added.map(({ id, name, input }) => ({ id, name, input, isRecord: true }))];
+  const kept = new Map(current.map((record) => [requestKey(record), record.id]));
+  const added = current.filter((record) => !written.has(requestKey(record)));
+  return [...open.map((tool) => ({ ...tool, id: kept.get(requestKey(tool)) ?? tool.id })), ...added.map(({ id, name, input }) => ({ id, name, input, isRecord: true }))];
 }
 
 async function openInDevin(folder) {
@@ -103,8 +106,8 @@ async function openInDevin(folder) {
   }).filter(({ status }) => openStates.includes(status)).map(({ id, kind, rawInput }) => ({ id, name: kind ?? "", input: rawInput ?? {} }));
 }
 
-export function readOpenTools({ agent, folder }) {
+export function readOpenTools({ agent, folder, address }) {
   if (agent === "devin") return openInDevin(folder);
   if (agent === "droid") return openInFiles(droidProject(folder));
-  return openInClaude(folder);
+  return openInClaude({ folder, address });
 }
