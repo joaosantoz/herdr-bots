@@ -1,0 +1,4 @@
+{"type":"session_start","id":"id-1","title":"work slowly","isSessionTitleManuallySet":false,"owner":"id-2","version":2,"cwd":"/work/editor","hostId":"id-3","isSessionTitleLoadRetryDisabled":true}
+{"type":"message","id":"id-4","cloudSyncOff":true,"timestamp":"2026-12-24T10:00:01.000Z","message":{"role":"user","systemNotice":true,"content":[{"type":"text","text":"Made-up notice"}],"visibility":"user_only"},"seq":0}
+{"type":"message","id":"id-5","parentId":"id-4","cloudSyncOff":true,"timestamp":"2026-12-24T10:00:02.000Z","message":{"role":"user","content":[{"type":"text","text":"Made-up text for the model"}],"visibility":"llm_only"},"seq":1}
+{"type":"message","id":"id-6","parentId":"id-5","cloudSyncOff":true,"timestamp":"2026-12-24T10:00:03.000Z","message":{"role":"user","content":[{"type":"text","text":"work slowly"}],"interactionMode":"auto"},"seq":2}
