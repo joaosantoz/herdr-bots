@@ -46,9 +46,9 @@ async function reopen(bot) {
 
 async function change(bot, agent, choice, anyway) {
   await refuseUnknown(bot.name);
-  if (anyway) restartAnyway(bot);
+  if (anyway) restartAnyway(bot, null);
   if (bot.address && agent === "devin") await checkVersion();
-  if (await outlivesTerminal(bot)) throw new Error(outlivesNotice(bot.name));
+  if (!anyway && (await outlivesTerminal(bot))) throw new Error(outlivesNotice(bot.name));
   if (!bot.address && bot.agent === "devin" && agent !== "devin") await warnOfEarlierDevin(bot);
   if (bot.status === "working") await hc(["interrupt", "--json", "--", bot.address]);
   const problem = bot.address && (await closeTerminal(bot, { choice: { ...choice, agent } }));
@@ -68,7 +68,7 @@ export async function changeBot({ name }, agent, choice, anyway = false) {
   try {
     await whileHeld(name, () => change(readBot(name), agent, choice, anyway));
   } finally {
-    endDevinAnyway(name);
+    if (anyway) endDevinAnyway(name);
   }
 }
 

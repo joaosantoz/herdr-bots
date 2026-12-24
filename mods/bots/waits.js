@@ -1,5 +1,5 @@
 import { setShared, shared } from "herdr";
-import { outlivesNotice, restartAnyway } from "./devin-process.js";
+import { allowAsked, outlivesNotice } from "./devin-process.js";
 import { uncheckedOf } from "./known-folders.js";
 import { readBot } from "./team.js";
 import { continueAnyway, isRestartAllowed, terminalWait } from "./unsent-text.js";
@@ -65,7 +65,7 @@ export function waitOf(name) {
 }
 
 export function wayToContinue(name) {
-  if (waitsForProcess(name)) return { label: "Restart anyway", press: () => restartAnyway(readBot(name)) };
+  if (waitsForProcess(name)) return { label: "Restart anyway", press: () => allowAsked(readBot(name)) };
   const purpose = isRestarting(name) ? "restart" : "send";
   if (terminalWait(name, purpose) !== "unread" || isRestartAllowed(name) || readBot(name).hidesBox) return null;
   return { label: purpose === "restart" ? "Restart and lose any text" : "Continue anyway", press: () => continueAnyway(name, purpose) };

@@ -166,7 +166,12 @@ export async function checkStart(bot) {
 }
 
 export async function warnOfEarlierDevin(bot) {
-  if (!(await mayStillWork(bot).catch(() => false))) return;
+  const found = await mayStillWork(bot).catch(() => null);
+  if (found === false) return;
+  if (found === null) {
+    notify({ title: `Couldn't check if an earlier Devin of ${shownName(bot.name)} is still working`, body: "Herdr didn't answer about its terminals. If you closed that Devin a short time ago, run `devin daemon status` in a terminal to look." });
+    return;
+  }
   notify({ title: `An earlier Devin of ${shownName(bot.name)} may still be working`, body: "Its terminal closed, but its work can go on in the background. Run `devin daemon status` in a terminal to look." });
 }
 

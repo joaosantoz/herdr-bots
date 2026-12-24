@@ -1,7 +1,7 @@
 import { exec, hc, notify } from "herdr";
 import { hold, isHeld, isResting, release } from "./bot-lock.js";
 import { closeTerminal, closingOf, explainFate, fateOf, forgetClosing } from "./closings.js";
-import { endDevinAnyway, isVersionKnown, outlivesNotice, outlivesTerminal } from "./devin-process.js";
+import { askToRestart, endDevinAnyway, isVersionKnown, outlivesNotice, outlivesTerminal } from "./devin-process.js";
 import { awaitsHandoff } from "./handoff.js";
 import { isRecognized } from "./known-folders.js";
 import { runsInBackground } from "./subagents.js";
@@ -81,6 +81,10 @@ export class SafeRestart {
     return Boolean(this.held.get(name)?.letsRoomsPass) && this.waits(name);
   }
 
+  permissionOf(change) {
+    return `${this.constructor.name} ${change.id}`;
+  }
+
   askFor(name, change) {
     if (this.asked.get(name) === change.id) return;
     forgetAnyway(name);
@@ -132,19 +136,22 @@ export class SafeRestart {
     }
     if (Date.now() - this.free.get(bot.name).since < timeToSettle || Date.now() < (this.looks.get(bot.name) ?? 0)) return false;
     this.looks.set(bot.name, Date.now() + timeToLookAgain);
-    const wait = await this.look(bot);
+    const wait = await this.look(bot, change);
     this.held.set(bot.name, { id: change.id, letsRoomsPass: ["background", "unopened", "process"].includes(wait) });
     showWait(bot.name, wait);
-    if (wait === "process") this.tell(bot.name, change);
+    if (wait === "process") {
+      askToRestart(bot.name, this.permissionOf(change));
+      this.tell(bot.name, change);
+    }
     return !wait;
   }
 
-  async look(bot) {
+  async look(bot, change) {
     const [opened, isFreeOfText] = await Promise.all([openedAt(bot.address), isClear(bot, "restart")]);
     if (!isFreeOfText) return "terminal";
     if (opened === null) return "unopened";
     if (await runsInBackground(bot, opened)) return "background";
-    return bot.agent === "devin" && (await isVersionKnown()) && (await outlivesTerminal(bot)) ? "process" : null;
+    return bot.agent === "devin" && (await isVersionKnown()) && (await outlivesTerminal(bot, this.permissionOf(change))) ? "process" : null;
   }
 
   async begin(change, bot, terminal) {
@@ -160,7 +167,8 @@ export class SafeRestart {
     }
     const claimed = await this.claim(change, terminal.address);
     if (!claimed) return;
-    if (!isFree(readBot(bot.name))) {
+    const { value: outlives, problem: unchecked } = await attempt(() => outlivesTerminal({ ...bot, address: terminal.address }, this.permissionOf(change)));
+    if (outlives || unchecked || !isFree(readBot(bot.name))) {
       await this.returnToLine(claimed);
       return;
     }

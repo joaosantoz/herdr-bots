@@ -6,13 +6,18 @@ const firstWithBackground = [3000, 13, 4];
 const longestRead = 5000;
 const timeToReadAgain = 10000;
 const timeToRestart = 600000;
+const mostEarlier = 3;
 const readings = new Map();
+
+function numberIn(text) {
+  const numbers = new Set(text.match(/(?<![\d.])\d+\.\d+\.\d+/g));
+  return numbers.size === 1 ? [...numbers][0].split(".").map(Number) : null;
+}
 
 async function readVersion(program) {
   try {
     const { code, stdout } = await exec(program, ["version"], { timeout: longestRead });
-    const found = code === 0 && stdout.match(/\b(\d+)\.(\d+)\.(\d+)\b/);
-    return found ? found.slice(1).map(Number) : null;
+    return code === 0 ? numberIn(stdout) : null;
   } catch {
     return null;
   }
@@ -57,10 +62,13 @@ async function mayHaveBackground() {
   return !version || hasBackground(version);
 }
 
-async function argumentsOf(address) {
-  const { code, stdout } = await hc(["get", "--json", "--", address]);
-  return code === 0 ? (JSON.parse(stdout).argv ?? []) : [];
+async function readTerminal(address) {
+  const { code, stdout, stderr } = await hc(["get", "--json", "--", address]);
+  if (code !== 0) throw new Error(stderr.trim());
+  return JSON.parse(stdout);
 }
+
+const argumentsOf = async (address) => (await readTerminal(address).catch(() => null))?.argv ?? [];
 
 const endsWithTerminal = (given) => given.some((part, index) => part === option[0] && given[index + 1] === option[1]);
 
@@ -68,25 +76,40 @@ const allowed = () => shared("bots.devinAnyway") ?? {};
 
 const isAllowed = (name, address) => allowed()[name]?.address === address && Math.abs(Date.now() - allowed()[name].time) < timeToRestart;
 
-export const restartAnyway = ({ name, address }) => setShared("bots.devinAnyway", { ...allowed(), [name]: { address, time: Date.now() } });
+const isAllowedFor = (name, address, change) => isAllowed(name, address) && allowed()[name].change === change;
+
+export const restartAnyway = ({ name, address }, change) => setShared("bots.devinAnyway", { ...allowed(), [name]: { address, change, time: Date.now() } });
+
+const asked = () => shared("bots.devinAsked") ?? {};
+
+export const askToRestart = (name, change) => setShared("bots.devinAsked", { ...asked(), [name]: change });
+
+export function allowAsked(bot) {
+  if (asked()[bot.name] !== undefined) restartAnyway(bot, asked()[bot.name]);
+}
 
 export function endDevinAnyway(name) {
+  if (asked()[name] !== undefined) {
+    const { [name]: _answered, ...unanswered } = asked();
+    setShared("bots.devinAsked", unanswered);
+  }
   const { [name]: ended, ...others } = allowed();
   if (ended) setShared("bots.devinAnyway", others);
 }
 
-export async function outlivesTerminal({ name, agent, address }) {
-  if (agent !== "devin" || !address || isAllowed(name, address)) return false;
+export async function outlivesTerminal({ name, agent, address }, change) {
+  if (agent !== "devin" || !address || isAllowedFor(name, address, change)) return false;
   return !endsWithTerminal(await argumentsOf(address)) && (await mayHaveBackground());
 }
 
 export const outlivesNotice = (name) => `The Devin of ${shownName(name)} may go on working after its terminal closes, and then two would work at the same time. Stop its work in the terminal, and then restart it anyway`;
 
 async function lastTerminalOf({ name, folder }) {
-  const { code, stdout } = await hc(["ls", "--all", "--json"]);
-  const ended = code === 0 ? (JSON.parse(stdout).terminals ?? []).filter((terminal) => terminal.name === name && terminal.cwd === folder && terminal.state === "finished") : [];
-  const all = await Promise.all(ended.map(async ({ address }) => JSON.parse((await hc(["get", "--json", "--", address])).stdout)));
-  return all.toSorted((first, second) => (second.finished_ms ?? 0) - (first.finished_ms ?? 0))[0] ?? null;
+  const { code, stdout, stderr } = await hc(["ls", "--all", "--json"]);
+  if (code !== 0) throw new Error(stderr.trim());
+  const ended = (JSON.parse(stdout).terminals ?? []).filter((terminal) => terminal.name === name && terminal.cwd === folder && terminal.state === "finished");
+  const latest = await Promise.all(ended.slice(-mostEarlier).map(({ address }) => readTerminal(address)));
+  return latest.toReversed().toSorted((first, second) => (second.finished_ms ?? 0) - (first.finished_ms ?? 0))[0] ?? null;
 }
 
 export async function mayStillWork(bot) {
