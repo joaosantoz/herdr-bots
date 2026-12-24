@@ -11,12 +11,12 @@ const bots = `${scheme}//${randomBytes(12).toString("hex")}/`;
 const mostKept = 200;
 const mention = String.raw`(?<![\w@./-])(@@?)([\w-]+)`;
 const mentions = new RegExp(mention, "g");
-const markdownMentions = new RegExp(String.raw`\\[\s\S]|(?<!${"`"})(?<marks>${"`"}+)(?!${"`"})[\s\S]*?(?<!${"`"})\k<marks>(?!${"`"})|${linkPattern}|<[^<>\s]+>|\b(?:https?:\/\/|www\.)[^\s<]+|${mention}`, "g");
+const markdownMentions = new RegExp(String.raw`\\[\s\S]|(?<!${"`"})(?<marks>${"`"}+)(?!${"`"})[\s\S]*?(?<!${"`"})\k<marks>(?!${"`"})|^ {0,3}\[[^\]\n]+\]:|${linkPattern}|<[^<>\s]+>|\b(?:https?:\/\/|www\.)[^\s<]+|${mention}`, "gm");
 const signs = /[!-/:-@[-`{-~]/g;
 
 const escaped = (text) => text.replace(signs, "\\$&");
 
-const typed = (text) => escaped(text).replace(/\t/g, "    ").replace(/^ | (?= )/gm, "\u00a0").replace(/\n/g, "\\\n");
+const typed = (text) => escaped(text.replace(/\r\n?/g, "\n")).replace(/\t/g, "    ").replace(/^ | (?= )/gm, "\u00a0").replace(/\n/g, "\\\n");
 
 function mentionsIn(text) {
   const { folders } = knownBots();
@@ -40,6 +40,7 @@ class Writer {
 
   label(folder) {
     const shown = escaped(`@${shownName(folder)}`);
+    this.text = this.text.replace(/(?<!\\)!$/, "\\!");
     const start = this.text.length + 1;
     this.labels.push({ start, end: start + shown.length });
     this.write(`[${shown}](${bots}${encodeURIComponent(folder).replace(/\(/g, "%28").replace(/\)/g, "%29")})`);

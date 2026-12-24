@@ -2,28 +2,48 @@ export const everyone = ["everyone", "all"];
 
 const mentionBeforeCursor = /(?:^|[^\w@./-])@([\w-]*)$/;
 
-const fenceMarks = /^ {0,3}(?:(?:[-*+]|\d{1,9}[.)]) +)*(`{3,}(?!.*`)|~{3,})/;
-const codeOrAddress = /\\`|(?<!`)(`+)(?!`).+?(?<!`)\1(?!`)|\bhttps?:\/\/[^\s<>]+/g;
+const fenceMarks = /^ {0,3}(?:(?:[-*+]|\d{1,9}[.)]) +)*(`{3,}(?!.*`)|~{3,})/d;
+const codeOrAddress = /\\`|(?<!`)(`+)(?!`)[\s\S]+?(?<!`)\1(?!`)|\bhttps?:\/\/(?:(?![,;:)*\]—–]+@)[^\s<>])+/g;
 const calls = /(?:^|[^\w@./-])@([\w-]+)/g;
 
 export const isQuoted = (line) => /^ {0,3}>/.test(line);
 
 const hidden = (text) => "`".repeat(text.length);
 
-const closes = (line, marks) => line.trim().length >= marks.length && line.trim() === marks[0].repeat(line.trim().length);
+const indentOf = (line) => line.search(/\S|$/);
+
+const closes = (line, marks, column) => indentOf(line) <= column + 3 && line.trim().length >= marks.length && line.trim() === marks[0].repeat(line.trim().length);
+
+function endOfFence(lines, start) {
+  const opening = lines[start].match(fenceMarks);
+  if (!opening) return -1;
+  const [column] = opening.indices[1];
+  const end = lines.findIndex((line, index) => index > start && closes(line, opening[1], column));
+  const isLeft = lines.slice(start + 1, end).some((line) => line.trim() && indentOf(line) < column);
+  return isLeft ? -1 : end;
+}
 
 function withoutFences(lines) {
   const shown = [];
   while (shown.length < lines.length) {
     const start = shown.length;
-    const marks = lines[start].match(fenceMarks)?.[1];
-    const end = marks ? lines.findIndex((line, index) => index > start && closes(line, marks)) : -1;
+    const end = endOfFence(lines, start);
     shown.push(...(end < 0 ? [lines[start]] : lines.slice(start, end + 1).map(hidden)));
   }
   return shown;
 }
 
-export const withoutCode = (text) => withoutFences(text.split("\n")).map((line) => line.replace(codeOrAddress, hidden)).join("\n");
+const withoutSpans = (text) => text.replace(codeOrAddress, hidden);
+
+const inLines = (text) => text.split("\n").map((line) => (/^\s*\|/.test(line) ? line.split("|").map(withoutSpans).join("|") : withoutSpans(line))).join("\n");
+
+const inParagraphs = (text) => text.split(/(\n\s*\n)/).map(withoutSpans).join("");
+
+export function withoutCode(text) {
+  const shown = withoutFences(text.split("\n")).join("\n");
+  const paragraphs = inParagraphs(shown);
+  return [...inLines(shown).matchAll(/`+|[^`]+/g)].map(({ 0: part, index }) => (part[0] === "`" ? paragraphs.slice(index, index + part.length) : part)).join("");
+}
 
 const withoutQuotes = (text) => text.split("\n").map((line) => (isQuoted(line) ? hidden(line) : line)).join("\n");
 

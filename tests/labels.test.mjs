@@ -78,6 +78,27 @@ test("a call is never lost after code that doesn't close", () => {
   for (const text of ["```\nx\n@dante", "```js\n`x`\n@dante", "a ` b @dante", "a `` b ` @dante", "a ` b\n@dante `", "```\nx\n```\n@dante", "````\n```\n@dante", "\\` @dante `"]) assert.deepEqual(calledNames(text), ["dante"], text);
 });
 
+test("code that wraps, a list that ends, a table and an address never hide a call", () => {
+  const texts = [
+    "run `git log\n--oneline` then ask @dante about `main`",
+    "1. run:\n   ```\n   x\n@dante can you check?\n\n2. then:\n   ```\n   y\n   ```",
+    "- item\n  ```\n  x\n\n@dante review\n\n```\ny\n```",
+    "```md\nUse:\n    ```\n    x\n    ```\n```\n@dante review\n\n```sh\nls\n```",
+    "see https://x.com/pr/1,@dante",
+    "(https://x.com/pr/1)@dante",
+    "**https://x.com**@dante",
+    "| it`s | @dante | that`s |",
+  ];
+  for (const text of texts) assert.deepEqual(calledNames(text), ["dante"], text);
+  assert.deepEqual(calledNames("| `@dante` | https://x.com/@dante |"), []);
+});
+
+test("a label after an exclamation mark is not an image, and a definition of a link stays as it is", () => {
+  assert.match(labelledMarkdown("Done!@dante").text, /^Done\\!\[/);
+  assert.equal(labelledMarkdown("[@dante]: https://example.com").text, "[@dante]: https://example.com");
+  assert.doesNotMatch(labelledTyped("a\r\n@dante").text, /\r/);
+});
+
 test("a bot can't call the whole room, and a name that starts with all- is only a name", () => {
   world.shared["bots.names"] = { dante: "all-in" };
   assert.deepEqual(mentionedBots("@all-in", team, { canCallAll: false }), ["dante"]);
