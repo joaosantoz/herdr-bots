@@ -39,6 +39,7 @@ const canStart = (bot) => isFree(bot) || staysSilent(bot);
 function stateWait(bot) {
   if (bot.status === "unknown") return "unknown";
   if (bot.status === "offline") return "closed";
+  if (bot.hidesBox) return "unread";
   if (staysSilent(bot)) return null;
   if (bot.status === "starting") return "starting";
   if (bot.status !== "blocked") return null;
