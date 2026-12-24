@@ -41,6 +41,7 @@ async function lastMessageBefore(bot, birth) {
   const parts = [];
   let cursor = await lines.first();
   let found;
+  let reply;
   while (parts.length < mostParts && !lines.isStart(cursor)) {
     const part = await lines.read(cursor, linesOfPart);
     parts.push(part);
@@ -48,9 +49,10 @@ async function lastMessageBefore(bot, birth) {
     if (!hasMessage(part)) continue;
     const items = (await lines.compose(parts)).filter(since(birth));
     found = items.findLast((item) => item.kind !== "event");
-    if (found && (found.kind === "mine" || items.slice(0, items.indexOf(found)).some((item) => item.kind === "mine"))) return found;
+    reply = items.findLast((item) => item.kind === "reply");
+    if (reply && items.slice(0, items.indexOf(reply)).some((item) => item.kind === "mine")) return { ...found, answeredAt: reply.time };
   }
-  return found;
+  return found && { ...found, answeredAt: reply?.time };
 }
 
 const processOf = (bot) => terminals().find((terminal) => terminal.address === bot.address)?.foreground?.pid ?? "";
@@ -115,16 +117,18 @@ export class LatestMessages {
   }
 
   showLate(name, item) {
-    if (this.shown[name]) return;
-    this.shown[name] = item;
+    const shown = this.shown[name];
+    if (shown && (shown.answeredAt || !item?.answeredAt)) return;
+    this.shown[name] = shown ? { ...shown, answeredAt: item.answeredAt } : item;
     setShared("bots.lateMessages", (shared("bots.lateMessages") ?? 0) + 1);
   }
 
   shownOf(found) {
     return Object.fromEntries(found.flatMap(([name, { item }]) => {
       const reading = this.older.get(name);
-      if (item || !reading) return [[name, item]];
-      return reading.isDone ? [[name, reading.item]] : [];
+      if (!reading || item?.answeredAt) return [[name, item]];
+      if (!reading.isDone) return item ? [[name, item]] : [];
+      return [[name, item ? { ...item, answeredAt: reading.item?.answeredAt } : reading.item]];
     }));
   }
 
@@ -142,8 +146,11 @@ export class LatestMessages {
     const [items, birth] = await Promise.all([readTranscript(bot, linesRead), birthOf(bot.folder)]);
     await this.followCalls(bot, items.filter(since(birth)));
     const recent = [before, ...items.filter((found) => found.kind !== "event")].filter(Boolean).findLast(since(birth));
-    if (recent) this.older.delete(bot.name);
-    if (!recent) this.older.set(bot.name, this.readingOfEarlier(bot, birth));
-    return { item: recent, isEmpty: items.every((found) => found.switched) };
+    const reply = items.findLast((found) => found.kind === "reply" && since(birth)(found));
+    const answeredAt = reply?.time ?? (before && since(birth)(before) ? before.answeredAt : undefined);
+    const isAnswered = Boolean(recent) && (Boolean(answeredAt) || recent.kind === "reply");
+    if (isAnswered) this.older.delete(bot.name);
+    if (!isAnswered) this.older.set(bot.name, this.readingOfEarlier(bot, birth));
+    return { item: recent && { ...recent, answeredAt }, isEmpty: items.every((found) => found.switched) };
   }
 }

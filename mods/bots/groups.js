@@ -58,7 +58,7 @@ export class Groups {
   }
 
   follow(conversations, pointed) {
-    const order = JSON.stringify(conversations.map((conversation) => [...placeOf(conversation), needsUser(conversation), conversation.last?.time]));
+    const order = JSON.stringify(conversations.map((conversation) => [...placeOf(conversation), needsUser(conversation), conversation.last?.time, conversation.last?.moved]));
     if (order === this.order) return this.groups;
     const places = placesOf(conversations);
     if (this.isHeld(places, pointed)) {

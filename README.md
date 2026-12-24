@@ -2,7 +2,7 @@
 
 A layout and mod for the Herdr app that show terminal agents as a list of bots, with one conversation for each.
 
-- List with last message and status on the avatar. A bot that works moves only where it is working: in its row and its chat when you write to it or it works on a card, and only in the room, or in the row of the room, while it answers there. In place of the last message, a bot that waits for you says **Needs you** with the reason, and a bot that is off says **Offline**
+- List with last message and status on the avatar. The bot that wrote last comes first, whether it answered in its chat or in a room, replied in a task or sent `bots message` to another bot, and the line says where, such as **room launch:**. What a bot receives doesn't move it. A message sent with `hc send` doesn't count. A bot that works moves only where it is working: in its row and its chat when you write to it or it works on a card, and only in the room, or in the row of the room, while it answers there. In place of the last message, a bot that waits for you says **Needs you** with the reason, and a bot that is off says **Offline**
 - Search in names and in all messages, old conversations included
 - Conversation with the bot's replies and actions
 - Messages sent as you write them. One that ends with `@name` or `@file` gets a space at the end, because Claude Code can take Enter as choosing a suggestion

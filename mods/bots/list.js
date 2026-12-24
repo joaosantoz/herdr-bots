@@ -11,7 +11,7 @@ import { worksIn } from "./places.js";
 import { numberOldCards } from "./card-keys.js";
 import { loadChoices } from "./choices.js";
 import { queryTogether } from "./database.js";
-import { compareConversations, conversationKey, isUnread, needsUser, titleOf, togglePinned, updatedRead } from "./conversations.js";
+import { compareConversations, conversationKey, isUnread, needsUser, titleOf, togglePinned, updatedRead, lastOfBot } from "./conversations.js";
 import { RoomCourier } from "./courier.js";
 import { addRecruiter } from "./create.js";
 import { DockCount } from "./dock-count.js";
@@ -21,6 +21,7 @@ import { Groups, groupOf } from "./groups.js";
 import { KeepAwake } from "./keep-awake.js";
 import { checkFolders, hasCutCreation } from "./known-folders.js";
 import { LatestMessages } from "./latest-messages.js";
+import { BotWrites } from "./bot-writes.js";
 import { arcFor } from "./motions.js";
 import { forgetMissingQueues } from "./outgoing.js";
 import { OutsideChanges } from "./outside-changes.js";
@@ -101,6 +102,7 @@ const timeToStart = 1000;
 
 export class BotsList {
   failures = new Map();
+  written = {};
   warned = new Map();
   watchWait = firstRetry;
 
@@ -116,6 +118,7 @@ export class BotsList {
     this.listed = false;
     this.last = {};
     this.latest = new LatestMessages();
+    this.writes = new BotWrites();
     this.rooms = [];
     this.version = roomsVersion();
     this.waiting = new Waiting();
@@ -320,7 +323,7 @@ export class BotsList {
     const version = roomsVersion();
     const together = queryTogether();
     await Promise.all([this.loadTeam(together), loadProfiles(together), loadPermissions(together), loadChoices(together), this.readRooms(together)]);
-    this.last = await this.latest.read(this.names.map(readBot));
+    [this.last, this.written] = await Promise.all([this.latest.read(this.names.map(readBot)), this.writes.read(this.names)]);
     if (this.listed) this.usage.follow(this.names);
     if (version !== roomsVersion()) await this.readRooms();
     this.results.refresh(cx);
@@ -373,8 +376,8 @@ export class BotsList {
   }
 
   bot(name, botOf = readBot, profileOf = readProfile) {
-    const last = this.last[name];
-    return { ...botOf(name), called: this.waiting.isCalled("chat", name), category: profileOf(name).category, pinned: isPinned(conversationKey({ name })), last: last && { ...last, received: last.kind === "reply" } };
+    const last = lastOfBot(this.last[name], this.written[name]);
+    return { ...botOf(name), called: this.waiting.isCalled("chat", name), category: profileOf(name).category, pinned: isPinned(conversationKey({ name })), last };
   }
 
   readTimes(conversations) {
