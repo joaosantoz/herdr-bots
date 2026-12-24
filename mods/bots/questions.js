@@ -39,7 +39,7 @@ function forgetSent(bot, question, found) {
 }
 
 function forgetTaken(bot) {
-  if (!["blocked", "offline", "unknown"].includes(bot.status)) dropSent(bot);
+  if (!["blocked", "starting", "unknown"].includes(bot.status)) dropSent(bot);
 }
 
 export function answerInDoubt(bot) {

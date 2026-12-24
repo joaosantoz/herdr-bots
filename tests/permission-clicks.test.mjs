@@ -1199,3 +1199,12 @@ test("an answer to a new question doesn't take away the text in doubt of the clo
   await settle();
   assert.equal(answerInDoubt(readBot("editor")), "dark green");
 });
+
+for (const status of ["starting", "unknown"]) {
+  test(`a terminal that shows as ${status} before it closes leaves the text in doubt`, async () => {
+    const { questions } = await typedAnswer(() => {});
+    questions.follow({ ...readBot("editor"), status }, cx);
+    close();
+    assert.equal(answerInDoubt(readBot("editor")), "dark green");
+  });
+}
