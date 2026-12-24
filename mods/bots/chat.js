@@ -48,6 +48,10 @@ const waitsToGo = (message) => ["waiting", "sending"].includes(message.state);
 
 const terminalReasons = { text: "Waits for text not sent in the terminal", unread: "Waits: can't see the text box in the terminal. A menu may be open there" };
 
+const widthBesideName = 46;
+const widthOfLetter = 8;
+const widestKept = 150;
+
 export class BotsChat {
   init(cx, questions, isOnScreen = () => true) {
     this.questions = questions;
@@ -662,7 +666,7 @@ export class BotsChat {
         .gap(4)
         .items_center()
         .child(this.profileButton(bot))
-        .child(agentButton(bot)))
+        .child(agentButton(bot).flex_shrink(1)))
       .child(h_flex().flex_none().gap(4)
         .child(inboxButton())
         .child(this.headerButton("toggle-memory", this.showMemory ? "Back to the conversation" : "Memory", "file-text", this.showMemory ? colors.foreground : colors.muted, (cx) => {
@@ -679,7 +683,8 @@ export class BotsChat {
     const click = this.showProfile ? "Back to the conversation" : "Profile";
     return h_flex()
       .id("toggle-profile")
-      .min_w(0)
+      .min_w(Math.min(widthBesideName + widthOfLetter * bot.name.length, widestKept))
+      .flex_shrink(1000)
       .ml(-6)
       .px(6)
       .py(4)
