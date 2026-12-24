@@ -19,7 +19,7 @@ export class OlderMessages {
   constructor(rows, readerOf) {
     this.rows = rows;
     this.readerOf = readerOf;
-    this.following = null;
+    this.following = Promise.resolve();
     this.leave();
   }
 
@@ -221,20 +221,12 @@ export class OlderMessages {
 
   async followLive(live) {
     this.newestLive = live;
-    this.following ??= this.followNewest();
+    this.following = this.following.then(() => this.followOnce(live));
     await this.following;
   }
 
-  async followNewest() {
-    let followed = null;
-    while (this.isLive && followed !== this.newestLive) {
-      followed = this.newestLive;
-      await this.followOnce(followed);
-    }
-    this.following = null;
-  }
-
   async followOnce(live) {
+    if (!this.isLive || live !== this.newestLive) return;
     if (this.canJoin(live)) {
       this.join(live);
       return;

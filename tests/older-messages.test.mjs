@@ -462,6 +462,7 @@ for (const [what, turn] of Object.entries(turns)) {
   test(`at the end of older messages that finish with ${what}, what arrives appears`, async () => {
     save("one", [...talk(900), ...(await turn())]);
     const shown = screen(direct, await latest());
+    await shown.older.followLive(shown.state.live);
     const arrive = async (...lines) => {
       appendFileSync(pathOf("one"), `${lines.join("\n")}\n`);
       const live = await latest();
