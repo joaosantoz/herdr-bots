@@ -157,10 +157,13 @@ function tab(id, label, count, selected, press) {
   return button;
 }
 
+const originOf = ({ key, parent }) => [key, parent].filter(Boolean).join(" · ");
+
 function cardRow(card) {
   const row = made("button", "card");
   row.type = "button";
-  if (card.parent) row.append(made("div", "parent", card.parent));
+  const origin = originOf(card);
+  if (origin) row.append(made("div", "parent", origin));
   const line = made("div", "line");
   line.append(made("span", "owner", card.bot), made("span", "time", card.age ?? ""));
   row.append(made("div", "card-title", card.title), line);
@@ -203,7 +206,8 @@ function drawCard() {
   if (!view) return [made("p", "empty", page.data.stopped ? "The card can't be read now." : "Loading the card")];
   if (view.missing) return [made("p", "empty", "This card no longer exists")];
   const card = made("div", "details");
-  if (view.parent) card.append(made("p", "parent", view.parent));
+  const origin = originOf(view);
+  if (origin) card.append(made("p", "parent", origin));
   card.append(made("h2", "card-name", view.title), made("p", "status", `${view.bot} · ${view.column}`));
   if (view.note) card.append(made("p", `note${view.alert ? " needs" : ""}`, view.note));
   if (view.answer) card.append(section(view.unfinished ? "Answer, not finished" : "Answer", view.answer));

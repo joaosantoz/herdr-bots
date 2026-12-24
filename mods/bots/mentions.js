@@ -4,6 +4,7 @@ const mentionBeforeCursor = /(?:^|[^\w@./-])@([\w-]*)$/;
 
 const fenceMarks = /^ {0,3}(?:(?:[-*+]|\d{1,9}[.)]) +)*(`{3,}(?!.*`)|~{3,})/d;
 const codeOrAddress = /\\`|(?<!`)(`+)(?!`)[\s\S]+?(?<!`)\1(?!`)|\bhttps?:\/\/(?:(?![,;:)*\]—–]+@)[^\s<>])+/g;
+const calls = /(?:^|[^\w@./-])@([\w-]+)/g;
 
 export const isQuoted = (line) => /^ {0,3}>/.test(line);
 
@@ -43,6 +44,10 @@ export function withoutCode(text) {
   const paragraphs = inParagraphs(shown);
   return [...inLines(shown).matchAll(/`+|[^`]+/g)].map(({ 0: part, index }) => (part[0] === "`" ? paragraphs.slice(index, index + part.length) : part)).join("");
 }
+
+const withoutQuotes = (text) => text.split("\n").map((line) => (isQuoted(line) ? hidden(line) : line)).join("\n");
+
+export const calledNames = (text) => [...withoutQuotes(withoutCode(text)).matchAll(calls)].map((match) => match[1].toLowerCase());
 
 export function activeMention(text, cursor) {
   const match = text.slice(0, cursor).match(mentionBeforeCursor);

@@ -1,12 +1,12 @@
 import { div, svg } from "gpui-kit";
-import { TextView, Textarea, h_flex, v_flex } from "gpui-base";
+import { Textarea, h_flex, v_flex } from "gpui-base";
 import { theme } from "herdr";
-import { showImagesAsText } from "./image-text.js";
+import { markdownView, typedView } from "./labels.js";
 import { clockTime, dayOf, fullTime, isSameDay } from "./team.js";
 
 export const centered = (element) => h_flex().w_full().flex_none().justify_center().px(24).child(element.w_full().max_w(720));
 
-export const markdown = (id, text) => div().min_w(0).text_size(14).text_color(theme().foreground).child(TextView.markdown(id, showImagesAsText(text)).raw_html(false).selectable(true));
+export const markdown = (id, text) => div().min_w(0).text_size(14).text_color(theme().foreground).child(markdownView(id, text));
 
 export const lightened = (color) => `${color.slice(0, 7)}d9`;
 
@@ -106,7 +106,7 @@ export function bubble(item, quote = null) {
     .text_size(14)
     .text_color(colors.foreground)
     .children(quote ? [quote] : [])
-    .child(item.text)).child(timeOf(item));
+    .child(typedView(`typed-${item.id}`, item.text))).child(timeOf(item));
 }
 
 export const timedReply = (item) => v_flex().min_w(0).gap(4).child(markdown(item.id, item.text)).child(h_flex().child(timeOf(item)));

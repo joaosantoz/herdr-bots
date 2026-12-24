@@ -4,6 +4,7 @@ import { setShared, theme } from "herdr";
 import { alertsAreOn } from "./alerts.js";
 import { awakeState, staysAwake } from "./keep-awake.js";
 import { tellInAnyMessage, tellsInAnyMessage } from "./message-hook.js";
+import { KeySettings } from "./key-settings.js";
 import { PhoneSettings } from "./phone-settings.js";
 import { centered, choiceButton } from "./pieces.js";
 import { readTone, tones } from "./tone.js";
@@ -37,11 +38,13 @@ function preference(title, description, key, choices, selected, change = (value)
 
 export class Preferences {
   constructor() {
+    this.keys = new KeySettings();
     this.phone = new PhoneSettings();
     this.userName = new UserNameSetting();
   }
 
   init(cx) {
+    this.keys.init(cx);
     this.phone.init(cx);
   }
 
@@ -88,6 +91,7 @@ export class Preferences {
           tellsInAnyMessage(),
           tellInAnyMessage,
         ))
+        .child(this.keys.render())
         .child(this.phone.render()));
   }
 }
