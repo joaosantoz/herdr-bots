@@ -1,6 +1,6 @@
 import { exec } from "herdr";
 import { birthOf, isFrom } from "./birth.js";
-import { devinSessions, readDevinPart } from "./devin.js";
+import { devinSessions, hasDevinNode, readDevinPart } from "./devin.js";
 import { droidProject, droidSessions } from "./droid.js";
 import { agentsOf, claudeTranscripts, joinConversations, parsers, readTranscript, shortValues } from "./transcript.js";
 
@@ -82,7 +82,7 @@ async function partOfFile(agent, path, place, limit) {
 
 async function partOfDevin(folder, session, place, limit) {
   const { items, ...part } = await readDevinPart(folder, session, place, limit);
-  if (place !== null && !part.count) throw new ConversationChanged("The conversation is gone");
+  if (place !== null && !part.count && !(await hasDevinNode(folder, session, place.after))) throw new ConversationChanged("The conversation is gone");
   return { ...part, content: { items } };
 }
 
@@ -114,14 +114,11 @@ function itemsOf(agent, parts) {
   }));
 }
 
-const answersIn = (parts) => new Set(parts.flatMap((part) => part.content.lines ?? []).flatMap((line) => [...line.matchAll(/"tool_use_id":"([^"]+)"/g)].map(([, id]) => id)));
+const answersIn = (lines) => lines.flatMap((line) => [...line.matchAll(/"tool_use_id":"([^"]+)"/g)].map(([, id]) => id));
 
-const callsIn = (parts) => new Set(parts.flatMap((part) => part.content.lines ?? []).filter((line) => line.includes('"type":"tool_use"')).flatMap((line) => [...line.matchAll(/"id":"([^"]+)"/g)].map(([, id]) => id)));
-
-function withoutCutSteps(items, parts) {
-  const calls = callsIn(parts);
-  const answers = answersIn(parts);
-  return items.filter((item) => item.kind !== "event" || !calls.has(item.id) || answers.has(item.id));
+function withoutCutSteps(items, newer) {
+  const answered = new Set(newer.flatMap((part) => part.answers));
+  return items.filter((item) => item.kind !== "event" || !answered.has(item.id));
 }
 
 export function linesOf(bot) {
@@ -141,18 +138,18 @@ export function linesOf(bot) {
       return {
         ...part,
         agent,
+        answers: answersIn(part.content.lines ?? []),
         source: sources[0],
         from: { ...cursor, streams: [...others, { ...stream, place: part.start }] },
         next: { ...cursor, streams: read ? [...others, read] : others },
       };
     },
-    compose(parts, isCut) {
+    compose(parts, newer = []) {
       const { streams } = parts.at(-1).next;
       const isReached = (agent) => ({ time }) => streams.every((stream) => stream.agent === agent || stream.reached === unread || time >= stream.reached);
       return readTranscript(bot, 0, (agent) => {
         const own = parts.filter((part) => part.agent === agent);
-        const items = itemsOf(agent, own).filter(isReached(agent));
-        return isCut ? withoutCutSteps(items, own) : items;
+        return withoutCutSteps(itemsOf(agent, own).filter(isReached(agent)), newer);
       });
     },
   };

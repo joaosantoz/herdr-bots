@@ -59,13 +59,13 @@ test("the parts together are the whole conversation, wherever each one starts", 
   for (const limit of [1, 2, 3, 7, 1000]) {
     const parts = await readAll(limit);
     assert.ok(parts.every((part) => part.count <= limit));
-    assert.deepEqual(await linesOf(bot).compose(parts, false), whole);
+    assert.deepEqual(await linesOf(bot).compose(parts), whole);
   }
 });
 
 test("parts go on into the earlier conversations, more than the five that the chat opens", async () => {
   for (let number = 0; number < 8; number += 1) save(`talk-${number}`, talk(4), (8 - number) * 100);
-  const items = await linesOf(bot).compose(await readAll(3), false);
+  const items = await linesOf(bot).compose(await readAll(3));
   assert.equal(items.length, 32);
   assert.deepEqual(items.map((item) => item.time), items.map((item) => item.time).toSorted());
 });
@@ -74,11 +74,11 @@ test("a step and its answer in different parts appear together, or not at all", 
   save("one", [mine("Go"), call("a"), answer("a"), reply("End")]);
   const reader = linesOf(bot);
   const parts = await readAll(1, reader);
-  const steps = async (some, isCut) => (await reader.compose(some, isCut)).filter((item) => item.kind === "event").map((item) => item.detail);
-  assert.deepEqual(await steps(parts.slice(0, 2), false), []);
-  assert.deepEqual(await steps(parts.slice(0, 3), false), ["run a\n\ndone a"]);
-  assert.deepEqual(await steps(parts.slice(2), true), []);
-  assert.deepEqual(await steps(parts.slice(1), true), ["run a\n\ndone a"]);
+  const steps = async (some, newer) => (await reader.compose(some, newer)).filter((item) => item.kind === "event").map((item) => item.detail);
+  assert.deepEqual(await steps(parts.slice(0, 2)), []);
+  assert.deepEqual(await steps(parts.slice(0, 3)), ["run a\n\ndone a"]);
+  assert.deepEqual(await steps(parts.slice(2), parts.slice(0, 2)), []);
+  assert.deepEqual(await steps(parts.slice(1), parts.slice(0, 1)), ["run a\n\ndone a"]);
 });
 
 test("a part read again is the same after new lines arrive, and a half line waits", async () => {
@@ -114,7 +114,7 @@ test("a Droid conversation is read by parts", async () => {
   writeFileSync(`${droidProject(bot.folder)}/one.jsonl`, `{"type":"session_start"}\n${lines.join("\n")}\n`);
   const whole = await readTranscript(bot, 1000);
   assert.equal(whole.length, 9);
-  assert.deepEqual(await linesOf(bot).compose(await readAll(2), false), whole);
+  assert.deepEqual(await linesOf(bot).compose(await readAll(2)), whole);
 });
 
 const view = 600;
@@ -281,7 +281,7 @@ test("Devin conversations are read by parts, also across a summary, and one that
   await useDevin();
   devinDb([session("s1", 60, 0, { tools: true }), session("s2", 45, 1000, { compactAt: 20, tools: true })]);
   const whole = await readTranscript(bot, 5000);
-  for (const limit of [1, 3, 19, 1000]) assert.deepEqual(await linesOf(bot).compose(await readAll(limit), false), whole);
+  for (const limit of [1, 3, 19, 1000]) assert.deepEqual(await linesOf(bot).compose(await readAll(limit)), whole);
   const reader = linesOf(bot);
   const { next } = await reader.read(await reader.first(), 5);
   sql("delete from message_nodes;");
@@ -354,7 +354,7 @@ test("a step answered much later is not shown without its answer", async () => {
   save("one", [mine("Go"), call("late"), ...talk(6), answer("late"), reply("End")]);
   const parts = await readAll(1);
   for (let left = 1; left < parts.length; left += 1) {
-    const steps = (await linesOf(bot).compose(parts.slice(left), true)).filter((item) => item.kind === "event");
+    const steps = (await linesOf(bot).compose(parts.slice(left), parts.slice(0, left))).filter((item) => item.kind === "event");
     assert.ok(steps.every((step) => step.detail.includes("done late")), `from ${left}`);
   }
 });
@@ -392,3 +392,55 @@ test("a room that is renamed while its older messages are read goes on to its fi
   await upTo(shown, () => shown.seen()[0].id === "start");
   assert.equal(shown.older.withStart(shown.older.past)[1].text, "Message 1");
 });
+
+test("a step that never got an answer stays on the screen when newer parts leave the memory", async () => {
+  save("one", [mine("Go"), call("cut"), ...talk(6), reply("End")]);
+  const parts = await readAll(1);
+  for (const left of [0, 1, 4]) assert.ok((await linesOf(bot).compose(parts.slice(left), parts.slice(0, left))).some((item) => item.id === "cut"), `from ${left}`);
+});
+
+for (const [what, change] of [["points to a message that doesn't exist", "update message_nodes set parent_node_id = 999999 where session_id = 's2' and node_id = 1;"], ["starts with a message that can't be read", "update message_nodes set chat_message = '{bad' where session_id = 's2' and node_id = 1;"]]) {
+  test(`a Devin conversation that ${what} still leads to the one before it`, async () => {
+    await useDevin();
+    devinDb([session("s1", 500, 0), session("s2", 401, 5000)]);
+    sql(change);
+    const shown = screen(() => linesOf(bot), await readTranscript(bot, 400));
+    await upTo(shown, () => shown.seen()[0].id === "start");
+    assert.deepEqual([shown.seen()[1].id, world.notified.length], ["devin-s1-1", 0]);
+  });
+}
+
+test("files without messages between two conversations don't move what is read", async () => {
+  save("one", talk(1500), 500);
+  for (const [index, name] of ["a", "b", "c"].entries()) save(name, ['{"type":"summary"}'], 400 - index);
+  save("two", talk(250), 100);
+  const shown = screen(() => linesOf(bot), await readTranscript(bot, 400));
+  await upTo(shown, () => shown.older.past);
+  assert.ok(shown.older.past.some((item) => item.id === "entry-1351"));
+});
+
+test("after a failure on the way up, going down returns to the latest", async () => {
+  save("one", talk(1500));
+  let broken = false;
+  const reader = () => ({ ...linesOf(bot), read: (...given) => { if (broken) throw new Error("no disk"); return linesOf(bot).read(...given); } });
+  const shown = screen(reader, await readTranscript(bot, 400));
+  await upTo(shown, () => shown.older.past);
+  broken = true;
+  await upTo(shown, () => shown.older.error);
+  await upTo(shown, () => !shown.older.past, 520);
+  assert.deepEqual([shown.older.past, shown.older.error, shown.seen().at(-1).id], [null, null, "entry-1500-0"]);
+});
+
+for (const size of [200, 400, 401]) {
+  test(`a room of ${size} messages ends at its first one`, async () => {
+    await query`insert into rooms (name) values ('one')`;
+    await query`with recursive numbers(number) as (select 1 union all select number + 1 from numbers where number < cast(${String(size)} as integer))
+      insert into room_messages (room, sender, text, depth, created_at) select 'one', 'writer', 'Message ' || number, 0, strftime('%Y-%m-%dT%H:%M:%fZ', 1800000000 + number, 'unixepoch') from numbers`;
+    const view = new RoomChat();
+    view.init(host([]));
+    view.name = "one";
+    const shown = screen(view.older.readerOf, await rooms.readMessages("one"));
+    await upTo(shown, () => shown.seen()[0].id === "start");
+    assert.deepEqual([shown.older.withStart(shown.older.past ?? shown.state.live)[1].text, world.notified.length], ["Message 1", 0]);
+  });
+}

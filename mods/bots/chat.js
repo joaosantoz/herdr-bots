@@ -122,8 +122,8 @@ export class BotsChat {
     const lines = linesOf(readBot(name));
     return {
       ...lines,
-      compose: async (parts, isCut) => {
-        const items = await lines.compose(parts, isCut);
+      compose: async (parts, newer) => {
+        const items = await lines.compose(parts, newer);
         return this.withMessages(name, items, items.at(-1)?.time);
       },
     };

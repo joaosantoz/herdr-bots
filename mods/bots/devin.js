@@ -81,10 +81,19 @@ export async function devinSessions(folder, most = -1) {
   return sessions.map(({ id }) => id);
 }
 
-export async function readDevinPart(folder, session, start, limit) {
-  const rows = await readRows(folder, limit, session, "", start === null ? "" : String(start));
-  if (!rows.length) return { items: [], count: 0, start, next: null, oldest: "", newest: "" };
-  return { items: rows.flatMap(messageItems), count: rows.length, start: rows.at(-1).id, next: rows[0].previous, oldest: isoTime(rows[0].time), newest: isoTime(rows.at(-1).time) };
+export async function hasDevinNode(folder, session, node) {
+  if (!(await exists(devinDatabase()))) return false;
+  const found = await readFrom(devinDatabase())`
+    select 1 as found from message_nodes join sessions on sessions.id = session_id
+    where session_id = ${session} and node_id = cast(${String(node)} as integer) and working_directory = ${folder} and hidden = 0`;
+  return found.length > 0;
+}
+
+export async function readDevinPart(folder, session, place, limit) {
+  const rows = await readRows(folder, limit, session, "", place === null ? "" : String(place.start));
+  if (!rows.length) return { items: [], count: 0, start: place, next: null, oldest: "", newest: "" };
+  const [first] = rows;
+  return { items: rows.flatMap(messageItems), count: rows.length, start: { start: rows.at(-1).id, after: rows.at(-1).id }, next: first.previous === null ? null : { start: first.previous, after: first.id }, oldest: isoTime(first.time), newest: isoTime(rows.at(-1).time) };
 }
 
 export async function readDevinSessions(folder, limit, most) {

@@ -6,10 +6,11 @@ import { notice, solidButton } from "./pieces.js";
 
 const linesInPart = 200;
 export const mostLines = 800;
-const mostToOpen = 1200;
+const mostToOpen = 2000;
 const timeToDraw = 60;
 const longestWait = 50;
 
+const oldestOf = (parts) => parts.findLast((part) => part.count).oldest;
 const total = (parts) => parts.reduce((sum, part) => sum + part.count, 0);
 const lastTime = (row) => row?.events?.at(-1).time ?? row?.time ?? "";
 
@@ -46,7 +47,7 @@ export class OlderMessages {
   }
 
   follow(goesUp, live, cx) {
-    if (this.turn || this.error) return;
+    if (this.turn || (this.error && goesUp === this.failedUp)) return;
     if (goesUp ? !this.needsOlder(live) : !this.past) return;
     this.start(goesUp, live, cx);
   }
@@ -111,7 +112,7 @@ export class OlderMessages {
     const reader = this.readerOf();
     let cursor = await reader.first();
     let parts = [];
-    while (!reader.isStart(cursor) && (total(parts) < linesInPart || (parts.at(-1).oldest > live[0].time && total(parts) < mostToOpen))) {
+    while (!reader.isStart(cursor) && (total(parts) < linesInPart || (oldestOf(parts) > live[0].time && total(parts) < mostToOpen))) {
       const part = await reader.read(cursor, linesInPart);
       parts = [...parts, part];
       cursor = part.next;
@@ -122,7 +123,7 @@ export class OlderMessages {
       cursor = part.next;
     }
     if (this.turn !== turn) return;
-    const items = parts.length ? await reader.compose(parts, false) : [];
+    const items = parts.length ? await reader.compose(parts) : [];
     if (this.turn !== turn) return;
     if (reader.isStart(cursor) && (!items.length || items[0].id === live[0].id)) {
       this.startId = live[0].id;
@@ -148,7 +149,7 @@ export class OlderMessages {
     if (this.turn !== turn) return;
     const parts = [...this.parts, part];
     const left = this.leftAfter(parts);
-    const items = await this.reader.compose(parts.slice(left), left > 0);
+    const items = await this.reader.compose(parts.slice(left), parts.slice(0, left));
     if (this.turn !== turn) return;
     this.keep(parts.map((kept, index) => (index < left ? { ...kept, content: null } : kept)), left, part.next, items);
   }
@@ -178,7 +179,7 @@ export class OlderMessages {
     const left = this.left - 1;
     const parts = this.withoutOldest(this.parts.map((kept, index) => (index === left ? part : kept)), left);
     const cursor = parts.at(-1).next;
-    const items = await this.reader.compose(parts.slice(left), left > 0);
+    const items = await this.reader.compose(parts.slice(left), parts.slice(0, left));
     if (this.turn !== turn) return;
     this.keep(parts, left, cursor, items);
   }
