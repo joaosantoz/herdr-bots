@@ -23,11 +23,18 @@ for my $project (@projects) {
 @files = sort { $b->[1] <=> $a->[1] } @files;
 my @found;
 
+sub without_pictures {
+  my ($text) = @_;
+  my $mark = qr/\\n|\s|<\/?pasted_content(?: id=\\"[^"]*")?>/;
+  my $message = $text =~ s/^(?:\[Image #\d+\](?:$mark)*)+(?=<hc from=)//r;
+  return $message =~ /<\/hc>(?:$mark)*$/ && rindex($message, "<hc from=") == 0 ? $message : $text;
+}
+
 sub is_prompt {
   my ($line, $opening, $human) = @_;
   return 0 if $line =~ /"isMeta":true|"systemNotice":true|"origin":\{"kind":"peer"/;
   return 0 if !$human && $opening =~ /${agentMark}/;
-  return $opening !~ /^(?:$|<hc from=|\[Request interrupted)/;
+  return without_pictures($opening) !~ /^(?:$|<hc from=|\[Request interrupted)/;
 }
 
 sub without_quote {

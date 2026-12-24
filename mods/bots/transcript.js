@@ -89,13 +89,21 @@ const mostConversations = 5;
 const pastedMarks = /^<\/?pasted_content(?: id="[^"]*")?>\n?/gm;
 const withoutMarks = (text) => text.replace(pastedMarks, "").trim();
 const joinedMessage = /^([\s\S]*?\S)(?:\s*<pasted_content(?: id="[^"]*")?>\s*)?<hc from="([^"]*)"[^<>]*>((?:(?!<hc from=")[\s\S])*)<\/hc>\s*(?:<\/pasted_content(?: id="[^"]*")?>\s*)?$/;
+const picturesBeforeTag = /^(?:\[Image #\d+\]\s*)+(?=<hc from=")/;
 const roomMarker = /^\[room (\S+) #\d+\]/;
 const handoffMarker = /^\[handoff (.+) to (.+)\]/;
 export const hiddenPrompts = [roomMarker, taskMarker, handoffMarker, noticeMarker].map((marker) => marker.source).join("|");
 const agentMarks = ["task-notification", "system-reminder", "local-command-caveat", "local-command-stdout", "local-command-stderr", "command-name", "command-message", "command-args", "bash-input", "bash-stdout", "bash-stderr"];
 export const agentMark = `^<(?:${agentMarks.join("|")})>`;
 const startsWithAgentMark = new RegExp(agentMark);
-export const isFromTerminal = (text) => /^<hc from="/.test(withoutMarks(text));
+
+function withoutPictures(text) {
+  const message = text.replace(picturesBeforeTag, "");
+  const isOnlyOneMessage = message.endsWith("</hc>") && message.lastIndexOf('<hc from="') === 0;
+  return isOnlyOneMessage ? message : text;
+}
+
+export const isFromTerminal = (text) => /^<hc from="/.test(withoutPictures(withoutMarks(text)));
 const fileName = (path) => String(path ?? "").split("/").pop();
 const quietTools = ["ToolSearch", "ListAgents", "TodoWrite", "TaskCreate", "TaskUpdate"];
 
@@ -200,7 +208,7 @@ function userItems(entry) {
   if (entry.notice) return noticeEvent(entry, text);
   if (entry.isCompactSummary) return [compactionEvent(entry.uuid, entry.timestamp)];
   if (entry.origin?.kind === "peer") return receivedEvent(entry, entry.origin.name ?? "another bot", entry.origin.body ?? text, !entry.origin.handback);
-  const terminalMessage = text.match(/^<hc from="([^"]*)"[^>]*>([\s\S]*?)(?:<\/hc>)?$/);
+  const terminalMessage = withoutPictures(text).match(/^<hc from="([^"]*)"[^>]*>([\s\S]*?)(?:<\/hc>)?$/);
   if (terminalMessage) return receivedEvent(entry, terminalMessage[1], terminalMessage[2]);
   if (entry.isMeta || !text || (entry.origin?.kind !== "human" && startsWithAgentMark.test(text))) return [];
   if (text.startsWith("[Request interrupted")) return [{ kind: "event", id: entry.uuid, time: entry.timestamp, title: "Interrupted by you", changes: null, failed: false, detail: "", interrupted: true }];
