@@ -2,6 +2,28 @@ export const everyone = ["everyone", "all"];
 
 const mentionBeforeCursor = /(?:^|[^\w@./-])@([\w-]*)$/;
 
+const fenceMarks = /^ {0,3}(?:(?:[-*+]|\d{1,9}[.)]) +)*(`{3,}(?!.*`)|~{3,})/;
+const codeOrAddress = /\\`|(?<!`)(`+)(?!`).+?(?<!`)\1(?!`)|\bhttps?:\/\/[^\s<>]+/g;
+
+export const isQuoted = (line) => /^ {0,3}>/.test(line);
+
+const hidden = (text) => "`".repeat(text.length);
+
+const closes = (line, marks) => line.trim().length >= marks.length && line.trim() === marks[0].repeat(line.trim().length);
+
+function withoutFences(lines) {
+  const shown = [];
+  while (shown.length < lines.length) {
+    const start = shown.length;
+    const marks = lines[start].match(fenceMarks)?.[1];
+    const end = marks ? lines.findIndex((line, index) => index > start && closes(line, marks)) : -1;
+    shown.push(...(end < 0 ? [lines[start]] : lines.slice(start, end + 1).map(hidden)));
+  }
+  return shown;
+}
+
+export const withoutCode = (text) => withoutFences(text.split("\n")).map((line) => line.replace(codeOrAddress, hidden)).join("\n");
+
 export function activeMention(text, cursor) {
   const match = text.slice(0, cursor).match(mentionBeforeCursor);
   if (!match) return null;

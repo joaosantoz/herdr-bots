@@ -8,7 +8,7 @@ export const titleOf = ({ name, room }) => (room ? name : shownName(name));
 
 export const conversationKey = ({ name, room }) => (room ? `#${name}` : name);
 
-export const needsUser = ({ status }) => status === "blocked" || status === "unknown";
+export const needsUser = ({ status, called }) => status === "blocked" || status === "unknown" || Boolean(called);
 
 export function compareConversations(first, second) {
   const blocked = (conversation) => Number(needsUser(conversation));

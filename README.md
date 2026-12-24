@@ -507,9 +507,19 @@ Click the inbox icon at the top right of any view. The Inbox opens in a panel on
 - A bot whose [folder came back](#a-folder-that-comes-back) asks whether it is the same one.
 - Nothing is approved for you.
 
+### When a bot calls you
+
+Write your name in **Settings**, under **Your name**. When a bot writes `@` and that name in an answer, in a chat, a room or a card, the Inbox shows **dante needs you** with the paragraph that has it. A click opens the chat or the room at that message, or the card. The call also counts in the number, makes an alert and marks the bot in the list and on the phone.
+
+- It stays until you write in that chat, room or card, also from the terminal or the phone, or press **Done**. Reading the message doesn't take it off.
+- Each bot has one call in each chat, room or card, the newest one.
+- The name counts in any capitals, but not inside code or a quote. Messages between bots, unfinished answers and what was written before you saved the name don't call you.
+- A bot that calls you is still free: messages, cards and changes of model reach it as before.
+- The name is one word and can't be the name of a bot. Empty turns the calls off.
+
 ### Alerts
 
-A macOS notification appears when a bot needs a permission or an answer, a screen in its terminal waits for you, a task needs you, a folder comes back, a room answer fails or a task finishes. Turn them off in **Settings**.
+A macOS notification appears when a bot needs a permission or an answer, a bot calls you, a screen in its terminal waits for you, a task needs you, a folder comes back, a room answer fails or a task finishes. Turn them off in **Settings**.
 
 - An alert says only which bot and what kind of thing, never the text of a message, command or file. Things that arrive together share one alert.
 - There is no alert for what is already on screen, for what was waiting when you opened this layout, or for a finished task of an epic. With the terminal of a bot in **Expand**, only that terminal is on screen: its permissions don't alert, everything else does, and new messages stay unread until you press **Back**.

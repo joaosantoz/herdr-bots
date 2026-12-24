@@ -7,6 +7,7 @@ import { tellInAnyMessage, tellsInAnyMessage } from "./message-hook.js";
 import { PhoneSettings } from "./phone-settings.js";
 import { centered, choiceButton } from "./pieces.js";
 import { readTone, tones } from "./tone.js";
+import { UserNameSetting } from "./user-name.js";
 import { inboxButton } from "./views.js";
 
 const awakeNow = { awake: "Keeping it awake now.", low: "The battery is below 20%, so it can sleep now.", failed: "macOS did not accept the request, so it can sleep. Trying again.", free: "Nothing needs it now, so it can sleep." };
@@ -37,10 +38,12 @@ function preference(title, description, key, choices, selected, change = (value)
 export class Preferences {
   constructor() {
     this.phone = new PhoneSettings();
+    this.userName = new UserNameSetting();
   }
 
   init(cx) {
     this.phone.init(cx);
+    this.userName.init();
   }
 
   render() {
@@ -56,6 +59,7 @@ export class Preferences {
         .py(8)
         .gap(28)
         .overflow_y_scroll()
+        .child(this.userName.render())
         .child(preference(
           "How bots talk",
           "In rooms and tasks. Friendly bots greet, thank and joke, and use a few more tokens.",
