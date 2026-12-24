@@ -6,6 +6,7 @@ const { TerminalGuard, showTabBefore, showTerminal } = await import("../mods/bot
 const { Conversation } = await import("../mods/bots/conversation.js");
 const { openTerminalOf, readBot } = await import("../mods/bots/team.js");
 const { BotsList } = await import("../mods/bots/list.js");
+const { onScreen } = await import("../mods/bots/shortcuts.js");
 const { OfflineComputer } = await import("../mods/bots/panel.js");
 const { press, texts } = await import("gpui-kit");
 
@@ -140,6 +141,7 @@ test("the message field takes the keyboard back, only when the chat is on the sc
   const screen = Object.create(Conversation.prototype);
   let focused = 0;
   screen.guard = new TerminalGuard();
+  onScreen.message = true;
   screen.current = () => ({ message: { focus: () => (focused += 1) } });
   world.spaces = withTabs(tab("t1"), guard);
   const guardIn = async (view) => {
