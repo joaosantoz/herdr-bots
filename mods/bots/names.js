@@ -23,6 +23,11 @@ export function namesOf(folder) {
   return [folder, givenName(folder), ...old].filter(Boolean);
 }
 
+export function folderCalled(word) {
+  const name = word.toLowerCase();
+  return Object.keys(shared("bots.agents") ?? {}).find((folder) => namesOf(folder).some((known) => known.toLowerCase() === name)) ?? null;
+}
+
 function keep(key, value) {
   if (JSON.stringify(value) !== JSON.stringify(shared(key) ?? {})) setShared(key, value);
 }

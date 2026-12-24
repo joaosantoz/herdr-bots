@@ -2,6 +2,7 @@ import { div } from "gpui-kit";
 import { Input, InputState, h_flex, v_flex } from "gpui-base";
 import { theme } from "herdr";
 import { keepDraft, readDraft, saveDraft } from "./drafts.js";
+import { typedView } from "./labels.js";
 import { centered, messageField, quietButton, restoreText, roundButton } from "./pieces.js";
 import { addNote, changeNote, fittingNotes, notesVersion, readNotes, removeNote, restoreNote } from "./team-notes.js";
 import { shortTime } from "./team.js";
@@ -184,7 +185,7 @@ export class TeamNotes {
       .id(`team-note-${note.id}`)
       .min_w(0)
       .gap(3)
-      .child(div().min_w(0).text_size(14).text_color(note.removed ? colors.dim : colors.foreground).child(note.text))
+      .child(div().min_w(0).text_size(14).text_color(note.removed ? colors.dim : colors.foreground).child(typedView(`note-text-${note.id}`, note.text)))
       .child(h_flex()
         .gap(12)
         .items_center()

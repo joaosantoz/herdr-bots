@@ -7,6 +7,7 @@ import { worksIn } from "./places.js";
 import { keepDraft, readDraft, roomDraft, saveDraft } from "./drafts.js";
 import { FoundMessage, chooseFound } from "./found.js";
 import { nameWithTag } from "./group-view.js";
+import { isQuoted, withoutCode } from "./mentions.js";
 import { MentionMenu } from "./mention-menu.js";
 import { isPaused } from "./pause.js";
 import { bubble, centered, heightOfDay, heightOfTime, markdown, messageField, notice, quietButton, restoreText, roundButton, solidButton, submittedText, timed, timeOf } from "./pieces.js";
@@ -23,7 +24,6 @@ import { roomWaitOf, terminalNotice, waitsForText, wayToContinue } from "./waits
 import { namesOf, shownName } from "./names.js";
 
 const rowGap = 18;
-const isQuoted = (line) => line.startsWith(">");
 const spaceAbove = 12;
 
 const heightOfMessage = (message, previous) => heightOfText(message.text) + heightOfQuote(message) + heightOfDay(message, previous) + (message.sender ? 0 : heightOfTime);
@@ -152,8 +152,10 @@ export class RoomChat {
 
   mention(name, cx) {
     const lines = this.message.value().split("\n");
-    const place = lines.findIndex((line) => !isQuoted(line) && wordOf(name).test(line));
-    if (place >= 0) lines[place] = lines[place].replace(wordOf(name), `@${shownName(name)}`);
+    const common = withoutCode(this.message.value()).split("\n");
+    const place = common.findIndex((line) => !isQuoted(line) && wordOf(name).test(line));
+    const found = common[place]?.match(wordOf(name));
+    if (found) lines[place] = `${lines[place].slice(0, found.index)}@${shownName(name)}${lines[place].slice(found.index + found[0].length)}`;
     restoreText(this.message, lines.join("\n"));
     this.mentions.restored();
     this.message.focus();
@@ -164,7 +166,7 @@ export class RoomChat {
     const text = this.message.value().trim();
     if (!text || !this.loaded || !members.length) return [];
     const received = recipientsOf(text, members, this.messages, readQuote(roomDraft(this.name)));
-    const written = text.split("\n").filter((line) => !isQuoted(line)).join("\n");
+    const written = withoutCode(text).split("\n").filter((line) => !isQuoted(line)).join("\n");
     const named = members.filter((name) => !received.includes(name) && isWord(shownName(name)) && wordOf(name).test(written));
     return [h_flex()
       .id("recipients")
