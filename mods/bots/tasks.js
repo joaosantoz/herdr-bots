@@ -1,4 +1,5 @@
 import { checking, setShared, shared } from "herdr";
+import { refuseUnknownValues } from "./card-fields.js";
 import { query } from "./database.js";
 import { readSkills, skillProblem } from "./skills.js";
 import { readBot } from "./team.js";
@@ -75,8 +76,8 @@ export async function readTasks() {
     (select parent.title from subtasks join delegations as origin on origin.id = delegation join tasks as parent on parent.id = origin.task
       where subtasks.task = tasks.id) as parent,
     coalesce((select skill from task_skills where task = tasks.id), '') as skill,
-    coalesce((select done_when from task_conditions where task = tasks.id), '') as done_when
-  from tasks left join task_runs as last on last.id = (select max(id) from task_runs where task = tasks.id)
+    coalesce((select done_when from task_conditions where task = tasks.id), '') as done_when, coalesce(priority, '') as priority, coalesce(type, '') as type
+  from tasks left join card_fields on card_fields.task = tasks.id left join task_runs as last on last.id = (select max(id) from task_runs where task = tasks.id)
     left join delegation_runs on run = last.id left join delegations on delegations.id = delegation_runs.delegation
     left join card_places on card_places.task = tasks.id
   order by coalesce(last.ended_at, tasks.created_at) desc, tasks.id desc`;
@@ -96,6 +97,7 @@ export async function readTask(id) {
       case when last.state = 'failed' then last.reply end as unfinished_answer,
       coalesce((select skill from task_skills where task = tasks.id), '') as skill,
       coalesce((select done_when from task_conditions where task = tasks.id), '') as done_when,
+      coalesce((select priority from card_fields where task = tasks.id), '') as priority, coalesce((select type from card_fields where task = tasks.id), '') as type,
       coalesce((select command from task_checks where task = tasks.id), '') as check_command,
       coalesce((select folder from task_checks where task = tasks.id), '') as check_folder
     from tasks left join task_runs as last on last.id = (select max(id) from task_runs where task = tasks.id)
@@ -104,13 +106,15 @@ export async function readTask(id) {
   return task;
 }
 
-export async function createTask({ title, details, bot, skill = "", done_when = "", check_command = "", check_folder = "", is_epic = false }) {
+export async function createTask({ title, details, bot, skill = "", done_when = "", check_command = "", check_folder = "", priority = "", type = "", is_epic = false }) {
+  refuseUnknownValues({ priority, type });
   await query`
     begin immediate;
     insert into tasks (title, details, bot, state) values (${title}, ${details}, ${bot}, 'todo');
     insert into task_skills (task, skill) values (last_insert_rowid(), ${skill});
     insert into task_conditions (task, done_when) select max(id), ${done_when} from tasks;
     insert into task_checks (task, command, folder) select max(id), ${check_command}, ${check_folder} from tasks where ${check_command} <> '' having max(id) is not null;
+    insert into card_fields (task, priority, type) select max(id), ${priority}, ${type} from tasks where ${priority + type} <> '' having max(id) is not null;
     insert into epics (task) select max(id) from tasks where ${String(is_epic)} = 'true' having max(id) is not null;
     insert into task_changes (task, author_kind, field) select max(id), 'user', 'created' from tasks;
     commit;`;
@@ -118,15 +122,17 @@ export async function createTask({ title, details, bot, skill = "", done_when = 
 }
 
 export async function changeTask(id, changes) {
+  refuseUnknownValues(changes);
   const [changed] = await query`
     begin immediate;
     create temp table free as select id from tasks where id = ${String(id)}
       and not exists (select 1 from task_runs where task = tasks.id and state in ('sending', 'sent', 'stopping', 'planned'));
     create temp table edited as
-      with card as (select tasks.*, coalesce(skill, '') as skill, coalesce(done_when, '') as done_when, coalesce(command, '') as check_command, coalesce(folder, '') as check_folder
-        from tasks left join task_skills on task_skills.task = id left join task_conditions on task_conditions.task = id left join task_checks on task_checks.task = id where id in free)
+      with card as (select tasks.*, coalesce(skill, '') as skill, coalesce(done_when, '') as done_when, coalesce(command, '') as check_command, coalesce(folder, '') as check_folder,
+          coalesce(priority, '') as priority, coalesce(type, '') as type
+        from tasks left join task_skills on task_skills.task = id left join task_conditions on task_conditions.task = id left join task_checks on task_checks.task = id left join card_fields on card_fields.task = id where id in free)
       select card.id as task, key as field, value,
-        case key when 'title' then title when 'details' then details when 'bot' then bot when 'skill' then skill when 'done_when' then done_when when 'check_command' then check_command when 'check_folder' then check_folder end as previous
+        case key when 'title' then title when 'details' then details when 'bot' then bot when 'skill' then skill when 'done_when' then done_when when 'check_command' then check_command when 'check_folder' then check_folder when 'priority' then priority when 'type' then card.type end as previous
       from card, json_each(${JSON.stringify(changes)});
     delete from edited where previous = value;
     insert into task_changes (task, author_kind, field, previous, value) select task, 'user', field, previous, value from edited;
@@ -139,6 +145,9 @@ export async function changeTask(id, changes) {
     update task_checks set command = coalesce((select value from edited where field = 'check_command'), command), folder = coalesce((select value from edited where field = 'check_folder'), folder)
       where task in (select task from edited);
     delete from task_checks where command = '' and task in (select task from edited);
+    insert or ignore into card_fields (task) select distinct task from edited where field in ('priority', 'type');
+    update card_fields set priority = coalesce((select value from edited where field = 'priority'), priority), type = coalesce((select value from edited where field = 'type'), type)
+      where task in (select task from edited);
     select id from free;
     commit;`;
   announce();

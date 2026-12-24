@@ -375,6 +375,14 @@ In [Settings](#settings), write a prefix, such as `GUILD`, and press **Save**. C
 - The message of a task has the key, and tells the bot that the title of its pull request is `GUILD-96 - title in English`. The app doesn't check the title.
 - A new prefix changes the key of every card. Pull requests that already use the old one keep it, and `bots board` stops accepting it.
 
+### Priority and type
+
+**Edit** has two optional fields. The priority is Urgent, High, Medium or Low. The type is Bug, Feature, Improvement, Task, Discovery or Tech debt. A discovery ends in a document or an answer, not in code.
+
+- The card shows them in small text above the title, also on the phone. A card without them looks the same as before.
+- They don't move the card: the order of the column still says what comes first.
+- The history says who changed them.
+
 ### Pause all
 
 The pause button beside **+**, at the top of the list, holds every new task and room message until you press **Continue**. While everything is paused, the list says so, and so does a card that is ready to be sent.
@@ -404,6 +412,7 @@ A bot reads and changes the board from its terminal. The app shows the change in
 
 ```sh
 bots board list --column backlog --bot iris
+bots board list --column todo --bot iris --type bug
 bots board show 12
 bots board create --title "Fix the login" --details "The button does nothing" --done-when "It opens" --bot iris --column todo
 bots board edit 12 --version 40 --title "Fix the login page"
@@ -418,6 +427,7 @@ bots board confirm 57
 
 - A new card enters the backlog and belongs to the bot that creates it, unless the command says otherwise.
 - A card is its number, such as `12`, or its [key](#keys-of-the-cards), such as `GUILD-12`. A key with another prefix is refused.
+- `create`, `edit` and `list` take `--priority` and `--type`, with the values that `bots board help` prints. `none` leaves the field empty, and in `list` it finds the cards without it.
 - `show` prints the version of the card, and a change must repeat it. If anyone changed the card after that, the change is refused, and the bot has to read the card again.
 - **Your choices stay.** After you move, start or stop a card, a bot can't move it out of that column. After you change its bot, a bot can't give it to another. It can comment and ask. A card that you only created is still open: an owner can move it or give it to another bot, until you do one of those.
 - A comment starts nothing. The bot of the card receives it with the next attempt, as information and with the name of who wrote it. When there are many, it receives the newest ones, up to 20,000 characters, and how many were left out.
@@ -468,10 +478,10 @@ For the other agents, see how each one allows a command.
 Epics are in a row above the columns, with the ones that need you first. Each one shows its lead, how many tasks are done and what it waits for. The columns have only tasks, and a task of an epic shows the name of the epic.
 
 - Press an epic to see only its tasks. Press it again to see them all.
-- Choose a bot above the columns to see only its tasks. It works together with the chosen epic, and **Show all tasks** clears both.
+- Choose a bot above the columns to see only its tasks. Below the bots are the priorities and the types that the tasks have, and you can choose one of each. All the choices work together, and **Show all tasks** clears them.
 - The choice stays when you leave the board. Creating a task clears what would hide it.
 - **Details** opens the epic: objective, **Done when**, lead, progress, answer, and its tasks in order with bot, state and what each one waits for. Review the plan, stop, try again, send back, mark done, edit or delete it there.
-- An epic has no skill of its own.
+- An epic has no skill, priority or type of its own.
 - Epics made before with **Delegate** appear in the row too.
 
 ### Subagents
