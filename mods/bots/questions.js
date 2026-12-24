@@ -1,5 +1,5 @@
 import { notify, shared, window } from "herdr";
-import { answerDraft, readDraft, saveDraft } from "./drafts.js";
+import { answerDraft, readDraft, saveDraft, timesForgotten } from "./drafts.js";
 import { answerQuestion, isOnlyTyped, isOwnMark, isSame, readQuestion, waitForQuestion } from "./question.js";
 import { readBot, selectedBot, selectedRoom } from "./team.js";
 import { isInboxOpen, isShown } from "./views.js";
@@ -24,8 +24,13 @@ const isProvenOther = (one, other) => one.ids.length === 1 && other.ids.length =
 
 const isSameRequest = (one, other) => one.ids.length === 1 && other.ids.join() === one.ids.join();
 
+function sentBy({ name }) {
+  const kept = sent.get(name);
+  return kept?.times === timesForgotten(answerDraft(name)) ? kept : null;
+}
+
 function sentTo(bot, question) {
-  const { address, text, index, asked } = sent.get(bot.name) ?? {};
+  const { address, text, index, asked } = sentBy(bot) ?? {};
   return asked && address === bot.address && (isSame(asked, question) || isOnlyTyped(asked, question, index)) ? text : null;
 }
 
@@ -43,7 +48,7 @@ function forgetTaken(bot) {
 }
 
 export function answerInDoubt(bot) {
-  const kept = sent.get(bot.name);
+  const kept = sentBy(bot);
   return kept && bot.status !== "unknown" && kept.address !== bot.address ? kept.text : null;
 }
 
@@ -103,7 +108,7 @@ export class Questions {
     if (outcome === "changed" && current) current.notice = outcome;
     if (outcome === "answered" && isOwnMark(entry.question, question, index)) return Object.assign(entry, { question, tried: null });
     if (outcome === "answered" && readDraft(answerDraft(bot.name))?.question === markOf(entry.question)) saveDraft(answerDraft(bot.name), null);
-    if (outcome === "unsure" && !isOther) return sent.set(bot.name, { address: bot.address, text, index, asked: entry.question, ids: entry.ids });
+    if (outcome === "unsure" && !isOther) return sent.set(bot.name, { times: timesForgotten(answerDraft(bot.name)), address: bot.address, text, index, asked: entry.question, ids: entry.ids });
     if (outcome === "answered" || isOther) dropSent(bot);
     if (isOther) return this.replace(bot, entry, question, entry.ids.length ? "changed" : "ignored", cx);
     if (outcome === "ignored" && isSame(entry.question, question)) return Object.assign(entry, { notice: outcome, tried: text ? null : index });

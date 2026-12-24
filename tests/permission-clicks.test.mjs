@@ -9,6 +9,7 @@ const { questionCard } = await import("../mods/bots/question-card.js");
 const { RequestViews, refuses } = await import("../mods/bots/request-view.js");
 const { readBot } = await import("../mods/bots/team.js");
 const { BotsChat } = await import("../mods/bots/chat.js");
+const { answerDraft, forgetDraft } = await import("../mods/bots/drafts.js");
 const { find, press, texts, measures } = await import("gpui-kit");
 
 const line = "─".repeat(60);
@@ -1208,3 +1209,48 @@ for (const status of ["starting", "unknown"]) {
     assert.equal(answerInDoubt(readBot("editor")), "dark green");
   });
 }
+
+test("a new bot with the name of a deleted one doesn't show its text in doubt", async () => {
+  await typedAnswer(close);
+  assert.equal(answerInDoubt(readBot("editor")), "dark green");
+  forgetDraft(answerDraft("editor"), null);
+  assert.equal(answerInDoubt(readBot("editor")), null);
+});
+
+test("a folder that can't be read doesn't say that the terminal closed", async () => {
+  await typedAnswer(close);
+  assert.equal(answerInDoubt({ ...readBot("editor"), status: "unknown" }), null);
+});
+
+test("the same question in a new terminal doesn't take the text in doubt of the closed one", async (context) => {
+  context.after(() => (world.addresses = undefined));
+  const read = world.screen;
+  const { draw } = await typedAnswer(close);
+  Object.assign(world, { addresses: { editor: "t-new" }, screen: read });
+  world.bots.editor = "blocked";
+  screen = colorAsked("one");
+  draw();
+  await settle();
+  assert.deepEqual([says(draw(), "Which color?"), says(draw(), "dark green"), answerInDoubt(readBot("editor"))], [true, false, "dark green"]);
+});
+
+test("a click whose question leaves the screen for a moment is never in doubt", async () => {
+  screen = askingFor("Which color?", "one");
+  const { draw } = await openCard();
+  draw();
+  onEnter = () => {
+    let read = 0;
+    screen = () => ((read += 1) === 1 ? working : askingFor("Which color?", "one")());
+  };
+  click(draw());
+  await settle();
+  assert.deepEqual([enters, says(draw(), "Which color?"), says(draw(), "can't tell")], [1, true, false]);
+});
+
+test("the same words with another id after a typed answer are a new question", async () => {
+  const { draw } = await typedAnswer(() => {
+    let read = 0;
+    screen = () => ((read += 1) === 1 ? working : colorAsked("two")());
+  });
+  assert.deepEqual([says(draw(), "Which color?"), says(draw(), "can't tell")], [true, false]);
+});
