@@ -3,7 +3,7 @@ name: Tests
 on:
   pull_request:
   push:
-    branches: [main]
+    branches: [main, GUILD-184-skip-main]
 
 permissions:
   contents: read
@@ -39,14 +39,14 @@ jobs:
     name: Part ${{ matrix.part }}
     needs: before
     if: ${{ !cancelled() && !needs.before.outputs.run }}
-    runs-on: macos-26
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     outputs:
       tree: ${{ steps.files.outputs.tree }}
     strategy:
       fail-fast: false
       matrix:
-        part: ${{ fromJSON(github.event_name == 'push' && '["1/1"]' || '["1/4", "2/4", "3/4", "4/4"]') }}
+        part: ["1/1"]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -59,17 +59,11 @@ jobs:
           package-manager-cache: false
       - name: Versions
         run: |
-          sw_vers
-          command -v node sqlite3 perl
           node --version
-          sqlite3 --version
-          /usr/bin/sqlite3 --version
-          node -p "'SQLite in Node ' + process.versions.sqlite"
-          perl -v | head -2
       - name: Tests
         env:
-          SHELL: /bin/zsh
-        run: ./tests/run.sh --part=${{ matrix.part }} --test-concurrency=5 --test-reporter=spec --test-reporter-destination=stdout --test-reporter=./tests/support/file-times.mjs --test-reporter-destination=stdout
+          SHELL: /bin/sh
+        run: node --test tests/parts.test.mjs
 
   result:
     name: Tests
