@@ -30,9 +30,15 @@ jobs:
         with:
           node-version: 26.15.1
           package-manager-cache: false
+      - name: Use the programs and the shell of macOS
+        if: runner.os == 'macOS'
+        run: |
+          echo /usr/bin >> "$GITHUB_PATH"
+          echo SHELL=/bin/zsh >> "$GITHUB_ENV"
       - name: Versions
         run: |
           uname -a
+          command -v node sqlite3 perl
           node --version
           sqlite3 --version
           node -p "'SQLite in Node ' + process.versions.sqlite"
