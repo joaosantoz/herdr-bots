@@ -255,13 +255,11 @@ export class Inbox {
       .id("inbox-items")
       .flex_1()
       .min_h(0)
-      .gap(itemGap)
       .pb(4)
       .overflow_y_scroll()
       .track_scroll(this.scroll)
       .on_scroll_wheel((_event, cx) => this.rows.followScroll(cx))
-      .children(items.map((item) => this.rows.draw(item, () => centered(this.item(item, cx)))))
-      .child(div().flex_none());
+      .children(this.rows.draw((item) => centered(this.item(item, cx)), div().flex_none()));
   }
 
   render(cx) {
