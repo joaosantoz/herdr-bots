@@ -146,7 +146,7 @@ test("a card of the backlog starts, and stop gives it back to To do", async () =
   assert.equal(await place(1), "doing");
   await act(1, "stop");
   assert.equal(await place(1), "todo");
-  assert.deepEqual(await lines(1), ["You created it", "You moved it to Backlog", "You started it", "You moved it to To do: Stopped"]);
+  assert.deepEqual(await lines(1), ["You created it", "You approved it", "You moved it to Backlog", "You started it", "You moved it to To do: Stopped"]);
 });
 test("an epic has no backlog", async () => {
   await card({ bot: "planner", is_epic: true });
@@ -163,7 +163,7 @@ test("an open card shows all its changes, and the card on the board none", async
   assert.ok(!texts(find(view.draw(), "task-1")).some((text) => text.startsWith("You changed")));
   const { draw } = await open({ task: 1 });
   const shown = texts(find(draw(), "task-history"));
-  assert.deepEqual(shown.filter((text) => /^(You|The app)/.test(text)), ["You changed the bot from writer to reviewer", "You changed the title and Done when", "You created it"]);
+  assert.deepEqual(shown.filter((text) => /^(You|The app)/.test(text)), ["You changed the bot from writer to reviewer", "You changed the title and Done when", "You approved it", "You created it"]);
 });
 test("the history tells the user from the app, and says what the app did alone", async () => {
   await card();
@@ -173,6 +173,7 @@ test("the history tells the user from the app, and says what the app did alone",
   await answer("writer", "Ok.\nRESULT: done");
   assert.deepEqual(await lines(1), [
     "You created it",
+    "You approved it",
     "You started it",
     "The app sent it to writer",
     "The app moved it to Needs you: writer needs something from you",
@@ -186,7 +187,7 @@ test("the history tells the user from the app, and says what the app did alone",
   const { draw } = await open({ task: 1 });
   assert.equal(texts(find(draw(), "task-history")).filter((text) => /^(You|The app)/.test(text)).length, 5);
   press(draw(), "more-changes", cx);
-  assert.equal(texts(find(draw(), "task-history")).filter((text) => /^(You|The app)/.test(text)).length, 11);
+  assert.equal(texts(find(draw(), "task-history")).filter((text) => /^(You|The app)/.test(text)).length, 12);
 });
 test("stopping a bot that works says who asked, and who did it when it ends", async () => {
   await card();
@@ -213,7 +214,7 @@ test("saving writes only what the user changed, and keeps what changed meanwhile
   assert.equal(dialog.error, null);
   const saved = await t.readTask(1);
   assert.deepEqual([saved.title, saved.details, saved.done_when, saved.check_command], ["Fix the page", "the page, from another place", "it opens fast", "true"]);
-  assert.deepEqual((await lines(1)).slice(1), ["You changed the title from Fix it to Fix the page"]);
+  assert.deepEqual((await lines(1)).slice(2), ["You changed the title from Fix it to Fix the page"]);
 });
 test("saving without a change records nothing", async () => {
   await card({ title: "Fix it", details: "the page" });

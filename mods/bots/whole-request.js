@@ -258,6 +258,8 @@ function isShown(bot, request, { name, input }) {
   return hasValues(request, name, input);
 }
 
+const isOnlyQuestion = ({ text }, { questions }) => [questions].flat().some((asked) => Boolean(asked?.question) && packed(text) === packed(asked.question));
+
 const isAsked = ({ text }, { questions }) => [questions].flat().some((asked) => Boolean(asked?.question) && packed(text).includes(packed(asked.question)));
 
 function hasName({ title, text }, { name }) {
@@ -267,6 +269,14 @@ function hasName({ title, text }, { name }) {
   if (!title.startsWith("Tool use") || !tool) return true;
   const whole = wordsOf(`${server}${tool}tool`).toLowerCase();
   return cut.length ? row.length > wordsOf(server).length && whole.startsWith(row) : row.startsWith(whole);
+}
+
+function hasDroidName({ text }, { name, input }) {
+  if (isCommand({ name, input })) return name === "Execute";
+  const [, server, tool] = name.match(/^mcp__(.+?)__(.+)$/) ?? [];
+  if (!tool) return true;
+  const whole = wordsOf(`${server}${tool}`).toLowerCase();
+  return filled(text).some((row) => [whole, `${whole}tool`].includes(wordsOf(row).toLowerCase()));
 }
 
 async function matching(bot, request) {
@@ -283,15 +293,17 @@ async function matching(bot, request) {
   if (open.some(({ name }) => name === tooLong)) return null;
   const isKind = kindOf(request.title) ?? (() => true);
   const tools = open.filter((tool) => !asking.includes(tool) && isKind(tool.name));
-  if (!tools.length) return !isApproval && asking.length ? { tools: asking, approves: false } : { isMissing: true };
+  const isDroid = bot.agent === "droid";
+  const answerable = isDroid ? asking.filter(({ input }) => isOnlyQuestion(request, input)) : asking;
+  if (!tools.length) return !isApproval && answerable.length ? { tools: answerable, approves: false } : { isMissing: true };
   const strange = await partsNotKnown(bot, request, tools);
   if (strange) return strange;
   if (tools.some((tool) => hidesPart(bot, request, tool))) return null;
-  const shown = await Promise.all(tools.map((tool) => hasName(request, tool) && isShown(bot, request, tool)));
+  const shown = await Promise.all(tools.map((tool) => (isDroid ? hasDroidName(request, tool) : hasName(request, tool)) && isShown(bot, request, tool)));
   const found = tools.filter((_tool, index) => shown[index]);
-  if (bot.agent === "droid" && new Set(found.map((tool) => notesOf(bot, request, tool).join("\n"))).size > 1) return null;
+  if (isDroid && new Set(found.map((tool) => notesOf(bot, request, tool).join("\n"))).size > 1) return null;
   if (found.some((tool) => tool.isRecord) && new Set(found.map(requestKey)).size > 1) return null;
-  const isAnyEnough = request.dashes > 0 || !tools.some(isCommand);
+  const isAnyEnough = !isDroid && (request.dashes > 0 || !tools.some(isCommand));
   return found.length && (isAnyEnough || found.length === tools.length) ? { tools: found, approves: true } : null;
 }
 

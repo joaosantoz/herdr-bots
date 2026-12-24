@@ -186,3 +186,56 @@ test("the tokens of Droid 1.41.0 are read from the end of the turn", () => {
   assert.equal(responses.length, 1);
   assert.deepEqual([responses[0].input, responses[0].output], [20, 10]);
 });
+
+function askTools(...tools) {
+  const request = upToTheRequest();
+  const entry = JSON.parse(request.at(-1));
+  const [tool] = entry.message.content;
+  keep([...request.slice(0, -1), JSON.stringify({ ...entry, message: { ...entry.message, content: tools.map(([name, input], index) => ({ ...tool, id: `asked-${index}`, name, input })) } })]);
+}
+
+const askTool = (name, input) => askTools([name, input]);
+
+const proofOfText = (text) => prove(bot(), parseBoxedQuestion(boxOf([]).replace("EXECUTE\r\n\r\nAllow this command?", text)));
+
+test("an open question of Droid proves only a screen that shows that question and nothing else", async () => {
+    askTool("AskUser", { questions: [{ question: "Which color?" }] });
+  assert.equal((await proofOf(["rm -rf work"])).proof, "partial");
+  const asked = await proofOfText("Which color?");
+  assert.deepEqual([asked.proof, asked.approves], ["whole", false]);
+  assert.equal((await proofOfText("rm -rf work\r\nWhich color?")).proof, "partial");
+  askTool("AskUser", { questions: [{ question: "Allow this command?" }] });
+  assert.equal((await proofOf(["rm -rf work"])).proof, "partial");
+});
+
+test("another tool of Droid with a command doesn't count as a command", async () => {
+  const input = { command: "touch made-by-test.txt", summary: "Create a test file" };
+  askTool("Deploy", input);
+  assert.equal((await proofOf()).proof, "partial");
+  askTool("Execute", input);
+  assert.equal((await proofOf()).proof, "whole");
+});
+
+test("with two open requests of Droid, one on the screen isn't enough", async () => {
+  const order = ["mcp__shop__order", {}];
+  const deploy = ["Deploy", { command: "go", env: "production" }];
+  const box = "DEPLOY\r\nshop go\r\nAllow?";
+  askTools(deploy, order);
+  assert.equal((await proofOfText(box)).proof, "partial");
+  assert.equal((await proofOfText("TOOL\r\nshop order\r\nAllow?")).proof, "partial");
+  askTools(["Execute", { command: "ls" }], order);
+  assert.equal((await proofOf(["ls"])).proof, "partial");
+});
+
+test("a tool of a server without values needs its whole name on the screen of Droid", async () => {
+  askTool("mcp__shop__order", {});
+  for (const [row, expected] of [["shop go", "partial"], ["shop", "partial"], ["shop order_all", "partial"], ["shop order", "whole"]]) {
+    assert.equal((await proofOfText(`TOOL\r\n${row}\r\nAllow?`)).proof, expected, row);
+  }
+});
+
+test("another tool with a command says which part the app doesn't know", async () => {
+  askTool("Deploy", { command: "touch made-by-test.txt", env: "production" });
+  const found = await proofOf();
+  assert.deepEqual([found.proof, found.unknown], ["partial", ['env: "production"']]);
+});

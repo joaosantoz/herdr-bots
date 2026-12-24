@@ -47,7 +47,7 @@ test("the window gives a priority and a type, and the command shows the same wit
   press(view.render(cx), "save-task", cx);
   await settle();
   assert.deepEqual(await fieldsOf(1), ["high", "tech-debt"]);
-  assert.deepEqual((await lines(1)).slice(1), ["You changed the priority and type"]);
+  assert.deepEqual((await lines(1)).slice(2), ["You changed the priority and type"]);
   assert.match((await as("planner", ["show", "1"])).stdout, /\nBot: writer\nPriority: High\nType: Tech debt\n[\s\S]*the user changed the priority from none to High\n[\s\S]*the user changed the type from none to Tech debt\n/);
   assert.ok(texts((await dialog({ task: 1, edit: false })).render(cx)).includes("To do · writer · High · Tech debt"));
 });
