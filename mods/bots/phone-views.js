@@ -18,7 +18,7 @@ const longestNote = 90;
 
 const preview = (text) => text.replace(/[*_`#>]/g, "").replace(/\s+/g, " ").trim().slice(0, longestPreview);
 
-const previewOf = (last) => (last ? { text: preview(last.text), time: last.time, received: last.received } : null);
+const previewOf = (last) => (last ? { text: preview(last.text), time: last.time, received: last.received, ...(last.written && { written: true }) } : null);
 
 function inOrder(conversations) {
   const isCalm = ({ needs }) => Number(!needs);

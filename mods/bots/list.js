@@ -101,6 +101,7 @@ const timeToStart = 1000;
 
 export class BotsList {
   failures = new Map();
+  written = {};
   warned = new Map();
   watchWait = firstRetry;
 
@@ -117,7 +118,6 @@ export class BotsList {
     this.last = {};
     this.latest = new LatestMessages();
     this.writes = new BotWrites();
-    this.written = {};
     this.rooms = [];
     this.version = roomsVersion();
     this.waiting = new Waiting();

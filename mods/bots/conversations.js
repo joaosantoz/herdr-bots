@@ -12,7 +12,7 @@ export function lastOfBot(chat, write) {
   if (!chat && !write) return chat;
   const answered = chat?.answeredAt ?? (chat?.kind === "reply" ? chat.time : undefined);
   const isNewer = Boolean(write) && timeOf(write) >= timeOf(chat);
-  const shown = isNewer ? { time: write.time, text: `${originOf(write)}: ${write.text}` } : chat;
+  const shown = isNewer ? { time: write.time, text: `${originOf(write)}: ${write.text}`, written: true } : chat;
   const moved = write && timeOf(write) > timeOf({ time: answered }) ? write.time : answered;
   return { ...shown, received: chat?.kind === "reply", chatTime: chat?.time, moved };
 }

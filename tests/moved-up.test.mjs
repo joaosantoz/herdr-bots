@@ -35,7 +35,7 @@ const inRoom = (sender, minute, text = "done") => query`insert into room_message
 const toBot = (sender, receiver, minute, state = "sent") => query`insert into bot_messages (sender, receiver, text, state, created_at) values (${sender}, ${receiver}, 'take it', ${state}, ${at(minute)})`;
 async function inTask(name, minute, { reply, state = "answered" }) {
   const [{ id }] = await query`insert into tasks (title, details, bot, state) values ('Draft', '', ${name}, 'done') returning id`;
-  await query`insert into task_runs (task, bot, state, comment, reply, ended_at) values (${String(id)}, ${name}, ${state}, '', nullif(${reply ?? ""}, ''), ${at(minute)})`;
+  await query`insert into task_runs (task, bot, state, comment, reply, ended_at) values (${String(id)}, ${name}, ${state}, '', ${reply ?? ""}, ${at(minute)})`;
 }
 
 beforeEach(async () => {
@@ -123,4 +123,62 @@ test("a reading that fails keeps the order that there was", async () => {
     if (String(sql).includes("from room_messages")) throw new Error("database is locked");
   };
   assert.equal((await list.writes.read(list.names)).caio.text, "done");
+});
+
+const reopened = async () => {
+  await open();
+  return order();
+};
+
+test("a write that is shown is not said to be the user's", async () => {
+  await inRoom("caio", 5);
+  await list.load(cx);
+  assert.equal(bot("caio").last.written, true);
+});
+
+test("a cancelled message leaves the one sent before it", async () => {
+  await toBot("caio", "ana", 5);
+  await toBot("caio", "ana", 6, "waiting");
+  await list.load(cx);
+  await query`update bot_messages set state = 'cancelled' where state = 'waiting'`;
+  await list.load(cx);
+  assert.equal(order()[0], "caio");
+});
+
+test("the newest answer counts, not the newest run, and a delegated run isn't read for ever", async () => {
+  await inTask("caio", 9, { reply: "late" });
+  await inTask("caio", 1, { reply: "early" });
+  await inTask("caio", 1, { reply: "split", state: "delegated" });
+  await list.load(cx);
+  assert.equal(lineOf("caio"), "task Draft: late");
+  assert.equal(list.writes.sources[1].rows.length, 1);
+});
+
+test("the list draws again in the new order when only the time that moves a bot changes", async () => {
+  say("ana", "user", 10, "one more thing");
+  await list.load(cx);
+  const shown = () => list.groups.follow(list.names.map((name) => ({ name, ...bot(name) })).sort(compareConversations), false)[0].keys;
+  assert.equal(shown()[0], "ana");
+  await inRoom("caio", 5);
+  await list.load(cx);
+  assert.equal(shown()[0], "caio");
+});
+
+test("an answer older than the lines that are read still orders the bot when the app opens", async () => {
+  say("bia", "user", 4, "go");
+  say("bia", "assistant", 5, "done long ago");
+  for (let line = 0; line < 80; line += 1) say("bia", "user", 6, "and this");
+  await open();
+  for (let look = 0; look < 500 && order()[0] !== "bia"; look += 1) await new Promise((resolve) => setTimeout(resolve, 10));
+  assert.equal(order()[0], "bia");
+});
+
+test("a deleted room takes its line along, also after the app opens again", async () => {
+  await inRoom("caio", 5);
+  await query`insert into room_messages (room, sender, text, depth, created_at) values ('other', 'bia', 'later', '0', ${at(6)})`;
+  await list.load(cx);
+  await query`delete from room_messages where room = 'launch'`;
+  await list.load(cx);
+  assert.deepEqual(order(), ["bia", "ana", "caio"]);
+  assert.deepEqual(await reopened(), ["bia", "ana", "caio"]);
 });
