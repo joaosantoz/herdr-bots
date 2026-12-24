@@ -789,3 +789,5 @@ test("the dialog removes a member without a folder, renames, and deletes on the 
   assert.equal((await query`select name from rooms where name = 'new-name'`).length, 0);
   assert.equal(world.shared["bots.selected"], "editor");
 });
+
+test("broken on purpose, to prove that GitHub shows it", () => assert.equal(1, 2));
