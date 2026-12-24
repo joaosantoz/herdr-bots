@@ -5,7 +5,7 @@ import { keepMarks } from "./finished-marks.js";
 import { unknownBots } from "./known-folders.js";
 import { roomsVersion } from "./rooms.js";
 import { columnOf, readTasks, tasksVersion } from "./tasks.js";
-import { readBot } from "./team.js";
+import { oncePerBot, readBot } from "./team.js";
 
 const currentVersion = () => `${roomsVersion()} ${tasksVersion()} ${callsVersion()}`;
 
@@ -17,14 +17,15 @@ const readFailedAnswers = (read) => read`
 export function gather(bots, tasks, answers, calls = []) {
   const blocked = bots.filter((bot) => bot.status === "blocked");
   const isHeld = (task) => !["failed", "planned"].includes(task.run_state) && blocked.some((bot) => bot.name === task.bot);
-  const attention = tasks.filter((task) => columnOf(task, readBot(task.bot)) === "attention" && task.trouble?.state !== "failed");
+  const botOf = oncePerBot(bots);
+  const attention = tasks.filter((task) => columnOf(task, botOf(task.bot)) === "attention" && task.trouble?.state !== "failed");
   const isShown = (call) => bots.some((bot) => bot.name === call.bot) && !attention.some((task) => call.place === "card" && String(task.id) === call.target);
   return [
     ...blocked.map((bot) => ({ kind: "question", id: `question-${bot.name}`, bot, since: bot.since ?? 0, tasks: attention.filter((task) => task.bot === bot.name && isHeld(task)) })),
     ...bots.filter((bot) => bot.status === "unknown").map((bot) => ({ kind: "returned", id: `returned-${bot.name}`, bot, since: unknownBots()[bot.name] ?? 0 })),
-    ...attention.filter((task) => !isHeld(task)).map((task) => ({ kind: "task", id: `task-${task.id}`, bot: readBot(task.bot), since: Date.parse(task.since), task })),
-    ...answers.map((answer) => ({ kind: "answer", id: `answer-${answer.id}`, bot: readBot(answer.bot), since: Date.parse(answer.since), answer })),
-    ...calls.filter(isShown).map((call) => ({ kind: "call", id: `call-${call.id}`, bot: readBot(call.bot), since: Date.parse(call.since), call })),
+    ...attention.filter((task) => !isHeld(task)).map((task) => ({ kind: "task", id: `task-${task.id}`, bot: botOf(task.bot), since: Date.parse(task.since), task })),
+    ...answers.map((answer) => ({ kind: "answer", id: `answer-${answer.id}`, bot: botOf(answer.bot), since: Date.parse(answer.since), answer })),
+    ...calls.filter(isShown).map((call) => ({ kind: "call", id: `call-${call.id}`, bot: botOf(call.bot), since: Date.parse(call.since), call })),
   ].sort((first, second) => first.since - second.since || first.id.localeCompare(second.id));
 }
 

@@ -17,7 +17,7 @@ import { RequestViews } from "./request-view.js";
 import { chooseFound } from "./found.js";
 import { changeDelivery } from "./rooms.js";
 import { RowWindow } from "./row-window.js";
-import { hiddenNotice, openTerminalOf, readBot, selectBot, selectRoom, startBot } from "./team.js";
+import { hiddenNotice, oncePerBot, openTerminalOf, selectBot, selectRoom, startBot } from "./team.js";
 import { closeInbox, isInboxOpen, showView } from "./views.js";
 import { Waiting } from "./waiting.js";
 import { shownName } from "./names.js";
@@ -162,7 +162,8 @@ function finishedCard(item) {
 }
 
 function withFinished(waiting, finished) {
-  const listed = unseenOf(finished).map((item) => ({ ...item, bot: readBot(item.bot.name) }));
+  const botOf = oncePerBot();
+  const listed = unseenOf(finished).map((item) => ({ ...item, bot: botOf(item.bot.name) }));
   if (!listed.length) return waiting;
   return [...waiting, { kind: "finished-header", id: "finished-header", listed }, ...listed];
 }
