@@ -22,7 +22,7 @@ const isStuck = (bot) => bot.agent === "claude" && bot.status === "blocked" && B
 
 const isOpening = (bot) => Boolean(silent()[bot.name]?.openingSince);
 
-const labelOf = (bot) => `herdr-bots.silent=${silent()[bot.name].openingSince}`;
+const labelOf = ({ address, openingSince }) => `herdr-bots.silent=${address}-${openingSince}`;
 
 const isRecent = (time) => Math.abs(Date.now() - time) < timeToOpen;
 
@@ -106,29 +106,31 @@ export class SilentStarts {
 
   async restart(bot) {
     const seen = silent()[bot.name];
-    keep(bot.name, { ...seen, restarted: true, openingSince: Date.now() });
+    const opening = { ...seen, restarted: true, openingSince: Date.now() };
+    keep(bot.name, opening);
     const stopped = await hc(["kill", "--json", "--", bot.address]);
     if (stopped.code !== 0) {
       keep(bot.name, { ...seen, restarted: true });
       throw new Error(stopped.stderr.trim());
     }
     this.screens.delete(bot.address);
-    await this.open(bot);
+    await this.open(bot, opening);
   }
 
   async finish(bot) {
-    const { address, openingSince } = silent()[bot.name];
+    const opening = silent()[bot.name];
+    const { address, openingSince } = opening;
     const terminal = await terminalOf(bot);
-    if (!terminal && isRecent(openingSince) && !(await wasStarted(labelOf(bot)))) {
-      await this.open(bot);
+    if (!terminal && isRecent(openingSince) && !(await wasStarted(labelOf(opening)))) {
+      await this.open(bot, opening);
       return;
     }
     keep(bot.name, { address, restarted: terminal?.address !== address });
   }
 
-  async open(bot) {
-    const { address: closed } = silent()[bot.name];
-    const label = labelOf(bot);
+  async open(bot, opening) {
+    const { address: closed } = opening;
+    const label = labelOf(opening);
     const terminal = await terminalOf(bot);
     const { value: address, problem } = terminal && terminal.address !== closed ? { value: terminal.address } : await opened(bot, label, closed);
     keep(bot.name, { address: closed, restarted: true });

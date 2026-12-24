@@ -356,6 +356,24 @@ test("text typed in a silent bot keeps the reason in the conversation", async ()
   assert.equal(isSilent(readBot("writer")), true);
 });
 
+test("a bot that tells its state while the app closes it is opened again", async () => {
+  next = "idle";
+  const answer = world.answerHc;
+  world.answerHc = (args) => {
+    if (args[0] === "kill") world.shared["bots.silent"] = {};
+    return answer(args);
+  };
+  await pass(20);
+  assert.deepEqual([did("kill"), did("run"), readBot("writer").status, world.notified], [1, 1, "idle", []]);
+});
+
+test("two bots that restart at the same time have different labels", async () => {
+  await reloadDuring("run", () => Object.assign(world, { bots: { writer: "offline" }, hc: [] }));
+  labels = labels.map((label) => label.replace("t1-", "t7-"));
+  await pass(10);
+  assert.equal(did("run"), 1);
+});
+
 test("a question that stays on the screen of a new terminal is not solved by a restart", async () => {
   screen = () => `${edge}\n  Do you trust this folder?\n  ❯ Yes\n    No`;
   await pass(10);
