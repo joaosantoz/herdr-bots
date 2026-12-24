@@ -1,7 +1,7 @@
 import "./support/register.mjs";
 import test, { after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, rmSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, rmSync } from "node:fs";
 const { world } = await import("herdr");
 const { find, texts } = await import("gpui-kit");
 const base = "../mods/bots/";
@@ -178,9 +178,13 @@ test("with the database locked, creating a bot says why and touches no folder", 
 });
 
 test("a folder that can't be read keeps the names in memory", async () => {
-  rmSync(`${world.home}/botz`, { recursive: true });
-  await loadProfiles();
-  assert.equal(shownName("bot-resources"), "poppy");
+  chmodSync(`${world.home}/botz`, 0o300);
+  try {
+    await loadProfiles();
+    assert.equal(shownName("bot-resources"), "poppy");
+  } finally {
+    chmodSync(`${world.home}/botz`, 0o700);
+  }
 });
 
 test("a name can differ from the folder of its own bot only by capitals", async () => {
