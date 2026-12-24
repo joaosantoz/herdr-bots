@@ -137,7 +137,7 @@ Press the name of a bot at the top of its conversation.
   - The folder and the old names still call the bot. A name that a bot used can't be given to another one, not even after the bot is deleted.
   - If you make a folder with the name of another bot, the folder wins, and that bot shows its own folder until yours goes away.
   - When the app asks if [a folder that came back](#a-folder-that-comes-back) is the same bot, the bot shows its folder until you answer. **Same bot** gives the name back. **New bot** doesn't, and nobody else can use it.
-  - In the messages, cards, notes and memory, `@name` of a bot is a label with its name of today, also in old messages, and a click opens the bot. The saved text doesn't change. **Copy** gives the name of today as plain text. Code, links, e-mail addresses and the names of deleted bots stay as they were written. Outside a room, a mention calls nobody.
+  - In the messages, cards, notes and memory, `@name` of a bot is a label with its name of today, also in old messages, and a click opens the bot, also with a tap on the [phone](#phone). The saved text doesn't change. **Copy** gives the name of today as plain text. Code, links, e-mail addresses and the names of deleted bots stay as they were written. Outside a room, a mention calls nobody.
 - **Role** is a short label, shown next to the name.
 - **How other bots see it** says what the bot does and when to call it. The other bots read it in rooms, and its manager reads it before splitting a task. They receive the first 400 characters, as information and not as orders.
 - While **How other bots see it** is empty, the app uses the section with that title in the bot's `AGENTS.md`, such as `## How other bots see it`, up to the next heading. Bot Resources writes it in every new bot. The text in the profile always wins.
@@ -279,6 +279,7 @@ Type at least 2 letters in the field at the top of the list. Names come first, t
 - Case and accents don't matter. With more than one word, a message must have them all.
 - Each group shows its newest results, up to 20.
 - Press a result to open it. An older message opens with the messages around it, and **Back to the latest** returns to the conversation.
+- A search for the name, an old name or the folder of a bot also finds the messages that mention it with `@` and any of the others.
 - Only the bots' own conversations, the rooms and the tasks are searched.
 - A search that gives no answer starts again by itself, and typing something else starts a new one.
 

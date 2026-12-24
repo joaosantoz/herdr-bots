@@ -80,11 +80,25 @@ function timeOf(item) {
   return label;
 }
 
+function botName(folder, shown) {
+  const button = made("button", "bot-name", shown);
+  button.addEventListener("click", () => go("bot", folder));
+  return button;
+}
+
+function appendNames(parent, text) {
+  text.split(/(\ue000[^\ue002]*\ue002)/).filter(Boolean).forEach((part) => {
+    if (part[0] !== "\ue000") return parent.append(part);
+    return parent.append(botName(...part.slice(1, -1).split("\ue001")));
+  });
+  return parent;
+}
+
 function appendInline(parent, text) {
   text.split(/(`[^`\n]+`|\*\*[^*\n]+\*\*)/).filter(Boolean).forEach((part) => {
     if (/^`[^`]+`$/.test(part)) return parent.append(made("code", "", part.slice(1, -1)));
-    if (/^\*\*[^*]+\*\*$/.test(part)) return parent.append(made("b", "", part.slice(2, -2)));
-    return parent.append(part);
+    if (/^\*\*[^*]+\*\*$/.test(part)) return parent.append(appendNames(made("b"), part.slice(2, -2)));
+    return appendNames(parent, part);
   });
   return parent;
 }
@@ -265,13 +279,13 @@ function bubbleWithQuote({ text, quote }) {
   const bubble = made("div", "bubble");
   const quoted = made("div", "quote");
   quoted.append(made("strong", "", quote.author), made("span", "", quote.text));
-  bubble.append(quoted, made("span", "", text));
+  bubble.append(quoted, appendNames(made("span"), text));
   return bubble;
 }
 
 function myMessage(item) {
   const own = made("div", "mine");
-  own.append(item.quote ? bubbleWithQuote(item) : made("div", "bubble", item.text), timeOf(item));
+  own.append(item.quote ? bubbleWithQuote(item) : appendNames(made("div", "bubble"), item.text), timeOf(item));
   if (!["pending", "lost"].includes(item.kind)) return own;
   const failed = ["failed", "unsent"].includes(item.state) || Boolean(item.problem);
   own.append(made("span", `sending${failed ? " failed" : ""}`, sendingLabel(item)));
