@@ -100,7 +100,7 @@ export class Questions {
 
   replace(bot, entry, question, notice, cx) {
     if (entry.question) left.set(bot.address, { time: Date.now(), question: null });
-    Object.assign(entry, { question, place: {}, notice, tried: null, mustRead: true, readFrom: null, hasSeen: false, isUnknown: false });
+    Object.assign(entry, { question, countdown: undefined, place: {}, notice, tried: null, mustRead: true, readFrom: null, hasSeen: false, isUnknown: false });
     this.check(bot, entry, cx);
   }
 
@@ -123,7 +123,7 @@ export class Questions {
       cx.timer.after(timeToRedraw, (cx) => this.redraw(cx));
     }
     const typed = sentTo(bot, entry.question);
-    return { ...entry.question, asked: entry.question, place: entry.place, approves: entry.approves, hasSeen: entry.hasSeen, see: (cx) => this.see(bot, entry, cx), notice: typed && entry.notice !== "ignored" ? "unsure" : entry.notice, notes: entry.notes, tried: entry.tried, typed, isPartial: entry.proof === "partial", isReady: this.isReady(entry) };
+    return { ...entry.question, asked: entry.question, countdown: entry.countdown === undefined ? entry.question.countdown : entry.countdown, place: entry.place, approves: entry.approves, hasSeen: entry.hasSeen, see: (cx) => this.see(bot, entry, cx), notice: typed && entry.notice !== "ignored" ? "unsure" : entry.notice, notes: entry.notes, tried: entry.tried, typed, isPartial: entry.proof === "partial", isReady: this.isReady(entry) };
   }
 
   see(bot, entry, cx) {
@@ -210,7 +210,11 @@ export class Questions {
         entry.isUnknown = true;
         this.redraw(cx);
       }
-      if (!latest || isAnswering(bot) || entry.question !== question || isSame(latest, question)) return;
+      if (!latest || isAnswering(bot) || entry.question !== question) return;
+      if (isSame(latest, question)) {
+        this.keepCountdown(entry, latest, cx);
+        return;
+      }
       this.replace(bot, entry, latest, question ? "changed" : null, cx);
       this.redraw(cx);
     } catch {
@@ -218,6 +222,12 @@ export class Questions {
     } finally {
       entry.reading = false;
     }
+  }
+
+  keepCountdown(entry, { countdown }, cx) {
+    if ((entry.countdown === undefined ? entry.question.countdown : entry.countdown) === countdown) return;
+    entry.countdown = countdown;
+    this.redraw(cx);
   }
 
   retry(name) {
