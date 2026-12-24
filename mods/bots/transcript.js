@@ -6,6 +6,7 @@ import { query, queryTogether } from "./database.js";
 import { devinDatabase, devinFolder, readDevin, readDevinSessions } from "./devin.js";
 import { droidEntries, droidFolder, droidProject, readDroidLines } from "./droid.js";
 import { splitQuote } from "./quotes.js";
+import { withoutSideTalks } from "./side-talks.js";
 import { followSubagents } from "./subagents.js";
 import { markedTitle, noticeMarker, readRuns, taskMarker } from "./tasks.js";
 import { agentNames, botsRoot } from "./team.js";
@@ -239,7 +240,7 @@ async function savedTranscripts(bot) {
   const folder = projectFolder(bot.folder);
   if (!(await exists(folder))) return [];
   const listing = await exec("ls", ["-t", folder]);
-  return listing.stdout.split("\n").filter((name) => name.endsWith(".jsonl")).map((name) => `${folder}/${name}`);
+  return withoutSideTalks(listing.stdout.split("\n").filter((name) => name.endsWith(".jsonl")).map((name) => `${folder}/${name}`));
 }
 
 export const claudeTranscript = async (bot) => (await liveTranscript(bot)) ?? (await savedTranscripts(bot))[0] ?? null;
