@@ -1069,21 +1069,23 @@ test("text that sits in the terminal keeps the answer in doubt, and the next cli
   assert.equal(enters, 1);
 });
 
-test("an equal question that comes after a taken answer doesn't show the text of the first one", async () => {
-  const { draw } = await typedAnswer(() => {});
-  const asked = (id) => askingFor("Which color?", id)().replace("2. Blue", "2. Type something.");
-  world.onHc = ([command, ...rest]) => {
-    if (command !== "keys") return;
-    if (rest.includes("up")) screen = () => asked("one");
-    if (!rest.includes("enter")) return;
-    let read = 0;
-    screen = () => ((read += 1) === 1 ? askingFor("Which size?", "two")() : asked("two"));
-  };
-  click(draw());
-  await settle();
-  assert.ok(says(draw(), "Which color?"));
-  assert.equal(says(draw(), "dark green"), false);
-});
+for (const [name, first, second] of [["with ids", "one", "two"], ["without ids", undefined, undefined]]) {
+  test(`an equal question that comes after a taken answer doesn't show the text of the first one, ${name}`, async () => {
+    const { draw } = await typedAnswer(() => {}, [first]);
+    const asked = (id) => askingFor("Which color?", id)().replace("2. Blue", "2. Type something.");
+    world.onHc = ([command, ...rest]) => {
+      if (command !== "keys") return;
+      if (rest.includes("up")) screen = () => asked(first);
+      if (!rest.includes("enter")) return;
+      let read = 0;
+      screen = () => ((read += 1) === 1 ? askingFor("Which size?", second)() : asked(second));
+    };
+    click(draw());
+    await settle();
+    assert.ok(says(draw(), "Which color?"));
+    assert.equal(says(draw(), "dark green"), false);
+  });
+}
 
 const colorAsked = (id) => () => askingFor("Which color?", id)().replace("2. Blue", "2. Type something.");
 
