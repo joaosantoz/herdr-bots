@@ -1,10 +1,13 @@
-import { hc, notify, setShared, shared } from "herdr";
+import { exec, hc, notify, setShared, shared } from "herdr";
 import { isSameFolder, readFolder } from "./known-folders.js";
 
 const timeToClose = 5000;
+const longestWait = 20000;
+const pause = 0.2;
 const mark = "herdr-bots.closing";
 
 const reasons = {
+  late: "Its terminal closed during a restart that Herdr didn't finish. Press Start to turn it on",
   gone: "Its terminal disappeared during a restart. Press Start to turn it on",
   replaced: "Its folder was deleted, renamed or replaced during a restart. Press Start to turn it on",
 };
@@ -60,13 +63,22 @@ export async function fateOf(name, closing) {
   const terminal = await readTerminal(closing.address);
   if (terminal?.name !== name) return "gone";
   const isMarked = terminal.labels?.[mark] === closing.id;
-  if (terminal.state !== "live") return isMarked && Math.abs(terminal.finished_ms - closing.time) < timeToClose ? "closed" : "closed by the user";
-  if (isMarked) await removeMark(closing.address);
-  return "open";
+  if (terminal.state === "live") {
+    if (isMarked) await removeMark(closing.address);
+    return "open";
+  }
+  if (!isMarked || terminal.finished_ms < closing.time) return "closed by the user";
+  return terminal.finished_ms - closing.time < timeToClose ? "closed" : "late";
 }
 
 export function explainFate(name, fate) {
-  const body = reasons[fate];
-  if (body) notify({ title: `${name} is off`, body, level: "error" });
-  return Boolean(body);
+  if (reasons[fate]) notify({ title: `${name} is off`, body: reasons[fate], level: "error" });
+}
+
+export async function endOfClosing(name) {
+  const limit = Date.now() + longestWait;
+  while (closingOf(name)) {
+    if (Date.now() >= limit) throw new Error(`${name} is still restarting. Try again in a moment`);
+    await exec("sleep", [String(pause)]);
+  }
 }
