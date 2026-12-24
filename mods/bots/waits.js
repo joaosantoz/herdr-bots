@@ -1,4 +1,5 @@
 import { setShared, shared } from "herdr";
+import { readBot } from "./team.js";
 import { continueAnyway, isRestartAllowed, terminalWait } from "./unsent-text.js";
 
 const reasons = {
@@ -45,6 +46,6 @@ export function waitOf(name) {
 
 export function wayToContinue(name) {
   const purpose = isRestarting(name) ? "restart" : "send";
-  if (terminalWait(name, purpose) !== "unread" || isRestartAllowed(name)) return null;
+  if (terminalWait(name, purpose) !== "unread" || isRestartAllowed(name) || readBot(name).hidesBox) return null;
   return { label: purpose === "restart" ? "Restart and lose any text" : "Continue anyway", press: () => continueAnyway(name, purpose) };
 }

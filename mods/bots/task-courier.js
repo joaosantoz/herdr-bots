@@ -177,6 +177,7 @@ function endOfCommands(turn) {
 async function remind(run, bot, turn, answer) {
   if (run.reminded_at || run.purpose === "plan" || !turn.current || (run.purpose === "final" && resemblesPlan(answer))) return false;
   if (!["missing", "unreadable"].includes(splitResult(answer).result)) return false;
+  if (bot.hidesBox) return true;
   const reminded = await whenFree(bot.name, async () => {
     if (!(await canSendTo(bot))) return true;
     const claimed = await claimReminder(run.id, withoutResult(answer));

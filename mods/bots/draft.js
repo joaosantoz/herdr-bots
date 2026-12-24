@@ -20,7 +20,7 @@ const notFound = 127;
 const suggestion = /(?:\x1b\[7m[^\x1b]\x1b\[0m)?\x1b\[2(?:;[\d;]*)?m[^\x1b]*/g;
 const codes = /\x1b\[[0-?]*[ -/]*[@-~]/g;
 const edge = /^─{8}/;
-const scrolledEdge = /^─── ↑ \d+ more ─/;
+const scrolledEdge = /^─── [↑↓] \d+ more ─/;
 const sign = /^[❯!](?=\s|$)/;
 
 const linesOf = (painted) => painted.split(/\r?\n/).map((line) => line.replace(suggestion, "").replace(codes, ""));

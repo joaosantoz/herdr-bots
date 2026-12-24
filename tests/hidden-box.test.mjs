@@ -21,6 +21,8 @@ const { ModelHistory } = await import(base + "model-history.js");
 const { createRoom, postMessage, readDeliveries } = await import(base + "rooms.js");
 const tasks = await import(base + "tasks.js");
 const { hasStopped, isBusy, isFree, readBot } = await import(base + "team.js");
+const { canSendTo } = await import(base + "unsent-text.js");
+const { wayToContinue } = await import(base + "waits.js");
 const { gather } = await import(base + "waiting.js");
 
 const realNow = Date.now;
@@ -70,7 +72,7 @@ afterEach(() => {
 });
 
 for (const [box, names] of Object.entries({
-  shown: ["wide-empty", "wide-typed", "wide-bash", "wide-tall", "low-tall"],
+  shown: ["wide-empty", "wide-typed", "wide-bash", "wide-tall", "low-tall", "wide-top", "wide-middle", "low-top", "low-middle"],
   hidden: ["wide-config", "wide-setup", "wide-model", "wide-transcript", "wide-search"],
   unread: ["four-empty", "tiny-empty"],
 })) {
@@ -120,7 +122,7 @@ test("the two looks have to be one after the other", async () => {
   await pass(6);
   screens.writer = setup;
   const before = looks().filter((address) => address === "t1").length;
-  while (looks().filter((address) => address === "t1").length === before) await pass(1);
+  for (let second = 0; second < 20 && looks().filter((address) => address === "t1").length === before; second += 1) await pass(1);
   assert.equal(statusOf("writer"), "idle");
 });
 
@@ -182,6 +184,23 @@ test("a bot that starts to work while it is read is not marked", async () => {
   };
   await pass(3);
   world.bots.writer = "idle";
+  assert.equal(statusOf("writer"), "idle");
+});
+
+test("a new terminal starts the two looks again", async () => {
+  screens = { writer: setup, planner: setup };
+  await pass(1);
+  world.addresses.writer = "t9";
+  const before = looks().length;
+  for (let second = 0; second < 20 && !looks().slice(before).includes("t9"); second += 1) await pass(1);
+  assert.ok(looks().slice(before).includes("t9"));
+  assert.equal(statusOf("writer"), "idle");
+});
+
+test("the mark of a bot that changed to another agent doesn't count", () => {
+  world.shared["bots.hidden"] = { writer: { address: "t1", since: Date.now() } };
+  assert.equal(statusOf("writer"), "blocked");
+  world.shared["bots.agents"].writer = "droid";
   assert.equal(statusOf("writer"), "idle");
 });
 
@@ -277,6 +296,17 @@ for (const [what, begin] of Object.entries(works)) {
   });
 }
 
+test("a screen that waits never offers to send anyway, also when the app had just looked before a send", async () => {
+  screens.writer = setup;
+  world.paint = () => box(setup);
+  await canSendTo(readBot("writer"));
+  ahead += 2000;
+  await canSendTo(readBot("writer"));
+  assert.equal(wayToContinue("writer").label, "Continue anyway");
+  world.shared["bots.hidden"] = { writer: { address: "t1", since: Date.now() } };
+  assert.equal(wayToContinue("writer"), null);
+});
+
 test("a card says that its bot needs the user while a screen is open", async () => {
   screens.writer = setup;
   await works["a card"]();
@@ -328,7 +358,10 @@ test("a card without a result waits for the screen to close before its one remin
   world.bots.writer = "idle";
   screens.writer = setup;
   world.shared["bots.hidden"] = { writer: { address: "t1", since: Date.now() } };
+  world.programs = [];
   await follow(courier, 30);
+  assert.ok(!world.programs.some((given) => given.includes("attach")));
+  world.programs = null;
   assert.deepEqual([sent().length, (await tasks.readTasks())[0].run_state], [1, "sent"]);
   screens.writer = empty;
   await follow(courier, 15);
