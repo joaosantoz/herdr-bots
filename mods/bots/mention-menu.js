@@ -3,6 +3,7 @@ import { ScrollHandle, h_flex, v_flex } from "gpui-base";
 import { theme } from "herdr";
 import { avatar } from "./avatar.js";
 import { activeMention, followDismissed, highlightedIndex, mentionOptions, mentionReplacement } from "./mentions.js";
+import { coversArcs } from "./motions.js";
 import { shownName } from "./names.js";
 import { readBot, statusLabels } from "./team.js";
 
@@ -117,7 +118,7 @@ export class MentionMenu {
 
   list({ options, index }) {
     const colors = theme();
-    return v_flex()
+    return coversArcs(v_flex())
       .id("mentions")
       .absolute()
       .left(0)
