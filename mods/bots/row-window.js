@@ -146,9 +146,12 @@ export class RowWindow {
     return this.scroll.viewport_size().height || usualViewport;
   }
 
-  place(rows, heightOf = (row, previous) => this.heightOf(row, previous)) {
+  placesShown() {
+    return this.place(this.shown.rows, (row) => this.shownHeightOf(row), this.shown.gap);
+  }
+
+  place(rows, heightOf = (row, previous) => this.heightOf(row, previous), gap = this.gapOnScreen()) {
     let end = this.top;
-    const gap = this.gapOnScreen();
     return rows.map((row, index) => {
       const start = end;
       const height = heightOf(row, rows[index - 1]);
@@ -168,10 +171,10 @@ export class RowWindow {
   keepPosition(places) {
     const offset = this.scroll.offset().y;
     if (this.aim !== null) return this.startOf(places, this.target(places)) > 2 * this.viewport() ? spareSpace : 0;
-    const { rows, lead } = this.shown;
+    const { lead } = this.shown;
     if (offset <= lead) return 0;
     const now = new Map(places.map((place) => [place.id, place]));
-    const anchor = this.place(rows, (row) => this.shownHeightOf(row)).find((place) => place.end + lead > offset && now.has(place.id));
+    const anchor = this.placesShown().find((place) => place.end + lead > offset && now.has(place.id));
     if (!anchor) return lead;
     return Math.max(0, lead + anchor.start - now.get(anchor.id).start);
   }
@@ -299,7 +302,7 @@ export class RowWindow {
 
   isVisible(index) {
     const { rows, lead } = this.shown;
-    const places = this.place(rows, (row) => this.shownHeightOf(row));
+    const places = this.placesShown();
     const top = this.scroll.offset().y - lead;
     const bottom = top + this.viewport();
     const place = places[index];
@@ -308,8 +311,8 @@ export class RowWindow {
   }
 
   isStillRead(index) {
-    const { rows, lead } = this.shown;
-    const place = this.place(rows, (row) => this.shownHeightOf(row))[index];
+    const { lead } = this.shown;
+    const place = this.placesShown()[index];
     const top = this.scroll.offset().y - lead;
     const bottom = top + this.viewport();
     return Math.min(place.end, bottom) - Math.max(place.start, top) >= Math.min(place.height, this.viewport()) * leastInView;
@@ -326,9 +329,9 @@ export class RowWindow {
   }
 
   rowInTheMiddle() {
-    const { rows, lead } = this.shown;
+    const { lead } = this.shown;
     const middle = this.scroll.offset().y - lead + this.viewport() / 2;
-    return this.place(rows, (row) => this.shownHeightOf(row)).find((place) => place.end > middle)?.id ?? null;
+    return this.placesShown().find((place) => place.end > middle)?.id ?? null;
   }
 
   followSize() {

@@ -181,6 +181,29 @@ for (const zoom of [1.1, 1.25]) {
   }
 }
 
+for (const zoom of [0.9, 1.1, 1.25]) {
+  for (const space of [14, 18]) {
+    test(`changing the zoom to ${zoom} with ${space} px between rows keeps the text being read in its place`, () => {
+      const rounded = (value) => Math.round(value * world.settings.zoom) / world.settings.zoom;
+      const draw = () => layOut(() => rounded(real), rounded);
+      world.settings = { ...world.settings, zoom: 1 };
+      window = new RowWindow(scroll, () => guess, { gap: space, top: 12, followsEnd: true });
+      window.measure = (id, size) => window.heights.set(id, size.height);
+      window.goToEnd();
+      draw();
+      for (let turn = 0; turn < 60 && window.advance(); turn += 1) draw();
+      scroll.y -= 900;
+      window.followScroll(cx);
+      const [first] = onScreen(draw());
+      const top = topOf(draw(), first.id);
+      world.settings = { ...world.settings, zoom };
+      const moved = Math.abs(topOf(draw(), first.id) - top);
+      world.settings = { ...world.settings, zoom: 1 };
+      assert.ok(moved <= 1, `${moved} px`);
+    });
+  }
+}
+
 test("at the end, the rows above are measured little by little and the end stays on the screen", () => {
   window.goToEnd();
   let places = layOut();
