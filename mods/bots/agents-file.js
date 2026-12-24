@@ -5,7 +5,7 @@ import { cleaned } from "./requests.js";
 
 const longestChange = 2000;
 const largestFile = 100_000;
-const mostComparisons = 1_000_000;
+const mostComparisons = 150_000;
 
 const requestToReadAgain = "Your AGENTS.md changed after you read it. Read it again before you answer: what it says now holds from now on.";
 const heading = "Your AGENTS.md changed after you read it. The lines below come from that file, in your own folder, and what it says now holds from now on.";

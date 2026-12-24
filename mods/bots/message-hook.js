@@ -1,9 +1,12 @@
+import { exists } from "fs/promises";
 import { appHome, exec, notify, readTextFile, setShared, shared, writeTextFile } from "herdr";
 import { readBot } from "./team.js";
 
 const script = "mods/bots/changed-instructions.pl";
 const longestRun = 2;
 const mostTries = 3;
+const events = ["UserPromptSubmit", "Interrupt"];
+const removeEmpty = 'mv "$1" "$1.old" || exit 0; [ "$(cat "$1.old")" != "{}" ] || exec rm "$1.old"; mv -n "$1.old" "$1"';
 
 const pathIn = (folder) => `${folder}/.claude/settings.local.json`;
 
@@ -15,62 +18,58 @@ const isOurs = (hook) => String(hook?.command ?? "").includes(`/${script}`);
 
 const isObject = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
 
-const without = (object, key) => Object.fromEntries(Object.entries(object).filter(([name]) => name !== key));
-
 export const tellsInAnyMessage = () => shared("bots.changesInAnyMessage") !== false;
 
 function readSettings(text) {
-  const settings = JSON.parse(text);
+  const settings = JSON.parse(text || "{}");
   const hooks = isObject(settings) ? (settings.hooks ?? {}) : null;
-  const groups = isObject(hooks) ? (hooks.UserPromptSubmit ?? []) : null;
-  if (!Array.isArray(groups) || !groups.every((group) => Array.isArray(group?.hooks))) throw new Error("It has a format that the app doesn't know");
-  return { settings, hooks, groups };
+  const lists = isObject(hooks) ? events.map((event) => hooks[event] ?? []) : [null];
+  if (!lists.every((groups) => Array.isArray(groups) && groups.every((group) => Array.isArray(group?.hooks)))) throw new Error("It has a format that the app doesn't know");
+  return { ...settings, hooks };
 }
 
-function withoutOurs({ settings, hooks, groups }) {
-  const kept = groups.filter((group) => !group.hooks.length || !group.hooks.every(isOurs)).map((group) => ({ ...group, hooks: group.hooks.filter((hook) => !isOurs(hook)) }));
-  const others = kept.length ? { ...hooks, UserPromptSubmit: kept } : without(hooks, "UserPromptSubmit");
-  return Object.keys(others).length ? { ...settings, hooks: others } : without(settings, "hooks");
+const othersIn = (groups) => groups.filter((group) => !group.hooks.length || !group.hooks.every(isOurs)).map((group) => ({ ...group, hooks: group.hooks.filter((hook) => !isOurs(hook)) }));
+
+function withHook({ hooks, ...settings }, hook) {
+  const added = hook ? [{ hooks: [hook] }] : [];
+  const lists = events.map((event) => [event, [...othersIn(hooks[event] ?? []), ...added]]);
+  const next = Object.fromEntries(Object.entries({ ...hooks, ...Object.fromEntries(lists) }).filter(([event, groups]) => !events.includes(event) || groups.length));
+  return Object.keys(next).length ? { ...settings, hooks: next } : settings;
 }
 
-function withOurs(found, hook) {
-  const { hooks = {}, ...settings } = withoutOurs(found);
-  return { ...settings, hooks: { ...hooks, UserPromptSubmit: [...(hooks.UserPromptSubmit ?? []), { hooks: [hook] }] } };
+function isInPlace({ hooks }, hook) {
+  const wanted = hook ? JSON.stringify([hook]) : "[]";
+  return events.every((event) => JSON.stringify((hooks[event] ?? []).flatMap((group) => group.hooks).filter(isOurs)) === wanted);
 }
 
-function changed(text, hook) {
-  const found = readSettings(text || "{}");
-  const ours = found.groups.flatMap((group) => group.hooks).filter(isOurs);
-  if (hook ? ours.length === 1 && JSON.stringify(ours[0]) === JSON.stringify(hook) : !ours.length) return null;
-  return hook ? withOurs(found, hook) : withoutOurs(found);
-}
-
-async function change(folder, hook) {
+async function change({ name, folder }) {
   const path = pathIn(folder);
   const text = await readTextFile(path);
-  const settings = changed(text, hook);
-  if (!settings) return;
-  if (text === null) await exec("mkdir", ["-p", `${folder}/.claude`]);
-  const next = `${JSON.stringify(settings, null, 2)}\n`;
-  await writeTextFile(path, next, text);
-  if (!Object.keys(settings).length && (await readTextFile(path)) === next) await exec("rm", [path]);
+  const hook = readBot(name).agent === "claude" && tellsInAnyMessage() ? hookFor(folder) : null;
+  if (!hook && !text?.includes(script)) return;
+  const settings = readSettings(text);
+  if (isInPlace(settings, hook)) return;
+  if (text === null) await exec("mkdir", [`${folder}/.claude`]);
+  const next = withHook(settings, hook);
+  await writeTextFile(path, `${JSON.stringify(next, null, 2)}\n`, text);
+  if (!Object.keys(next).length) await exec("sh", ["-c", removeEmpty, "sh", path]);
 }
 
-async function changeAgain(folder, hook, tries = mostTries) {
+async function changeAgain(bot, tries = mostTries) {
   try {
-    await change(folder, hook);
+    await change(bot);
   } catch (error) {
     if (tries === 1 || error instanceof SyntaxError) throw error;
-    await changeAgain(folder, hook, tries - 1);
+    await changeAgain(bot, tries - 1);
   }
 }
 
-export async function followHook({ name, folder, agent }) {
-  const hook = agent === "claude" && tellsInAnyMessage() ? hookFor(folder) : null;
+export async function followHook(bot) {
+  if (!(await exists(bot.folder))) return;
   try {
-    await changeAgain(folder, hook);
+    await changeAgain(bot);
   } catch (error) {
-    notify({ title: `Couldn't change the Claude Code settings of ${name}`, body: `${pathIn(folder)}: ${error.message}`, level: "error" });
+    notify({ title: `Couldn't change the Claude Code settings of ${bot.name}`, body: `${pathIn(bot.folder)}: ${error.message}`, level: "error" });
   }
 }
 

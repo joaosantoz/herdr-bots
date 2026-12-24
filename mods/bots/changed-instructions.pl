@@ -122,19 +122,50 @@ sub notice_between {
   return join "\n", $heading, listed("New lines:", $added), listed("Removed lines:", $removed);
 }
 
+sub was_answered {
+  my $path = shift;
+  open(my $conversation, "<", $path) or return 1;
+  my ($position, $rest, $answered) = (-s $conversation, "", 0);
+  while ($position > 0) {
+    my $size = $position < 1_048_576 ? $position : 1_048_576;
+    $position -= $size;
+    seek $conversation, $position, 0;
+    read($conversation, my $block, $size);
+    my @lines = split /\n/, $block . $rest, -1;
+    $rest = $position > 0 ? shift @lines : "";
+    for my $line (reverse @lines) {
+      return $answered if index($line, '"type":"hook_success"') >= 0 && index($line, "Your AGENTS.md changed after you read it.") >= 0;
+      $answered = 1 if index($line, '"type":"assistant"') >= 0 && index($line, '"isSidechain":true') < 0;
+    }
+  }
+  return 0;
+}
+
+sub give_back {
+  my ($input, $reader, $name) = @_;
+  my ($session) = $input =~ /"session_id":"([\w-]+)"/ or exit 0;
+  my ($conversation) = $input =~ m{"transcript_path":"([^"\\]+)"} or exit 0;
+  my $given = "bot = $name and reader = '$reader' and delivery = 'message $session'";
+  exit 0 unless query("select 1 from read_instructions where $given", "-readonly") eq "1";
+  my $text = was_answered($conversation) ? "text" : "previous";
+  query("update read_instructions set text = $text, previous = null, delivery = null where $given");
+  exit 0;
+}
+
 exit 0 unless $process =~ /^\d+$/;
 my $input = do { local $/; <STDIN> } // "";
+my $name = quoted($bot);
+my $started = started_at();
+my $reader = "$process-$started";
+give_back($input, $reader, $name) if $input =~ /"hook_event_name":"Interrupt"/;
 exit 0 if $input =~ $already_told;
 
 open(my $file, "<", "$folder/AGENTS.md") or exit 0;
-my $modified = (stat $file)[9];
 read $file, my $text, $largest_file + 1;
+my $modified = (stat $file)[9];
 exit 0 if length $text > $largest_file || !utf8::decode($text);
 $text = cleaned($text);
 
-my $started = started_at();
-my $reader = "$process-$started";
-my $name = quoted($bot);
 my $now = quoted(encoded($text));
 my ($known, $before) = split /\|/, query("select reader, hex(text) from read_instructions where bot = $name", "-readonly"), 2;
 my $is_known = ($known // "") eq $reader;
@@ -142,11 +173,16 @@ $before = pack "H*", $before // "";
 exit 0 if $is_known && $before eq encoded($text);
 exit 0 unless $is_known || is_the_bot();
 
+my $is_new = !$is_known && $modified < $started + 1;
+my $old = $before;
+utf8::decode($old);
+my $notice = $is_new ? "" : $is_known ? notice_between($old, $text) : $request_to_read_again;
+my ($session) = $input =~ /"session_id":"([\w-]+)"/;
+my $delivery = $notice && $is_known && $session ? "'message $session'" : "null";
+
+alarm 0;
 my $claimed = $is_known
-  ? query("update read_instructions set text = $now where bot = $name and reader = '$reader' and text = " . quoted($before) . " returning 1")
+  ? query("update read_instructions set text = $now, previous = text, delivery = $delivery where bot = $name and reader = '$reader' and text = " . quoted($before) . " returning 1")
   : query("insert into read_instructions (bot, reader, text) values ($name, '$reader', $now)
       on conflict (bot) do update set reader = excluded.reader, text = excluded.text, previous = null, delivery = null where reader <> excluded.reader returning 1");
-exit 0 unless $claimed eq "1";
-exit 0 if !$is_known && $modified < $started + 1;
-utf8::decode($before);
-print encoded($is_known ? notice_between($before, $text) : $request_to_read_again);
+print encoded($notice) if $claimed eq "1";

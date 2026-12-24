@@ -8,6 +8,8 @@ const { noticeBetween, keepDelivered, keepFirstReading, readChange } = await imp
 const { followHook, tellInAnyMessage } = await import("../mods/bots/message-hook.js");
 const { query } = await import("../mods/bots/database.js");
 const { readBot } = await import("../mods/bots/team.js");
+const { Preferences } = await import("../mods/bots/preferences.js");
+const { press } = await import("./support/gpui.mjs");
 
 const source = new URL("../mods/bots/", import.meta.url).pathname;
 const folder = () => `${world.home}/botz/editor`;
@@ -38,7 +40,7 @@ function session() {
   return child;
 }
 
-const say = (child, prompt = "hello") =>
+const say = (child, prompt = "hello", more = {}) =>
   new Promise((resolve) => {
     let output = "";
     const read = (data) => {
@@ -49,7 +51,7 @@ const say = (child, prompt = "hello") =>
       resolve({ code: Number(end[1]), text: output.slice(0, end.index) });
     };
     child.stdout.on("data", read);
-    child.stdin.write(`${JSON.stringify({ hook_event_name: "UserPromptSubmit", prompt })}\n`);
+    child.stdin.write(`${JSON.stringify({ hook_event_name: "UserPromptSubmit", session_id: "one", prompt, ...more })}\n`);
   });
 
 const terminalIs = (state) => writeFileSync(`${world.home}/terminal.json`, JSON.stringify(state));
@@ -128,14 +130,62 @@ test("a card without the change, and a user who quotes the notice, receive it", 
   assert.match((await say(bot, `Look:\n\n${noticeBetween(first, second)}`)).text, /Removed lines:/);
 });
 
-test("a change that a message took is given back only when that delivery fails", async () => {
+test("a change that goes after the one of a card has its own delivery", async () => {
   const bot = await running();
   put(second);
   await keepDelivered(readBot("editor"), await readChange(readBot("editor")), "task-9");
   put(`${second}- Third.\n`);
   await say(bot);
-  assert.equal((await row()).delivery, "task-9");
-  assert.equal((await row()).previous, first.trim());
+  assert.equal((await row()).delivery, "message one");
+  assert.equal((await row()).previous, second.trim());
+});
+
+const conversation = () => `${world.home}/conversation.jsonl`;
+const lines = (...entries) => writeFileSync(conversation(), entries.map((entry) => `${JSON.stringify(entry)}\n`).join(""));
+const interrupt = (child, session = "one") => say(child, "", { hook_event_name: "Interrupt", session_id: session, transcript_path: conversation() });
+const reply = { type: "assistant", message: { content: [] } };
+const told = (content) => ({ type: "attachment", attachment: { type: "hook_success", content } });
+
+test("a message stopped before the answer gives the change back, once", async () => {
+  const bot = await running();
+  put(second);
+  const { text } = await say(bot);
+  lines(reply, { type: "user" }, told(text), { type: "user", pad: "x".repeat(2_500_000) }, { ...reply, isSidechain: true });
+  assert.deepEqual(await interrupt(bot), { code: 0, text: "" });
+  assert.equal((await say(bot)).text, text);
+  assert.equal((await say(bot)).text, "");
+});
+
+test("a message that never reached the conversation gives the change back", async () => {
+  const bot = await running();
+  put(second);
+  const { text } = await say(bot);
+  lines(reply);
+  await interrupt(bot);
+  assert.equal((await say(bot)).text, text);
+});
+
+test("a stop after an answer, or in another conversation, gives nothing back", async () => {
+  const bot = await running();
+  put(second);
+  const { text } = await say(bot);
+  lines(told(text));
+  await interrupt(bot, "two");
+  lines(told(text), reply, { type: "user" });
+  await interrupt(bot);
+  assert.equal((await row()).delivery, null);
+  assert.equal((await say(bot)).text, "");
+});
+
+test("a slow database can't keep a change without giving it", async () => {
+  const bot = await running();
+  put(second);
+  writeFileSync(`${world.home}/programs/sqlite3`, `#!/bin/sh\nsleep 0.6\nexec /usr/bin/sqlite3 "$@"\n`);
+  chmodSync(`${world.home}/programs/sqlite3`, 0o755);
+  const slow = await say(bot);
+  rmSync(`${world.home}/programs/sqlite3`);
+  const next = await say(bot);
+  assert.equal([slow.text, next.text].filter((text) => text.includes("New lines:")).length, 1);
 });
 
 test("another session in the same folder receives nothing and takes nothing", async () => {
@@ -232,6 +282,7 @@ test("the hook joins what is there, and only when it is missing or different", a
   assert.deepEqual(saved().permissions, permission.permissions);
   assert.deepEqual(saved().hooks.Stop, [theirs]);
   assert.deepEqual(saved().hooks.UserPromptSubmit[0], theirs);
+  assert.equal(saved().hooks.Interrupt.length, 1);
   const right = saved();
   const old = structuredClone(right);
   old.hooks.UserPromptSubmit[1].hooks[0].timeout = 60;
@@ -247,6 +298,18 @@ test("turning it off keeps a permission that came later, and turning it on bring
   await followHook(readBot("editor"));
   assert.deepEqual(saved(), permission);
   await tellInAnyMessage(true);
+  assert.match(command(), /changed-instructions\.pl/);
+});
+
+test("the buttons in Settings take the hook out and bring it back", async () => {
+  const cx = { notify() {}, spawn: (task) => task(cx), timer: { every() {}, after() {} } };
+  const preferences = new Preferences();
+  preferences.init(cx);
+  await press(preferences.render(cx), "any-message-off", cx);
+  await new Promise((resolve) => setTimeout(resolve, 200));
+  assert.equal(existsSync(settingsPath()), false);
+  await press(preferences.render(cx), "any-message-on", cx);
+  await new Promise((resolve) => setTimeout(resolve, 200));
   assert.match(command(), /changed-instructions\.pl/);
 });
 
@@ -271,6 +334,23 @@ test("a permission saved in the middle of the change is kept", async () => {
   assert.deepEqual(saved().permissions, permission.permissions);
   assert.match(command(), /changed-instructions\.pl/);
   assert.deepEqual(world.notified, []);
+});
+
+test("a broken file without the hook is not a problem while it is off, and a deleted folder stays deleted", async () => {
+  await tellInAnyMessage(false);
+  save("{ broken");
+  await followHook(readBot("editor"));
+  assert.deepEqual(world.notified, []);
+  rmSync(folder(), { recursive: true });
+  await tellInAnyMessage(true);
+  assert.equal(existsSync(folder()), false);
+});
+
+test("off and on in a hurry ends on, with the hook", async () => {
+  for (let time = 0; time < 10; time += 1) {
+    await Promise.all([tellInAnyMessage(false), tellInAnyMessage(true)]);
+    assert.match(command(), /changed-instructions\.pl/);
+  }
 });
 
 test("settings that can't be read stay as they are, and the user is told", async () => {
