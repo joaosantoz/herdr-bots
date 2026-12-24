@@ -10,6 +10,8 @@ const { MessageCourier } = await import(source + "message-courier.js");
 const { claimMessage, endMessagesOf, followLastMessage, markMessageSent, messagesVersion } = await import(source + "messages.js");
 const { claimDelivery, createRoom, readOpenDeliveries } = await import(source + "rooms.js");
 const { claimRun, readLastChange } = await import(source + "tasks.js");
+const { claimConversation } = await import(source + "task-conversations.js");
+const { claimChange } = await import(source + "model-changes.js");
 const { continueAll, pauseAll } = await import(source + "pause.js");
 const { release, hold } = await import(source + "bot-lock.js");
 const { closedText, openedText } = await import(source + "message-tag.js");
@@ -329,6 +331,61 @@ test("a send that fails tells the sender once, and a notice never makes another 
   await pass(20);
   const [message, notice, ...others] = await saved();
   assert.deepEqual([message.state, notice.sender, notice.receiver, notice.state, others], ["failed", "", "planner", "failed", []]);
+});
+
+for (const isFound of [true, false]) {
+  test(`a send that no bot started on is ${isFound ? "sent when the message is in the conversation" : "a doubt with its reason when the message isn't there"}`, async () => {
+    world.bots.planner = "offline";
+    world.answerHc = ([name]) => (name === "send" ? { stdout: '{"started":false}' } : null);
+    await save("writer", "Hello");
+    await pass(3);
+    assert.deepEqual([sends().length, await states()], [1, ["sending"]]);
+    if (isFound) {
+      mkdirSync(project("writer"), { recursive: true });
+      appendFileSync(`${project("writer")}/a.jsonl`, `${JSON.stringify({ type: "user", uuid: "a", timestamp: new Date(realNow() + 5000).toISOString(), message: { content: '<hc from="t-planner planner" message="1">Hello</hc>' } })}\n`);
+    }
+    await pass(40);
+    const [message, notice] = await saved();
+    assert.deepEqual([sends().length, message.state, notice?.receiver], isFound ? [1, "sent", undefined] : [1, "doubt", "planner"]);
+    if (!isFound) assert.match(notice.text, /writer didn't start to work, and the message isn't in its conversation/);
+  });
+}
+
+test("while a message is going out, no room message, card or restart enters", async () => {
+  await save("writer", "Hello");
+  await roomFor("writer", "waiting", minutesAgo(1));
+  await cardFor("waiting", minutesAgo(1));
+  const [delivery] = await readOpenDeliveries();
+  const [run] = await query`select id, bot, task from task_runs`;
+  const claims = async () => [Boolean(await claimDelivery(delivery)), Boolean(await claimRun(run)), Boolean(await claimConversation(run, "t-writer"))];
+  await query`update bot_messages set state = 'sending', sent_at = ${minutesAgo(0)}`;
+  assert.deepEqual(await claims(), [false, false, false]);
+  await query`insert into model_changes (bot, agent, author_kind, reason, model, effort, label, state) values ('writer', 'claude', 'user', '', 'opus', '', 'Opus', 'waiting')`;
+  const [waiting] = await query`select id from model_changes`;
+  assert.equal(await claimChange(waiting, "t-writer"), false);
+  await query`update bot_messages set state = 'sent'`;
+  assert.equal(await claimChange(waiting, "t-writer"), true);
+  await query`delete from model_changes`;
+  assert.equal(Boolean(await claimDelivery(delivery)), true);
+});
+
+test("the terminal stays held while a send waits for more than five minutes", async () => {
+  let end;
+  world.sleep = () => new Promise((done) => setTimeout(() => done({ code: 0, stdout: "", stderr: "" }), 5));
+  world.onHc = ([name]) => (name === "send" ? new Promise((done) => (end = done)) : null);
+  await save("writer", "Hello");
+  followLastMessage((await readLastChange()).message);
+  const work = [];
+  const cx = { spawn: (start) => work.push(start(cx)) };
+  courier.follow(cx);
+  while (!end) await new Promise((done) => setTimeout(done, 5));
+  ahead += 400000;
+  await new Promise((done) => setTimeout(done, 100));
+  const isStillHeld = !hold("writer");
+  Object.assign(world, { onHc: null, sleep: null });
+  end();
+  await Promise.all(work);
+  assert.equal(isStillHeld, true);
 });
 
 test("after the app closed in the middle, a message that arrived is sent, also when it is in an older conversation", async () => {

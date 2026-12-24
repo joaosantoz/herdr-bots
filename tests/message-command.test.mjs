@@ -1,0 +1,179 @@
+import "./support/register.mjs";
+import test, { after, afterEach, beforeEach } from "node:test";
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { chmodSync, mkdirSync, writeFileSync } from "node:fs";
+import { cleanUp, command, environment, folder, openTerminals, prepare, run, showLayout } from "./support/command.mjs";
+const { world } = await import("herdr");
+const source = "../mods/bots/";
+const { query } = await import(source + "database.js");
+const { MessageCourier } = await import(source + "message-courier.js");
+const { followLastMessage } = await import(source + "messages.js");
+const { readLastChange } = await import(source + "tasks.js");
+const { pauseAll } = await import(source + "pause.js");
+
+const edge = "─".repeat(60);
+const box = (text = "") => ({ stdout: `${edge}\n❯ ${text}\n${edge}` });
+const saved = () => query`select id, sender, receiver, text, state from bot_messages order by id`;
+const sends = () => world.hc.filter(([name]) => name === "send").map((args) => args[4]);
+let courier;
+
+async function look() {
+  followLastMessage((await readLastChange()).message);
+  const work = [];
+  const cx = { spawn: (start) => work.push(start(cx)) };
+  courier.follow(cx);
+  for (let index = 0; index < work.length; index += 1) await work[index];
+}
+
+const quickly = () => ({ PATH: `${folder()}/quick:${environment().PATH}` });
+
+function message(args, more = {}, caller = "planner") {
+  openTerminals(caller);
+  return run(["message", ...args], more);
+}
+
+async function delivered(args, more, caller) {
+  const answer = message(args, more, caller);
+  let isOver = false;
+  answer.then(() => (isOver = true));
+  while (!isOver) {
+    await look();
+    await new Promise((done) => setTimeout(done, 50));
+  }
+  return answer;
+}
+
+async function refused(result, text) {
+  assert.deepEqual([result.code, result.stdout, result.stderr], [1, "", `${text}\n`]);
+  assert.deepEqual(await saved(), []);
+}
+
+beforeEach(async () => {
+  await prepare();
+  Object.assign(world, { paint: () => box(), answerHc: null, failedHc: null });
+  courier = new MessageCourier(() => false);
+  mkdirSync(`${folder()}/quick`);
+  writeFileSync(`${folder()}/quick/sleep`, "#!/bin/sh\n");
+  chmodSync(`${folder()}/quick/sleep`, 0o755);
+});
+
+afterEach(() => Object.assign(world, { paint: null, answerHc: null, failedHc: null }));
+
+after(cleanUp);
+
+test("a message to several bots goes out once to each one, and the command says it", async () => {
+  const result = await delivered(["writer,reviewer,writer", "Look at #1"]);
+  assert.deepEqual([result.code, result.stderr, result.stdout.trim().split("\n").toSorted()], [0, "", ["Delivered to reviewer.", "Delivered to writer."]]);
+  assert.equal(sends().length, 2);
+  assert.match(sends()[0], /^<hc from="t-planner planner" message="\d">Look at #1<\/hc>$/);
+});
+
+test("the text can come from the standard input, with quotes and lines", async () => {
+  openTerminals("planner");
+  await pauseAll();
+  const text = "It's \"one\"; $HOME `ls`\n\n  two\\n";
+  const child = spawn("/bin/sh", [command, "message", "writer"], { env: environment(), stdio: ["pipe", "ignore", "ignore"] });
+  child.stdin.end(text);
+  await new Promise((done) => child.on("close", done));
+  assert.equal((await saved())[0].text, text);
+});
+
+test("the command says why a message waits, and it goes out by itself later", async () => {
+  world.paint = () => box("half a word");
+  const result = await delivered(["writer", "Hello"]);
+  assert.deepEqual([result.code, result.stdout], [0, "Saved as message 1 to writer. It waits: writer has text not sent in its terminal. It goes out by itself.\n"]);
+  assert.match((await message(["list"])).stdout, /^Message 1 to writer, written at .*\. It waits: writer has text not sent in its terminal\.\n {2}Hello\n$/);
+  assert.equal((await message(["list"], {}, "reviewer")).stdout, "All your messages went out.\n");
+});
+
+test("while everything is paused the command answers at once", async () => {
+  await pauseAll();
+  const result = await message(["writer", "Hello"]);
+  assert.deepEqual([result.code, result.stdout], [0, "Saved as message 1 to writer. It waits: everything is paused. It goes out after the user continues.\n"]);
+});
+
+test("when nobody delivers, the command says it with its own exit code and keeps the message", async () => {
+  const result = await message(["writer", "Hello"], quickly());
+  assert.deepEqual([result.code, result.stdout], [3, "Saved as message 1 to writer, but nobody delivers now. If it can't wait, run bots message cancel 1, and then use hc send.\n"]);
+  assert.equal((await saved())[0].state, "waiting");
+});
+
+test("in another layout the command doesn't wait to say that nobody delivers", async () => {
+  showLayout("code");
+  writeFileSync(`${folder()}/quick/sleep`, `#!/bin/sh\necho slept >> "${folder()}/slept"\n`);
+  const result = await message(["writer", "Hello"], quickly());
+  assert.equal(result.code, 3);
+  assert.match(result.stdout, /nobody delivers now\. Herdr is in another layout now\. Messages go out only when the user opens the bots layout\./);
+  assert.equal((await run(["message", "list"])).stdout.includes("Message 1 to writer"), true);
+  const { existsSync } = await import("node:fs");
+  assert.equal(existsSync(`${folder()}/slept`), false);
+});
+
+test("the list says since when nobody delivers", async () => {
+  await query`insert into bot_messages (sender, receiver, text, looked_at) values ('planner', 'writer', 'Hello', strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-40 seconds'))`;
+  assert.match((await message(["list"])).stdout, /^Nobody delivers messages since \d\d:\d\d:\d\d\./);
+  await query`update bot_messages set looked_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-10 seconds')`;
+  assert.doesNotMatch((await message(["list"])).stdout, /Nobody delivers/);
+});
+
+test("a message that was cancelled never goes out, and only its sender cancels it", async () => {
+  await message(["writer", "Hello"], quickly());
+  const other = await message(["cancel", "1"], {}, "reviewer");
+  assert.deepEqual([other.code, other.stderr], [1, "You have no message 1.\n"]);
+  assert.deepEqual([(await message(["cancel", "1"])).stdout, (await message(["cancel", "1"])).stdout], ["Message 1 was cancelled. It will not go out.\n", "Message 1 was already cancelled.\n"]);
+  await look();
+  assert.deepEqual([sends(), (await saved())[0].state], [[], "cancelled"]);
+});
+
+for (const [state, text] of [["sending", "is going out now"], ["sent", "was already delivered"], ["doubt", "may have arrived or not"]]) {
+  test(`a message that is ${state} can't be cancelled`, async () => {
+    await query`insert into bot_messages (sender, receiver, text, state) values ('planner', 'writer', 'Hello', ${state})`;
+    const result = await message(["cancel", "1"]);
+    assert.equal(result.code, 1);
+    assert.ok(result.stderr.includes(text));
+    assert.equal((await saved())[0].state, state);
+  });
+}
+
+test("the name has to be exact, and one wrong name sends nothing to anyone", async () => {
+  await refused(await message(["writer,Reviewer", "Hello"]), "There is no bot named Reviewer. Nothing was sent to anyone.");
+  await refused(await message(["planner", "Hello"]), "You can't send a message to yourself. Nothing was sent to anyone.");
+  assert.equal((await message(["writer,,reviewer", "Hello"])).code, 2);
+});
+
+test("a bot is also found by the name that the user gave it, with the same capitals", async () => {
+  await query`insert into bot_names (name, bot, state) values ('Ana', 'writer', 'current'), ('old', 'writer', 'old'), ('me', 'planner', 'current')`;
+  await refused(await message(["ana", "Hello"]), "There is no bot named ana. Nothing was sent to anyone.");
+  await refused(await message(["old", "Hello"]), "There is no bot named old. Nothing was sent to anyone.");
+  await refused(await message(["me", "Hello"]), "You can't send a message to yourself. Nothing was sent to anyone.");
+  assert.equal((await delivered(["Ana", "Hello"])).stdout, "Delivered to Ana.\n");
+  assert.equal((await saved())[0].receiver, "writer");
+});
+
+test("a sender whose name would break the mark of the message is refused", async () => {
+  for (const name of ['a"b', "a<b", "a>b"]) {
+    mkdirSync(`${world.home}/botz/${name}`);
+    openTerminals("planner", { name, cwd: `${world.home}/botz/${name}` });
+    const list = JSON.stringify({ terminals: [{ address: "t-planner", name, cwd: `${world.home}/botz/${name}`, state: "live" }] });
+    writeFileSync(`${folder()}/ls.json`, list);
+    await refused(await run(["message", "writer", "Hello"]), "The name of your folder has quotes or < >, which can't go in a message. Nothing was sent.");
+  }
+});
+
+test("a terminal that is not of a bot can't send, list or cancel", async () => {
+  const text = "Only a bot can use bots message, from its own terminal, and this one was not recognized. Nothing was sent. Use hc send.";
+  for (const args of [["writer", "Hello"], ["list"], ["cancel", "1"]]) await refused(await message(args, {}, null), text);
+});
+
+test("a text that is empty, too long or has control characters is refused", async () => {
+  assert.equal((await message(["writer", " \n"])).code, 2);
+  assert.equal((await message(["writer", "Hello", "you"])).code, 2);
+  await refused(await message(["writer", "a\u001b[201~b"]), "The message has control characters. Use only text, tabs and line breaks. Nothing was changed.");
+  await refused(await message(["writer", "a".repeat(50001)]), "The message has more than 50000 characters. Nothing was changed.");
+});
+
+test("a send that fails doesn't say that it was delivered", async () => {
+  world.failedHc = "send";
+  assert.equal((await delivered(["writer", "Hello"])).stdout, "Message 1 to writer had a problem. You receive a message about it.\n");
+});

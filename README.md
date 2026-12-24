@@ -221,6 +221,31 @@ When one bot writes to another, both conversations show a card with who wrote, w
 - A message from a terminal or a subagent that is not one of your bots stays as a single line, **Message from**.
 - This works for bots that receive messages in Claude Code or Droid.
 
+### Sending a message from a bot
+
+A bot writes to another one with `bots message`, from its own terminal:
+
+```sh
+bots message iris "The tests of the login pass now"
+bots message iris,nilo < report.txt
+bots message list
+bots message cancel 12
+```
+
+- The command saves the message, and the app delivers it while Herdr shows the `bots` layout. The app writes the name of the sender, so the bot that receives it always knows who wrote.
+- **It never joins a message to your text.** If the terminal of the other bot has text you didn't send, a question open or [a text box the app can't see](#text-left-in-a-terminal), the message waits. The app reads the text box only in Claude Code.
+- A bot that is working receives the message in the middle of its work. During a room answer, the message waits for the end of it. What you wrote in the chat goes first.
+- The command waits up to 10 seconds and says if the message was delivered or why it waits. A message that waits goes out later by itself, also after a restart of the bot or of Herdr. While everything is paused, it waits for **Continue**.
+- `list` prints the messages of that bot that didn't go out yet, and `cancel` takes back one that still waits.
+- If nobody delivers, for example because Herdr shows another layout, the command says so and ends with exit code 3. The message stays saved.
+- While a message is going out, no room message, card or change of model enters the same terminal. If you are typing there at that moment, Herdr can hold the message for as long as its `draft_wait` says.
+- When the app doesn't know if a message arrived, it doesn't send it again. The sender receives a message about it.
+- The names must be exact, with the same capitals. A wrong name in the list sends nothing to anyone. The name you gave a bot and the name of its folder both work.
+- A message has at most 50,000 characters, without control characters.
+- `bots.db` keeps every message, also the delivered ones, and nothing deletes them. Each one takes about the size of its text.
+- `hc send` still works, without these checks. A bot needs it for a terminal that is not a bot, or for an emergency while everything is paused.
+- To let a bot use the command without asking you, in Claude Code, add `Bash(bots message *)` as shown in [The bots command](#the-bots-command).
+
 ## Search
 
 Type at least 2 letters in the field at the top of the list. Names come first, then messages grouped by bot, room and task.
