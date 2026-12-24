@@ -224,7 +224,10 @@ export class BotsChat {
       this.filled = name;
       while (this.opening === opening) {
         const changed = transcriptsChanged(foldersToFollow(name));
-        await this.followChange(name, cx);
+        await this.followChange(name, cx).catch((error) => {
+          this.error = error.message;
+          cx.notify();
+        });
         await changed;
       }
     });

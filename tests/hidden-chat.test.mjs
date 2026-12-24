@@ -225,3 +225,23 @@ test("with the board in front, sent messages are recognized, the next one goes a
   await new Promise((resolve) => setTimeout(resolve, 100));
   assert.deepEqual(sent(), ["one", "two"]);
 });
+
+test("a chat that fails to follow 20 times keeps the same number of watchers", async () => {
+  const live = new Set();
+  world.watchFolder = () => {
+    let wake;
+    const watch = new Promise((resolve) => (wake = resolve));
+    watch.cancel = () => live.delete(watch);
+    live.add(watch);
+    changes.push(wake);
+    return watch;
+  };
+  await fileChanges();
+  const before = live.size;
+  chat.followChange = async () => {
+    throw new Error("database is locked");
+  };
+  for (let turn = 0; turn < 20; turn += 1) await fileChanges();
+  assert.equal(live.size, before);
+  assert.equal(chat.error, "database is locked");
+});

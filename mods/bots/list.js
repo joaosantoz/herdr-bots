@@ -93,6 +93,7 @@ export function openCreate(names) {
 }
 const firstRetry = 2000;
 const longestRetry = 30000;
+const timeToStart = 1000;
 
 export class BotsList {
   failures = new Map();
@@ -175,9 +176,9 @@ export class BotsList {
 
   async folderChange(cx) {
     try {
-      await watchFolder(botsRoot());
-      this.watchWait = firstRetry;
-    } catch {
+      await this.follow(cx, "watch", watchFolder(botsRoot()), () => (this.watchWait = firstRetry));
+    } catch (error) {
+      this.fail("watch", error.message, cx);
       await cx.sleep(this.watchWait);
       this.watchWait = Math.min(this.watchWait * 2, longestRetry);
     }
@@ -199,17 +200,12 @@ export class BotsList {
 
   async followMessages(cx) {
     let wait = firstRetry;
-    const followed = () => {
-      wait = firstRetry;
-      if (this.failures.delete("changes")) cx.notify();
-    };
     for (;;) {
       try {
         this.watched ??= nextChange([botsRoot()]).finally(() => (this.watched = null));
-        await Promise.all([this.watched, followSubagents().then(followed)]);
+        await this.follow(cx, "changes", Promise.all([this.watched, followSubagents()]), () => (wait = firstRetry));
       } catch (error) {
-        this.failures.set("changes", error.message);
-        cx.notify();
+        this.fail("changes", error.message, cx);
         await cx.sleep(wait);
         wait = Math.min(wait * 2, longestRetry);
       }
@@ -224,11 +220,23 @@ export class BotsList {
         if (this.failures.delete(loop)) cx.notify();
         return;
       } catch (error) {
-        this.failures.set(loop, error.message);
-        cx.notify();
+        this.fail(loop, error.message, cx);
         await cx.sleep(wait);
       }
     }
+  }
+
+  async follow(cx, loop, watch, started) {
+    if (this.failures.has(loop)) await Promise.race([watch, cx.sleep(timeToStart)]);
+    started();
+    if (this.failures.delete(loop)) cx.notify();
+    await watch;
+  }
+
+  fail(loop, reason, cx) {
+    this.failures.delete(loop);
+    this.failures.set(loop, reason);
+    cx.notify();
   }
 
   async warnOnce(title, work) {
@@ -243,7 +251,7 @@ export class BotsList {
 
   problem() {
     if (this.error) return `Couldn't open ${botsRoot()}`;
-    const [reason] = this.failures.values();
+    const reason = [...this.failures.values()].at(-1);
     return reason ? `Couldn't read the bots: ${reason.split("\n")[0].slice(0, 200)}` : null;
   }
 
