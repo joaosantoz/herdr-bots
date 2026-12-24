@@ -49,6 +49,8 @@ const messagesOf = (roomName) => ({
 });
 
 const endings = { failed: "didn't answer", interrupted: "was stopped before it answered" };
+const mostLooseNotices = 3;
+const tallestList = 200;
 
 const wordOf = (name) => new RegExp(`(?<![\\w@./-])${name}(?![\\w@-]|[./'’]\\w)`, "i");
 
@@ -61,6 +63,8 @@ export class RoomChat {
     this.sending = false;
     this.hovered = null;
     this.noticeCount = 0;
+    this.isListOpen = false;
+    this.listScroll = ScrollHandle.new();
     this.scroll = ScrollHandle.new();
     this.rows = new RowWindow(this.scroll, heightOfRow, { gap: rowGap, top: spaceAbove, followsEnd: true });
     this.found = new FoundMessage(this.rows, (target) => readMessagesNear(this.name, target.id));
@@ -86,6 +90,7 @@ export class RoomChat {
       this.messages = [];
       this.rows.clear();
       this.deliveries = [];
+      this.listScroll = ScrollHandle.new();
       this.loaded = false;
       this.found.leave();
       this.older.leave();
@@ -204,9 +209,9 @@ export class RoomChat {
     if (this.loaded) cx.spawn((cx) => this.load(name, cx));
   }
 
-  keepEndVisible(notices) {
-    if (notices.length > this.noticeCount && !this.holdsPosition() && this.atEnd()) this.rows.goToEnd();
-    this.noticeCount = notices.length;
+  keepEndVisible(count) {
+    if (count > this.noticeCount && !this.holdsPosition() && this.atEnd()) this.rows.goToEnd();
+    this.noticeCount = count;
   }
 
   send(text, cx) {
@@ -309,16 +314,48 @@ export class RoomChat {
       .child(solidButton(`terminal-${bot.name}`, "Open terminal").on_click(() => openTerminalOf(bot.name)));
   }
 
-  notices(waiting, unanswered) {
+  pendingNotices(waiting, unanswered) {
+    const blocked = waiting.filter((bot) => bot.status === "blocked").map((bot) => ({ name: bot.name, state: "waiting", draw: () => notice(`${bot.name} needs you`, solidButton(`open-${bot.name}`, "Open").on_click(() => selectBot(bot.name))) }));
+    const withText = waiting.filter((bot) => isFree(bot) && waitsForText(bot.name)).map((bot) => ({ name: bot.name, state: "waiting", draw: () => notice(terminalNotice(bot.name), this.terminalButtons(bot)) }));
+    const ended = unanswered.map((delivery) => ({ name: delivery.bot, state: delivery.state, draw: () => notice(`${delivery.bot} ${endings[delivery.state]}`, solidButton(`retry-${delivery.id}`, "Try again").on_click((_event, cx) => cx.spawn(() => changeDelivery(delivery.id, "waiting")))) }));
+    return [...blocked, ...withText, ...ended];
+  }
+
+  offlineNotices(waiting) {
     const offline = waiting.filter((bot) => bot.status === "offline");
-    const blocked = waiting.filter((bot) => bot.status === "blocked");
-    const withText = waiting.filter((bot) => isFree(bot) && waitsForText(bot.name));
-    return [
-      ...(offline.length ? [notice(`${offline.map((bot) => bot.name).join(", ")} ${offline.length === 1 ? "is" : "are"} offline`, solidButton("start-members", "Start").on_click((_event, cx) => cx.spawn(() => Promise.all(offline.map(startBot)))))] : []),
-      ...blocked.map((bot) => notice(`${bot.name} needs you`, solidButton(`open-${bot.name}`, "Open").on_click(() => selectBot(bot.name)))),
-      ...withText.map((bot) => notice(terminalNotice(bot.name), this.terminalButtons(bot))),
-      ...unanswered.map((delivery) => notice(`${delivery.bot} ${endings[delivery.state]}`, solidButton(`retry-${delivery.id}`, "Try again").on_click((_event, cx) => cx.spawn(() => changeDelivery(delivery.id, "waiting"))))),
-    ];
+    if (!offline.length) return [];
+    return [notice(`${offline.map((bot) => bot.name).join(", ")} ${offline.length === 1 ? "is" : "are"} offline`, solidButton("start-members", "Start").on_click((_event, cx) => cx.spawn(() => Promise.all(offline.map(startBot)))))];
+  }
+
+  notices(waiting, unanswered) {
+    const pending = this.pendingNotices(waiting, unanswered);
+    if (pending.length > mostLooseNotices) return [...this.offlineNotices(waiting), ...this.joinedNotices(pending)];
+    this.isListOpen = false;
+    return [...this.offlineNotices(waiting), ...pending.map(({ draw }) => draw())];
+  }
+
+  joinedNotices(pending) {
+    const colors = theme();
+    const groups = [["failed", "failed"], ["interrupted", "stopped"], ["waiting", "waiting"]].map(([state, word]) => ({ word, found: pending.filter((entry) => entry.state === state) }));
+    const ordered = groups.flatMap(({ found }) => found);
+    const counts = groups.filter(({ found }) => found.length).map(({ word, found }) => `${found.length} ${word}`).join(", ");
+    const names = [...new Set(ordered.map(({ name }) => name))].join(", ");
+    const summary = v_flex()
+      .child(`${pending.length} answers need attention: ${counts}`)
+      .child(div().truncate().text_size(12).text_color(colors.muted).child(names));
+    const toggle = solidButton("toggle-pending", this.isListOpen ? "Hide" : "Show").on_click((_event, cx) => {
+      this.isListOpen = !this.isListOpen;
+      cx.notify();
+    });
+    if (!this.isListOpen) return [notice(summary, toggle)];
+    const list = v_flex()
+      .id("pending-answers")
+      .max_h(tallestList)
+      .overflow_y_scroll()
+      .track_scroll(this.listScroll)
+      .gap(8)
+      .children(ordered.map(({ draw }) => draw().flex_none()));
+    return [list, notice(summary, toggle)];
   }
 
   empty(members) {
@@ -372,7 +409,7 @@ export class RoomChat {
     const active = waiting.filter((bot) => !["offline", "blocked"].includes(bot.status));
     const unanswered = this.deliveries.filter((delivery) => endings[delivery.state]);
     const notices = this.notices(waiting, unanswered);
-    this.keepEndVisible(notices);
+    this.keepEndVisible(notices.length + (this.isListOpen ? this.deliveries.length : 0));
     const quote = readQuote(roomDraft(name));
     return v_flex()
       .size_full()
