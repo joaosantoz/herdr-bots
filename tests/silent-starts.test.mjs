@@ -5,6 +5,7 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { cleanUp, prepare } from "./support/command.mjs";
 const { world } = await import("herdr");
+const { query } = await import("../mods/bots/database.js");
 const { isSilent, SilentStarts } = await import("../mods/bots/silent-starts.js");
 const { followStarts, openTerminal, problemWithStart, readBot } = await import("../mods/bots/team.js");
 const { runsInBackground } = await import("../mods/bots/subagents.js");
@@ -235,3 +236,14 @@ test("the closed terminal that is still listed doesn't count as the new one", as
   await pass(40);
   assert.deepEqual([did("kill"), did("run"), readBot("writer").status], [1, 1, "idle"]);
 });
+
+for (const agent of ["devin", "droid"]) {
+  test(`${agent} opens without a first state, because nothing shows that it tells its own`, async () => {
+    world.knownAgents = [{ key: agent, installed: true, run: [agent] }];
+    await query`insert or replace into bots (name, agent) values ('writer', ${agent})`;
+    await openTerminal(readBot("writer"));
+    const opened = world.hc.findLast(([command]) => command === "run");
+    assert.equal(opened[opened.indexOf("--") + 1], agent);
+    assert.equal(opened.join(" ").includes("7501"), false);
+  });
+}
