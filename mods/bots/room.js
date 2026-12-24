@@ -9,6 +9,7 @@ import { FoundMessage, chooseFound } from "./found.js";
 import { nameWithTag } from "./group-view.js";
 import { isQuoted, withoutCode } from "./mentions.js";
 import { MentionMenu } from "./mention-menu.js";
+import { arcGap } from "./motions.js";
 import { isPaused } from "./pause.js";
 import { bubble, centered, heightOfDay, heightOfTime, markdown, messageField, notice, quietButton, restoreText, roundButton, solidButton, submittedText, timed, timeOf } from "./pieces.js";
 import { heightOfQuote, quoteInField, quoteInMessage, replyAction } from "./quote-view.js";
@@ -316,6 +317,7 @@ export class RoomChat {
     const label = bot.status === "working" ? bot.action ?? "Working" : idleLabel(bot);
     return centered(h_flex()
       .gap(10)
+      .py(arcGap)
       .items_center()
       .child(this.avatarOf(bot.name, 28))
       .child(div().flex_1().min_w(0).truncate().text_size(13).text_color(theme().muted).child(`${shownName(bot.name)} · ${label}`)));

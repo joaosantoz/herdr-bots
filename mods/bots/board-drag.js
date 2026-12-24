@@ -2,6 +2,7 @@ import { div } from "gpui-kit";
 import { ScrollHandle, v_flex } from "gpui-base";
 import { notify, settings, theme } from "herdr";
 import { actionsFor, hasOrder, shortened } from "./board.js";
+import { coversArcs } from "./motions.js";
 import { labelOfColumn } from "./task-history.js";
 import { columnOf, isHeld, isWithBot, moveTask, placeTask } from "./tasks.js";
 import { shownName } from "./names.js";
@@ -150,7 +151,7 @@ export class CardDrag {
     const colors = theme();
     const { task, point } = this.card;
     const refusal = this.refusalNow();
-    return v_flex()
+    return coversArcs(v_flex())
       .id("dragged-card")
       .absolute()
       .left(point.x + 12)

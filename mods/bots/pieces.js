@@ -8,6 +8,8 @@ export const centered = (element) => h_flex().w_full().flex_none().justify_cente
 
 export const markdown = (id, text) => div().min_w(0).text_size(14).text_color(theme().foreground).child(markdownView(id, text));
 
+export const lightened = (color) => `${color.slice(0, 7)}d9`;
+
 export function solidButton(id, label) {
   const colors = theme();
   return div()
@@ -21,7 +23,7 @@ export function solidButton(id, label) {
     .text_size(13)
     .font_semibold()
     .cursor_pointer()
-    .hover((style) => style.opacity(0.85))
+    .hover((style) => style.bg(lightened(colors.solid)))
     .child(label);
 }
 
