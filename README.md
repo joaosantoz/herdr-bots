@@ -487,7 +487,7 @@ Click the inbox icon at the top right of any view. The Inbox opens in a panel on
 A macOS notification appears when a bot needs a permission or an answer, a task needs you, a folder comes back, a room answer fails or a task finishes. Turn them off in **Settings**.
 
 - An alert says only which bot and what kind of thing, never the text of a message, command or file. Things that arrive together share one alert.
-- There is no alert for what is already on screen, for what was waiting when you opened this layout, or for a finished task of an epic.
+- There is no alert for what is already on screen, for what was waiting when you opened this layout, or for a finished task of an epic. With the terminal of a bot in **Expand**, only that terminal is on screen: its permissions don't alert, everything else does, and new messages stay unread until you press **Back**.
 - Alerts need Herdr open in the `bots` layout. The window can be hidden, minimized or covered. In another layout, or with Herdr closed, there are none, and what started in the meantime is only in the Inbox or on the board.
 - macOS shows them as coming from **Script Editor**, because mods can't send notifications as Herdr. If none appear, allow Script Editor in **System Settings > Notifications** and in your Focus.
 - Pressing an alert doesn't open the bot. Open the Inbox in Herdr.

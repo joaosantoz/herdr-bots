@@ -34,7 +34,7 @@ import { botsRoot, followStarts, loadAgents, readBot, selectBot, selectRoom, sel
 import { showTabBefore } from "./terminal-guard.js";
 import { transcriptsChanged } from "./transcript.js";
 import { UsageReader } from "./usage.js";
-import { shareInboxCount, viewButtons } from "./views.js";
+import { isTerminalExpanded, shareInboxCount, viewButtons } from "./views.js";
 import { Waiting } from "./waiting.js";
 
 const loadedAt = new Date().toISOString();
@@ -300,7 +300,7 @@ export class BotsList {
   readTimes(conversations) {
     const read = shared("bots.read") ?? {};
     const loaded = conversations.filter((conversation) => conversation.room || conversation.name in this.last);
-    const updated = updatedRead(read, loaded, window()?.visible ? shared("bots.selected") : null);
+    const updated = updatedRead(read, loaded, window()?.visible && !isTerminalExpanded() ? shared("bots.selected") : null);
     if (updated !== read) setShared("bots.read", updated);
     return updated;
   }
