@@ -175,6 +175,20 @@ The profile shows the **MCP servers**, **Skills**, **Plugins** and **Connectors*
 - With a list of allowed servers in the settings of Claude Code, or a rule by command or address, the servers are Unknown.
 - The app can't know the rules of an organization, the options given when an agent starts, a settings folder moved with `CLAUDE_CONFIG_DIR`, or whether a server answers. For a bot inside a larger Git repository or in a Git worktree, it doesn't say what is on.
 
+## Keys
+
+| Keys | What it does |
+|---|---|
+| `⌘⇧↑` `⌘⇧↓` | Opens the chat above or below in the list, rooms included. Closed groups are skipped |
+| `⌘⇧F` | Goes to the search at the top of the list |
+| `⌘⇧I` | Opens or closes the Inbox |
+| `⌘⇧O` | Opens the board |
+| `⌘⇧.` | Stops the open bot or room, when its **Stop** button is on the screen |
+
+In the message field, `⌘⇧↑` and `⌘⇧↓` change the chat only while the field is empty. With text in it, they select to the start or the end, and your draft stays with its chat. In the other text fields, these two and `⌘⇧.` leave the chat alone.
+
+The keys work while a part of this layout has the keyboard. With the focus in a terminal, none of them does anything. Right after the app starts, click anywhere in it first if nothing has the keyboard.
+
 ## Your messages to a bot
 
 Every message shows its time, in conversations, rooms and on the phone. A line divides the days, such as "Yesterday" or "Dec 20". On the Mac, keep the pointer on the time to see the full date.
