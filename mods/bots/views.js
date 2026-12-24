@@ -16,6 +16,8 @@ const savedView = () => shared("bots.view") ?? "chat";
 
 const isCovering = () => shared("bots.inboxCovers") === true;
 
+export const isTerminalExpanded = () => shared("bots.expanded") === true;
+
 export const openView = () => (savedView() === "inbox" ? "chat" : savedView());
 
 export const isInboxOpen = () => shared("bots.inbox") ?? savedView() === "inbox";

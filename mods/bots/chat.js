@@ -22,7 +22,8 @@ import { askInChat } from "./returning-view.js";
 import { RowWindow, heightOfText } from "./row-window.js";
 import { heightOfQuote, quoteInField, quoteInMessage, replyAction } from "./quote-view.js";
 import { quoteOf, readQuote, saveQuote, sentText } from "./quotes.js";
-import { questionCard, unknownNotice } from "./question-card.js";
+import { doubtCard, questionCard, unknownNotice } from "./question-card.js";
+import { answerInDoubt, dismissAnswer } from "./questions.js";
 import { messageRequest } from "./requests.js";
 import { placeOf, readNear } from "./saved.js";
 import { botsRoot, interruptBot, isFree, memoryPath, readBot, selectedBot, startBot, statusLabels, writesSilently } from "./team.js";
@@ -628,6 +629,15 @@ export class BotsChat {
     return [notice(text, buttons)];
   }
 
+  doubts(bot) {
+    const text = answerInDoubt(bot);
+    if (!text) return [];
+    return [doubtCard(text, (cx) => {
+      dismissAnswer(bot.name);
+      cx.notify();
+    })];
+  }
+
   composer(bot) {
     const enabled = this.canWrite(bot) || this.questions.freeOption(bot) >= 0;
     const written = Boolean(this.message.value().trim());
@@ -748,6 +758,6 @@ export class BotsChat {
     return root
       .child(this.header(bot))
       .child(this.body(bot, cx))
-      .child(centered(v_flex().gap(8).children(this.found.notices((cx) => this.showLatest(cx))).child(this.footer(bot, question, this.requests.look(name, question, cx)))).pt(12).pb(18));
+      .child(centered(v_flex().gap(8).children(this.found.notices((cx) => this.showLatest(cx))).children(this.doubts(bot)).child(this.footer(bot, question, this.requests.look(name, question, cx)))).pt(12).pb(18));
   }
 }

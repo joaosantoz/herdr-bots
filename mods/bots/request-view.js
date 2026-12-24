@@ -40,10 +40,10 @@ export class RequestViews {
     this.views = new Map();
   }
 
-  of(name, asked) {
+  of(name, { asked, place }) {
     const known = this.views.get(name);
-    if (known && known.asked === asked) return known;
-    const view = { asked, scroll: null, isOpen: false, looks: 0, mark: null };
+    if (known && known.place === place) return known;
+    const view = { asked, place, scroll: null, isOpen: false, looks: 0, mark: null };
     this.views.set(name, view);
     return view;
   }
@@ -53,7 +53,7 @@ export class RequestViews {
       this.views.delete(name);
       return null;
     }
-    const view = this.of(name, question.asked);
+    const view = this.of(name, question);
     const below = linesBelow(view.scroll);
     if (below === 0) question.see(cx);
     if (below === null) this.lookAgain(view, cx);

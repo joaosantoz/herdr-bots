@@ -36,6 +36,7 @@ function optionButton(option, index, enabled, isHeld, answer) {
 const notices = {
   changed: "The request changed. Read it before you answer.",
   ignored: "The bot didn't take the answer.",
+  unsure: "The app can't tell if your answer arrived. Look at the terminal before you send it again.",
   late: "The app can't tell if the request has more below. Answer in the terminal.",
   partial: "The app can't see the whole request. Read it and answer in the terminal.",
 };
@@ -75,8 +76,31 @@ function moreBelow({ below, open }) {
   return [quietButton("question-more", `${below} more ${below === 1 ? "line" : "lines"}`, open).tab_index(0).focus((style) => style.text_color(theme().foreground)).underline()];
 }
 
+function typedAnswer(text, buttons = []) {
+  const colors = theme();
+  return v_flex()
+    .id("typed-answer")
+    .gap(6)
+    .child(div().text_size(12).text_color(colors.muted).child("You wrote:"))
+    .child(div().id("typed-text").min_w(0).max_h(120).overflow_y_scroll().text_size(13).text_color(colors.foreground).child(text))
+    .child(h_flex().gap(12).child(quietButton("copy-typed", "Copy", (cx) => cx.write_to_clipboard(text))).children(buttons));
+}
+
+export function doubtCard(text, dismiss) {
+  const colors = theme();
+  return v_flex()
+    .id("answer-in-doubt")
+    .w_full()
+    .p(14)
+    .gap(10)
+    .rounded(16)
+    .bg(colors.raised)
+    .child(div().text_size(12).text_color(colors.blocked).child("The terminal closed, and the app can't tell if your answer arrived. Look at the conversation before you send it again."))
+    .child(typedAnswer(text, [quietButton("dismiss-typed", "Dismiss", dismiss)]));
+}
+
 export function questionCard(bot, question, view, link, openTerminal, answer) {
-  const { text, isReady, isPartial, approves, notes = [] } = question;
+  const { text, isReady, isPartial, approves, typed, notes = [] } = question;
   const waits = approves && !question.hasSeen && view.below !== 0;
   const isHeld = (option) => waits && !refuses(option);
   const options = isPartial ? [] : question.options;
@@ -106,6 +130,7 @@ export function questionCard(bot, question, view, link, openTerminal, answer) {
     .children(approves ? moreBelow(view) : [])
     .when(notes.length > 0, (element) => element.child(div().id("question-notes").text_size(12).text_color(colors.muted).child(notes.join(" · "))))
     .children(noticeOf(bot, question, waits && view.isLate, enabled, openTerminal, answer))
+    .when(Boolean(typed), (element) => element.child(typedAnswer(typed)))
     .child(v_flex().gap(6).children(options.map((option, index) => option.free || option.hidden ? null : optionButton(option, index, enabled && !isHeld(option), isHeld(option), answer)).filter(Boolean)))
     .when(options.some((option) => option.free), (element) => element.child(div().text_size(12).text_color(colors.muted).child("Or type another answer below.")));
 }
