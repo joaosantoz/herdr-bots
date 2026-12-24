@@ -7,6 +7,7 @@ import { refuses } from "./request-view.js";
 import { prove, proveNow, unproven } from "./whole-request.js";
 import { shownName } from "./names.js";
 
+const timeToTryAgain = 2000;
 const timeToRead = 1000;
 const timeToRedraw = timeToRead + 50;
 
@@ -87,13 +88,14 @@ export class Questions {
 
   check(bot, entry, cx) {
     const { question } = entry;
-    entry.proof = null;
+    if (!entry.isMissing) entry.proof = null;
+    entry.checkedAt = Date.now();
     if (!question) return;
     cx.spawn(async (cx) => {
       const found = await prove(bot, question).catch(() => unproven);
       if (entry.question !== question) return;
       forgetSent(bot, question, found);
-      Object.assign(entry, found, { hasSeen: seen.get(bot.address) === seenKey(question, found) });
+      Object.assign(entry, { isMissing: false }, found, { hasSeen: seen.get(bot.address) === seenKey(question, found) });
       this.redraw(cx);
     });
   }
@@ -123,7 +125,7 @@ export class Questions {
       cx.timer.after(timeToRedraw, (cx) => this.redraw(cx));
     }
     const typed = sentTo(bot, entry.question);
-    return { ...entry.question, asked: entry.question, countdown: entry.countdown === undefined ? entry.question.countdown : entry.countdown, place: entry.place, approves: entry.approves, hasSeen: entry.hasSeen, see: (cx) => this.see(bot, entry, cx), notice: typed && entry.notice !== "ignored" ? "unsure" : entry.notice, notes: entry.notes, unknown: entry.unknown, tried: entry.tried, typed, isPartial: entry.proof === "partial", isReady: this.isReady(entry) };
+    return { ...entry.question, asked: entry.question, countdown: entry.countdown === undefined ? entry.question.countdown : entry.countdown, place: entry.place, approves: entry.approves, hasSeen: entry.hasSeen, see: (cx) => this.see(bot, entry, cx), notice: typed && entry.notice !== "ignored" ? "unsure" : entry.notice, notes: entry.notes, unknown: entry.unknown, tried: entry.tried, typed, isPartial: entry.proof === "partial", isMissing: Boolean(entry.isMissing), isReady: this.isReady(entry) };
   }
 
   see(bot, entry, cx) {
@@ -213,6 +215,7 @@ export class Questions {
       if (!latest || isAnswering(bot) || entry.question !== question) return;
       if (isSame(latest, question)) {
         this.keepCountdown(entry, latest, cx);
+        if (entry.isMissing && Date.now() - entry.checkedAt >= timeToTryAgain) this.check(bot, entry, cx);
         return;
       }
       this.replace(bot, entry, latest, question ? "changed" : null, cx);

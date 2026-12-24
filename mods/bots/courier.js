@@ -12,6 +12,7 @@ import { ModelChanger } from "./model-changer.js";
 import { readBotsWithWorkBehindChanges, readOpenChanges } from "./model-changes.js";
 import { nameWithFolder, shownName } from "./names.js";
 import { loadProfiles, readDescribed } from "./profiles.js";
+import { removeRecordsBefore } from "./permission-records.js";
 import { quotedText, shortQuote } from "./quotes.js";
 import { beginningOf } from "./requests.js";
 import { changeDelivery, claimDelivery, markedDelivery, markerFor, mentionedBots, postAnswer, readOpenDeliveries, readUnseen, roomsVersion } from "./rooms.js";
@@ -196,6 +197,7 @@ export class RoomCourier {
       this.followHandoffs(cx);
       this.followStarts(cx);
       followStops();
+      this.followRecords(cx);
       this.messages.follow(cx);
       if (this.running || this.isIdle()) return;
       this.running = true;
@@ -205,6 +207,13 @@ export class RoomCourier {
 
   isIdle() {
     return !this.pending && this.version === workVersion() && !this.notices.canDeliver();
+  }
+
+  followRecords(cx) {
+    const bots = Object.keys(shared("bots.agents") ?? {}).map(readBot).filter((bot) => bot.agent === "claude");
+    this.asking ??= new Set(bots.map((bot) => bot.name));
+    bots.filter((bot) => bot.status === "blocked").forEach((bot) => this.asking.add(bot.name));
+    bots.filter((bot) => bot.status !== "blocked" && this.asking.delete(bot.name)).forEach((bot) => cx.spawn(() => removeRecordsBefore(bot.folder, Date.now())));
   }
 
   followHandoffs(cx) {

@@ -1,5 +1,5 @@
 import { exec, home } from "herdr";
-import { readOpenTools, tooLong } from "./open-tools.js";
+import { readOpenTools, requestKey, tooLong } from "./open-tools.js";
 
 const attempts = 6;
 const largestFile = 400000;
@@ -283,13 +283,14 @@ async function matching(bot, request) {
   if (open.some(({ name }) => name === tooLong)) return null;
   const isKind = kindOf(request.title) ?? (() => true);
   const tools = open.filter((tool) => !asking.includes(tool) && isKind(tool.name));
-  if (!tools.length) return !isApproval && asking.length ? { tools: asking, approves: false } : null;
+  if (!tools.length) return !isApproval && asking.length ? { tools: asking, approves: false } : { isMissing: true };
   const strange = await partsNotKnown(bot, request, tools);
   if (strange) return strange;
   if (tools.some((tool) => hidesPart(bot, request, tool))) return null;
   const shown = await Promise.all(tools.map((tool) => hasName(request, tool) && isShown(bot, request, tool)));
   const found = tools.filter((_tool, index) => shown[index]);
   if (bot.agent === "droid" && new Set(found.map((tool) => notesOf(bot, request, tool).join("\n"))).size > 1) return null;
+  if (found.some((tool) => tool.isRecord) && new Set(found.map(requestKey)).size > 1) return null;
   const isAnyEnough = request.dashes > 0 || !tools.some(isCommand);
   return found.length && (isAnyEnough || found.length === tools.length) ? { tools: found, approves: true } : null;
 }
@@ -301,13 +302,15 @@ export const unproven = { proof: "partial", approves: true, ids: [], notes: [], 
 export async function prove(bot, { request }, first = 0) {
   if (request.isCut || request.dashes % 2) return unproven;
   let unknown = [];
+  let isMissing = false;
   for (let attempt = first; attempt < attempts; attempt += 1) {
     const found = await matching(bot, request).catch(() => null);
     unknown = found?.unknown ?? [];
+    isMissing = Boolean(found?.isMissing);
     if (found?.tools) return { proof: "whole", approves: found.approves, ids: idsOf(found.tools), notes: [...new Set(found.tools.flatMap((tool) => notesOf(bot, request, tool)))], unknown };
     await exec("sleep", ["0.4"]);
   }
-  return { ...unproven, unknown };
+  return { ...unproven, unknown, ...(isMissing && { isMissing }) };
 }
 
 export const proveNow = (bot, question) => prove(bot, question, attempts - 1);

@@ -4,7 +4,8 @@ import { setShared } from "herdr";
 import { alertsAreOn } from "./alerts.js";
 import { theme } from "./drawing.js";
 import { awakeState, staysAwake } from "./keep-awake.js";
-import { tellInAnyMessage, tellsInAnyMessage } from "./message-hook.js";
+import { keepRequestRecords, tellInAnyMessage, tellsInAnyMessage } from "./message-hook.js";
+import { recordsAreOn } from "./permission-records.js";
 import { KeySettings } from "./key-settings.js";
 import { PhoneSettings } from "./phone-settings.js";
 import { centered, choiceButton } from "./pieces.js";
@@ -69,6 +70,14 @@ export class Preferences {
           "bots.tone",
           tones.map(({ id, label }) => ({ id: `tone-${id}`, label, value: id })),
           readTone().id,
+        ))
+        .child(preference(
+          "Permission buttons from a hook",
+          "Claude Code can write a request in the conversation only after you answer it. A hook lets the app read the request before, to show the buttons.",
+          "bots.requestRecords",
+          onOrOff("request-records"),
+          recordsAreOn(),
+          keepRequestRecords,
         ))
         .child(preference(
           "Alerts",
