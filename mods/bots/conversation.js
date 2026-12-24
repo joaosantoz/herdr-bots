@@ -7,7 +7,7 @@ import { inboxPanel } from "./inbox-panel.js";
 import { Preferences } from "./preferences.js";
 import { Questions } from "./questions.js";
 import { RoomChat } from "./room.js";
-import { Requests, onScreen } from "./shortcuts.js";
+import { Requests, hasJustLeft, onScreen } from "./shortcuts.js";
 import { Steady, retryInterval } from "./steady.js";
 import { selectedRoom } from "./team.js";
 import { TeamView } from "./team-view.js";
@@ -20,7 +20,7 @@ const timeToDraw = 100;
 
 const placeOfInbox = () => `${isInboxOpen()} ${inboxCovers()}`;
 
-const placeOfKeys = () => `${shared("bots.selected")} ${openView()} ${inboxCovers()}`;
+const placeOfKeys = () => `${shared("bots.selected")} ${openView()}`;
 
 const screens = { team: TeamView, board: Board, settings: Preferences };
 
@@ -90,6 +90,7 @@ export class Conversation extends Steady {
     const place = placeOfKeys();
     if (this.keysPlace === place) return;
     this.keysPlace = place;
+    if (!hasJustLeft()) return;
     cx.spawn(async (cx) => {
       await cx.sleep(timeToDraw);
       if (onScreen.message) return this.current()?.message.focus();

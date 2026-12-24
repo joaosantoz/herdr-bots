@@ -181,7 +181,7 @@ test("after a switch the message field has the keyboard, and without one the cha
     takeFocus: () => done.push("chat"),
     chat: { message: { focus: () => done.push("bot field") } },
     room: { message: { focus: () => done.push("room field") } },
-    keysPlace: "ana chat false",
+    keysPlace: "ana chat",
   });
   view.current = () => (world.shared["bots.selected"].startsWith("#") ? view.room : view.chat);
   const go = async (selected, message) => {
@@ -190,6 +190,7 @@ test("after a switch the message field has the keyboard, and without one the cha
     view.followShortcuts(cx);
     await settle();
   };
+  world.shared["bots.shortcut"] = { name: "next", at: Date.now(), turn: 1 };
   await go("ana", true);
   await go("#plans", true);
   await go("ana", true);
@@ -199,4 +200,26 @@ test("after a switch the message field has the keyboard, and without one the cha
   world.shared["bots.view"] = "board";
   await go("bia", false);
   assert.deepEqual(done, ["room field", "bot field", "chat", "chat"]);
+});
+
+test("a click, a width change or an old key never move the keyboard", async (context) => {
+  let now = 1000;
+  context.mock.method(Date, "now", () => now);
+  const done = [];
+  const view = Object.assign(new Conversation(), { takeFocus: () => done.push("chat"), keysPlace: "ana chat" });
+  view.current = () => ({ message: { focus: () => done.push("field") } });
+  const go = async (selected) => {
+    world.shared["bots.selected"] = selected;
+    view.followShortcuts(cx);
+    await settle();
+  };
+  await go("bia");
+  focused = true;
+  start().press("next");
+  now += 5000;
+  await go("ana");
+  start().press("next");
+  world.shared["bots.inboxCovers"] = true;
+  await go("ana");
+  assert.deepEqual(done, []);
 });

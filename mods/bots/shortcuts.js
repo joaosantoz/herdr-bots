@@ -35,6 +35,12 @@ export function messageKeys(message, child) {
 }
 
 const freshFor = 1000;
+const leavesTheScreen = ["previous", "next", "board"];
+
+export function hasJustLeft() {
+  const asked = shared("bots.shortcut");
+  return Boolean(asked) && leavesTheScreen.includes(asked.name) && Date.now() - asked.at <= freshFor;
+}
 
 export class Requests {
   constructor() {
@@ -63,7 +69,10 @@ export class Shortcuts {
 
   press(name, cx) {
     if (name === "inbox") return toggleInbox();
-    if (name === "board") return showView("board");
+    if (name === "board") {
+      ask(name, cx);
+      return showView("board");
+    }
     if (name === "search") return ask(name, cx);
     if (!this.handle.is_focused()) return cx.propagate();
     return ask(name, cx);
