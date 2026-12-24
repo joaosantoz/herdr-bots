@@ -693,6 +693,9 @@ test("the end of a long request frees the options at once, also in the other vie
   assert.ok(canClick(draw()));
   pass(1);
   assert.equal(redrawn, before + 1);
+  await readShown();
+  await readShown();
+  assert.equal(redrawn, before + 2);
   const others = new RequestViews();
   others.look("editor", questions.follow(readBot("editor"), cx), cx);
   pass(1);

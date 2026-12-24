@@ -91,6 +91,7 @@ export class Questions {
   see(bot, entry, cx) {
     if (entry.hasSeen || entry.proof !== "whole") return;
     entry.hasSeen = true;
+    this.hasNewEnd = true;
     const key = seenKey(entry.question, entry);
     if (key) seen.set(bot.address, key);
     cx.timer.after(1, (cx) => this.redraw(cx));
@@ -138,6 +139,8 @@ export class Questions {
   }
 
   readShown(cx) {
+    if (this.hasNewEnd) this.redraw(cx);
+    this.hasNewEnd = false;
     const shown = [...this.entries].map(([name, entry]) => ({ bot: readBot(name), entry })).filter(({ bot, entry }) => this.canReadAgain(bot, entry));
     const [next] = shown.sort((one, other) => one.entry.readAt - other.entry.readAt);
     if (next) cx.spawn((cx) => this.readAgain(next.bot, next.entry, cx));
