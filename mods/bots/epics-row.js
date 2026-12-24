@@ -2,6 +2,7 @@ import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { theme } from "herdr";
 import { avatar } from "./avatar.js";
+import { nameWithTag } from "./group-view.js";
 import { worksIn } from "./places.js";
 
 function epicCard({ epic, lead, note, alert, buttons }, chosen, choose) {
@@ -26,7 +27,10 @@ function epicCard({ epic, lead, note, alert, buttons }, chosen, choose) {
       .gap(8)
       .items_center()
       .child(avatar(lead, 18, undefined, worksIn(lead, { card: epic.id })))
-      .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(colors.muted).child(lead.name))
+      .child(h_flex()
+        .flex_1()
+        .min_w(0)
+        .child(nameWithTag(lead.name, div().min_w(0).truncate().text_size(12).text_color(colors.muted).child(lead.name))))
       .when(epic.parts > 0, (element) => element.child(div().flex_none().text_size(11).text_color(colors.muted).child(`${epic.parts_done} of ${epic.parts}`))))
     .child(div().id("epic-note").min_w(0).truncate().tooltip(note).text_size(12).text_color(alert ? colors.blocked : colors.muted).child(note))
     .child(h_flex().mt_auto().gap(6).children(buttons));

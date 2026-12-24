@@ -126,7 +126,7 @@ Press the name of a bot at the top of its conversation.
 
 ### Categories
 
-Write a category in the profile of a bot, or choose one that another bot has, then **Save**. The list then groups the bots, and each bot shows its category in a tag. **None** takes it away.
+Write a category in the profile of a bot, or choose one that another bot has, then **Save**. The list then groups the bots, and each bot shows its category in a tag. The tag is also next to its name at the top of the chat, in the messages of rooms and on the cards of the board. Where the two don't fit, only the name appears. **None** takes it away.
 
 - At the top come the bots that wait for a permission or an answer, then the pinned ones. They don't repeat in their group. After them come **Rooms**, the categories in alphabetical order, and the bots with **No category**.
 - Click the title of a group to close or open it. A closed group shows a dot when a bot in it has an unread message, and its title is marked when the open conversation is in it. Herdr remembers what you closed.

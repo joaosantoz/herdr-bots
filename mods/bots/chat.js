@@ -11,6 +11,7 @@ import { descriptionRequest } from "./description.js";
 import { canWrite, groupEvents, groupTitle, isCommand, isHeldByFailed, reserveBot, sendUnlessTextWaits } from "./direct-messages.js";
 import { chatDraft, giveBack, keepDraft, readDraft, saveDraft, timesForgotten } from "./drafts.js";
 import { FoundMessage, chooseFound } from "./found.js";
+import { nameWithTag } from "./group-view.js";
 import { identityOf } from "./known-folders.js";
 import { MemoryView } from "./memory.js";
 import { messageCard } from "./message-card.js";
@@ -743,7 +744,7 @@ export class BotsChat {
       .hover((style) => style.bg(colors.hover))
       .on_click((_event, cx) => this.toggleProfile(cx))
       .child(avatar(bot, 26, undefined, worksIn(bot, "chat")))
-      .child(div().min_w(0).truncate().text_size(15).font_semibold().text_color(colors.foreground).child(bot.name))
+      .child(nameWithTag(bot.name, div().min_w(0).truncate().text_size(15).font_semibold().text_color(colors.foreground).child(bot.name)))
       .when(Boolean(role), (element) => element.child(div().min_w(0).flex_shrink(10000).truncate().text_size(12).text_color(colors.muted).child(role ?? "")));
   }
 
