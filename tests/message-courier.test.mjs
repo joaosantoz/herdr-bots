@@ -354,7 +354,7 @@ test("a message that waits in the queue of the agent has arrived", async () => {
   await query`update bot_messages set state = 'sending', sent_at = ${minutesAgo(1)}`;
   mkdirSync(project("writer"), { recursive: true });
   const line = (operation) => `${JSON.stringify({ type: "queue-operation", operation, timestamp: new Date(realNow()).toISOString(), content: '<hc from="t-planner planner" message="1">Hello</hc>' })}\n`;
-  appendFileSync(`${project("writer")}/a.jsonl`, line("enqueue") + line("remove"));
+  appendFileSync(`${project("writer")}/a.jsonl`, line("enqueue") + line("remove") + line("enqueue").slice(0, -20));
   await pass(2);
   assert.deepEqual(await states(), ["sent"]);
 });
@@ -432,6 +432,7 @@ test("messages to a working bot don't make it rest", async () => {
   await save("writer", "two");
   await pass(3);
   assert.equal(sends().length, 2);
+  assert.deepEqual(world.shared["bots.rests"] ?? {}, {});
 });
 
 test("a message of the user that failed doesn't hold the others", async () => {

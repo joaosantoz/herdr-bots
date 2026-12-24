@@ -76,8 +76,12 @@ export async function userWroteSince(agent, bot, since) {
 
 function withoutQueue(line) {
   if (!line.includes('"type":"queue-operation"')) return line;
-  const { operation, timestamp, content } = JSON.parse(line);
-  return operation === "enqueue" ? JSON.stringify({ type: "user", timestamp, message: { content } }) : "";
+  try {
+    const { operation, timestamp, content } = JSON.parse(line);
+    return operation === "enqueue" ? JSON.stringify({ type: "user", timestamp, message: { content } }) : "";
+  } catch {
+    return "";
+  }
 }
 
 async function linesWith(text, paths) {
