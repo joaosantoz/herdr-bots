@@ -23,7 +23,8 @@ import { settingsButton } from "./settings.js";
 import { messageKeys, onScreen } from "./shortcuts.js";
 import { isFree, openTerminalOf, readBot, selectBot, selectedRoom, startBot } from "./team.js";
 import { inboxButton } from "./views.js";
-import { roomWaitOf, terminalNotice, waitsForText, wayToContinue } from "./waits.js";
+import { ignoredStopsIn, stopNotice, waysToStop } from "./stops.js";
+import { roomWaitOf, terminalNotice, waitsForUser, wayToContinue } from "./waits.js";
 import { namesOf, shownName } from "./names.js";
 
 const rowGap = 18;
@@ -341,9 +342,18 @@ export class RoomChat {
 
   pendingNotices(waiting, unanswered) {
     const blocked = waiting.filter((bot) => bot.status === "blocked").map((bot) => ({ id: waiting.indexOf(bot), name: bot.name, state: "waiting", draw: () => notice(`${shownName(bot.name)} needs you`, solidButton(`open-${bot.name}`, "Open").on_click(() => selectBot(bot.name))) }));
-    const withText = waiting.filter((bot) => isFree(bot) && waitsForText(bot.name)).map((bot) => ({ id: waiting.indexOf(bot), name: bot.name, state: "waiting", draw: () => notice(terminalNotice(bot.name), this.terminalButtons(bot)) }));
+    const withText = waiting.filter((bot) => isFree(bot) && waitsForUser(bot.name)).map((bot) => ({ id: waiting.indexOf(bot), name: bot.name, state: "waiting", draw: () => notice(terminalNotice(bot.name), this.terminalButtons(bot)) }));
     const ended = unanswered.map((delivery) => ({ id: delivery.id, name: delivery.bot, state: delivery.state, draw: () => notice(`${shownName(delivery.bot)} ${endings[delivery.state]}`, solidButton(`retry-${delivery.id}`, "Try again").on_click((_event, cx) => cx.spawn(() => changeDelivery(delivery.id, "waiting")))) }));
     return [...blocked, ...withText, ...ended];
+  }
+
+  stopNotices() {
+    return ignoredStopsIn(selectedRoom()).map((name) => {
+      const [again, open] = waysToStop(name);
+      return notice(stopNotice(name), h_flex().flex_none().gap(12).items_center()
+        .child(quietButton(`${open.id}-${name}`, open.label, () => open.press()))
+        .child(solidButton(`${again.id}-${name}`, again.label).on_click((_event, cx) => cx.spawn(() => again.press()))));
+    });
   }
 
   offlineNotices(waiting) {
@@ -354,9 +364,9 @@ export class RoomChat {
 
   notices(waiting, unanswered) {
     const pending = this.pendingNotices(waiting, unanswered);
-    if (pending.length > mostLooseNotices) return [...this.offlineNotices(waiting), ...this.joinedNotices(pending)];
+    if (pending.length > mostLooseNotices) return [...this.stopNotices(), ...this.offlineNotices(waiting), ...this.joinedNotices(pending)];
     this.isListOpen = false;
-    return [...this.offlineNotices(waiting), ...pending.map(({ draw }) => draw())];
+    return [...this.stopNotices(), ...this.offlineNotices(waiting), ...pending.map(({ draw }) => draw())];
   }
 
   joinedNotices(pending) {

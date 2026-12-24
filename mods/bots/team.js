@@ -5,13 +5,16 @@ import { sentText } from "./quotes.js";
 import { whileHeld } from "./bot-lock.js";
 import { choiceOptions } from "./choices.js";
 import { query } from "./database.js";
+import { mayStillWork, processOptions } from "./devin-process.js";
 import { canReadBox, readDraft } from "./draft.js";
 import { hasConversation } from "./transcript.js";
 import { isShown, showView } from "./views.js";
 import { shownName } from "./names.js";
 import { showTerminal } from "./terminal-guard.js";
+import { forgetStop, markStillWorking } from "./stops.js";
 
 const mostLooks = 25;
+const secondsToStop = 5;
 
 export const statusLabels = {
   working: "Working",
@@ -153,10 +156,24 @@ async function programFor(bot) {
   const flags = continueFlags[agent.key];
   const fresh = shared("bots.handoffs")?.[bot.name]?.fresh;
   const continues = flags && !fresh && (await hasConversation(agent.key, bot));
-  return { agent: agent.key, command: [...agent.run, ...(continues ? flags : []), ...(await choiceOptions(bot.name, agent.key))] };
+  const { options, problem } = await processOptions(agent);
+  return { agent: agent.key, problem, command: [...agent.run, ...options, ...(continues ? flags : []), ...(await choiceOptions(bot.name, agent.key))] };
 }
 
-export const commandFor = async (bot) => (await programFor(bot)).command;
+export async function checkStart(bot) {
+  const { problem } = await programFor(bot);
+  if (problem) throw new Error(problem);
+}
+
+export async function warnOfEarlierDevin(bot) {
+  const found = await mayStillWork(bot).catch(() => null);
+  if (found === false) return;
+  if (found === null) {
+    notify({ title: `Couldn't check if an earlier Devin of ${shownName(bot.name)} is still working`, body: "Herdr didn't answer about its terminals. If you closed that Devin a short time ago, run `devin daemon status` in a terminal to look." });
+    return;
+  }
+  notify({ title: `An earlier Devin of ${shownName(bot.name)} may still be working`, body: "Its terminal closed, but its work can go on in the background. Run `devin daemon status` in a terminal to look." });
+}
 
 export async function earlyExit(address) {
   await hc(["wait", "--json", "--timeout", "10", "--", address]);
@@ -168,7 +185,9 @@ export async function earlyExit(address) {
 }
 
 export async function openTerminal(bot, label = null) {
-  const { agent, command } = await programFor(bot);
+  const { agent, command, problem } = await programFor(bot);
+  if (agent === "devin") await warnOfEarlierDevin(bot);
+  if (problem) notify({ title: `${shownName(bot.name)} may go on working after its terminal closes`, body: problem });
   const first = agent === "claude" ? ["sh", "-c", stateThenProgram, "--"] : [];
   const result = await hc(["run", "--json", "--bg", "--no-parent", "--name", bot.name, "--cwd", bot.folder, "--label", "herdr.space=bots", ...(label ? ["--label", label] : []), "--", ...first, ...command]);
   if (result.code !== 0) throw new Error(result.stderr.trim());
@@ -214,13 +233,23 @@ export async function startBot(bot) {
   }
 }
 
-export async function interruptBot(bot, lastItem) {
+function goesOn(name, { stdout }) {
+  const { outcome } = JSON.parse(stdout || "{}");
+  return ["still_working", "unknown"].includes(outcome) && isBusy(readBot(name));
+}
+
+export async function interruptBot(bot, lastItem, place = {}) {
   const draft = await readDraft(bot);
-  const result = await hc(["interrupt", "--json", "--", bot.address]);
+  const result = await hc(["interrupt", "--json", "--timeout", String(secondsToStop), "--", bot.address]);
   if (result.code !== 0) {
     notify({ title: `Couldn't stop ${shownName(bot.name)}`, body: result.stderr.trim(), level: "error" });
     return;
   }
+  if (goesOn(bot.name, result)) {
+    markStillWorking(readBot(bot.name), place);
+    return;
+  }
+  forgetStop(bot.name);
   if (draft !== "none") return;
   const last = lastItem();
   if (last?.kind !== "mine" && last?.kind !== "pending") return;

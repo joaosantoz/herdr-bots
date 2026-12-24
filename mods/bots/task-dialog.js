@@ -2,7 +2,9 @@ import { div } from "gpui-kit";
 import { Input, InputState, Textarea, TextareaState, h_flex, v_flex } from "gpui-base";
 import { checking, closeOverlay, props, shared } from "herdr";
 import { actionButton, actionsFor, isGone, noteFor, shortened, stateLabel } from "./board.js";
-import { revealTaskOf } from "./board-filter.js";
+import { revealTask } from "./board-filter.js";
+import { approvalOf, describeApproval } from "./card-approval.js";
+import { cardFields, marksOf } from "./card-fields.js";
 import { withKey } from "./card-keys.js";
 import { directReports } from "./delegations.js";
 import { keepDraft, readDraft, replaceDraft, saveDraft } from "./drafts.js";
@@ -16,7 +18,7 @@ import { runningNote, subagentsSection } from "./subagents-view.js";
 import { readSubagents, subagentsOf } from "./subagents.js";
 import { readHistory } from "./task-history.js";
 import { historySection } from "./task-history-view.js";
-import { changeTask, columnOf, createTask, deleteTask, isWithBot, readTask, readTasks, startTask, tasksVersion } from "./tasks.js";
+import { approveTask, changeTask, columnOf, createTask, deleteTask, isWithBot, readTask, readTasks, startTask, takeBackApproval, tasksVersion } from "./tasks.js";
 import { agentNames, readBot, selectedBot } from "./team.js";
 import { inShownOrder, shownName } from "./names.js";
 
@@ -28,7 +30,7 @@ const botNames = () => Object.keys(shared("bots.agents") ?? {}).sort(inShownOrde
 
 const textFields = ["title", "details", "done_when"];
 const checkFields = ["check_command", "check_folder"];
-const emptyCard = { title: "", details: "", done_when: "", skill: "", check_command: "", check_folder: "" };
+const emptyCard = { title: "", details: "", done_when: "", skill: "", priority: "", type: "", check_command: "", check_folder: "" };
 
 export class TaskDialog {
   init(cx) {
@@ -44,6 +46,7 @@ export class TaskDialog {
     this.names = botNames();
     this.bot = this.names.includes(selectedBot()) ? selectedBot() : this.names[0] ?? null;
     this.skill = "";
+    this.fields = { priority: "", type: "" };
     this.skills = null;
     this.editing = this.id === null;
     this.error = null;
@@ -145,6 +148,7 @@ export class TaskDialog {
     Object.entries(fields).filter(([field]) => field in values).forEach(([field, state]) => write(state, values[field]));
     this.bot = values.bot ?? this.bot;
     this.skill = values.skill ?? this.skill;
+    this.fields = Object.fromEntries(cardFields.map(({ field }) => [field, values[field] ?? this.fields[field]]));
   }
 
   draftKey() {
@@ -272,6 +276,7 @@ export class TaskDialog {
       done_when: this.condition.value().trim(),
       bot: this.bot,
       skill: this.skill,
+      ...this.fields,
       check_command: command,
       check_folder: command && this.folder.value().trim(),
     };
@@ -290,12 +295,13 @@ export class TaskDialog {
 
   async create(task) {
     await createTask({ ...task, is_epic: this.isEpic });
-    if (!this.isEpic) revealTaskOf(task.bot);
+    if (!this.isEpic) revealTask(task);
   }
 
   chooseKind(kind, cx) {
     this.isEpic = kind === "epic";
     this.skill = "";
+    this.fields = { priority: "", type: "" };
     this.edited(cx);
   }
 
@@ -407,6 +413,7 @@ export class TaskDialog {
         .when(Boolean(this.command.value().trim()), (element) => element.child(field().child(Input.new(this.folder).w_full()))))
       .when(this.isEpic, (element) => element.child(div().flex_none().text_size(12).text_color(colors.muted).child("Lead")))
       .child(h_flex().id("task-bots").flex_none().flex_wrap().gap(8).children(choices))
+      .children(this.isEpic ? [] : cardFields.map((given) => this.fieldSection(given)))
       .when(Boolean(this.skills) && (!this.isEpic || Boolean(this.task?.skill)), (element) => element.child(this.skillSection()))
       .when(this.hasSubagents(), (element) => element.child(subagentsSection(this.subagents)))
       .children(this.historySections());
@@ -421,6 +428,18 @@ export class TaskDialog {
         .items_center()
         .child(div().flex_1().min_w(0).text_size(12).text_color(alert ? colors.blocked : colors.muted).child(this.hint()))
         .child(solidButton("save-task", this.id === null ? "Create" : "Save").opacity(this.ready() ? 1 : 0.4).on_click((_event, cx) => this.save(cx))));
+  }
+
+  fieldSection({ field, label, choices }) {
+    const buttons = [{ value: "", label: "None" }, ...choices].map((choice) => choiceButton(`${field}-${choice.value || "none"}`, choice.label, this.fields[field] === choice.value, (cx) => {
+      this.fields = { ...this.fields, [field]: choice.value };
+      this.edited(cx);
+    }).role("button"));
+    return v_flex()
+      .flex_none()
+      .gap(8)
+      .child(div().text_size(12).text_color(theme().muted).child(label))
+      .child(h_flex().id(`task-${field}`).flex_wrap().gap(8).children(buttons));
   }
 
   skillSection() {
@@ -479,8 +498,51 @@ export class TaskDialog {
     const column = columnOf(card, bot);
     const note = column !== "attention" && noteFor(card, bot);
     const running = card.state === "doing" && runningNote(card, bot);
-    const line = [stateLabel(card, bot), shownName(card.bot), note, running].filter(Boolean).join(" · ");
+    const line = [stateLabel(card, bot), shownName(card.bot), ...marksOf(card), note, running].filter(Boolean).join(" · ");
     return [div().id("task-state").flex_none().text_size(12).text_color(card.skill_problem ? theme().blocked : theme().muted).child(line)];
+  }
+
+  changeApproval(change, cx) {
+    if (this.saving) return;
+    this.saving = true;
+    this.error = null;
+    cx.notify();
+    cx.spawn(async (cx) => {
+      try {
+        await change();
+      } catch (error) {
+        this.error = error.message;
+      }
+      await this.read().catch((error) => {
+        this.error = error.message;
+      });
+      this.saving = false;
+      cx.notify();
+    });
+  }
+
+  approval() {
+    const card = this.card();
+    if (!card) return [];
+    const colors = theme();
+    const approval = approvalOf(this.history);
+    const { given, later } = approval ? describeApproval(approval) : {};
+    const isOpen = card.state !== "done";
+    const canApprove = isOpen && (!approval?.isOfUser || approval.changes.length > 0);
+    if (!approval && !canApprove) return [];
+    const approve = (cx) => this.changeApproval(() => approveTask(this.id, this.task), cx);
+    return [v_flex()
+      .id("task-approval")
+      .flex_none()
+      .gap(6)
+      .text_size(12)
+      .text_color(colors.muted)
+      .when(Boolean(given), (element) => element.child(div().child(given ?? "")))
+      .when(Boolean(later), (element) => element.child(div().text_color(colors.foreground).child(later ?? "")))
+      .child(h_flex()
+        .gap(14)
+        .when(canApprove, (element) => element.child(this.textButton("approve-task", approval?.isOfUser ? "Approve again" : "Approve", false, approve)))
+        .when(isOpen && Boolean(approval), (element) => element.child(this.textButton("take-back-approval", "Take back the approval", false, (cx) => this.changeApproval(() => takeBackApproval(this.id), cx)))))];
   }
 
   cardButtons() {
@@ -502,6 +564,7 @@ export class TaskDialog {
       .min_h(0)
       .gap(14)
       .children(this.state())
+      .children(this.approval())
       .child(div().id("task-result").flex_1().min_h(0).overflow_y_scroll().child(v_flex().gap(16).children(this.texts()).children(this.historySections())))
       .when(this.hasSubagents(), (element) => element.child(subagentsSection(this.subagents)))
       .when(Boolean(this.error), (element) => element.child(div().flex_none().text_size(12).text_color(colors.blocked).child(this.error ?? "")))

@@ -1,12 +1,14 @@
 import { exec, hc, notify } from "herdr";
 import { hold, isHeld, isResting, release } from "./bot-lock.js";
 import { closeTerminal, closingOf, explainFate, fateOf, forgetClosing } from "./closings.js";
+import { askToRestart, endDevinAnyway, isVersionKnown, outlivesNotice, outlivesTerminal } from "./devin-process.js";
 import { awaitsHandoff } from "./handoff.js";
 import { isRecognized } from "./known-folders.js";
 import { runsInBackground } from "./subagents.js";
-import { appearance, commandFor, isFree, openTerminal, readBot } from "./team.js";
+import { appearance, checkStart, isFree, openTerminal, readBot } from "./team.js";
 import { endRestartAnyway, forgetClosedTerminal, isClear } from "./unsent-text.js";
 import { showWait } from "./waits.js";
+import { shownName } from "./names.js";
 
 const timeToSettle = 5000;
 const timeToLookAgain = 5000;
@@ -21,6 +23,11 @@ async function listTerminals(options) {
 export const terminalOf = async (bot) => (await listTerminals([])).find((terminal) => terminal.state === "live" && terminal.name === bot.name && terminal.cwd === bot.folder) ?? null;
 
 export const wasStarted = async (label) => (await listTerminals(["--all", "--label", label])).length > 0;
+
+function forgetAnyway(name) {
+  endRestartAnyway(name);
+  endDevinAnyway(name);
+}
 
 async function attempt(work) {
   try {
@@ -51,6 +58,7 @@ export class SafeRestart {
     this.looks = new Map();
     this.held = new Map();
     this.asked = new Map();
+    this.told = new Map();
     this.failedSaves = new Map();
   }
 
@@ -61,7 +69,7 @@ export class SafeRestart {
     gone.forEach((name) => this.forget(name));
     [...this.asked].filter(([, id]) => !ids.includes(id)).forEach(([name]) => {
       this.asked.delete(name);
-      endRestartAnyway(name);
+      forgetAnyway(name);
     });
   }
 
@@ -73,14 +81,24 @@ export class SafeRestart {
     return Boolean(this.held.get(name)?.letsRoomsPass) && this.waits(name);
   }
 
+  permissionOf(change) {
+    return `${this.constructor.name} ${change.id}`;
+  }
+
   askFor(name, change) {
     if (this.asked.get(name) === change.id) return;
-    endRestartAnyway(name);
+    forgetAnyway(name);
     this.asked.set(name, change.id);
   }
 
+  tell(name, change) {
+    if (this.told.get(name) === change.id) return;
+    this.told.set(name, change.id);
+    notify({ title: `${shownName(name)} waits for you to restart it`, body: outlivesNotice(name) });
+  }
+
   forget(name) {
-    endRestartAnyway(name);
+    forgetAnyway(name);
     this.free.delete(name);
     this.held.delete(name);
     showWait(name, null);
@@ -118,17 +136,22 @@ export class SafeRestart {
     }
     if (Date.now() - this.free.get(bot.name).since < timeToSettle || Date.now() < (this.looks.get(bot.name) ?? 0)) return false;
     this.looks.set(bot.name, Date.now() + timeToLookAgain);
-    const wait = await this.look(bot);
-    this.held.set(bot.name, { id: change.id, letsRoomsPass: ["background", "unopened"].includes(wait) });
+    const wait = await this.look(bot, change);
+    this.held.set(bot.name, { id: change.id, letsRoomsPass: ["background", "unopened", "process"].includes(wait) });
     showWait(bot.name, wait);
+    if (wait === "process") {
+      askToRestart(bot.name, this.permissionOf(change));
+      this.tell(bot.name, change);
+    }
     return !wait;
   }
 
-  async look(bot) {
+  async look(bot, change) {
     const [opened, isFreeOfText] = await Promise.all([openedAt(bot.address), isClear(bot, "restart")]);
     if (!isFreeOfText) return "terminal";
     if (opened === null) return "unopened";
-    return (await runsInBackground(bot, opened)) ? "background" : null;
+    if (await runsInBackground(bot, opened)) return "background";
+    return bot.agent === "devin" && (await isVersionKnown()) && (await outlivesTerminal(bot, this.permissionOf(change))) ? "process" : null;
   }
 
   async begin(change, bot, terminal) {
@@ -137,14 +160,15 @@ export class SafeRestart {
       await this.keepForNextStart(change);
       return;
     }
-    const { problem } = await attempt(() => commandFor(bot));
+    const { problem } = await attempt(() => checkStart(bot));
     if (problem) {
       await this.giveUp(change, bot, problem);
       return;
     }
     const claimed = await this.claim(change, terminal.address);
     if (!claimed) return;
-    if (!isFree(readBot(bot.name))) {
+    const { value: outlives, problem: unchecked } = await attempt(() => outlivesTerminal({ ...bot, address: terminal.address }, this.permissionOf(change)));
+    if (outlives || unchecked || !isFree(readBot(bot.name))) {
       await this.returnToLine(claimed);
       return;
     }

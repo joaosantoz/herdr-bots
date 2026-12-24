@@ -1,3 +1,4 @@
+import { marksOf } from "./card-fields.js";
 import { reasonFor } from "./alerts.js";
 import { ageOf, columns, epicsInOrder, groupsOf, noteFor, shortened, stateLabel } from "./board.js";
 import { compareConversations } from "./conversations.js";
@@ -18,7 +19,7 @@ const longestNote = 90;
 
 const preview = (text) => text.replace(/[*_`#>]/g, "").replace(/\s+/g, " ").trim().slice(0, longestPreview);
 
-const previewOf = (last) => (last ? { text: preview(last.text), time: last.time, received: last.received } : null);
+const previewOf = (last) => (last ? { text: preview(last.text), time: last.time, received: last.received, ...(last.written && { written: true }) } : null);
 
 function inOrder(conversations) {
   const isCalm = ({ needs }) => Number(!needs);
@@ -112,6 +113,7 @@ function cardLine(task, bot, column) {
   return {
     id: task.id,
     key: task.key,
+    marks: marksOf(task),
     title: task.title,
     parent: task.parent ?? null,
     bot: shownName(bot.name),
@@ -138,6 +140,7 @@ export function cardFor(task, full) {
   const alert = columnOf(task, bot) === "attention" || Boolean(task.skill_problem);
   return {
     key: task.key,
+    marks: marksOf(task),
     title: full.title,
     parent: task.parent ?? null,
     bot: shownName(bot.name),

@@ -1,11 +1,12 @@
+import { cardFields, labelOf } from "./card-fields.js";
 import { query } from "./database.js";
 import { cleaned, quoted } from "./requests.js";
 import { shownName } from "./names.js";
 
 const columnLabels = { backlog: "Backlog", todo: "To do", doing: "Doing", attention: "Needs you", done: "Done" };
-const fieldLabels = { title: "title", details: "details", done_when: "Done when", check_command: "check", check_folder: "check", bot: "bot", skill: "skill" };
+const fieldLabels = { title: "title", details: "details", done_when: "Done when", check_command: "check", check_folder: "check", bot: "bot", skill: "skill", priority: "priority", type: "type" };
 const longestComments = 20000;
-const shownValues = ["title", "bot", "skill"];
+const shownValues = ["title", "bot", "skill", ...cardFields.map(({ field }) => field)];
 
 export const labelOfColumn = (column) => columnLabels[column];
 
@@ -25,18 +26,28 @@ function columnChange(change) {
 
 const labelsOf = (fields) => [...new Set(fields.map((field) => fieldLabels[field] ?? field))];
 
+export const listedFields = (changes) => listed(labelsOf(changes.map(({ field }) => field)));
+
 const listed = (labels) => [labels.slice(0, -1).join(", "), labels.at(-1)].filter(Boolean).join(" and ");
 
 function editedFields(changes) {
   const [{ field, previous, value }] = changes;
   const labels = labelsOf(changes.map((change) => change.field));
   if (labels.length > 1 || !shownValues.includes(field)) return `the ${listed(labels)}`;
-  const shown = (saved) => (field === "bot" ? shownName(saved) : saved) || "none";
+  const shown = (saved) => (field === "bot" ? shownName(saved) : labelOf(field, saved)) || "none";
   const origin = previous === null ? "" : ` from ${shown(previous)}`;
   return `the ${listed(labels)}${origin} to ${shown(value)}`;
 }
 
+function approvalChange(change) {
+  const name = nameOf(change);
+  const own = change.author_kind === "user" ? "approved it" : "recorded your approval";
+  return withNote(`${name} ${{ none: "took back the approval", user: own }[change.value] ?? "approved it"}`, change);
+}
+
 const sentences = {
+  approval: ([change]) => approvalChange(change),
+  idea: ([change]) => `${nameOf(change)} said that the idea came from ${shownName(change.value)}`,
   created: ([change]) => `${nameOf(change)} created it`,
   column: ([change]) => columnChange(change),
   sent: ([change]) => `${nameOf(change)} sent it to ${shownName(change.value)}`,

@@ -143,7 +143,7 @@ function talkRow(kind, talk, status, last) {
   return row;
 }
 
-const botRow = (bot) => talkRow("bot", bot, made("div", statusClass(bot), statusOf(bot)), bot.last && `${bot.last.received ? "" : "You: "}${bot.last.text}`);
+const botRow = (bot) => talkRow("bot", bot, made("div", statusClass(bot), statusOf(bot)), bot.last && `${bot.last.received || bot.last.written ? "" : "You: "}${bot.last.text}`);
 
 const roomRow = (room) => talkRow("room", room, made("div", `status${room.needs ? " needs" : ""} one-line`, room.needs ? capitalized(room.needs) : room.members.join(", ")), room.last?.text);
 
@@ -157,7 +157,7 @@ function tab(id, label, count, selected, press) {
   return button;
 }
 
-const originOf = ({ key, parent }) => [key, parent].filter(Boolean).join(" · ");
+const originOf = ({ key, marks = [], parent }) => [key, ...marks, parent].filter(Boolean).join(" · ");
 
 function cardRow(card) {
   const row = made("button", "card");

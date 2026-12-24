@@ -82,7 +82,7 @@ test("without a bot above it, the command only lists and shows", async () => {
     if (existsSync(`${folder()}/t-planner.json`)) writeFileSync(`${folder()}/other/t-planner.json`, readFileSync(`${folder()}/t-planner.json`));
     for (const args of changes) await refused(await run(["board", ...args], { HC_TERMINAL_ID: "t-planner", ...more }), message, await total());
     assert.match((await run(["board", "list"], more)).stdout, /^1 +To do +writer +Fix it\n$/);
-    assert.match((await run(["board", "show", "1"], more)).stdout, /^Card 1\nVersion: 1\nTitle: Fix it\nColumn: To do\nBot: writer\n\nDetails:\n  the page\n\nHistory:\n.*  the user created it\n$/);
+    assert.match((await run(["board", "show", "1"], more)).stdout, /^Card 1\nVersion: 2\nTitle: Fix it\nColumn: To do\nBot: writer\nApproved: by the user, on .*\n\nDetails:\n  the page\n\nHistory:\n.*  the user created it\n.*  the user approved it\n$/);
   }
 });
 
@@ -133,7 +133,7 @@ test("two changes with the same version: only the first is made", async () => {
   openTerminals("planner");
   const results = await Promise.all(["one", "two", "three"].map((title) => run(["board", "edit", "1", "--title", title, ...seen])));
   assert.deepEqual(results.map(({ code }) => code).sort(), [0, 1, 1]);
-  assert.equal((await lines(1)).length, 2);
+  assert.equal((await lines(1)).length, 3);
 });
 
 test("a card that the user put in a column or gave to a bot stays there", async () => {

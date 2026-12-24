@@ -40,23 +40,24 @@ sub last_line {
 my $first = last_line();
 substr($buffer, $first) = "" if substr($buffer, -1) ne "\n";
 $end = $position + length $buffer;
-my @kept;
-while (@kept < $limit && ($position > 0 || length $buffer)) {
+my (@kept, $messages);
+while ($messages < $limit && ($position > 0 || length $buffer)) {
   my $start = last_line();
   my $line = substr($buffer, $start);
   if ($line =~ /"type":"(?:$types)"/) {
     $line =~ s/"data":"[A-Za-z0-9+\/=]*"/"data":""/g;
     my $is_step = index($line, '"tool_use_id":') >= 0 || (index($line, '"type":"tool_use"') >= 0 && index($line, '"type":"text"') < 0);
     $line = with_short_values($line) if $longest && $is_step && length $line > $longest;
-    last if ($space -= length $line) < 0 && @kept;
+    last if ($space -= length $line) < 0 && $messages;
     push @kept, $line;
+    $messages++ if index($line, '"type":"agent_turn_outcome"') < 0;
   }
   substr($buffer, $start) = "";
 }
 my $next = $position + length $buffer;
 print join("\t", $found[1], $end, mark_at($end), $next, mark_at($next)), "\n", reverse @kept;`;
 
-const kindsOfFile = { claude: ["user|assistant|queued_command", "3000"], droid: ["message", "0"] };
+const kindsOfFile = { claude: ["user|assistant|queued_command", "3000"], droid: ["message|agent_turn_outcome", "0"] };
 const fileChanged = 3;
 const timeIn = (line) => line?.match(/"timestamp":"([^"]*)"/)?.[1];
 

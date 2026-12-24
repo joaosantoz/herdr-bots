@@ -123,7 +123,7 @@ export class Questions {
       cx.timer.after(timeToRedraw, (cx) => this.redraw(cx));
     }
     const typed = sentTo(bot, entry.question);
-    return { ...entry.question, asked: entry.question, countdown: entry.countdown === undefined ? entry.question.countdown : entry.countdown, place: entry.place, approves: entry.approves, hasSeen: entry.hasSeen, see: (cx) => this.see(bot, entry, cx), notice: typed && entry.notice !== "ignored" ? "unsure" : entry.notice, notes: entry.notes, tried: entry.tried, typed, isPartial: entry.proof === "partial", isReady: this.isReady(entry) };
+    return { ...entry.question, asked: entry.question, countdown: entry.countdown === undefined ? entry.question.countdown : entry.countdown, place: entry.place, approves: entry.approves, hasSeen: entry.hasSeen, see: (cx) => this.see(bot, entry, cx), notice: typed && entry.notice !== "ignored" ? "unsure" : entry.notice, notes: entry.notes, unknown: entry.unknown, tried: entry.tried, typed, isPartial: entry.proof === "partial", isReady: this.isReady(entry) };
   }
 
   see(bot, entry, cx) {
@@ -159,7 +159,7 @@ export class Questions {
     this.leave(bot);
     const before = left.get(bot.address);
     const wasShown = Boolean(before) && isRecent(before.time);
-    const entry = { key, question: null, place: {}, proof: null, approves: true, hasSeen: false, ids: [], notes: [], notice: null, tried: null, mustRead: wasShown, readFrom: null, read: false, readAt: 0, onRead };
+    const entry = { key, question: null, place: {}, proof: null, approves: true, hasSeen: false, ids: [], notes: [], unknown: [], notice: null, tried: null, mustRead: wasShown, readFrom: null, read: false, readAt: 0, onRead };
     this.entries.set(bot.name, entry);
     cx.spawn(async (cx) => {
       try {
@@ -238,6 +238,7 @@ export class Questions {
   async proofNow(bot, entry) {
     const { question, notes, ids } = entry;
     const found = await proveNow(bot, question);
+    entry.unknown = found.unknown;
     const isLate = !entry.approves && !ids.length;
     const isTheSame = found.notes.join() === notes.join() && (isLate || found.ids.join() === ids.join());
     return found.proof === "whole" && !isTheSame ? "changed" : found.proof;
