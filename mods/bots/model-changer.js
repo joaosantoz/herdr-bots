@@ -5,6 +5,7 @@ import { SafeRestart } from "./safe-restart.js";
 import { openForNextRun } from "./task-conversations.js";
 import { explainEarlyExit } from "./team.js";
 import { forgetWaits } from "./waits.js";
+import { shownName } from "./names.js";
 
 const timeToRefresh = 3600000;
 
@@ -40,12 +41,12 @@ export class ModelChanger extends SafeRestart {
 
   async giveUp(change, bot, problem) {
     await endChange(change, "failed", problem);
-    notify({ title: `Couldn't change the model of ${bot.name}`, body: problem, level: "error" });
+    notify({ title: `Couldn't change the model of ${shownName(bot.name)}`, body: problem, level: "error" });
   }
 
   async end(change, bot, problem) {
     await endChange(change, "applied", problem);
-    if (problem) notify({ title: `Couldn't start ${bot.name}`, body: problem, level: "error" });
+    if (problem) notify({ title: `Couldn't start ${shownName(bot.name)}`, body: problem, level: "error" });
   }
 
   watch(_change, bot, address) {

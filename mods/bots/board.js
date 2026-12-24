@@ -23,6 +23,7 @@ import { columnOf, mostCheckReturns, isHeld, moveTask, opensBot, readTasks, star
 import { isFree, openTerminalOf, readBot, selectBot, startBot } from "./team.js";
 import { inboxButton, isShown } from "./views.js";
 import { waitOf, waitsForText, wayToContinue } from "./waits.js";
+import { shownName } from "./names.js";
 
 const widthForColumns = 940;
 const cardsShown = 40;
@@ -77,7 +78,7 @@ const troubles = { failed: "didn't finish", stopped: "was stopped" };
 function noteForParts({ plan, trouble }) {
   if (plan) return "Plan ready to review";
   if (trouble?.unfinished) return `${trouble.unfinished}: ${trouble.title}`;
-  if (trouble) return `${trouble.bot} ${troubles[trouble.state] ?? "has to start"}: ${trouble.title}`;
+  if (trouble) return `${shownName(trouble.bot)} ${troubles[trouble.state] ?? "has to start"}: ${trouble.title}`;
   return "Waiting for its tasks";
 }
 
@@ -92,21 +93,21 @@ export const isGone = (name) => Boolean(shared("bots.agents")) && !Object.hasOwn
 const lacksBot = (task, bot) => isGone(bot.name) && (isNotStarted(task) || (task.state === "doing" && ["waiting", "failed"].includes(task.run_state)));
 
 export function noteFor(task, bot) {
-  if (lacksBot(task, bot)) return `${bot.name} no longer exists`;
+  if (lacksBot(task, bot)) return `${shownName(bot.name)} no longer exists`;
   if (task.skill_problem) return task.skill_problem;
   if (task.state !== "doing") return null;
   if (task.run_state === "planned") return noteForParts(task);
   if (task.run_state === "failed") return noteForFailure(task);
   if (task.run_state === "stopping") return "Stopping";
   if (isHeld(task)) return waitsNote(task);
-  if (bot.status === "unknown") return `Waits for you to say if ${bot.name} is the same bot`;
-  if (bot.status === "offline" && !opensBot(task)) return `${bot.name} is offline`;
-  if (bot.status === "blocked") return `${bot.name} needs you`;
+  if (bot.status === "unknown") return `Waits for you to say if ${shownName(bot.name)} is the same bot`;
+  if (bot.status === "offline" && !opensBot(task)) return `${shownName(bot.name)} is offline`;
+  if (bot.status === "blocked") return `${shownName(bot.name)} needs you`;
   if (task.run_state === "waiting" && isPaused()) return "Paused. It is sent when you continue";
-  if (bot.status === "offline") return `Starting ${bot.name}`;
+  if (bot.status === "offline") return `Starting ${shownName(bot.name)}`;
   const fixing = task.check_return ? `The check failed, trying again (${task.check_return} of ${mostCheckReturns}). ` : "";
   if (task.run_state === "sent" && isFree(bot) && !isChecking(task.id) && waitsForText(bot.name)) return waitOf(bot.name);
-  if (task.run_state === "waiting") return `${fixing}${(isFree(bot) && waitOf(bot.name)) || `Waiting for ${bot.name}`}`;
+  if (task.run_state === "waiting") return `${fixing}${(isFree(bot) && waitOf(bot.name)) || `Waiting for ${shownName(bot.name)}`}`;
   return isChecking(task.id) ? "Running the check" : `${fixing}${bot.action ?? "Working"}`;
 }
 
@@ -158,7 +159,7 @@ export function actionsFor(task, bot) {
   if (task.plan) return [{ id: "review-plan", label: "Review", main: true, press: () => openPlan(task) }, { ...stop, label: "Discard", confirms: `discard-${task.id}-${task.round}` }];
   if (task.run_state === "planned" || isHeld(task)) return [stop];
   if (bot.status === "blocked") return [{ id: "open", label: "Open", main: true, press: () => selectBot(bot.name) }, stop];
-  if (bot.status === "offline" && !opensBot(task)) return [{ id: "start-bot", label: `Start ${bot.name}`, main: true, press: () => startBot(bot) }, stop];
+  if (bot.status === "offline" && !opensBot(task)) return [{ id: "start-bot", label: `Start ${shownName(bot.name)}`, main: true, press: () => startBot(bot) }, stop];
   if (isFree(bot) && !isChecking(task.id) && waitsForText(bot.name)) return [{ id: "open-terminal", label: "Open terminal", main: true, press: () => openTerminalOf(bot.name) }, ...waysToContinue(bot), stop];
   return [stop];
 }
@@ -313,7 +314,7 @@ export class Board {
           if (!this.drag.moved) selectBot(bot.name);
         })
         .child(avatar(bot, 22, undefined, worksIn(bot, { card: task.id })))
-        .child(nameWithTag(bot.name, div().min_w(0).truncate().text_size(12).child(bot.name))))
+        .child(nameWithTag(bot.name, div().min_w(0).truncate().text_size(12).child(shownName(bot.name)))))
       .child(div().flex_none().text_size(11).text_color(colors.dim).child(ageOf(task.time)));
   }
 
@@ -508,7 +509,7 @@ export class Board {
   }
 
   bots({ epic, bot, names }) {
-    const choices = names.map((name) => choiceButton(`filter-${name}`, name, name === bot, () => chooseBot(name === bot ? null : name)).flex_none().role("button"));
+    const choices = names.map((name) => choiceButton(`filter-${name}`, shownName(name), name === bot, () => chooseBot(name === bot ? null : name)).flex_none().role("button"));
     return h_flex()
       .id("bot-filter")
       .flex_none()

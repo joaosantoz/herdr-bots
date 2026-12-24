@@ -123,6 +123,8 @@ function readAddress() {
   return { kind: tabs[kind] ? kind : "bots", name: "" };
 }
 
+const titleOf = (talk) => talk.title ?? talk.name;
+
 const statusOf = (bot) => (bot.needs ? capitalized(bot.needs) : bot.status === "working" && bot.action ? bot.action : statusLabels[bot.status] ?? bot.status);
 const statusClass = (bot) => `status ${bot.needs ? "needs" : bot.status}`;
 
@@ -131,10 +133,10 @@ function talkRow(kind, talk, status, last) {
   row.type = "button";
   const about = made("div", "about");
   const line = made("div", "line");
-  line.append(made("span", "name", talk.name), made("span", "time", talk.last ? shortTime(talk.last.time) : ""));
+  line.append(made("span", "name", titleOf(talk)), made("span", "time", talk.last ? shortTime(talk.last.time) : ""));
   about.append(line, status);
   if (talk.last) about.append(made("div", "preview", last));
-  row.append(made("span", "face", kind === "room" ? "#" : [...talk.name][0]?.toUpperCase() ?? ""), about);
+  row.append(made("span", "face", kind === "room" ? "#" : [...titleOf(talk)][0]?.toUpperCase() ?? ""), about);
   row.addEventListener("click", () => go(kind, talk.name));
   return row;
 }
@@ -344,9 +346,9 @@ function unavailableReason(bot) {
   if (page.data.stopped) return "You can write again when Herdr shows the bots layout.";
   if (bot.can_write) return "";
   if (page.open.kind === "room") return "This room has no bots.";
-  if (bot.status === "offline") return `${bot.name} is offline. Start it on the Mac.`;
-  if (bot.status === "unknown") return `Say on the Mac if ${bot.name} is the same bot or a new one.`;
-  return `${bot.name} is waiting for a permission or an answer. Give it on the Mac.`;
+  if (bot.status === "offline") return `${titleOf(bot)} is offline. Start it on the Mac.`;
+  if (bot.status === "unknown") return `Say on the Mac if ${titleOf(bot)} is the same bot or a new one.`;
+  return `${titleOf(bot)} is waiting for a permission or an answer. Give it on the Mac.`;
 }
 
 function warning() {
@@ -389,7 +391,7 @@ function draw() {
   element("back").hidden = !parents[kind];
   element("tabs").hidden = Boolean(parents[kind]);
   element("tabs").replaceChildren(...Object.entries(tabs).map(([id, label]) => tab(`tab-${id}`, label, null, id === kind, () => go(id))));
-  element("title").textContent = tabs[kind] ?? (kind === "card" ? "Card" : name);
+  element("title").textContent = tabs[kind] ?? (kind === "card" ? "Card" : titleOf(openTalk() ?? { name }));
   show("subtitle", talk ? (kind === "room" ? talk.members.join(", ") : statusOf(talk)) : "");
   element("composer").hidden = !talk;
   if (!page.data) return;

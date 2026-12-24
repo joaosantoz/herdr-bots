@@ -13,6 +13,7 @@ import { failDeliveriesOf, failWaitingDeliveriesOf } from "./rooms.js";
 import { forgetConversations } from "./task-conversations.js";
 import { failRunsOf, failUnsentRun } from "./tasks.js";
 import { botsRoot, forgetAgent, hasTerminal, savedAgentOf } from "./team.js";
+import { shownName } from "./names.js";
 
 const longestAnswer = 30000;
 
@@ -69,7 +70,7 @@ async function answer(names, work) {
   try {
     await work();
   } catch (error) {
-    notify({ title: `Couldn't save your answer about ${names.join(", ")}`, body: error.message, level: "error" });
+    notify({ title: `Couldn't save your answer about ${names.map(shownName).join(", ")}`, body: error.message, level: "error" });
   } finally {
     release();
   }

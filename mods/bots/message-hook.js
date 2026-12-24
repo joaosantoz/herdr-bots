@@ -1,5 +1,6 @@
 import { exists } from "fs/promises";
 import { appHome, exec, notify, readTextFile, setShared, shared, writeTextFile } from "herdr";
+import { shownName } from "./names.js";
 import { readBot } from "./team.js";
 
 const script = "mods/bots/changed-instructions.pl";
@@ -70,7 +71,7 @@ export async function followHook(bot) {
   try {
     await changeAgain(bot);
   } catch (error) {
-    notify({ title: `Couldn't change the Claude Code settings of ${bot.name}`, body: `${pathIn(bot.folder)}: ${error.message}`, level: "error" });
+    notify({ title: `Couldn't change the Claude Code settings of ${shownName(bot.name)}`, body: `${pathIn(bot.folder)}: ${error.message}`, level: "error" });
   }
 }
 

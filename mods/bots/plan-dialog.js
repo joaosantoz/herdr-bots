@@ -10,6 +10,7 @@ import { beginningOf } from "./requests.js";
 import { skillChoices } from "./skill-choices.js";
 import { readSkills, skillProblem, subtaskSkill } from "./skills.js";
 import { readBot } from "./team.js";
+import { shownName } from "./names.js";
 
 const longestChoice = 40;
 
@@ -159,7 +160,7 @@ export class PlanDialog {
       const label = `${index + 1}. ${beginningOf(needed.title.value().trim(), longestChoice)}`;
       return choiceButton(`waits-for-${needed.id}`, label, subtask.waitsFor.includes(needed.id), (cx) => this.toggleNeed(subtask, needed, cx));
     });
-    const choices = team.map((name) => choiceButton(`report-${name}`, name, name === subtask.bot, (cx) => {
+    const choices = team.map((name) => choiceButton(`report-${name}`, shownName(name), name === subtask.bot, (cx) => {
       subtask.bot = name;
       subtask.skill = null;
       this.edited(cx);
@@ -201,7 +202,7 @@ export class PlanDialog {
     const colors = theme();
     const { task } = props();
     const team = teamOf(task.bot);
-    const problem = this.error ?? problemWithPlan(this.values(), task.bot, team) ?? this.problemWithSkills();
+    const problem = this.error ?? problemWithPlan(this.values(), task.bot, team, shownName) ?? this.problemWithSkills();
     return v_flex()
       .size_full()
       .p(20)

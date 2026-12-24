@@ -1,3 +1,5 @@
+import { shownName } from "./names.js";
+
 const longestQuote = 1000;
 const visibleCharacter = /[\u{1f1e6}-\u{1f1ff}]{2}|[\s\S](?:[\p{M}\u{1f3fb}-\u{1f3ff}\u{e0020}-\u{e007f}]|\u200d[\s\S])*/gu;
 const lineSeparators = /[\n\u2028\u2029]/;
@@ -26,13 +28,13 @@ export function messageRequest(path, text) {
 
 export function requestStatus(name, messageState, botStatus) {
   if (messageState === "held") return "Waits for another message, which may not have arrived. Check the conversation";
-  if (messageState === "text") return `Waits for text not sent in the terminal of ${name}`;
-  if (messageState === "unread") return `Waits: can't see the text box in the terminal of ${name}. A menu may be open there`;
-  if (messageState === "waiting") return `Will be sent when ${name} is ready`;
-  if (messageState === "sending") return `Sending to ${name}`;
+  if (messageState === "text") return `Waits for text not sent in the terminal of ${shownName(name)}`;
+  if (messageState === "unread") return `Waits: can't see the text box in the terminal of ${shownName(name)}. A menu may be open there`;
+  if (messageState === "waiting") return `Will be sent when ${shownName(name)} is ready`;
+  if (messageState === "sending") return `Sending to ${shownName(name)}`;
   if (messageState === "checking") return "Checking if it arrived before Herdr closed";
   if (messageState === "failed") return "May not have arrived. Check the conversation";
-  if (botStatus === "working") return `Sent. ${name} is working on it`;
-  if (botStatus === "blocked") return `Sent. ${name} needs you`;
-  return `Sent to ${name}`;
+  if (botStatus === "working") return `Sent. ${shownName(name)} is working on it`;
+  if (botStatus === "blocked") return `Sent. ${shownName(name)} needs you`;
+  return `Sent to ${shownName(name)}`;
 }

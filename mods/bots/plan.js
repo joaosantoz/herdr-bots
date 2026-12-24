@@ -15,11 +15,11 @@ const fence = /^```[a-z]*\n([\s\S]*)\n```$/;
 const invisibleCharacters = /\p{Cf}/gu;
 const repeatedMarks = /\nEND\n+PLAN\n+(?=BOT: )/g;
 
-export function problemWithPlan(subtasks, manager, team) {
+export function problemWithPlan(subtasks, manager, team, nameOf = (bot) => bot) {
   if (!subtasks.length) return "Keep at least one task";
   if (subtasks.length > mostSubtasks) return `The plan has more than ${mostSubtasks} tasks`;
   const stranger = subtasks.find((subtask) => !team.includes(subtask.bot));
-  if (stranger) return `${stranger.bot.slice(0, 40)} doesn't report to ${manager}`;
+  if (stranger) return `${nameOf(stranger.bot).slice(0, 40)} doesn't report to ${nameOf(manager)}`;
   if (subtasks.some((subtask) => !subtask.title)) return "A task has no title";
   if (subtasks.some((subtask) => subtask.title.length > longestTitle)) return `A title is longer than ${longestTitle} characters`;
   if (subtasks.some((subtask) => subtask.details.length > longestDetails)) return `The details of a task are longer than ${longestDetails} characters`;
