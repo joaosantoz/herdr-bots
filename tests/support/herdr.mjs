@@ -97,6 +97,7 @@ const claudeHelp = "  --effort <level>  Effort (low, high)\n  --model <model>  M
 async function execute(command, args, options = {}) {
   world.programs?.push([command, ...args]);
   if (command === "osascript") return world.osascript(args);
+  if (command === "devin" && args[0] === "version") return { code: 0, stdout: "devin 3000.10.21\n", stderr: "" };
   if (command === "claude") return { code: 0, stdout: claudeHelp, stderr: "" };
   if (command === "sleep" && world.sleep) return world.sleep(args);
   if (args.includes("attach")) return { code: 0, stdout: world.paint ? "" : `${edge}\n❯\n${edge}`, stderr: "", ...(await world.paint?.(args.at(-1))) };

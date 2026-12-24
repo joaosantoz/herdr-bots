@@ -3,6 +3,7 @@ import { Input, InputState, h_flex, v_flex } from "gpui-base";
 import { checking, closeOverlay, knownAgents, openOverlay, props } from "herdr";
 import { requestChange } from "./agent-changes.js";
 import { readChoice, sameChoice } from "./choices.js";
+import { outlivesNotice } from "./devin-process.js";
 import { fittingHeight } from "./dialog-height.js";
 import { theme } from "./drawing.js";
 import { listModels } from "./models.js";
@@ -114,16 +115,26 @@ export class AgentDialog {
     return this.agent !== bot.agent || !sameChoice(this.choice, readChoice(bot.name, bot.agent));
   }
 
+  asksAgain(bot) {
+    return this.error === outlivesNotice(bot.name);
+  }
+
+  label(bot) {
+    if (this.changing) return "Changing";
+    return this.asksAgain(bot) ? "Change anyway" : "Change";
+  }
+
   change(cx) {
     const bot = readBot(props().bot);
     const overlay = props().overlay;
     if (!this.ready(bot)) return;
+    const anyway = this.asksAgain(bot);
     this.changing = true;
     this.error = null;
     cx.notify();
     cx.spawn(async (cx) => {
       try {
-        await requestChange(bot, this.agent, this.choice);
+        await requestChange(bot, this.agent, this.choice, anyway);
         closeOverlay(overlay);
       } catch (error) {
         this.error = error.message;
@@ -184,6 +195,6 @@ export class AgentDialog {
         .gap(12)
         .items_center()
         .child(div().flex_1().min_w(0).text_size(12).text_color(this.error ? colors.blocked : colors.muted).child(this.message(bot, model)))
-        .child(solidButton("save-agent", this.changing ? "Changing" : "Change").opacity(this.ready(bot) ? 1 : 0.4).on_click((_event, cx) => this.change(cx))));
+        .child(solidButton("save-agent", this.label(bot)).opacity(this.ready(bot) ? 1 : 0.4).on_click((_event, cx) => this.change(cx))));
   }
 }

@@ -270,7 +270,7 @@ for (const agent of ["devin", "droid"]) {
     await saveAgent("writer", agent);
     world.answerHc = ([command]) => (command === "kill" ? { code: 1, stdout: "", stderr: "no" } : null);
     world.bots.writer = "working";
-    await assert.rejects(changeBot({ ...readBot("writer") }, "claude", {}));
+    await assert.rejects(changeBot(readBot("writer"), "claude", {}, true));
     assert.equal(mayHoldStopped("writer"), true);
   });
 
