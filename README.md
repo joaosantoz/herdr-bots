@@ -106,6 +106,7 @@ If the terminal of a bot has text that you typed and did not send, a message wou
 - **Stop** never erases that text. If the terminal can't be read at that moment, the message that you stopped can stay in it, and the next ones wait for it.
 - If a card ended without saying its result and you send the text, instead of erasing it, the card goes to **Needs you**: the bot moved on to your message.
 - Only in Claude Code: in Devin and Droid the app can't see that text. There, if you press **Stop** before the first answer, the app erases nothing. It tells you to look at the terminal, because the message that you stopped may be back in it.
+- If a bot goes on working for 5 seconds after **Stop**, its chat says so, and so does the room or the card where you stopped it. **Stop again** and **Open terminal** are there. The notice goes away when the bot stops, and the app doesn't press anything else by itself.
 
 **Pasted text stays out of a hidden terminal.** Herdr gives a paste to the last terminal used when no text field has the keyboard, for example from a dictation app. In this layout that terminal can be hidden, so the app keeps a tab called **No terminal** as the active one. A text pasted at that moment goes nowhere: click the message field and paste again. The tab also appears in the main layout of Herdr. If you close it, the app makes it again.
 
@@ -364,7 +365,7 @@ Click the board icon at the foot of the list, then **+** to write a **Task** or 
 - With Claude Code, a command or a monitor left running in the background also counts as work, but only until the bot says `done` or `needs you`. A server that never stops doesn't hold a finished task. The card says how many commands are running, and the app waits at most 30 minutes after the last thing the bot wrote.
 - With Droid and Devin, the app doesn't know yet how a background subagent is recorded. It lists none, and the card can move before a subagent ends.
 - Waiting tasks and room messages are sent, and answers collected, only while Herdr shows the `bots` layout. In another layout a bot finishes what it already received, and the rest continues when you come back.
-- When Claude Code or Droid stops with its own error, such as a reached limit, the card shows that error as the reason. It is never kept as the answer.
+- When Claude Code or Droid stops with its own error, such as a reached limit, the card shows that error as the reason. It is never kept as the answer. The chat shows it too.
 - **Stop** interrupts the bot and returns the card to **To do**.
 - A task that waits for other tasks stays in **To do** and says which ones.
 - While a card is open, something else can change it. **Save** writes only the fields you changed. The command and the folder of a **Check** count as one field.
@@ -378,6 +379,14 @@ In [Settings](#settings), write a prefix, such as `GUILD`, and press **Save**. C
 - The cards that you already have keep their number. A new card gets the next one, and the number of a deleted card is never used again.
 - The message of a task has the key, and tells the bot that the title of its pull request is `GUILD-96 - title in English`. The app doesn't check the title.
 - A new prefix changes the key of every card. Pull requests that already use the old one keep it, and `bots board` stops accepting it.
+
+### Priority and type
+
+**Edit** has two optional fields. The priority is Urgent, High, Medium or Low. The type is Bug, Feature, Improvement, Task, Discovery or Tech debt. A discovery ends in a document or an answer, not in code.
+
+- The card shows them in small text above the title, also on the phone. A card without them looks the same as before.
+- They don't move the card: the order of the column still says what comes first.
+- The history says who changed them.
 
 ### Pause all
 
@@ -408,6 +417,7 @@ A bot reads and changes the board from its terminal. The app shows the change in
 
 ```sh
 bots board list --column backlog --bot iris
+bots board list --column todo --bot iris --type bug
 bots board show 12
 bots board create --title "Fix the login" --details "The button does nothing" --done-when "It opens" --bot iris --column todo
 bots board edit 12 --version 40 --title "Fix the login page"
@@ -422,6 +432,7 @@ bots board confirm 57
 
 - A new card enters the backlog and belongs to the bot that creates it, unless the command says otherwise.
 - A card is its number, such as `12`, or its [key](#keys-of-the-cards), such as `GUILD-12`. A key with another prefix is refused.
+- `create`, `edit` and `list` take `--priority` and `--type`, with the values that `bots board help` prints. `none` leaves the field empty, and in `list` it finds the cards without it.
 - `show` prints the version of the card, and a change must repeat it. If anyone changed the card after that, the change is refused, and the bot has to read the card again.
 - **Your choices stay.** After you move, start or stop a card, a bot can't move it out of that column. After you change its bot, a bot can't give it to another. It can comment and ask. A card that you only created is still open: an owner can move it or give it to another bot, until you do one of those.
 - A comment starts nothing. The bot of the card receives it with the next attempt, as information and with the name of who wrote it. When there are many, it receives the newest ones, up to 20,000 characters, and how many were left out.
@@ -472,10 +483,10 @@ For the other agents, see how each one allows a command.
 Epics are in a row above the columns, with the ones that need you first. Each one shows its lead, how many tasks are done and what it waits for. The columns have only tasks, and a task of an epic shows the name of the epic.
 
 - Press an epic to see only its tasks. Press it again to see them all.
-- Choose a bot above the columns to see only its tasks. It works together with the chosen epic, and **Show all tasks** clears both.
+- Choose a bot above the columns to see only its tasks. Below the bots are the priorities and the types that the tasks have, and you can choose one of each. All the choices work together, and **Show all tasks** clears them.
 - The choice stays when you leave the board. Creating a task clears what would hide it.
 - **Details** opens the epic: objective, **Done when**, lead, progress, answer, and its tasks in order with bot, state and what each one waits for. Review the plan, stop, try again, send back, mark done, edit or delete it there.
-- An epic has no skill of its own.
+- An epic has no skill, priority or type of its own.
 - Epics made before with **Delegate** appear in the row too.
 
 ### Subagents

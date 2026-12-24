@@ -18,7 +18,7 @@ import { MemoryView } from "./memory.js";
 import { messageCard } from "./message-card.js";
 import { arcGap } from "./motions.js";
 import { endDoubts, forgetArrived, forgetOldBot, forgetOldSent, freeAbandoned, identify, namesInDoubt, namesWithSent, outgoingQueues, overdueDoubts, saveOutgoing } from "./outgoing.js";
-import { withCurrentNames } from "./labels.js";
+import { typedNames, withCurrentNames } from "./labels.js";
 import { bubble, centered, heightOfDay, heightOfTime, messageField, notice, quietButton, restoreText, roundButton, solidButton, submittedText, timed, timedReply } from "./pieces.js";
 import { messageKeys, onScreen } from "./shortcuts.js";
 import { ProfileView, describeButton } from "./profile.js";
@@ -40,6 +40,7 @@ import { showTerminal } from "./terminal-guard.js";
 import { nextChange, readTranscript, transcriptsChanged } from "./transcript.js";
 import { isHeldByText, terminalWait } from "./unsent-text.js";
 import { inboxButton } from "./views.js";
+import { ignoredStop, stopNotice, waysToStop } from "./stops.js";
 import { terminalNotice, wayToContinue } from "./waits.js";
 import { shownName } from "./names.js";
 
@@ -343,7 +344,7 @@ export class BotsChat {
   }
 
   copy(item, cx) {
-    cx.write_to_clipboard(withCurrentNames(item.text));
+    cx.write_to_clipboard(item.kind === "reply" ? withCurrentNames(item.text) : typedNames(item.text));
     this.confirm(`copy-${item.id}`, cx);
   }
 
@@ -679,6 +680,14 @@ export class BotsChat {
     cx.notify();
   }
 
+  stopNotices(bot) {
+    if (!ignoredStop(bot)) return [];
+    const [again, open] = waysToStop(bot.name);
+    return [notice(stopNotice(bot.name), h_flex().flex_none().gap(12).items_center()
+      .child(quietButton(open.id, open.label, () => open.press()))
+      .child(solidButton(again.id, again.label).on_click((_event, cx) => cx.spawn(() => again.press()))))];
+  }
+
   terminalNotices(bot) {
     const text = this.noticeOf(bot);
     this.noticed = text ? bot.name : null;
@@ -724,6 +733,7 @@ export class BotsChat {
       .gap(8)
       .when(Boolean(this.error), (element) => element.child(div().text_size(12).text_color(theme().blocked).child(`Couldn't read the conversation: ${this.error}`)))
       .when(bot.status === "blocked", (element) => element.child(this.blockedNotice(bot, question, view)))
+      .children(this.stopNotices(bot))
       .children(this.terminalNotices(bot))
       .child(this.composer(bot));
   }

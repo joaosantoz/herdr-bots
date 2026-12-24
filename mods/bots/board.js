@@ -5,9 +5,10 @@ import { avatar } from "./avatar.js";
 import { theme } from "./drawing.js";
 import { markSeen } from "./finished-marks.js";
 import { worksIn } from "./places.js";
-import { chooseBot, chooseEpic, emptyMessage, filtered, showEverything } from "./board-filter.js";
+import { chooseBot, chooseEpic, chooseValue, emptyMessage, filtered, showEverything } from "./board-filter.js";
 import { CardDrag, dropLine } from "./board-drag.js";
 import { BoardWindow } from "./board-window.js";
+import { cardFields, marksOf } from "./card-fields.js";
 import { withKey } from "./card-keys.js";
 import { delegateTask } from "./delegations.js";
 import { fittingHeight } from "./dialog-height.js";
@@ -24,6 +25,7 @@ import { labelOfColumn } from "./task-history.js";
 import { columnOf, mostCheckReturns, isHeld, moveTask, opensBot, readTasks, startTask, stopTask, tasksVersion } from "./tasks.js";
 import { isFree, oncePerBot, openTerminalOf, selectBot, startBot } from "./team.js";
 import { inboxButton, isShown } from "./views.js";
+import { ignoredStopOfTask, stopNotice, waysToStop } from "./stops.js";
 import { checkWaitOf, waitOf, waitsForText, waitsForUser, wayToContinue } from "./waits.js";
 import { shownName } from "./names.js";
 
@@ -97,6 +99,7 @@ const lacksBot = (task, bot) => isGone(bot.name) && (isNotStarted(task) || (task
 export function noteFor(task, bot) {
   if (lacksBot(task, bot)) return `${shownName(bot.name)} no longer exists`;
   if (task.skill_problem) return task.skill_problem;
+  if (ignoredStopOfTask(bot, task)) return stopNotice(bot.name);
   if (task.state !== "doing") return null;
   if (task.run_state === "planned") return noteForParts(task);
   if (task.run_state === "failed") return noteForFailure(task);
@@ -156,6 +159,7 @@ export function actionsFor(task, bot) {
   if (lacksBot(task, bot)) return [chooseOther, ...place, move("Mark done", "done"), ...(task.state === "doing" ? [move("Move to To do", "todo")] : [])];
   if (task.skill_problem && task.run_state === "waiting") return [chooseSkill, stop];
   if (task.skill_problem) return [chooseSkill, ...place, move("Mark done", "done")];
+  if (isNotStarted(task) && ignoredStopOfTask(bot, task)) return [...waysToStop(bot.name).map((way, index) => ({ ...way, main: index === 0 })), ...place, move("Mark done", "done")];
   if (isNotStarted(task)) return [...waysToBegin(task, start), ...place, move("Mark done", "done")];
   if (task.state === "done") return [sendBack, move("Move to To do", "todo")];
   if (task.run_state === "failed") return [start("Try again"), ...(task.unfinished_answer ? [sendBack] : []), move("Mark done", "done"), move("Move to To do", "todo")];
@@ -343,6 +347,7 @@ export class Board {
     const actions = actionsFor(task, bot);
     const running = runningNote(task, bot);
     const line = this.drag.lineOn(column, task.id);
+    const origin = withKey(task, [...marksOf(task), task.parent].filter(Boolean).join(" · "));
     return v_flex()
       .relative()
       .id(`task-${task.id}`)
@@ -364,7 +369,7 @@ export class Board {
         if (!this.drag.moved) openTask(task.id);
       })
       .when(Boolean(line), (element) => element.child(dropLine(line)))
-      .when(Boolean(task.key || task.parent), (element) => element.child(div().min_w(0).truncate().text_size(11).text_color(colors.dim).child(withKey(task, task.parent))))
+      .when(Boolean(origin), (element) => element.child(div().min_w(0).truncate().text_size(11).text_color(colors.dim).child(origin)))
       .child(div().id("title").min_w(0).max_h(titleLines * titleLineHeight).overflow_hidden().line_height(`${titleLineHeight}px`).text_size(13).font_semibold().text_color(colors.foreground).child(shortened(task.title, this.longestTitle())))
       .child(this.botLine(task, bot))
       .when(Boolean(note), (element) => element.child(div().min_w(0).text_size(12).text_color(column === "attention" || task.skill_problem ? colors.blocked : colors.muted).child(shortened(note ?? "", 90))))
@@ -512,7 +517,23 @@ export class Board {
     return epicsRow(items.slice(0, limit), epic?.id, chooseEpic, items.length > limit ? [more] : []);
   }
 
-  bots({ epic, bot, names }) {
+  values({ values, fields }) {
+    const rows = cardFields.map(({ field, choices }) => ({ field, shown: choices.filter(({ value }) => values[field].includes(value)) }));
+    return h_flex()
+      .id("field-filter")
+      .flex_none()
+      .px(18)
+      .pb(12)
+      .gap(18)
+      .items_center()
+      .overflow_x_scroll()
+      .children(rows.filter(({ shown }) => shown.length).map(({ field, shown }) => h_flex()
+        .flex_none()
+        .gap(6)
+        .children(shown.map(({ value, label }) => choiceButton(`filter-${field}-${value}`, label, fields[field] === value, () => chooseValue(field, fields[field] === value ? null : value)).flex_none().role("button")))));
+  }
+
+  bots({ epic, bot, names, hasFields }) {
     const choices = names.map((name) => choiceButton(`filter-${name}`, shownName(name), name === bot, () => chooseBot(name === bot ? null : name)).flex_none().role("button"));
     return h_flex()
       .id("bot-filter")
@@ -524,7 +545,7 @@ export class Board {
       .overflow_x_scroll()
       .child(choiceButton("filter-everyone", "All bots", !bot, () => chooseBot(null)).flex_none().role("button"))
       .children(choices)
-      .when(Boolean(epic), (element) => element.child(quietButton("show-everything", "Show all tasks", showEverything).pl(6)));
+      .when(Boolean(epic) || hasFields, (element) => element.child(quietButton("show-everything", "Show all tasks", showEverything).pl(6)));
   }
 
   groups(botOf) {
@@ -546,7 +567,8 @@ export class Board {
       .flex_1()
       .min_h(0)
       .when(found.epics.length > 0, (element) => element.child(this.epics(found, botOf)))
-      .when(found.names.length > 1 || Boolean(found.bot) || Boolean(found.epic), (element) => element.child(this.bots(found)))
+      .when(found.names.length > 1 || Boolean(found.bot) || Boolean(found.epic) || found.hasFields, (element) => element.child(this.bots(found)))
+      .when(Object.values(found.values).some((values) => values.length > 0), (element) => element.child(this.values(found)))
       .child(this.tasksOf(found, botOf));
   }
 

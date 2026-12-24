@@ -1,3 +1,4 @@
+import { marksOf } from "./card-fields.js";
 import { reasonFor } from "./alerts.js";
 import { ageOf, columns, epicsInOrder, groupsOf, noteFor, shortened, stateLabel } from "./board.js";
 import { compareConversations } from "./conversations.js";
@@ -112,6 +113,7 @@ function cardLine(task, bot, column) {
   return {
     id: task.id,
     key: task.key,
+    marks: marksOf(task),
     title: task.title,
     parent: task.parent ?? null,
     bot: shownName(bot.name),
@@ -138,6 +140,7 @@ export function cardFor(task, full) {
   const alert = columnOf(task, bot) === "attention" || Boolean(task.skill_problem);
   return {
     key: task.key,
+    marks: marksOf(task),
     title: full.title,
     parent: task.parent ?? null,
     bot: shownName(bot.name),
