@@ -4,6 +4,7 @@ import { notify, settings, theme } from "herdr";
 import { actionsFor, hasOrder, shortened } from "./board.js";
 import { labelOfColumn } from "./task-history.js";
 import { columnOf, isHeld, isWithBot, moveTask, placeTask } from "./tasks.js";
+import { shownName } from "./names.js";
 
 const shortestDrag = 6;
 const scrollPause = 250;
@@ -25,7 +26,7 @@ function refusalFor(task, bot, to) {
   if (from === to && (!hasOrder(to) || hasOrder(task.state))) return null;
   if (enteredAlone[to]) return enteredAlone[to];
   if (isHeld(task)) return "This card was started and waits for other tasks. Stop it before you move it.";
-  if (isWithBot(task) || task.run_state === "waiting") return `This card was started with ${bot.name}. Stop it before you move it.`;
+  if (isWithBot(task) || task.run_state === "waiting") return `This card was started with ${shownName(bot.name)}. Stop it before you move it.`;
   if (canMove(task, bot, to)) return null;
   if (task.skill_problem) return "Choose a skill for this card before you move it.";
   return `A card in ${labelOfColumn(from)} can't go to ${labelOfColumn(to)}. Move it to To do first.`;

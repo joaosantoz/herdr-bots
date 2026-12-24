@@ -1,4 +1,5 @@
 import { checking } from "herdr";
+import { followLastMessage } from "./messages.js";
 import { announce, readLastChange } from "./tasks.js";
 
 const interval = 2000;
@@ -18,8 +19,9 @@ export class OutsideChanges {
   async follow() {
     try {
       const last = await readLastChange();
-      if (last !== this.last) announce();
-      this.last = last;
+      if (last.work !== this.last) announce();
+      this.last = last.work;
+      followLastMessage(last.message);
     } finally {
       this.reading = false;
     }

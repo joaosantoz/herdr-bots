@@ -1,3 +1,4 @@
+import "./support/register.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 const { compareConversations, conversationKey, isUnread, updatedRead, togglePinned } = await import("../mods/bots/conversations.js");

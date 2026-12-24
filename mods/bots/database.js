@@ -17,6 +17,8 @@ const schema = `
     created_at text not null default (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')));
   create table if not exists bot_profiles (bot text primary key, role text, description text, reports_to text, color text, body text, extra text);
   create table if not exists bot_categories (bot text primary key, category text not null);
+  create table if not exists bot_names (name text primary key collate nocase, bot text not null, state text not null check (state in ('current', 'old', 'left')));
+  create unique index if not exists current_bot_names on bot_names (bot) where state = 'current';
   create table if not exists former_bots (id integer primary key autoincrement, bot text not null, data text not null,
     created_at text not null default (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')));
   create table if not exists bot_folders (bot text primary key, place text not null, birth text);
@@ -103,6 +105,14 @@ const schema = `
     from bot_cards join tasks on tasks.id = bot_cards.task left join task_runs on task_runs.id = bot_cards.run
     where coalesce(task_runs.bot, tasks.bot) <> bot_cards.bot;
   create table if not exists delivery_pauses (id integer primary key check (id = 1), created_at text not null default (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')));
+  create table if not exists bot_messages (id integer primary key autoincrement, sender text not null, receiver text not null, text text not null,
+    state text not null default 'waiting', wait text, looked_at text, created_at text not null default (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')), sent_at text);
+  create index if not exists bot_messages_by_state on bot_messages (state, receiver, id);
+  create view if not exists waiting_work as
+    select bot, room_messages.created_at from room_deliveries join room_messages on room_messages.id = message_id where state = 'waiting'
+    union all select bot, created_at from task_runs where state = 'waiting' and task not in (select task from held_tasks);
+  create view if not exists messages_in_line as
+    select receiver as bot, created_at from bot_messages where state = 'waiting' and coalesce(looked_at, created_at) >= strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-15 seconds');
   create table if not exists read_instructions (bot text primary key, reader text not null, text text not null, previous text, delivery text);
   create table if not exists team_notes (id integer primary key autoincrement, text text not null, fingerprint text not null, first_fingerprint text not null,
     author text not null, source text not null, place text not null, edited integer not null default 0,

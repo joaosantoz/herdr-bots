@@ -20,6 +20,7 @@ import { settingsButton } from "./settings.js";
 import { isFree, openTerminalOf, readBot, selectBot, selectedRoom, startBot } from "./team.js";
 import { inboxButton } from "./views.js";
 import { roomWaitOf, terminalNotice, waitsForText, wayToContinue } from "./waits.js";
+import { shownName } from "./names.js";
 
 const rowGap = 18;
 const isQuoted = (line) => line.startsWith(">");
@@ -98,6 +99,7 @@ export class RoomChat {
       this.loaded = false;
       this.found.leave();
       this.older.leave();
+      this.isListOpen = false;
       this.error = null;
       this.opening = {};
       this.isFilled = false;
@@ -168,7 +170,7 @@ export class RoomChat {
       .gap(8)
       .flex_wrap()
       .items_center()
-      .child(div().min_w(0).text_size(12).text_color(theme().muted).child(`To ${received.join(", ")}`))
+      .child(div().min_w(0).text_size(12).text_color(theme().muted).child(`To ${received.map(shownName).join(", ")}`))
       .children(named.map((name) => quietButton(`mention-${name}`, `Mention ${name}`, (cx) => this.mention(name, cx))))];
   }
 
@@ -296,7 +298,7 @@ export class RoomChat {
         .child(h_flex()
           .gap(8)
           .items_center()
-          .child(nameWithTag(message.sender, div().min_w(0).truncate().text_size(12).font_semibold().text_color(theme().muted).child(message.sender)))
+          .child(nameWithTag(message.sender, div().min_w(0).truncate().text_size(12).font_semibold().text_color(theme().muted).child(shownName(message.sender))))
           .child(timeOf(message)))
         .child(markdown(`room-message-${message.id}`, message.text)));
   }
@@ -312,7 +314,7 @@ export class RoomChat {
       .gap(10)
       .items_center()
       .child(this.avatarOf(bot.name, 28))
-      .child(div().flex_1().min_w(0).truncate().text_size(13).text_color(theme().muted).child(`${bot.name} · ${label}`)));
+      .child(div().flex_1().min_w(0).truncate().text_size(13).text_color(theme().muted).child(`${shownName(bot.name)} · ${label}`)));
   }
 
   terminalButtons(bot) {
@@ -326,16 +328,16 @@ export class RoomChat {
   }
 
   pendingNotices(waiting, unanswered) {
-    const blocked = waiting.filter((bot) => bot.status === "blocked").map((bot) => ({ id: waiting.indexOf(bot), name: bot.name, state: "waiting", draw: () => notice(`${bot.name} needs you`, solidButton(`open-${bot.name}`, "Open").on_click(() => selectBot(bot.name))) }));
+    const blocked = waiting.filter((bot) => bot.status === "blocked").map((bot) => ({ id: waiting.indexOf(bot), name: bot.name, state: "waiting", draw: () => notice(`${shownName(bot.name)} needs you`, solidButton(`open-${bot.name}`, "Open").on_click(() => selectBot(bot.name))) }));
     const withText = waiting.filter((bot) => isFree(bot) && waitsForText(bot.name)).map((bot) => ({ id: waiting.indexOf(bot), name: bot.name, state: "waiting", draw: () => notice(terminalNotice(bot.name), this.terminalButtons(bot)) }));
-    const ended = unanswered.map((delivery) => ({ id: delivery.id, name: delivery.bot, state: delivery.state, draw: () => notice(`${delivery.bot} ${endings[delivery.state]}`, solidButton(`retry-${delivery.id}`, "Try again").on_click((_event, cx) => cx.spawn(() => changeDelivery(delivery.id, "waiting")))) }));
+    const ended = unanswered.map((delivery) => ({ id: delivery.id, name: delivery.bot, state: delivery.state, draw: () => notice(`${shownName(delivery.bot)} ${endings[delivery.state]}`, solidButton(`retry-${delivery.id}`, "Try again").on_click((_event, cx) => cx.spawn(() => changeDelivery(delivery.id, "waiting")))) }));
     return [...blocked, ...withText, ...ended];
   }
 
   offlineNotices(waiting) {
     const offline = waiting.filter((bot) => bot.status === "offline");
     if (!offline.length) return [];
-    return [notice(`${offline.map((bot) => bot.name).join(", ")} ${offline.length === 1 ? "is" : "are"} offline`, solidButton("start-members", "Start").on_click((_event, cx) => cx.spawn(() => Promise.all(offline.map(startBot)))))];
+    return [notice(`${offline.map((bot) => shownName(bot.name)).join(", ")} ${offline.length === 1 ? "is" : "are"} offline`, solidButton("start-members", "Start").on_click((_event, cx) => cx.spawn(() => Promise.all(offline.map(startBot)))))];
   }
 
   notices(waiting, unanswered) {
@@ -350,12 +352,13 @@ export class RoomChat {
     const groups = [["failed", "failed"], ["interrupted", "stopped"], ["waiting", "waiting"]].map(([state, word]) => ({ word, found: pending.filter((entry) => entry.state === state).toSorted((first, second) => first.id - second.id) }));
     const ordered = groups.flatMap(({ found }) => found);
     const counts = groups.filter(({ found }) => found.length).map(({ word, found }) => `${found.length} ${word}`).join(", ");
-    const names = [...new Set(ordered.map(({ name }) => name))].join(", ");
+    const names = [...new Set(ordered.map(({ name }) => shownName(name)))].join(", ");
     const summary = v_flex()
       .child(`${pending.length} answers need attention: ${counts}`)
       .child(div().truncate().text_size(12).text_color(colors.muted).child(names));
     const toggle = solidButton("toggle-pending", this.isListOpen ? "Hide" : "Show").on_click((_event, cx) => {
       this.isListOpen = !this.isListOpen;
+      this.listScroll = ScrollHandle.new();
       cx.notify();
     });
     if (!this.isListOpen) return [notice(summary, toggle)];
@@ -433,7 +436,7 @@ export class RoomChat {
         .flex_none()
         .items_center()
         .child(div().min_w(0).truncate().text_size(15).font_semibold().text_color(colors.foreground).child(name))
-        .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(colors.muted).child(members.join(", ")))
+        .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(colors.muted).child(members.map(shownName).join(", ")))
         .child(h_flex().flex_none().gap(4).child(inboxButton()).child(settingsButton(name))))
       .child(this.loaded && !this.messages.length ? this.empty(members) : this.timeline(active))
       .child(centered(v_flex()

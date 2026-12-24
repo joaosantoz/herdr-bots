@@ -1,5 +1,6 @@
 import { query } from "./database.js";
 import { cleaned, quoted } from "./requests.js";
+import { shownName } from "./names.js";
 
 const columnLabels = { backlog: "Backlog", todo: "To do", doing: "Doing", attention: "Needs you", done: "Done" };
 const fieldLabels = { title: "title", details: "details", done_when: "Done when", check_command: "check", check_folder: "check", bot: "bot", skill: "skill" };
@@ -11,7 +12,7 @@ export const labelOfColumn = (column) => columnLabels[column];
 export const readHistory = (task) => query`
   select author_kind, author, field, substr(previous, 1, 400) as previous, substr(value, 1, 400) as value, case field when 'comment' then note else substr(note, 1, 400) end as note, created_at as time from task_changes where task = ${String(task)} order by id`;
 
-const nameOf = ({ author_kind, author }) => ({ user: "You", app: "The app" })[author_kind] ?? author;
+const nameOf = ({ author_kind, author }) => ({ user: "You", app: "The app" })[author_kind] ?? shownName(author);
 
 const withNote = (text, { note }) => (note ? `${text}: ${note}` : text);
 
@@ -30,15 +31,16 @@ function editedFields(changes) {
   const [{ field, previous, value }] = changes;
   const labels = labelsOf(changes.map((change) => change.field));
   if (labels.length > 1 || !shownValues.includes(field)) return `the ${listed(labels)}`;
-  const origin = previous === null ? "" : ` from ${previous || "none"}`;
-  return `the ${listed(labels)}${origin} to ${value || "none"}`;
+  const shown = (saved) => (field === "bot" ? shownName(saved) : saved) || "none";
+  const origin = previous === null ? "" : ` from ${shown(previous)}`;
+  return `the ${listed(labels)}${origin} to ${shown(value)}`;
 }
 
 const sentences = {
   created: ([change]) => `${nameOf(change)} created it`,
   column: ([change]) => columnChange(change),
-  sent: ([change]) => `${nameOf(change)} sent it to ${change.value}`,
-  stop: ([change]) => `${nameOf(change)} asked ${change.value} to stop`,
+  sent: ([change]) => `${nameOf(change)} sent it to ${shownName(change.value)}`,
+  stop: ([change]) => `${nameOf(change)} asked ${shownName(change.value)} to stop`,
   order: ([change]) => `${nameOf(change)} changed its place in ${labelOfColumn(change.value)}`,
   hold: ([change]) => withNote(`${nameOf(change)} put it on hold`, change),
   comment: ([change]) => withNote(`${nameOf(change)} commented`, change),

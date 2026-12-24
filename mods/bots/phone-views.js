@@ -9,6 +9,7 @@ import { columnOf } from "./tasks.js";
 import { isFree, readBot } from "./team.js";
 import { terminalWait } from "./unsent-text.js";
 import { roomWaitOf } from "./waits.js";
+import { shownName } from "./names.js";
 
 const mostCharacters = 200000;
 const longestPreview = 120;
@@ -25,9 +26,9 @@ function inOrder(conversations) {
 
 function roomNeeds(room, waiting) {
   const blocked = room.bots.find((bot) => bot.status === "blocked");
-  if (blocked) return `${blocked.name} needs you`;
+  if (blocked) return `${shownName(blocked.name)} needs you`;
   const silent = waiting.find((item) => item.kind === "answer" && item.answer.room === room.name);
-  return silent ? `${silent.bot.name} didn't answer` : null;
+  return silent ? `${shownName(silent.bot.name)} didn't answer` : null;
 }
 
 export function stateFor({ bots, rooms, waiting }) {
@@ -36,6 +37,7 @@ export function stateFor({ bots, rooms, waiting }) {
     paused: isPaused(),
     bots: inOrder(bots.map((bot) => ({ shown: bot, needs: reasons[bot.name] ?? null }))).map(({ shown, needs }) => ({
       name: shown.name,
+      title: shownName(shown.name),
       status: shown.status,
       action: shown.action,
       needs,
@@ -52,7 +54,7 @@ export function stateFor({ bots, rooms, waiting }) {
   };
 }
 
-const quoteFor = ({ quote }) => quote && { quote: { author: quote.author, text: preview(quote.text) } };
+const quoteFor = ({ quote }) => quote && { quote: { author: shownName(quote.author), text: preview(quote.text) } };
 
 function itemFor(item) {
   if (item.kind !== "events") return { kind: item.kind, id: item.id, time: item.time, text: item.text, ...quoteFor(item) };
@@ -79,19 +81,19 @@ export function conversationFor(items, outgoing) {
   return { older: kept.length < shown.length, items: kept, outgoing: outgoingFor(outgoing) };
 }
 
-export const roomItems = (messages) => messages.map(({ id, sender, text, time, quote }) => ({ kind: sender ? "reply" : "mine", id, sender, text, time, ...quoteFor({ quote }) }));
+export const roomItems = (messages) => messages.map(({ id, sender, text, time, quote }) => ({ kind: sender ? "reply" : "mine", id, sender: shownName(sender), text, time, ...quoteFor({ quote }) }));
 
 const isOver = ({ state }) => ["failed", "interrupted"].includes(state);
 
 function activityOf({ bot: name, state }) {
   const bot = readBot(name);
-  if (state === "failed") return { text: `${name} didn't answer. Try again on the Mac`, alert: true };
-  if (state === "interrupted") return { text: `${name} was stopped before it answered. Try again on the Mac`, alert: true };
-  if (bot.status === "offline") return { text: `${name} is offline. Start it on the Mac`, alert: true };
-  if (bot.status === "unknown") return { text: `Say on the Mac if ${name} is the same bot`, alert: true };
-  if (bot.status === "blocked") return { text: `${name} needs you. Answer it on the Mac`, alert: true };
-  if (bot.status === "working") return { text: `${name} · ${bot.action ?? "Working"}`, alert: false };
-  return { text: `${name} · ${isPaused() ? "Paused" : (isFree(bot) && roomWaitOf(name)) || "Waiting"}`, alert: false };
+  if (state === "failed") return { text: `${shownName(name)} didn't answer. Try again on the Mac`, alert: true };
+  if (state === "interrupted") return { text: `${shownName(name)} was stopped before it answered. Try again on the Mac`, alert: true };
+  if (bot.status === "offline") return { text: `${shownName(name)} is offline. Start it on the Mac`, alert: true };
+  if (bot.status === "unknown") return { text: `Say on the Mac if ${shownName(name)} is the same bot`, alert: true };
+  if (bot.status === "blocked") return { text: `${shownName(name)} needs you. Answer it on the Mac`, alert: true };
+  if (bot.status === "working") return { text: `${shownName(name)} · ${bot.action ?? "Working"}`, alert: false };
+  return { text: `${shownName(name)} · ${isPaused() ? "Paused" : (isFree(bot) && roomWaitOf(name)) || "Waiting"}`, alert: false };
 }
 
 export function roomFor(items, deliveries, outgoing) {
@@ -106,7 +108,7 @@ function cardLine(task, bot, column) {
     id: task.id,
     title: task.title,
     parent: task.parent ?? null,
-    bot: bot.name,
+    bot: shownName(bot.name),
     age: ageOf(task.time),
     note: note && shortened(note, longestNote),
     alert: column === "attention" || Boolean(task.skill_problem),
@@ -115,7 +117,7 @@ function cardLine(task, bot, column) {
 }
 
 export function boardFor(tasks) {
-  const epics = epicsInOrder(tasks.filter((task) => task.is_epic)).map(({ epic, lead, note, alert }) => ({ id: epic.id, title: epic.title, parent: null, bot: lead.name, age: null, note: shortened(note, longestNote), alert, running: null }));
+  const epics = epicsInOrder(tasks.filter((task) => task.is_epic)).map(({ epic, lead, note, alert }) => ({ id: epic.id, title: epic.title, parent: null, bot: shownName(lead.name), age: null, note: shortened(note, longestNote), alert, running: null }));
   const groups = groupsOf(tasks.filter((task) => !task.is_epic));
   return {
     columns: [
@@ -131,7 +133,7 @@ export function cardFor(task, full) {
   return {
     title: full.title,
     parent: task.parent ?? null,
-    bot: bot.name,
+    bot: shownName(bot.name),
     column: stateLabel(task, bot),
     note: noteFor(task, bot),
     alert,
