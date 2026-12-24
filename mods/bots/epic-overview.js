@@ -67,7 +67,7 @@ function status(epic, lead, buttons) {
     .child(h_flex()
       .gap(8)
       .items_center()
-      .child(avatar(lead, 22))
+      .child(avatar(lead, 22, undefined, worksIn(lead, { card: epic.id })))
       .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(colors.muted).child(`Lead: ${lead.name}`))
       .child(div().flex_none().text_size(12).text_color(colors.muted).child([stateLabel(epic, lead), progress].filter(Boolean).join(" · "))))
     .when(Boolean(note), (element) => element.child(div().text_size(12).text_color(columnOf(epic, lead) === "attention" ? colors.blocked : colors.muted).child(note ?? "")))
