@@ -9,6 +9,7 @@ import { MentionMenu } from "./mention-menu.js";
 import { isPaused } from "./pause.js";
 import { bubble, centered, heightOfDay, heightOfTime, markdown, messageField, notice, quietButton, restoreText, roundButton, solidButton, submittedText, timed, timeOf } from "./pieces.js";
 import { heightOfQuote, quoteInField, quoteInMessage, replyAction } from "./quote-view.js";
+import { ConversationChanged } from "./older-lines.js";
 import { OlderMessages, aboveIn, heightOfStart, startOfConversation, withSign } from "./older-messages.js";
 import { giveMessageBack, quoteOf, readQuote, saveQuote } from "./quotes.js";
 import { RowWindow, heightOfText } from "./row-window.js";
@@ -26,17 +27,19 @@ const heightOfMessage = (message, previous) => heightOfText(message.text) + heig
 
 const heightOfRow = (message, previous) => (message.kind === "start" ? heightOfStart : heightOfMessage(message, previous));
 
-const messagesOf = (room) => ({
+const messagesOf = (roomName) => ({
   first: async () => ({ before: "" }),
   isStart: (cursor) => cursor === null,
   async read({ before }, limit) {
-    const messages = await readMessagesBefore(room, String(before), limit);
+    const found = await readMessagesBefore(roomName(), String(before), limit + 1);
+    if (before && !found.length) throw new ConversationChanged("The room changed");
+    const messages = found.slice(-limit);
     const [first] = messages;
     return {
       content: messages,
       count: messages.length,
       from: { before: before || (messages.at(-1)?.id ?? 0) + 1 },
-      next: messages.length < limit ? null : { before: first.id },
+      next: found.length <= limit ? null : { before: first.id },
       oldest: first?.time ?? "",
       newest: messages.at(-1)?.time ?? "",
     };
@@ -60,7 +63,7 @@ export class RoomChat {
     this.scroll = ScrollHandle.new();
     this.rows = new RowWindow(this.scroll, heightOfRow, { gap: rowGap, top: spaceAbove, followsEnd: true });
     this.found = new FoundMessage(this.rows, (target) => readMessagesNear(this.name, target.id));
-    this.older = new OlderMessages(this.rows, () => messagesOf(this.name));
+    this.older = new OlderMessages(this.rows, () => messagesOf(() => this.name));
     this.message = TextareaState.new({ placeholder: "Message, or @name to choose who answers", rows: 1 });
     this.message.set_auto_grow(1, 8);
     this.message.on("submit", (event, cx) => {

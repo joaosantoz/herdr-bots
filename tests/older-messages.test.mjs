@@ -1,6 +1,7 @@
 import "./support/register.mjs";
 import test, { after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { appendFileSync, mkdirSync, readFileSync, renameSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { cleanUp, prepare } from "./support/command.mjs";
 const { world } = await import("herdr");
@@ -11,6 +12,11 @@ const { ConversationChanged, linesOf } = await import("../mods/bots/older-lines.
 const { OlderMessages, mostLines } = await import("../mods/bots/older-messages.js");
 const { RowWindow } = await import("../mods/bots/row-window.js");
 const { query } = await import("../mods/bots/database.js");
+const { find } = await import("gpui-kit");
+const { groupEvents } = await import("../mods/bots/direct-messages.js");
+const { BotsChat } = await import("../mods/bots/chat.js");
+const { RoomChat } = await import("../mods/bots/room.js");
+const rooms = await import("../mods/bots/rooms.js");
 
 let bot, count;
 beforeEach(async () => {
@@ -248,4 +254,141 @@ test("a file that changes while older messages are read goes back to the latest"
   await shown.wait();
   assert.deepEqual([shown.older.past, shown.older.error, world.notified.length], [null, null, 1]);
   assert.equal(shown.seen().at(-1).id, "entry-3000-0");
+});
+
+const devinPath = () => `${world.home}/.local/share/devin/cli/sessions.db`;
+const sql = (input) => execFileSync("sqlite3", [devinPath()], { input });
+function devinDb(sessions) {
+  mkdirSync(`${world.home}/.local/share/devin/cli`, { recursive: true });
+  sql(`create table sessions (id text, working_directory text, hidden integer, last_activity_at integer, main_chain_id integer);
+    create table message_nodes (session_id text, node_id integer, parent_node_id integer, chat_message text, created_at integer, metadata text);
+    create table tool_call_state (session_id text, tool_call_id text, tool_call_json text, tool_call_update_json text);
+    begin; ${sessions.join("\n")} commit;`);
+}
+const firstSecond = 1764583200;
+function session(id, size, from, { compactAt = 0, tools = false } = {}) {
+  const rows = Array.from({ length: size }, (_, i) => {
+    const n = i + 1; const role = i % 2 ? "assistant" : "user";
+    const m = JSON.stringify({ role, content: `${id} text ${n} ${tools && i % 2 ? `call-${id}-${n}.` : ""}`, metadata: { is_user_input: role === "user" } });
+    const compact = n === compactAt;
+    return `insert into message_nodes values ('${id}', ${n}, ${compact ? "null" : i || "null"}, '${m}', ${firstSecond + from + i}, '${compact ? JSON.stringify({ summarized_from: i }) : "{}"}');` + (tools && i % 2 ? `insert into tool_call_state values ('${id}','call-${id}-${n}.','{"title":"T${n}"}','{"status":"completed"}');` : "");
+  });
+  return `insert into sessions values ('${id}', '${bot.folder}', 0, ${firstSecond + from + size}, ${size}); ${rows.join("\n")}`;
+}
+const useDevin = () => query`insert into bots (name, agent) values ('writer', 'devin') on conflict (name) do update set agent = 'devin'`;
+
+test("Devin conversations are read by parts, also across a summary, and one that is gone is not a start", async () => {
+  await useDevin();
+  devinDb([session("s1", 60, 0, { tools: true }), session("s2", 45, 1000, { compactAt: 20, tools: true })]);
+  const whole = await readTranscript(bot, 5000);
+  for (const limit of [1, 3, 19, 1000]) assert.deepEqual(await linesOf(bot).compose(await readAll(limit), false), whole);
+  const reader = linesOf(bot);
+  const { next } = await reader.read(await reader.first(), 5);
+  sql("delete from message_nodes;");
+  await assert.rejects(reader.read(next, 5), ConversationChanged);
+});
+
+const upTo = async (shown, isDone, step = -520) => { for (let turn = 0; turn < 900 && !isDone(); turn += 1) await shown.wheel(step); };
+
+test("the messages of the agent of before stay on the screen when the older ones come in", async () => {
+  save("one", talk(1500));
+  await query`insert into bots (name, agent) values ('writer', 'droid') on conflict (name) do update set agent = 'droid'`;
+  await query`insert into bot_switches (bot, previous, agent, created_at) values ('writer', 'claude', 'droid', ${time(1500.5)})`;
+  mkdirSync(droidProject(bot.folder), { recursive: true });
+  const lines = Array.from({ length: 600 }, (_, index) => JSON.stringify({ type: "message", id: `m-${index}`, timestamp: time(1501 + index), message: { role: index % 2 ? "assistant" : "user", content: [{ type: "text", text: `text ${index}` }] } }));
+  writeFileSync(`${droidProject(bot.folder)}/one.jsonl`, `${lines.join("\n")}\n`);
+  const shown = screen(() => linesOf(bot), await readTranscript(bot, 400));
+  await upTo(shown, () => shown.older.past);
+  assert.ok(shown.older.past.some((item) => item.id === "m-0"));
+});
+
+for (const offset of [1, 5, 11]) {
+  test(`with the first message ${offset} px above the edge, the older ones move nothing`, async () => {
+    save("one", talk(1500));
+    const shown = screen(() => linesOf(bot), await readTranscript(bot, 400));
+    shown.state.y = shown.rows.shown.lead + offset;
+    await shown.wheel(-0.001);
+    assert.ok(shown.older.past);
+  });
+}
+
+test("a reading that fails on the way down waits, and Try again reads that part", async () => {
+  save("one", talk(4000));
+  let broken = false;
+  let readings = 0;
+  const reader = () => ({ ...linesOf(bot), read: (...given) => { readings += 1; if (broken) throw new Error("no disk"); return linesOf(bot).read(...given); } });
+  const shown = screen(reader, await readTranscript(bot, 400));
+  await upTo(shown, () => shown.older.left > 2);
+  [broken, readings] = [true, 0];
+  await upTo(shown, () => shown.older.error, 520);
+  for (let turn = 0; turn < 20; turn += 1) await shown.wheel(520);
+  assert.equal(readings, 1);
+  const { left } = shown.older;
+  broken = false;
+  shown.older.tryAgain(() => shown.state.live, shown.cx);
+  shown.older.tryAgain(() => shown.state.live, shown.cx);
+  assert.equal(shown.state.waits.length, 1);
+  await shown.wait();
+  assert.ok(shown.older.left < left);
+});
+
+test("a file without messages doesn't stop the lines from leaving the memory", async () => {
+  save("one", talk(700), 300);
+  save("two", ['{"type":"summary"}', '{"type":"file-history-snapshot"}'], 200);
+  save("three", talk(2400), 100);
+  const shown = screen(() => linesOf(bot), await readTranscript(bot, 400));
+  let most = 0;
+  await upTo(shown, () => { most = Math.max(most, total(shown.older)); return shown.seen()[0].id === "start"; });
+  assert.ok(shown.seen()[0].id === "start" && most <= mostLines + 200, `${most} lines`);
+});
+
+test("the lines of a long run of steps leave the memory once the user is past it", async () => {
+  save("one", [...talk(300), ...Array.from({ length: 1000 }, (_, index) => [call(`c${index}`), answer(`c${index}`)]).flat(), ...talk(300)]);
+  const reader = () => ({ ...linesOf(bot), compose: async (...given) => groupEvents(await linesOf(bot).compose(...given)) });
+  const shown = screen(reader, groupEvents(await readTranscript(bot, 400)));
+  await upTo(shown, () => shown.seen()[0].id === "start");
+  assert.ok(shown.seen()[0].id === "start" && total(shown.older) <= mostLines, `${total(shown.older)} lines`);
+});
+
+test("a step answered much later is not shown without its answer", async () => {
+  save("one", [mine("Go"), call("late"), ...talk(6), answer("late"), reply("End")]);
+  const parts = await readAll(1);
+  for (let left = 1; left < parts.length; left += 1) {
+    const steps = (await linesOf(bot).compose(parts.slice(left), true)).filter((item) => item.kind === "event");
+    assert.ok(steps.every((step) => step.detail.includes("done late")), `from ${left}`);
+  }
+});
+
+const host = (waits) => ({ notify() {}, spawn: (work) => waits.push(work(host(waits))), sleep: async () => {}, timer: { every() {}, after() {} }, write_to_clipboard() {} });
+const press = (element, cx) => element.node.calls.find(([name]) => name === "on_click")[1][0]({}, cx);
+
+for (const [what, Screen, name, live] of [["chat", BotsChat, "writer", "items"], ["room", RoomChat, "#team", "messages"]]) {
+  test(`in a ${what}, Back to the latest returns and forgets the older messages`, () => {
+    world.shared["bots.selected"] = name;
+    const cx = host([]);
+    const view = new Screen();
+    view.init(cx, { retry() {} });
+    view.older.past = [{ kind: "mine", id: 1, time: time(1), text: "old" }];
+    view.older.lastSeen = 5;
+    view[live] = [{ kind: "mine", id: 6, time: time(6), text: "new" }];
+    const notices = view.older.notices(() => view[live], (cx) => view.showLatest(cx));
+    const button = notices.map((element) => find(element, "show-latest")).find(Boolean);
+    press(button, cx);
+    assert.deepEqual([view.older.past, view.rows.isFollowing()], [null, true]);
+  });
+}
+
+test("a room that is renamed while its older messages are read goes on to its first message", async () => {
+  await query`insert into rooms (name) values ('one')`;
+  await query`with recursive numbers(number) as (select 1 union all select number + 1 from numbers where number < 900)
+    insert into room_messages (room, sender, text, depth, created_at) select 'one', 'writer', 'Message ' || number, 0, strftime('%Y-%m-%dT%H:%M:%fZ', 1800000000 + number, 'unixepoch') from numbers`;
+  const view = new RoomChat();
+  view.init(host([]));
+  view.name = "one";
+  const shown = screen(view.older.readerOf, await rooms.readMessages("one"));
+  await upTo(shown, () => shown.older.past);
+  await rooms.changeRoom("one", "two", ["writer", "reviewer"]);
+  view.name = "two";
+  await upTo(shown, () => shown.seen()[0].id === "start");
+  assert.equal(shown.older.withStart(shown.older.past)[1].text, "Message 1");
 });

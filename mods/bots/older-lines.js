@@ -9,7 +9,8 @@ use strict;
 my ($limit, $types, $longest, $path, $end, $inode, $mark) = @ARGV;
 my ($block, $space) = (1_048_576, 4_000_000);
 ${shortValues}
-open(my $file, "<", $path) or exit 3;
+exit 3 if !-e $path;
+open(my $file, "<", $path) or die "Couldn't open the conversation\n";
 my @found = stat $file;
 
 sub mark_at {
@@ -81,6 +82,7 @@ async function partOfFile(agent, path, place, limit) {
 
 async function partOfDevin(folder, session, place, limit) {
   const { items, ...part } = await readDevinPart(folder, session, place, limit);
+  if (place !== null && !part.count) throw new ConversationChanged("The conversation is gone");
   return { ...part, content: { items } };
 }
 
@@ -114,10 +116,10 @@ function itemsOf(agent, parts) {
 
 const answersIn = (parts) => new Set(parts.flatMap((part) => part.content.lines ?? []).flatMap((line) => [...line.matchAll(/"tool_use_id":"([^"]+)"/g)].map(([, id]) => id)));
 
-const callsIn = (parts) => new Set(parts.flatMap((part) => part.content.lines ?? []).flatMap((line) => [...line.matchAll(/"id":"([^"]+)"/g)].map(([, id]) => id)));
+const callsIn = (parts) => new Set(parts.flatMap((part) => part.content.lines ?? []).filter((line) => line.includes('"type":"tool_use"')).flatMap((line) => [...line.matchAll(/"id":"([^"]+)"/g)].map(([, id]) => id)));
 
 function withoutCutSteps(items, parts) {
-  const calls = callsIn(parts.slice(0, 1));
+  const calls = callsIn(parts);
   const answers = answersIn(parts);
   return items.filter((item) => item.kind !== "event" || !calls.has(item.id) || answers.has(item.id));
 }

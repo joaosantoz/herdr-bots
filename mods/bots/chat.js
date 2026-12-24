@@ -480,15 +480,20 @@ export class BotsChat {
         .child(item.detail)));
   }
 
+  keyOf(group) {
+    return group.events.map((item) => `group-${item.id}`).find((key) => this.expanded.has(key)) ?? group.id;
+  }
+
   events(group) {
     if (group.events.length === 1) return this.event(group.events[0]);
     const colors = theme();
+    const key = this.keyOf(group);
     const hidden = group.events.length - 1;
     const more = div().flex_none().text_color(colors.dim).child(`and ${hidden} more ${hidden === 1 ? "step" : "steps"}`);
     return v_flex()
       .min_w(0)
-      .child(this.eventLine(group.id, groupTitle(group), [more], true))
-      .when(this.expanded.has(group.id), (element) => element.child(v_flex()
+      .child(this.eventLine(key, groupTitle(group), [more], true))
+      .when(this.expanded.has(key), (element) => element.child(v_flex()
         .min_w(0)
         .ml(4)
         .pl(14)

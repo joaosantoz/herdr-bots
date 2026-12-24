@@ -17,6 +17,7 @@ const longestRead = 20000;
 const leastInView = 0.25;
 const viewportsToPrepare = 2;
 const mostRequests = 20;
+const mostReturns = 3;
 
 export const heightOfText = (text) => heightAround + heightOfLine * text.slice(0, longestRead).split("\n").reduce((lines, line) => lines + Math.max(1, Math.ceil(line.length / widthOfLine)), 0);
 
@@ -76,6 +77,7 @@ export class RowWindow {
     this.into = null;
     this.keepsPlace = false;
     this.requests = 0;
+    this.returns = 0;
   }
 
   stopMeasuring() {
@@ -95,6 +97,7 @@ export class RowWindow {
   }
 
   goToEnd() {
+    this.returns = 0;
     this.goTo(atTheEnd);
   }
 
@@ -115,6 +118,7 @@ export class RowWindow {
 
   keepAim() {
     if (this.aim === null) return;
+    this.returns = 0;
     if (this.into !== null) {
       this.leaveAim();
       return;
@@ -191,7 +195,7 @@ export class RowWindow {
     if (this.aim !== null) return;
     const above = this.scroll.offset().y - this.shown.lead;
     const now = new Map(places.map((place, index) => [place.id, { ...place, index }]));
-    const anchor = this.placesShown().find((place) => place.end > above && now.has(place.id));
+    const anchor = this.placesShown().find((place) => place.end > above + this.top && now.has(place.id));
     if (!anchor || now.get(anchor.id).start - anchor.start <= this.shown.lead) return;
     this.goTo(now.get(anchor.id).index);
     this.into = above - anchor.start;
@@ -204,7 +208,7 @@ export class RowWindow {
     const { lead } = this.shown;
     if (offset <= lead) return 0;
     const now = new Map(places.map((place) => [place.id, place]));
-    const anchor = this.placesShown().find((place) => place.end + lead > offset && now.has(place.id));
+    const anchor = this.placesShown().find((place) => place.end + lead > offset + this.top && now.has(place.id));
     if (!anchor) return lead;
     return Math.max(0, lead + anchor.start - now.get(anchor.id).start);
   }
@@ -263,7 +267,7 @@ export class RowWindow {
     this.followRemovedRows(rows);
     if (this.isAimDrawn && this.aim !== atTheEnd && this.isReached()) this.keepAim();
     this.followSize();
-    if (this.aim === null && this.isInSpareSpace()) this.goTo(this.fitsAll() ? Math.max(0, this.keptIn(rows)) : 0);
+    if (this.canReturn()) this.returnTo(this.fitsAll() ? Math.max(0, this.keptIn(rows)) : 0);
     const places = this.place(rows);
     this.holdPlace(places);
     const lead = this.keepPosition(places);
@@ -271,7 +275,7 @@ export class RowWindow {
     const more = this.isMeasuring ? this.toMeasure(places) : [];
     const drawn = new Set([...more, ...near].map((place) => place.id));
     const offset = this.scroll.offset().y - lead;
-    const isAbove = (place) => this.aim === null && place.end <= offset;
+    const isAbove = (place) => this.aim === null && place.end <= offset + this.top;
     const fixed = new Map(places.filter((place) => !drawn.has(place.id) || isAbove(place)).map((place) => [place.id, place.height]));
     const asked = this.placeOfAsked(rows);
     this.next = { rows, drawn, fixed, lead, gap: this.gapOnScreen(), groups: groupsAround(asked, places, drawn) };
@@ -283,6 +287,15 @@ export class RowWindow {
   placeToShow(asked, rows) {
     if (this.into !== null) return placeOfHold;
     return asked < rows.length ? placeOfAsked : placeOfEnd;
+  }
+
+  canReturn() {
+    return this.aim === null && this.isInSpareSpace() && this.returns < mostReturns;
+  }
+
+  returnTo(index) {
+    this.goTo(index);
+    this.returns += 1;
   }
 
   placeOfAsked(rows) {
@@ -339,7 +352,7 @@ export class RowWindow {
   }
 
   isBehind() {
-    if (this.isInSpareSpace()) return true;
+    if (this.isInSpareSpace()) return this.returns < mostReturns;
     if (this.shown.rows.some((row) => this.shownHeightOf(row) !== this.heightOf(row))) return true;
     return this.near(this.place(this.shown.rows)).some((place) => !this.shown.drawn.has(place.id));
   }
@@ -420,6 +433,7 @@ export class RowWindow {
   followScroll(cx) {
     if (this.aim !== null && this.isInSpareSpace()) return;
     this.leaveAim();
+    this.returns = 0;
     this.hasScrolled = true;
     if (this.isBehind()) cx.notify();
   }

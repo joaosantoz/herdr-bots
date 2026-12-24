@@ -6,7 +6,6 @@ import { notice, solidButton } from "./pieces.js";
 
 const linesInPart = 200;
 export const mostLines = 1200;
-const linesToOpen = 600;
 const timeToDraw = 60;
 const longestWait = 50;
 
@@ -27,6 +26,7 @@ export class OlderMessages {
     this.cursor = null;
     this.startId = null;
     this.error = null;
+    this.failedUp = true;
     this.turn = null;
     this.isLoading = false;
     this.lastSeen = null;
@@ -45,14 +45,15 @@ export class OlderMessages {
   }
 
   follow(goesUp, live, cx) {
-    if (this.turn || (goesUp && this.error)) return;
+    if (this.turn || this.error) return;
     if (goesUp ? !this.needsOlder(live) : !this.past) return;
     this.start(goesUp, live, cx);
   }
 
   tryAgain(live, cx) {
+    if (this.turn) return;
     this.error = null;
-    this.start(true, live, cx);
+    this.start(this.failedUp, live, cx);
   }
 
   start(goesUp, live, cx) {
@@ -62,7 +63,7 @@ export class OlderMessages {
       try {
         await (goesUp ? this.goUp(turn, live, cx) : this.goDown(turn, live, cx));
       } catch (error) {
-        if (this.turn === turn) this.fail(error);
+        if (this.turn === turn) this.fail(error, goesUp);
       }
       if (this.turn !== turn) return;
       this.turn = null;
@@ -71,7 +72,8 @@ export class OlderMessages {
     });
   }
 
-  fail(error) {
+  fail(error, goesUp) {
+    this.failedUp = goesUp;
     if (!(error instanceof ConversationChanged)) {
       this.error = error;
       return;
@@ -108,7 +110,7 @@ export class OlderMessages {
     const reader = this.readerOf();
     let cursor = await reader.first();
     let parts = [];
-    while (!reader.isStart(cursor) && (total(parts) < linesInPart || (parts.at(-1).oldest > live[0].time && total(parts) < linesToOpen))) {
+    while (!reader.isStart(cursor) && (total(parts) < linesInPart || (parts.at(-1).oldest > live[0].time && total(parts) < mostLines))) {
       const part = await reader.read(cursor, linesInPart);
       parts = [...parts, part];
       cursor = part.next;
@@ -152,8 +154,9 @@ export class OlderMessages {
 
   leftAfter(parts) {
     const end = lastTime(this.rows.rowsNear().at(-1));
+    const isBelow = (part) => !part.count || part.oldest > end;
     let { left } = this;
-    while (total(parts.slice(left)) > mostLines && left < parts.length - 2 && end && parts[left].oldest > end) left += 1;
+    while (total(parts.slice(left)) > mostLines && left < parts.length - 2 && end && isBelow(parts[left])) left += 1;
     return left;
   }
 
@@ -211,7 +214,7 @@ export class OlderMessages {
       .child(div().px(12).py(4).rounded(12).bg(colors.raised).text_size(12).text_color(colors.muted).child("Loading older messages"))];
   }
 
-  notices(live, cx, showLatest) {
+  notices(live, showLatest) {
     const failed = this.error ? [notice(`Couldn't load the older messages: ${this.error.message}`, solidButton("retry-older", "Try again").on_click((_event, cx) => this.tryAgain(live, cx)))] : [];
     if (!this.past) return failed;
     const label = this.hasNews(live()) ? "See the new messages" : "Back to the latest";
