@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 const { world } = await import("herdr");
 const { TerminalGuard, showTabBefore, showTerminal } = await import("../mods/bots/terminal-guard.js");
 const { Conversation } = await import("../mods/bots/conversation.js");
+const { openTerminalOf, readBot } = await import("../mods/bots/team.js");
 const { BotsList } = await import("../mods/bots/list.js");
 const { OfflineComputer } = await import("../mods/bots/panel.js");
 const { press, texts } = await import("gpui-kit");
@@ -57,21 +58,45 @@ test("a terminal that the user sees keeps the focus, and other layouts stay as t
   quiet({ focused: null });
   quiet({ shared: { layout: "main" } });
 });
-test("a terminal that the user opens gets the keyboard, even if the panel takes a moment to show it", () => {
-  world.spaces = withTabs(tab("t1"), guard);
+const panelWith = (terminal) => ({ id: "root", children: [{ id: "panel", children: [{ id: "computer", content: { terminal } }] }] });
+
+test("a terminal that the user opens gets the keyboard only when the panel has it, and once", () => {
+  Object.assign(world, { spaces: withTabs(tab("t1"), guard), layout: {}, focused: null });
+  const terminals = new TerminalGuard();
+  const ranIn = (changes) => {
+    Object.assign(world, { ran: [] }, changes);
+    assert.equal(terminals.follow(), false);
+    return world.ran;
+  };
+  showTerminal("a1");
+  assert.deepEqual(world.ran, [["layout.show", { id: "panel" }]]);
+  assert.deepEqual(ranIn({}), []);
+  assert.deepEqual(ranIn({ layout: panelWith("a2") }), []);
+  assert.deepEqual(ranIn({ layout: panelWith("a1") }), [["pane.focus", { terminal: "a1" }]]);
+  assert.deepEqual(ranIn({ focused: hidden }), [["pane.focus", { terminal: "a1" }]]);
+  assert.deepEqual(ranIn({ focused: { ...hidden, pane: null } }), []);
+  assert.deepEqual(ranIn({ focused: null }), []);
+});
+test("while a terminal opens, another hidden one still loses the keyboard, and the wait has an end", () => {
+  Object.assign(world, { spaces: withTabs(tab("t1"), guard), layout: {}, focused: { ...hidden, terminal: "a2" } });
   const terminals = new TerminalGuard();
   showTerminal("a1");
-  assert.deepEqual(world.ran, [["layout.show", { id: "panel" }], ["pane.focus", { terminal: "a1" }]]);
   world.ran = [];
-  assert.equal(terminals.follow(), false);
-  assert.deepEqual(world.ran, [["pane.focus", { terminal: "a1" }]]);
-  world.ran = [];
-  world.focused = { ...hidden, terminal: "a2" };
   assert.equal(terminals.follow(), true);
   world.focused = hidden;
   now += 2000;
+  world.layout = panelWith("a1");
   assert.equal(terminals.follow(), true);
   assert.deepEqual(world.ran, [["tab.select", { id: "t-guard" }], ["tab.select", { id: "t-guard" }]]);
+});
+test("Open terminal outside the conversation selects the bot and gives its terminal the keyboard", () => {
+  Object.assign(world, { bots: { ana: "blocked" }, focused: null });
+  const { address } = readBot("ana");
+  world.layout = panelWith(address);
+  openTerminalOf("ana");
+  assert.equal(world.shared["bots.selected"], "ana");
+  new TerminalGuard().follow();
+  assert.deepEqual(world.ran, [["layout.show", { id: "panel" }], ["pane.focus", { terminal: address }]]);
 });
 test("the main layout opens on the tab that was there before", () => {
   world.spaces = withTabs(tab("t1"), guard);

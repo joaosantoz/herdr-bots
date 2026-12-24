@@ -1,4 +1,4 @@
-import { focused, run, setShared, shared, spaces } from "herdr";
+import { focused, layout, run, setShared, shared, spaces } from "herdr";
 
 const guardName = "No terminal";
 const guardText = "This tab keeps pasted text out of the terminals. Choose another tab to see one.";
@@ -19,24 +19,37 @@ function hiddenFocus() {
 
 const spaceForGuard = (focus) => (spaces().some((space) => space.id === "bots") ? "bots" : focus.space);
 
-const isOpening = (focus) => opened?.address === focus.terminal && Date.now() < opened.until;
+const isOpening = (address) => opened?.address === address && Date.now() < opened.until;
+
+export function findNode(node, id) {
+  if (node.id === id) return node;
+  return (node.children ?? []).map((child) => findNode(child, id)).find(Boolean) ?? null;
+}
+
+const isInPanel = (address) => findNode(layout(), "computer")?.content.terminal === address;
 
 export function showTerminal(address) {
   opened = { address, until: Date.now() + timeToOpen };
   run("layout.show", { id: "panel" });
-  run("pane.focus", { terminal: address });
+}
+
+function focusOpened() {
+  if (!opened || !isOpening(opened.address)) return;
+  const focus = focused();
+  if (focus?.terminal === opened.address && !focus.pane) {
+    opened = null;
+    return;
+  }
+  if (isInPanel(opened.address)) run("pane.focus", { terminal: opened.address });
 }
 
 export class TerminalGuard {
   madeAt = 0;
 
   follow() {
+    focusOpened();
     const focus = hiddenFocus();
-    if (!focus) return false;
-    if (isOpening(focus)) {
-      run("pane.focus", { terminal: focus.terminal });
-      return false;
-    }
+    if (!focus || isOpening(focus.terminal)) return false;
     const guard = guardTab();
     if (!guard && Date.now() < this.madeAt + timeToAppear) return false;
     setShared("bots.tabBefore", focus.tab);
