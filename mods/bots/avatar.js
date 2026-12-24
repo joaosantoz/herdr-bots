@@ -1,8 +1,8 @@
 import { div, svg } from "gpui-kit";
-import { theme } from "herdr";
+import { theme } from "./drawing.js";
 import { lookOf } from "./look.js";
 import { arcFor } from "./motions.js";
-import { readProfile } from "./profiles.js";
+import { drawnProfile } from "./profiles.js";
 
 const eyesFor = { working: "working", blocked: "blocked", done: "done", offline: "offline" };
 const mustache = "11";
@@ -25,7 +25,7 @@ export function drawing(look, eyes, size) {
 
 export const motionOf = (bot, isWorkingHere) => (bot.status !== "working" || isWorkingHere ? bot.status : null);
 
-export function stillAvatar(bot, size, look = lookOf(bot.name, readProfile(bot.name))) {
+export function stillAvatar(bot, size, look = lookOf(bot.name, drawnProfile(bot.name))) {
   return div()
     .id(`avatar-${bot.name}-${size}`)
     .relative()

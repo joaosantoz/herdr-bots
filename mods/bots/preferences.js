@@ -1,7 +1,8 @@
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { setShared, theme } from "herdr";
+import { setShared } from "herdr";
 import { alertsAreOn } from "./alerts.js";
+import { theme } from "./drawing.js";
 import { awakeState, staysAwake } from "./keep-awake.js";
 import { tellInAnyMessage, tellsInAnyMessage } from "./message-hook.js";
 import { KeySettings } from "./key-settings.js";

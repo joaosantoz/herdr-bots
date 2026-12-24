@@ -1,8 +1,8 @@
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { theme } from "herdr";
 import { avatar } from "./avatar.js";
 import { withKey } from "./card-keys.js";
+import { theme } from "./drawing.js";
 import { nameWithTag } from "./group-view.js";
 import { worksIn } from "./places.js";
 import { shownName } from "./names.js";

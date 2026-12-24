@@ -1,6 +1,6 @@
 import { div, svg } from "gpui-kit";
 import { Textarea, h_flex, v_flex } from "gpui-base";
-import { theme } from "herdr";
+import { theme } from "./drawing.js";
 import { markdownView, typedView } from "./labels.js";
 import { clockTime, dayOf, fullTime, isSameDay } from "./team.js";
 
