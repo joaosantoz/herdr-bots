@@ -5,7 +5,7 @@ import { checking, exec, layouts, notify, openOverlay, props, run, setShared, se
 import { plainPreview } from "./plain-text.js";
 import { AgentChanges } from "./agent-changes.js";
 import { Alerts } from "./alerts.js";
-import { avatar } from "./avatar.js";
+import { avatar, motionOf, stillAvatar } from "./avatar.js";
 import { worksIn } from "./places.js";
 import { loadChoices } from "./choices.js";
 import { queryTogether } from "./database.js";
@@ -19,6 +19,7 @@ import { Groups, groupOf } from "./groups.js";
 import { KeepAwake } from "./keep-awake.js";
 import { checkFolders, hasCutCreation } from "./known-folders.js";
 import { LatestMessages } from "./latest-messages.js";
+import { arcFor } from "./motions.js";
 import { forgetMissingQueues } from "./outgoing.js";
 import { OutsideChanges } from "./outside-changes.js";
 import { pauseButton, pausedNotice } from "./pause-view.js";
@@ -58,14 +59,16 @@ const closedGroups = () => shared("bots.closedGroups") ?? [];
 const mainLayout = () => (layouts().includes("main-uso") ? "main-uso" : "main");
 
 function roomAvatar({ name, bots }) {
-  const [first, second] = bots.toSorted((left, right) => Number(worksIn(right, { room: name })) - Number(worksIn(left, { room: name })));
-  const picture = (bot) => avatar(bot, 26, undefined, worksIn(bot, { room: name }));
+  const isWorkingHere = (bot) => worksIn(bot, { room: name });
+  const [first, second] = bots.toSorted((left, right) => Number(isWorkingHere(right)) - Number(isWorkingHere(left)));
+  const arc = arcFor([first, second].map((bot) => motionOf(bot, isWorkingHere(bot))), 40);
   return div()
     .relative()
     .size(40)
     .flex_none()
-    .child(div().absolute().left(0).top(0).child(picture(first)))
-    .child(div().absolute().left(14).top(14).child(picture(second)));
+    .child(div().absolute().left(0).top(0).child(stillAvatar(first, 26)))
+    .child(div().absolute().left(14).top(14).child(stillAvatar(second, 26)))
+    .when(Boolean(arc), (element) => element.child(arc));
 }
 
 function footerButton(id) {
