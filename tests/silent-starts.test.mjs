@@ -216,7 +216,11 @@ test("an agent that closes right after starting is noticed, because the first st
 
 test("a terminal that couldn't be closed is not opened again when the user closes it", async () => {
   const answer = world.answerHc;
-  world.answerHc = (args) => (args[0] === "kill" ? { code: 1, stderr: "not allowed" } : answer(args));
+  world.answerHc = (args) => {
+    if (args[0] !== "kill") return answer(args);
+    screen = () => `${edge}\n❯ half a message\n${edge}`;
+    return { code: 1, stderr: "not allowed" };
+  };
   await pass(40);
   assert.deepEqual([did("kill"), world.notified.map(({ body }) => body)], [1, ["not allowed"]]);
   world.bots.writer = "offline";
