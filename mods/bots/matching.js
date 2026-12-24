@@ -7,6 +7,7 @@ const marks = new RegExp(`[${markRange}]`, "g");
 const excerptLength = 90;
 const wordsBefore = 24;
 const readAround = 600;
+const fences = /^\s*```[^`\n]*$/gm;
 
 const withoutAccents = (text) => text.normalize("NFD").replace(marks, "").normalize("NFC").toLowerCase();
 
@@ -53,8 +54,9 @@ export function matcher(words) {
 
 function around(text, any) {
   const first = Math.max(0, text.search(any));
-  const from = Math.max(first - readAround, text.lastIndexOf("\n", first - readAround) + 1, 0);
-  return { part: text.slice(from, first + readAround), isCutBefore: from > 0, isCutAfter: first + readAround < text.length };
+  const from = Math.max(0, first - readAround);
+  const isInCode = (text.slice(0, from).match(fences)?.length ?? 0) % 2 === 1;
+  return { part: `${isInCode ? "```\n" : ""}${text.slice(from, first + readAround)}`, isCutBefore: from > 0, isCutAfter: first + readAround < text.length };
 }
 
 function excerptOf(text, keeps, any) {
@@ -64,7 +66,8 @@ function excerptOf(text, keeps, any) {
   const source = keeps(plain, spaced) ? plain : spaced;
   const first = source.search(any);
   const before = source.slice(Math.max(0, first - wordsBefore), first);
-  const start = first > wordsBefore ? first - before.length + before.indexOf(" ") + 1 : 0;
+  const space = before.indexOf(" ");
+  const start = first > wordsBefore ? first - (space < 0 ? 0 : before.length - space - 1) : 0;
   const shown = beginningOf(source.slice(start, start + excerptLength * 2), excerptLength);
   const prefix = start > 0 || isCutBefore ? "…" : "";
   const suffix = start + shown.length < source.length || isCutAfter ? "…" : "";

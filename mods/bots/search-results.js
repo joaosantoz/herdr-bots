@@ -92,11 +92,9 @@ export class SearchResults {
     this.running = run;
     this.stale = true;
     cx.spawn(async (cx) => {
-      let allowed = limit;
       while (this.stale && this.running === run && this.key === run.key) {
-        this.watch(run, allowed, cx);
+        this.watch(run, limit, cx);
         await this.search(run, cx);
-        allowed = longestSearch;
       }
       if (this.running === run) this.running = null;
     });
