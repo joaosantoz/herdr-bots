@@ -2,6 +2,7 @@ import { exec, hc, shared } from "herdr";
 import { hold, isHeld, isResting, release } from "./bot-lock.js";
 import { canReceive } from "./direct-messages.js";
 import { awaitsHandoff } from "./handoff.js";
+import { uncheckedOf } from "./known-folders.js";
 import { taggedText } from "./message-tag.js";
 import { givenName } from "./names.js";
 import { announceMessages, claimMessage, endMessage, keepWaits, markMessageSent, messagesVersion, readOpenMessages } from "./messages.js";
@@ -34,7 +35,7 @@ function userIsFirst(name) {
   return Boolean(next) && next.state !== "failed";
 }
 
-const textWait = (name) => terminalWait(name) ?? "unread";
+const textWait = (name) => uncheckedOf(name) ?? terminalWait(name) ?? "unread";
 
 const canStart = (bot) => isFree(bot) || staysSilent(bot);
 

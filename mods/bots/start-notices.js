@@ -55,10 +55,12 @@ function answerOf({ reason, reply, answered_by, card }) {
   return `${writtenText("Last answer", isCut ? `${shown}…` : shown, answered_by)}${isCut ? `\n(This is only the beginning. Run \`bots board show ${card}\` to read all of it.)` : ""}`;
 }
 
+const beginningOfProblem = (problem) => (problem.length > longestAnswer ? `${beginningOf(problem, longestAnswer)}…` : problem);
+
 const described = (news) => [
   endOf(news),
   titleOf(news),
-  news.reason === "attention" && news.problem && `What the board tells the user about it:\n${quoted(cleaned(news.problem))}`,
+  news.reason === "attention" && news.problem && `What the board tells the user about it:\n${quoted(beginningOfProblem(cleaned(news.problem)))}`,
   answerOf(news),
 ].filter(Boolean).join("\n");
 

@@ -101,6 +101,7 @@ If the terminal of a bot has text that you typed and did not send, a message wou
 - A `!` alone in the box counts as text too: a message sent there would run as a command of the shell.
 - Only the box with its sign, `❯` or `!`, counts as the place where you type. So a permission request on the screen holds the message too, also when the bot hasn't said yet that it waits for you.
 - **Continue anyway** sends without seeing the box for 30 seconds. It ends before that if the app can read that terminal again, or if the app closes. What still waits after that says why again. When the bot has to restart, the button is **Restart and lose any text**, and your messages wait for the new terminal. Neither is there if the app had already seen text in that terminal.
+- If the app can't check the folder of the bot or read its own database, what waits says so. The app tries again by itself.
 - After 1 minute without seeing the box, the Mac tells you, once in each wait, if the alerts are on.
 - **Stop** never erases that text. If the terminal can't be read at that moment, the message that you stopped can stay in it, and the next ones wait for it.
 - If a card ended without saying its result and you send the text, instead of erasing it, the card goes to **Needs you**: the bot moved on to your message.
@@ -438,7 +439,7 @@ bots board confirm 57
 - A bot can have 8 cards that it started and are still open, in Doing or **Needs you**.
 - A bot starts at most 20 cards in a day, by the calendar of the Mac. New attempts that it asks for count, also after the card ends or is deleted. The ones that the app makes after a **Check** that failed don't.
 - The app checks all of this and starts the card in one step, so two starts at the same time can't pass a limit.
-- If the bot of a card that a bot started is offline, the app turns it on and sends the task. If it doesn't start, the card moves to **Needs you** with the reason. The app never does this for a card that only you started: there, **Start** turns the bot on.
+- If the bot of a card that a bot started is offline, the app turns it on and sends the task. If it doesn't start, the card moves to **Needs you** with the whole reason, up to 10,000 characters. If the app cuts it, the card says so. The app never does this for a card that only you started: there, **Start** turns the bot on.
 - The bot that started a card receives a short message when the card is done, fails or needs someone. A bot that waits for you counts after 1 minute. The message has the number or the key, the title and the beginning of the answer, as a quote with the name of who wrote it. Several arrive as one message.
 - That message is not a task, and it starts with `[board notice]`. It comes when the bot is free, once for each result, and what the bot answers goes to no other bot. In the conversation it is one line. A bot that starts its own card receives none. While everything is paused or the bot is offline, it waits, and the app doesn't turn a bot on for it.
 - If you stop the card or take it out of Doing, no message is sent. If a card failed and you try it again, the bot that started it still receives the result. A card that you send back from Done is yours, so it receives nothing more.
