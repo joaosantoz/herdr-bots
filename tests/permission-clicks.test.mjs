@@ -724,7 +724,7 @@ test("the lines below open and then go down by what was on the screen, less two 
   assert.deepEqual([next(), measures.items], [380, [3]]);
   assert.ok(find(draw(), "question-mark"));
   pass(50);
-  assert.equal(find(draw(), "question-mark"), undefined);
+  assert.equal(find(draw(), "question-mark"), null);
   assert.deepEqual([next(), next(), next()], [560, 740, 880]);
   assert.ok(canClick(draw()));
 });
