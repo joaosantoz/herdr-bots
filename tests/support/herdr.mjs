@@ -80,9 +80,12 @@ export async function whileRunning(work) {
 
 export const exec = (...given) => whileRunning(() => execute(...given));
 
+const claudeHelp = "  --effort <level>  Effort (low, high)\n  --model <model>  Model ('opus' or 'sonnet')\n  --version\n";
+
 async function execute(command, args, options = {}) {
   world.programs?.push([command, ...args]);
   if (command === "osascript") return world.osascript(args);
+  if (command === "claude") return { code: 0, stdout: claudeHelp, stderr: "" };
   if (command === "sleep" && world.sleep) return world.sleep(args);
   if (args.includes("attach")) return { code: 0, stdout: world.paint ? "" : `${edge}\n❯\n${edge}`, stderr: "", ...(await world.paint?.(args.at(-1))) };
   const sql = args.slice(args.findIndex((arg) => arg.endsWith(".db")) + 1).join(";\n");
