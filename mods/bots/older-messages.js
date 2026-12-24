@@ -122,11 +122,11 @@ export class OlderMessages {
     }
   }
 
-  async readSince(reader, time) {
+  async readSince(reader, time, size = linesInPart) {
     let cursor = await reader.first();
     let parts = [];
     while (!reader.isStart(cursor) && (total(parts) < linesInPart || (oldestOf(parts) >= time && total(parts) < mostToOpen))) {
-      const part = await reader.read(cursor, linesInPart);
+      const part = await reader.read(cursor, size);
       parts = [...parts, part];
       cursor = part.next;
     }
@@ -207,7 +207,7 @@ export class OlderMessages {
   async catchUp(live, isCurrent) {
     const time = this.rows.rowsNear()[0]?.time ?? "";
     const { reader } = this;
-    const { parts, cursor } = await this.readSince(reader, time);
+    const { parts, cursor } = await this.readSince(reader, time, mostLines);
     const items = await reader.compose(parts, [], true);
     if (!isCurrent()) return false;
     if (!items.length || items[0].time > time) {
