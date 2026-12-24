@@ -86,6 +86,7 @@ function footerButton(id) {
 export function openCreate(names) {
   openOverlay({ mod: "bots", kind: "dialog", width: 400, height: 390, props: { part: "create", names, botsRoot: props()?.botsRoot } });
 }
+const retryTime = 2000;
 
 export class BotsList {
   constructor() {
@@ -152,10 +153,15 @@ export class BotsList {
   async followFolders(cx) {
     if (!checking()) await this.prepare();
     await this.load(cx);
-    while (!this.error) {
-      await watchFolder(botsRoot());
+    for (;;) {
+      await this.folderChange(cx);
       await this.load(cx);
     }
+  }
+
+  folderChange(cx) {
+    if (this.error) return cx.sleep(retryTime);
+    return watchFolder(botsRoot()).catch(() => cx.sleep(retryTime));
   }
 
   async prepare() {
@@ -174,7 +180,7 @@ export class BotsList {
 
   async followMessages(cx) {
     for (;;) {
-      await transcriptsChanged([botsRoot()]);
+      await transcriptsChanged([botsRoot()]).catch(() => cx.sleep(retryTime));
       await this.loadMessages(cx);
     }
   }
@@ -187,7 +193,6 @@ export class BotsList {
       this.listed = true;
     } catch (error) {
       this.listed = false;
-      this.names = [];
       this.error = String(error);
     }
     if (!this.listed) setShared("bots.unlisted", true);
@@ -248,7 +253,7 @@ export class BotsList {
     this.settleGroups();
     const [first] = this.names.map((name) => this.bot(name)).sort(compareConversations);
     const known = selectedRoom() ? this.rooms.some((room) => room.name === selectedRoom()) : this.names.includes(selectedBot());
-    if (!known) setShared("bots.selected", first?.name ?? null);
+    if (!known && this.listed) setShared("bots.selected", first?.name ?? null);
     cx.notify();
   }
 
