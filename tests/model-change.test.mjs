@@ -7,6 +7,7 @@ import { appendFileSync, mkdirSync, readFileSync, rmSync, utimesSync, writeFileS
 import { join } from "node:path";
 import { bots, card, cleanUp, cx, prepare, settle } from "./support/command.mjs";
 import { appHome } from "./support/herdr.mjs";
+const { listed, shown, started } = await import("./support/hc-shapes.mjs");
 const { world } = await import("herdr");
 const base = "../mods/bots/";
 const { query } = await import(base + "database.js");
@@ -78,12 +79,11 @@ function open(name, label = null) {
 const edge = `\x1b[0m\x1b[38;2;136;136;136m${"─".repeat(60)}`;
 const painted = (prompt) => ({ stdout: ["Hello", edge, `❯\u00a0${prompt}`, edge, "\x1b[0m  ⏵⏵ auto mode on (shift+tab to cycle)"].join("\r\n") });
 const live = (name) => machine.terminals.find((terminal) => terminal.name === name && terminal.state === "live");
-const listed = ({ address, name, cwd, state }) => ({ address, agent: "claude", cwd, name, state, status: "idle", turn: 0 });
 const programs = {
   ls: (args) => ({ stdout: JSON.stringify({ terminals: machine.terminals.filter(({ state, label }) => (args.includes("--all") || state === "live") && (!args.includes("--label") || label === args.at(-1))).map(listed) }) }),
   get(args) {
     const terminal = machine.terminals.find(({ address }) => address === args.at(-1));
-    return terminal ? { stdout: JSON.stringify({ ...listed(terminal), created_ms: terminal.created_ms }) } : { code: 3, stdout: "", stderr: "not_found" };
+    return terminal ? { stdout: JSON.stringify(shown(terminal)) } : { code: 3, stdout: "", stderr: "not_found" };
   },
   kill(args) {
     const terminal = machine.terminals.find(({ address, state }) => address === args.at(-1) && state === "live");
@@ -97,7 +97,7 @@ const programs = {
     if (live(name)) return { code: 1, stderr: "name_taken" };
     open(name, args[args.lastIndexOf("--label") + 1]);
     if (machine.nextStatus) world.bots[name] = machine.nextStatus;
-    return { stdout: JSON.stringify({ address: live(name).address }) };
+    return { stdout: JSON.stringify(started(live(name).address)) };
   },
 };
 

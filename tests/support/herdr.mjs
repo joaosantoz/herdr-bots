@@ -3,6 +3,7 @@ import { mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { answerQuery, needsProgram } from "./database.mjs";
+import { inApp, screenText } from "./hc-shapes.mjs";
 const temporaryHome = mkdtempSync(join(realpathSync(tmpdir()), "herdr-bots-"));
 export const world = {
   get home() {
@@ -34,7 +35,7 @@ const addressOf = (name) => world.addresses?.[name] ?? `t-${name}`;
 export const terminals = () =>
   Object.entries(world.bots)
     .filter(([, status]) => status !== "offline")
-    .map(([name]) => ({ state: "live", name, cwd: `${home()}/botz/${name}`, address: addressOf(name), foreground: { pid: world.pids?.[name] ?? null }, report: { msg: world.reports?.[name] ?? null } }));
+    .map(([name]) => inApp({ name, cwd: `${home()}/botz/${name}`, address: addressOf(name), pid: world.pids?.[name] ?? null, message: world.reports?.[name] ?? null }));
 export const agents = () => Object.entries(world.bots).map(([name, status]) => ({ address: addressOf(name), status, since: world.since?.[name] ?? null }));
 export const setBadge = (text) => world.badges?.push(text);
 export const window = () => world.window ?? { visible: true };
@@ -60,7 +61,7 @@ export async function hc(args) {
   const answer = world.answerHc?.(args);
   if (answer) return { code: 0, stdout: "{}", stderr: "", ...answer };
   if (world.failedHc === args[0]) return { code: 1, stdout: "", stderr: "failed" };
-  if (args[0] === "read" && world.screen) return { code: 0, stdout: JSON.stringify({ text: world.screen() }), stderr: "" };
+  if (args[0] === "read" && world.screen) return { code: 0, stdout: JSON.stringify(screenText(world.screen())), stderr: "" };
   const pid = args[0] === "get" && world.pids?.[args.at(-1)?.replace(/^t-/, "")];
   return { code: 0, stdout: pid ? JSON.stringify({ foreground: { pid } }) : "{}", stderr: "" };
 }
