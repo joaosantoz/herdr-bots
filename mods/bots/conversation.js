@@ -47,7 +47,7 @@ export class Conversation extends Steady {
     if (!this.guard.follow()) return;
     cx.spawn(async (cx) => {
       await cx.sleep(timeToChangeTab);
-      if (isShown("chat")) this.current().message.focus();
+      if (isShown("chat")) this.giveKeys();
     });
   }
 
@@ -93,9 +93,13 @@ export class Conversation extends Steady {
     if (!hasJustLeft()) return;
     cx.spawn(async (cx) => {
       await cx.sleep(timeToDraw);
-      if (onScreen.message) return this.current()?.message.focus();
-      this.takeFocus?.();
+      this.giveKeys();
     });
+  }
+
+  giveKeys() {
+    if (onScreen.message) return this.current()?.message.focus();
+    this.takeFocus?.();
   }
 
   async refreshInbox(cx) {

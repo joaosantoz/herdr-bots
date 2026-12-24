@@ -223,3 +223,20 @@ test("a click, a width change or an old key never move the keyboard", async (con
   await go("ana");
   assert.deepEqual(done, []);
 });
+
+test("when a hidden terminal loses the keyboard, it goes to the message field, or to the chat of an offline bot", async () => {
+  const done = [];
+  const view = Object.assign(new Conversation(), { takeFocus: () => done.push("chat"), guard: { follow: () => true } });
+  view.current = () => ({ message: { focus: () => done.push("field") } });
+  const guard = async (message) => {
+    onScreen.message = message;
+    view.guardTerminals(cx);
+    await settle();
+  };
+  await guard(true);
+  await guard(false);
+  assert.deepEqual(done, ["field", "chat"]);
+  world.shared["bots.view"] = "board";
+  await guard(false);
+  assert.deepEqual(done, ["field", "chat"]);
+});
