@@ -119,6 +119,15 @@ test("what is out of the screen is one empty space above and one below, however 
   assert.ok(elements.length < 25, `${elements.length} elements`);
 });
 
+test("the content of each row has its own id, so that Herdr tells its height also when it takes the position of another row", () => {
+  window.goToEnd();
+  layOut();
+  const contents = elementsDrawn().filter(isFull).map((element) => element.node.kids[0]);
+  const ids = contents.map((content) => callOf(content, "id")?.[0]);
+  assert.ok(ids.length > 5 && ids.every(Boolean));
+  assert.equal(new Set(ids).size, ids.length);
+});
+
 test("an empty space uses the measured heights, and a guess only for a row that never appeared", () => {
   rows = list(1, 100);
   [40, 70, 90].forEach((height, index) => window.measure(index + 1, { height }));

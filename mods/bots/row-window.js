@@ -277,7 +277,7 @@ export class RowWindow {
     const row = rows[part.first];
     const outer = this.box(part, row.id).mt(part.first === 0 ? this.top + lead : gap);
     if (!part.isDrawn) return outer;
-    return outer.child(v_flex().w_full().flex_none().on_size_change((size) => this.measure(row.id, size)).child(content(row, part.first)));
+    return outer.child(v_flex().id(`content-${row.id}`).w_full().flex_none().on_size_change((size) => this.measure(row.id, size)).child(content(row, part.first)));
   }
 
   box({ start, end, isDrawn }, id) {
