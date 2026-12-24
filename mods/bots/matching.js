@@ -41,11 +41,11 @@ function otherMentions(word) {
   return [...new Set(namesOf(folder).map((name) => `@${name.toLowerCase()}`))].filter((name) => name !== `@${written}`);
 }
 
-const anyName = (word, patternOf, end = "") => [patternOf(word), ...otherMentions(word).map((name) => `${patternOf(name)}${end}`)].join("|");
+const anyName = (word, patternOf, end) => [patternOf(word), ...otherMentions(word).map((name) => `${patternOf(name)}${end}`)].join("|");
 
 const byteLetters = (word) => lettersOf(word).map((forms) => `(?:${forms.map((form) => bytesOf(jsonEscaped(form))).join("|")})(?:\\xcc[\\x80-\\xbf]|\\xcd[\\x80-\\xaf])*`).join("");
 
-export const bytePattern = (word) => anyName(word, byteLetters);
+export const bytePattern = (word) => anyName(word, byteLetters, "(?![\\w-])");
 
 const textLetters = (word) => lettersOf(word).map((forms) => `[${forms.map((form) => `\\u{${codeOf(form)}}`).join("")}][${markRange}]*`).join("");
 
@@ -53,7 +53,7 @@ const textPattern = (word) => anyName(word, textLetters, "(?![\\w-])");
 
 const sqlLetters = (word) => lettersOf(word).map((forms) => `[${forms.map(sqlLetter).join("")}][${markRange}]*`).join("");
 
-const sqlPattern = (word) => anyName(word, sqlLetters);
+const sqlPattern = (word) => anyName(word, sqlLetters, "([^-A-Za-z0-9_]|$)");
 
 export function sqlPatterns(words) {
   const patterns = words.map(sqlPattern);

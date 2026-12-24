@@ -123,8 +123,30 @@ const schema = `
   create table if not exists bot_messages (id integer primary key autoincrement, sender text not null, receiver text not null, text text not null,
     state text not null default 'waiting', wait text, looked_at text, created_at text not null default (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')), sent_at text);
   create index if not exists bot_messages_by_state on bot_messages (state, receiver, id);
-  create view if not exists waiting_work as
-    select bot, room_messages.created_at from room_deliveries join room_messages on room_messages.id = message_id where state = 'waiting'
+  create table if not exists room_turns (delivery integer primary key, turn integer not null, first_message integer not null, place integer not null, read_to integer);
+  create index if not exists room_turns_of_message on room_turns (turn);
+  create table if not exists room_calls (message integer not null, delivery integer not null, primary key (message, delivery)) without rowid;
+  create index if not exists room_calls_of_delivery on room_calls (delivery);
+  create trigger if not exists room_turns_end after delete on room_deliveries begin delete from room_turns where delivery = old.id; delete from room_calls where delivery = old.id;
+    delete from room_shown where delivery = old.id; delete from room_later where delivery = old.id; end;
+  create table if not exists room_shown (message integer not null, delivery integer not null, was_waiting integer not null, primary key (message, delivery)) without rowid;
+  create index if not exists room_shown_of_delivery on room_shown (delivery);
+  create table if not exists room_later (delivery integer not null, message integer not null, primary key (delivery, message)) without rowid;
+  create trigger if not exists room_later_goes after update of state on room_deliveries
+    when new.state in ('answered', 'passed') and exists (select 1 from room_later where delivery = new.id) and exists (select 1 from room_members where room = new.room and bot = new.bot) begin
+    insert into room_deliveries (room, bot, message_id, state) select new.room, new.bot, max(message), 'waiting' from room_later where delivery = new.id;
+    insert into room_turns (delivery, turn, first_message, place)
+      select (select max(id) from room_deliveries), turn, (select min(message) from room_later where delivery = new.id), place from room_turns where delivery = new.id;
+    insert or ignore into room_calls (message, delivery) select message, (select max(id) from room_deliveries) from room_later where delivery = new.id;
+    delete from room_calls where delivery = new.id and message in (select message from room_later where delivery = new.id);
+    delete from room_later where delivery = new.id; end;
+  create view if not exists room_line as
+    select room_deliveries.*, coalesce(turn, message_id) as turn, coalesce(first_message, message_id) as first_message, coalesce(place, 0) as place, coalesce(read_to, message_id) as read_to,
+      (select min(depth) from room_messages where room_messages.id in (select message_id union select first_message union select message from room_calls where delivery = room_deliveries.id)) as depth,
+      (select created_at from room_messages where room_messages.id = coalesce(first_message, message_id)) as created_at
+    from room_deliveries left join room_turns on delivery = room_deliveries.id;
+  create view if not exists work_in_line as
+    select bot, created_at from room_line where state = 'waiting'
     union all select bot, created_at from task_runs where state = 'waiting' and task not in (select task from held_tasks);
   create view if not exists messages_in_line as
     select receiver as bot, created_at from bot_messages where state = 'waiting' and coalesce(looked_at, created_at) >= strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-15 seconds');

@@ -8,6 +8,7 @@ import { runningNote } from "./subagents-view.js";
 import { labelOfColumn } from "./task-history.js";
 import { columnOf } from "./tasks.js";
 import { isFree, readBot } from "./team.js";
+import { turnLines } from "./room-turns.js";
 import { uncheckedOf } from "./known-folders.js";
 import { terminalWait } from "./unsent-text.js";
 import { roomWaitOf } from "./waits.js";
@@ -108,7 +109,7 @@ function activityOf({ bot: name, state }) {
 export function roomFor(items, deliveries, outgoing) {
   const kept = newest(items);
   const latest = deliveries.filter((delivery, index) => deliveries.findIndex((other) => other.bot === delivery.bot && isOver(other) === isOver(delivery)) === index);
-  return { older: kept.length < items.length, items: kept.map(withNames), activity: latest.map(activityOf), outgoing: outgoingFor(outgoing) };
+  return { older: kept.length < items.length, items: kept.map(withNames), activity: [...latest.map(activityOf), ...turnLines(deliveries).map((text) => ({ text, alert: false }))], outgoing: outgoingFor(outgoing) };
 }
 
 function cardLine(task, bot, column) {
@@ -151,7 +152,7 @@ export function cardFor(task, full) {
     note: noteFor(task, bot),
     alert,
     details: phoneMarkdown(full.details.slice(0, mostCharacters)),
-    done_when: full.done_when,
+    done_when: full.done_when && phoneMarkdown(full.done_when),
     skill: full.skill,
     unfinished: Boolean(full.unfinished_answer),
     answer: phoneMarkdown((full.unfinished_answer || full.reply || "").slice(0, mostCharacters)),
