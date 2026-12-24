@@ -331,7 +331,7 @@ test("after the app closed in the middle, a message that arrived is sent, also w
 test("after the app closed in the middle, a message that isn't found is a doubt after a while, and never goes out again", async () => {
   world.bots.planner = "offline";
   await save("writer", "Hello");
-  await query`update bot_messages set state = 'sending', sent_at = ${minutesAgo(1)}`;
+  await query`update bot_messages set state = 'sending', sent_at = ${minutesAgo(5)}`;
   await pass(15);
   assert.deepEqual(await states(), ["sending"]);
   await pass(20);
@@ -354,7 +354,7 @@ test("a message that waits in the queue of the agent has arrived", async () => {
   await query`update bot_messages set state = 'sending', sent_at = ${minutesAgo(1)}`;
   mkdirSync(project("writer"), { recursive: true });
   const line = (operation) => `${JSON.stringify({ type: "queue-operation", operation, timestamp: new Date(realNow()).toISOString(), content: '<hc from="t-planner planner" message="1">Hello</hc>' })}\n`;
-  appendFileSync(`${project("writer")}/a.jsonl`, line("enqueue") + line("remove") + line("enqueue").slice(0, -20));
+  appendFileSync(`${project("writer")}/a.jsonl`, line("enqueue") + line("remove") + line("enqueue").slice(0, -3));
   await pass(2);
   assert.deepEqual(await states(), ["sent"]);
 });
@@ -449,6 +449,24 @@ test("while a send takes long, what waits behind it is still looked at", async (
   courier.busy.add("writer");
   await pass(7);
   assert.deepEqual([sends(), await waits(), (await saved()).every(({ looked_at }) => looked_at)], [[], ["busy", "busy"], true]);
+});
+
+test("the time of the search goes on while the receiver is busy", async () => {
+  await save("writer", "Hello");
+  await query`update bot_messages set state = 'sending', sent_at = ${minutesAgo(5)}`;
+  await pass(2);
+  courier.busy.add("writer");
+  await pass(18);
+  courier.busy.delete("writer");
+  await pass(8);
+  assert.equal((await states())[0], "doubt");
+});
+
+test("a bot whose folder the app doesn't recognize keeps its message, and says why", async () => {
+  world.shared["bots.unknown"] = { writer: 1 };
+  await save("writer", "Hello");
+  await pass(2);
+  assert.deepEqual([sends(), await waits()], [[], ["unknown"]]);
 });
 
 test("a send that ends after its doubt is sent", async () => {
