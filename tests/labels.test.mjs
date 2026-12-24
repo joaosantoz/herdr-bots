@@ -3,7 +3,9 @@ import test, { beforeEach } from "node:test";
 import assert from "node:assert/strict";
 const { world } = await import("herdr");
 const base = "../mods/bots/";
-const { labelledMarkdown, labelledTyped, markdownView, openLink, typedView, withCurrentNames } = await import(base + "labels.js");
+const { labelledMarkdown, labelledTyped, markdownView, openLink, typedNames, typedView, withCurrentNames } = await import(base + "labels.js");
+const { texts } = await import("gpui-kit");
+const { KeptTexts } = await import(base + "kept-texts.js");
 const { calledNames } = await import(base + "mentions.js");
 const { mentionedBots } = await import(base + "rooms.js");
 const { plainPreview } = await import(base + "plain-text.js");
@@ -26,7 +28,7 @@ test("a mention shows the name of today, whatever name it was written with", () 
 });
 
 test("code, links, addresses, e-mails and names of nobody stay as they are", () => {
-  for (const text of ["`@dante`", "``a ` @dante``", "```\n@dante\n```", "    @dante", "[see @dante](https://a.b)", "https://a.b/?u=@dante", "<https://a.b/@dante>", "user@dante.com", "/@dante", "\\@dante", "@nobody", "@jovic", "dante"])
+  for (const text of ["`@dante`", "``a ` @dante``", "```\n@dante\n```", "    @dante", "[see @dante](https://a.b)", "https://a.b/?u=@dante", "<https://a.b/@dante>", "user@dante.com", "/@dante", "\\@dante", "@nobody", "@jovic", "dante", "@dante/pkg", "www.a.b?u=@dante"])
     assert.equal(markdown(text), text);
 });
 
@@ -105,4 +107,52 @@ test("a bot can't call the whole room, and a name that starts with all- is only 
   assert.deepEqual(mentionedBots("@everyone", team, { canCallAll: false }), []);
   assert.deepEqual(mentionedBots("@everyone", team), team);
   assert.deepEqual(mentionedBots("`@everyone`", team), []);
+});
+
+test("copy and the screen leave the same code and addresses alone", () => {
+  for (const text of ["x\n\n    @dante", "`a\n@dante`", "www.a.b?u=@dante", "@dante/pkg", "[see @dante](https://a.b)"]) assert.equal(withCurrentNames(text), text);
+  assert.equal(withCurrentNames("```\n@dante\n```\n@dante"), "```\n@dante\n```\n@mango");
+  assert.equal(typedNames("`@dante` *@dante*"), "`@dante` *@mango*");
+});
+
+test("a name right after an address, with any sign between them, calls", () => {
+  for (const sign of ['"', "'", "!", "?", "…", "|", ",", ")", "**", "”"]) {
+    assert.deepEqual(calledNames(`see https://x.y/a${sign}@dante`), ["dante"], sign);
+    assert.match(markdown(`see https://x.y/a${sign}@dante`), /\]\(dante\)$/, sign);
+  }
+  for (const text of ["https://x.y/@dante", "https://x.y/?u=@dante", "https://x.y/a&@dante", "https://me@dante.com"]) assert.deepEqual(calledNames(text), [], text);
+});
+
+test("a message of the user that ends in a line break shows no sign for it", () => {
+  assert.equal(typed("@dante hi\n\n"), "[\\@mango](dante)\u00a0hi");
+  assert.equal(typed("hi @dante\n"), "hi [\\@mango](dante)");
+});
+
+test("many blocks that don't close are read once", () => {
+  const start = performance.now();
+  assert.deepEqual(calledNames(`${"```x\n".repeat(40000)}@dante`), ["dante"]);
+  assert.deepEqual(calledNames(`${"- ```x\n".repeat(30000)}\`\`\`\n@dante`), ["dante"]);
+  assert.deepEqual(calledNames(`\`\`\`\n${"\n".repeat(200000)}\`\`\`\n@dante`), ["dante"]);
+  assert.equal(labelledMarkdown("@dante ".repeat(28000)).labels.length, 28000);
+  assert.ok(performance.now() - start < 3000);
+});
+
+test("a new name appears in a text that was already drawn", () => {
+  const drawn = () => shown({ text: texts(typedView("1", "hi @dante")).at(-1) });
+  assert.equal(drawn(), "hi [\\@mango](dante)");
+  world.shared["bots.names"] = { dante: "rosa" };
+  assert.equal(drawn(), "hi [\\@rosa](dante)");
+});
+
+test("the texts that are kept have a limit of number and of size", () => {
+  const texts = new KeptTexts(3, 10);
+  let made = 0;
+  const read = (key) => texts.read(key, () => (made += 1));
+  ["a", "b", "c", "a", "d", "a"].forEach(read);
+  assert.equal(made, 4);
+  read("b");
+  assert.equal(made, 5);
+  read("x".repeat(10));
+  read("b");
+  assert.equal(made, 7);
 });
