@@ -90,12 +90,21 @@ export function form(fields, choices, error, hint, ready, label, create) {
 
 const installedAgents = async () => (await knownAgents()).filter((agent) => agent.installed && agentNames[agent.key]);
 
+async function problemWithName(name) {
+  try {
+    return (await isUsedName(name)) ? `The name ${name} was already used by another bot` : null;
+  } catch (error) {
+    return `Couldn't check the name: ${error.message}`;
+  }
+}
+
 const saveBot = (name, bot) => whileCreating(name, () => makeBot(name, bot));
 
 async function makeBot(name, { agent, instructions = instructionsFor(name), profile, choice }) {
   const folder = `${botsRoot()}/${name}`;
   if (!(await exists(folder)) && hasTerminal(name)) return `A terminal named ${name} is still open. Close it, then create the bot.`;
-  if (await isUsedName(name)) return `The name ${name} was already used by another bot`;
+  const problem = await problemWithName(name);
+  if (problem) return problem;
   const created = await exec("mkdir", [folder]);
   if (created.code !== 0) return `There is already a bot named ${name}`;
   try {

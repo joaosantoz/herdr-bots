@@ -1,5 +1,4 @@
 import { resemblesNote } from "./team-notes.js";
-import { shownName } from "./names.js";
 
 const resultLine = /^RESULT: (done|needs you|not finished)$/;
 const folderLine = /^FOLDER: (\/.+)$/;
@@ -36,4 +35,4 @@ export function withoutResult(answer) {
   return lines.slice(0, lines.findLastIndex((line) => line.trim() && !resemblesResult.test(line)) + 1).join("\n");
 }
 
-export const problemWithResult = (bot, result) => `${shownName(bot)} ${problems[result]}`;
+export const problemWithResult = (bot, result) => `${bot} ${problems[result]}`;

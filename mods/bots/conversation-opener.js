@@ -27,10 +27,10 @@ export class ConversationOpener extends SafeRestart {
   }
 
   async giveUp({ id, run = id, terminal }, bot, problem) {
-    const title = `Couldn't open a new conversation for ${shownName(bot.name)}`;
+    const titleFor = (name) => `Couldn't open a new conversation for ${name}`;
     await failConversationOf(run);
-    await failUnsentRun(run, `${title}. ${reasonIn(problem)}`, "waiting");
-    if (terminal && !(await hasFailed(run))) notify({ title, body: reasonIn(problem), level: "error" });
+    await failUnsentRun(run, `${titleFor(bot.name)}. ${reasonIn(problem)}`, "waiting");
+    if (terminal && !(await hasFailed(run))) notify({ title: titleFor(shownName(bot.name)), body: reasonIn(problem), level: "error" });
   }
 
   async end(conversation, bot, problem) {

@@ -12,12 +12,15 @@ export function readDescribed(name) {
   return { ...profile, name, description: profile.description ?? profile.introduction };
 }
 
+const keptIntroductions = () => Object.entries(shared("bots.profiles") ?? {}).filter(([, { introduction }]) => introduction).map(([name, { introduction }]) => [name, introduction]);
+
 async function readFolders() {
-  const entries = await readdir(botsRoot(), { withFileTypes: true });
-  return entries.filter((entry) => entry.isDirectory() && !entry.name.startsWith(".")).map(({ name }) => name);
+  const entries = await readdir(botsRoot(), { withFileTypes: true }).catch(() => null);
+  return entries && entries.filter((entry) => entry.isDirectory() && !entry.name.startsWith(".")).map(({ name }) => name);
 }
 
 async function readIntroductions(folders) {
+  if (!folders) return keptIntroductions();
   const introductions = await Promise.all(folders.map(async (name) => {
     const instructions = await readTextFile(`${botsRoot()}/${name}/AGENTS.md`).catch(() => null);
     return [name, introductionFrom(instructions ?? "")];
@@ -31,7 +34,7 @@ export async function loadProfiles(read = query) {
     select bot, role, description, reports_to, color, body, extra, category, name
     from (select bot from bot_profiles union select bot from bot_categories union select bot from bot_names where state = 'current')
       left join bot_profiles using (bot) left join bot_categories using (bot) left join (select bot, name from bot_names where state = 'current') using (bot)`, reading, reading.then(readIntroductions)]);
-  keepNames(rows, folders);
+  if (folders) keepNames(rows, folders);
   const saved = Object.fromEntries(rows.map(({ bot, name: _name, ...profile }) => [bot, profile]));
   const introduced = Object.fromEntries(introductions.map(([name, introduction]) => [name, { ...saved[name], introduction }]));
   const profiles = { ...saved, ...introduced };

@@ -11,7 +11,7 @@ import { quietButton } from "./pieces.js";
 import { openUsage } from "./usage-panel.js";
 import { isUnlisted, todayText } from "./usage-view.js";
 import { inboxButton } from "./views.js";
-import { shownName } from "./names.js";
+import { inShownOrder, shownName } from "./names.js";
 
 const shortestDrag = 6;
 
@@ -228,7 +228,7 @@ export class TeamView {
 
   render() {
     const colors = theme();
-    const managers = currentManagers();
+    const managers = currentManagers(teamNames().toSorted(inShownOrder));
     const empty = !Object.keys(managers).length;
     return v_flex()
       .size_full()

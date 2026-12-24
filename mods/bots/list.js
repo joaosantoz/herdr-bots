@@ -30,9 +30,10 @@ import { loadProfiles, readProfile } from "./profiles.js";
 import { askInList } from "./returning-view.js";
 import { readRooms, roomsVersion } from "./rooms.js";
 import { SearchResults } from "./search-results.js";
+import { followSubagents } from "./subagents.js";
 import { botsRoot, followStarts, loadAgents, readBot, selectBot, selectRoom, selectedBot, selectedRoom, shortTime, statusLabels, writesSilently } from "./team.js";
 import { showTabBefore } from "./terminal-guard.js";
-import { transcriptsChanged } from "./transcript.js";
+import { nextChange } from "./transcript.js";
 import { UsageReader } from "./usage.js";
 import { isChatOnScreen, shareInboxCount, viewButtons } from "./views.js";
 import { Waiting } from "./waiting.js";
@@ -87,8 +88,14 @@ function footerButton(id) {
 export function openCreate(names) {
   openOverlay({ mod: "bots", kind: "dialog", width: 400, height: 390, props: { part: "create", names, botsRoot: props()?.botsRoot } });
 }
+const firstRetry = 2000;
+const longestRetry = 30000;
 
 export class BotsList {
+  failures = new Map();
+  warned = new Map();
+  watchWait = firstRetry;
+
   constructor() {
     this.groups = new Groups();
     this.pointed = false;
@@ -152,10 +159,24 @@ export class BotsList {
 
   async followFolders(cx) {
     if (!checking()) await this.prepare();
+    for (;;) {
+      await this.persist(cx, "folders", () => this.loadFolder(cx));
+      await this.folderChange(cx);
+    }
+  }
+
+  async loadFolder(cx) {
     await this.load(cx);
-    while (!this.error) {
+    if (this.error) throw new Error(this.error);
+  }
+
+  async folderChange(cx) {
+    try {
       await watchFolder(botsRoot());
-      await this.load(cx);
+      this.watchWait = firstRetry;
+    } catch {
+      await cx.sleep(this.watchWait);
+      this.watchWait = Math.min(this.watchWait * 2, longestRetry);
     }
   }
 
@@ -174,10 +195,53 @@ export class BotsList {
   }
 
   async followMessages(cx) {
+    let wait = firstRetry;
+    const followed = () => {
+      wait = firstRetry;
+      if (this.failures.delete("changes")) cx.notify();
+    };
     for (;;) {
-      await transcriptsChanged([botsRoot()]);
-      await this.loadMessages(cx);
+      try {
+        this.watched ??= nextChange([botsRoot()]).finally(() => (this.watched = null));
+        await Promise.all([this.watched, followSubagents().then(followed)]);
+      } catch (error) {
+        this.failures.set("changes", error.message);
+        cx.notify();
+        await cx.sleep(wait);
+        wait = Math.min(wait * 2, longestRetry);
+      }
+      await this.persist(cx, "messages", () => this.loadMessages(cx));
     }
+  }
+
+  async persist(cx, loop, reading) {
+    for (let wait = firstRetry; ; wait = Math.min(wait * 2, longestRetry)) {
+      try {
+        await reading();
+        if (this.failures.delete(loop)) cx.notify();
+        return;
+      } catch (error) {
+        this.failures.set(loop, error.message);
+        cx.notify();
+        await cx.sleep(wait);
+      }
+    }
+  }
+
+  async warnOnce(title, work) {
+    try {
+      await work();
+      this.warned.delete(title);
+    } catch (error) {
+      if (this.warned.get(title) !== error.message) notify({ title, body: error.message, level: "error" });
+      this.warned.set(title, error.message);
+    }
+  }
+
+  problem() {
+    if (this.error) return `Couldn't open ${botsRoot()}`;
+    const [reason] = this.failures.values();
+    return reason ? `Couldn't read the bots: ${reason.split("\n")[0].slice(0, 200)}` : null;
   }
 
   async load(cx) {
@@ -188,7 +252,6 @@ export class BotsList {
       this.listed = true;
     } catch (error) {
       this.listed = false;
-      this.names = [];
       this.error = String(error);
     }
     if (!this.listed) setShared("bots.unlisted", true);
@@ -199,11 +262,7 @@ export class BotsList {
 
   async recognize() {
     if (checking()) return;
-    try {
-      await checkFolders(this.names);
-    } catch (error) {
-      notify({ title: "Couldn't check the folders of the bots", body: error.message, level: "error" });
-    }
+    await this.warnOnce("Couldn't check the folders of the bots", () => checkFolders(this.names));
   }
 
   followCutCreations(cx) {
@@ -224,11 +283,7 @@ export class BotsList {
 
   async forgetMissing() {
     if (!checking()) forgetMissingQueues(this.names);
-    try {
-      await forgetMissingBots(this.names);
-    } catch (error) {
-      notify({ title: "Couldn't take the permissions of deleted bots away", body: error.message, level: "error" });
-    }
+    await this.warnOnce("Couldn't take the permissions of deleted bots away", () => forgetMissingBots(this.names));
   }
 
   async loadTeam(read) {
@@ -249,7 +304,7 @@ export class BotsList {
     this.settleGroups();
     const [first] = this.names.map((name) => this.bot(name)).sort(compareConversations);
     const known = selectedRoom() ? this.rooms.some((room) => room.name === selectedRoom()) : this.names.includes(selectedBot());
-    if (!known) setShared("bots.selected", first?.name ?? null);
+    if (!known && this.listed) setShared("bots.selected", first?.name ?? null);
     cx.notify();
   }
 
@@ -413,8 +468,7 @@ export class BotsList {
   }
 
   emptyMessage(found) {
-    if (this.error) return `Couldn't open ${botsRoot()}`;
-    if (!this.names.length) return "No bots yet";
+    if (!this.names.length) return this.problem() ? null : "No bots yet";
     if (this.results.isActive()) return this.results.message(found.length);
     if (!found.length) return "Nothing with that name";
     return null;
@@ -472,6 +526,7 @@ export class BotsList {
           .on_mouse_down("left", stopWindowDrag)
           .on_click(() => openCreate(this.names))
           .child(svg("mods/workspace-chrome/plus.svg").size(16).text_color(colors.muted))))
+      .when(Boolean(this.problem()), (element) => element.child(div().id("problem").flex_none().px(12).py(4).text_size(12).text_color(colors.blocked).child(this.problem() ?? "")))
       .child(v_flex()
         .id("bots")
         .flex_1()

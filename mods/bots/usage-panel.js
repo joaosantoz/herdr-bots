@@ -6,7 +6,7 @@ import { teamNames } from "./manager.js";
 import { choiceButton } from "./pieces.js";
 import { agentNames, readBot } from "./team.js";
 import { accountLimits, agentName, isUnlisted, missingText, notes, readText, readUsage, rowsIn, teamFailures, unlistedText } from "./usage-view.js";
-import { shownName } from "./names.js";
+import { inShownOrder, shownName } from "./names.js";
 
 const periods = { today: "Today", week: "Last 7 days", total: "All time" };
 const columns = { total: "Total", input: "Input", output: "Output", cached: "Cached" };
@@ -42,7 +42,7 @@ const small = (text) => div().text_size(12).text_color(theme().muted).child(text
 
 export function usageOfTeam(period, usage) {
   const rows = rowsIn(period, usage);
-  const names = teamNames();
+  const names = teamNames().toSorted(inShownOrder);
   const others = [...new Set(rows.map((row) => row.bot))].filter((name) => !names.includes(name));
   return [...names, ...others]
     .map((name) => ({ name, isListed: names.includes(name), rows: rows.filter((row) => row.bot === name) }))

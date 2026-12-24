@@ -22,6 +22,10 @@ const { RoomChat } = await import(base + "room.js");
 const { describeChange } = await import(base + "task-history.js");
 const { historySection } = await import(base + "task-history-view.js");
 const { teamNames } = await import(base + "manager.js");
+const { directReports } = await import(base + "delegations.js");
+const { pinButton } = await import(base + "pins.js");
+const { problemWithPlan, readPlan } = await import(base + "plan.js");
+const { problemWithResult } = await import(base + "task-result.js");
 const { BotsList } = await import(base + "list.js");
 
 const folder = (name) => `${world.home}/botz/${name}`;
@@ -101,7 +105,7 @@ test("the alphabetical order uses the shown name, and a room keeps its own", () 
   const bots = [{ name: "bot-resources" }, { name: "caio" }, { name: "ana" }];
   assert.deepEqual(bots.toSorted(compareConversations).map((bot) => bot.name), ["ana", "caio", "bot-resources"]);
   assert.deepEqual(["bot-resources", "caio"].toSorted(inShownOrder), ["caio", "bot-resources"]);
-  assert.deepEqual(teamNames(), ["ana", "caio", "bot-resources"]);
+  assert.deepEqual(teamNames(), ["ana", "bot-resources", "caio"]);
   assert.ok(compareConversations({ name: "bot-resources", room: true }, { name: "caio" }) < 0);
 });
 
@@ -158,4 +162,49 @@ test("the phone gets the folder to send to and the name to show", () => {
   assert.deepEqual([item.sender, item.quote.author], ["poppy", "poppy"]);
   assert.match(roomFor([], [{ bot: "bot-resources", state: "failed" }], []).activity[0].text, /^poppy didn't answer/);
   assert.equal(conversationFor([], [{ id: 1, bot: "bot-resources", text: "Hi", state: "sent" }]).outgoing[0].bot, "bot-resources");
+});
+
+test("with the database locked, creating a bot says why and touches no folder", async () => {
+  world.beforeExec = (sql) => {
+    if (sql.includes("from bot_names where name")) throw new Error("database is locked");
+  };
+  try {
+    assert.match(await createBot("ana", { agent: "claude" }), /^Couldn't check the name: .*database is locked/);
+    assert.match(await createBot("lia", { agent: "claude" }), /^Couldn't check the name: .*database is locked/);
+  } finally {
+    world.beforeExec = null;
+  }
+  assert.deepEqual([existsSync(folder("ana")), existsSync(folder("lia"))], [true, false]);
+});
+
+test("a folder that can't be read keeps the names in memory", async () => {
+  rmSync(`${world.home}/botz`, { recursive: true });
+  await loadProfiles();
+  assert.equal(shownName("bot-resources"), "poppy");
+});
+
+test("a name can differ from the folder of its own bot only by capitals", async () => {
+  await name("ana", "Ana");
+  await loadProfiles();
+  assert.equal(shownName("ana"), "Ana");
+});
+
+test("what is saved for a bot has its folder, and the plan on the screen has the name", () => {
+  const plan = [{ bot: "caio", title: "Read", details: "" }];
+  assert.equal(problemWithResult("bot-resources", "missing"), "bot-resources stopped without saying if it is done");
+  assert.equal(readPlan("no plan", "bot-resources", []).problem, "bot-resources didn't answer with a valid plan");
+  assert.equal(problemWithPlan(plan, "bot-resources", ["bot-resources"]), "caio doesn't report to bot-resources");
+  assert.equal(problemWithPlan(plan, "bot-resources", ["bot-resources"], shownName), "caio doesn't report to poppy");
+});
+
+test("a manager gets the team in the order of the folders", async () => {
+  await query`insert into bot_profiles (bot, reports_to) values ('bot-resources', 'ana'), ('caio', 'ana')`;
+  await loadProfiles();
+  assert.deepEqual(directReports("ana"), ["bot-resources", "caio"]);
+});
+
+test("the pin and a message sent to a bot show the name", () => {
+  assert.equal(eventTitle({ title: "Message to bot-resources" }), "Message to poppy");
+  const label = pinButton("pin", { name: "bot-resources" }, { size: 12 }).node.calls.find(([key]) => key === "accessibility_label");
+  assert.equal(label[1][0], "Pin poppy");
 });

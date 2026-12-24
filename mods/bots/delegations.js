@@ -6,7 +6,6 @@ import { loadProfiles, readDescribed } from "./profiles.js";
 import { readSkills, skillProblem, subtaskSkill } from "./skills.js";
 import { announce, endStoppedRun, failRun, leaveUnfinished } from "./tasks.js";
 import { readBot } from "./team.js";
-import { shownName } from "./names.js";
 
 export const directReports = (manager) => reportsOf(currentManagers(), manager);
 
@@ -78,7 +77,7 @@ export async function receivePlan(run, answer) {
 
 async function problemWithRounds(run) {
   const [{ round }] = await query`select coalesce(max(round), 1) as round from subtasks left join subtask_rounds using (task) where delegation = ${String(run.delegation)}`;
-  return round < mostRounds ? null : `${shownName(run.bot)} sent another plan after ${mostRounds} rounds`;
+  return round < mostRounds ? null : `${run.bot} sent another plan after ${mostRounds} rounds`;
 }
 
 export async function receiveCorrections(run, answer) {

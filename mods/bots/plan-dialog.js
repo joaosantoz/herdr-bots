@@ -202,7 +202,7 @@ export class PlanDialog {
     const colors = theme();
     const { task } = props();
     const team = teamOf(task.bot);
-    const problem = this.error ?? problemWithPlan(this.values(), task.bot, team) ?? this.problemWithSkills();
+    const problem = this.error ?? problemWithPlan(this.values(), task.bot, team, shownName) ?? this.problemWithSkills();
     return v_flex()
       .size_full()
       .p(20)

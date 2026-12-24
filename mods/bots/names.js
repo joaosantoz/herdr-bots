@@ -8,8 +8,8 @@ export const shownName = (folder) => (Object.hasOwn(names(), folder) ? names()[f
 export const inShownOrder = (first, second) => shownName(first).localeCompare(shownName(second));
 
 export function keepNames(rows, folders) {
-  const taken = new Set(folders.map((folder) => folder.toLowerCase()));
-  const kept = Object.fromEntries(rows.filter(({ name }) => name && !taken.has(name.toLowerCase())).map(({ bot, name }) => [bot, name]));
+  const isTaken = ({ bot, name }) => folders.some((folder) => folder !== bot && folder.toLowerCase() === name.toLowerCase());
+  const kept = Object.fromEntries(rows.filter((row) => row.name && !isTaken(row)).map(({ bot, name }) => [bot, name]));
   if (JSON.stringify(kept) !== JSON.stringify(names())) setShared("bots.names", kept);
 }
 

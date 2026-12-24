@@ -6,9 +6,9 @@ import { choiceButton } from "./pieces.js";
 import { readProfile, saveProfile } from "./profiles.js";
 import { inShownOrder, shownName } from "./names.js";
 
-export const teamNames = () => Object.keys(shared("bots.agents") ?? {}).sort(inShownOrder);
+export const teamNames = () => Object.keys(shared("bots.agents") ?? {}).sort();
 
-export const currentManagers = () => managersOf(teamNames(), (name) => readProfile(name).reports_to);
+export const currentManagers = (names = teamNames()) => managersOf(names, (name) => readProfile(name).reports_to);
 
 export async function saveManager(name, manager) {
   const managers = currentManagers();
@@ -49,7 +49,7 @@ export class ManagerDialog {
     const bot = props().bot;
     const managers = currentManagers();
     const current = managers[bot] ?? null;
-    const choices = teamNames().filter((name) => canReportTo(managers, bot, name));
+    const choices = teamNames().toSorted(inShownOrder).filter((name) => canReportTo(managers, bot, name));
     return v_flex()
       .size_full()
       .p(20)

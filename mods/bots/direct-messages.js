@@ -22,7 +22,11 @@ export function groupEvents(items) {
 
 const sender = /^(?:\S+ )?(\S+)$/;
 
+const messageTo = /^Message to (\S+)$/;
+
 export function eventTitle({ title, message }) {
+  const recipient = title.match(messageTo)?.[1];
+  if (recipient) return `Message to ${shownName(recipient)}`;
   const folder = message?.from.match(sender)?.[1];
   return folder && title.endsWith(folder) ? `${title.slice(0, -folder.length)}${shownName(folder)}` : title;
 }

@@ -56,6 +56,7 @@ Click **+** and give it a name.
   - If you delete a bot, talk to a new one with its name and then put the old folder back, the two conversations mix: the agents save both under the same path.
 - If a terminal with the name is still open, the app asks you to close it before it creates the bot. Without that, the new bot would take the agent of the old one.
 - A folder that comes back in another way, made by you or by Bot Resources, may be [the same bot or a new one](#a-folder-that-comes-back). The app asks.
+- If the folder of the bots can't be read for a moment, the list keeps the bots, says **Couldn't open** with the path, and tries again by itself. Nothing is taken as deleted.
 - To change the job later, edit `AGENTS.md`. A bot that is running receives [what changed](#changes-to-agentsmd). The profile is separate, and the bot itself doesn't receive it.
 
 ### A folder that comes back

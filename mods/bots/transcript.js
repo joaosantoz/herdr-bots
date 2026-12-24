@@ -400,13 +400,12 @@ async function existingFolders() {
   return [botsRoot(), ...folders.filter((_folder, index) => found[index])];
 }
 
-async function nextChange(folders) {
+export async function nextChange(folders) {
   const watched = [...folders.map(projectFolder), ...folders.map(droidProject), devinDatabase()];
   const relevant = (path) => watched.some((prefix) => path.startsWith(prefix)) || [projectsFolder(), devinFolder(), droidFolder()].includes(path);
   for (;;) {
     const watches = (await existingFolders()).map((folder) => watchFolder(folder));
-    const changed = await Promise.race(watches);
-    watches.forEach((watch) => watch.cancel());
+    const changed = await Promise.race(watches).finally(() => watches.forEach((watch) => watch.cancel()));
     if (!changed.some(relevant)) continue;
     await exec("sleep", ["0.2"]);
     return;

@@ -368,7 +368,7 @@ export class TaskDialog {
   }
 
   team() {
-    const reports = directReports(this.bot);
+    const reports = directReports(this.bot).toSorted(inShownOrder);
     if (!reports.length) return `No bot reports to ${shownName(this.bot)}, so it plans tasks for itself.`;
     return shortened(`Team: ${[this.bot, ...reports].map(shownName).join(", ")}`, longestTeam);
   }
