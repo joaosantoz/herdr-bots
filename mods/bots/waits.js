@@ -1,7 +1,8 @@
 import { setShared, shared } from "herdr";
 import { uncheckedOf } from "./known-folders.js";
 import { readBot } from "./team.js";
-import { continueAnyway, isRestartAllowed, releaseStopped, terminalWait } from "./unsent-text.js";
+import { isStopping, sayBoxIsClean } from "./stopped-text.js";
+import { continueAnyway, isRestartAllowed, terminalWait } from "./unsent-text.js";
 import { shownName } from "./names.js";
 
 const reasons = {
@@ -58,7 +59,7 @@ export function waitOf(name) {
 }
 
 export function wayToContinue(name) {
-  if (terminalWait(name) === "stopped") return { label: "The box is clean", press: () => releaseStopped(name) };
+  if (terminalWait(name) === "stopped") return isStopping(name) ? null : { label: "The box is clean", press: () => sayBoxIsClean(name) };
   const purpose = isRestarting(name) ? "restart" : "send";
   if (terminalWait(name, purpose) !== "unread" || isRestartAllowed(name) || readBot(name).hidesBox) return null;
   return { label: purpose === "restart" ? "Restart and lose any text" : "Continue anyway", press: () => continueAnyway(name, purpose) };

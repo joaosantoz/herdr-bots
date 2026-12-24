@@ -1,4 +1,4 @@
-import { checking, hc, shared } from "herdr";
+import { checking, shared } from "herdr";
 import { forgetDelivered, keepDelivered, keepFirstReading, readChange } from "./agents-file.js";
 import { isHeld, releaseEveryone, whenFree } from "./bot-lock.js";
 import { BotOpener } from "./bot-opener.js";
@@ -16,6 +16,7 @@ import { quotedText, shortQuote } from "./quotes.js";
 import { beginningOf } from "./requests.js";
 import { changeDelivery, claimDelivery, markedDelivery, markerFor, mentionedBots, postAnswer, readOpenDeliveries, readUnseen, roomsVersion } from "./rooms.js";
 import { HiddenBoxes } from "./hidden-box.js";
+import { sendText } from "./sent-texts.js";
 import { SilentStarts } from "./silent-starts.js";
 import { StartNotices } from "./start-notices.js";
 import { needsConversation, readOpenConversations } from "./task-conversations.js";
@@ -113,7 +114,7 @@ async function deliver(delivery, bot) {
     await changeDelivery(delivery.id, "stopped");
     return;
   }
-  const result = await hc(["send", "--json", "--", bot.address, promptFor(delivery, messages, notes, change?.notice)]);
+  const result = await sendText(bot, promptFor(delivery, messages, notes, change?.notice));
   await changeDelivery(delivery.id, result.code === 0 ? "sent" : "failed");
   if (result.code === 0) await keepDelivered(bot, change, keyOf(delivery));
 }

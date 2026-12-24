@@ -5,7 +5,7 @@ import { isOpenAt } from "./subagents.js";
 import { hasEnding } from "./task-result.js";
 import { claudeTranscript, claudeTranscripts, hiddenPrompts, isFromTerminal, parsers } from "./transcript.js";
 
-const sentByMod = new RegExp(hiddenPrompts);
+const isSentByMod = (text) => new RegExp(hiddenPrompts).test(text);
 
 const linesSince = String.raw`
 use strict;
@@ -60,8 +60,10 @@ const readers = {
   droid: async (bot, since) => parsers.droid(await readLines(await droidSessions(bot.folder), since)),
 };
 
+export const readItems = async (agent, bot, since) => (await readers[agent]?.(bot, since)) ?? [];
+
 function startsAnotherTurn(item, previous, subagents) {
-  const isFromMod = item.kind === "mine" && sentByMod.test(item.text);
+  const isFromMod = item.kind === "mine" && isSentByMod(item.text);
   const ended = previous?.kind === "reply" && hasEnding(previous.text);
   if (!isFromMod && subagents.some((subagent) => isOpenAt(subagent, Date.parse(item.time)) && !(ended && subagent.kind === "command"))) return false;
   if (item.received) return previous?.kind === "reply";
@@ -70,8 +72,8 @@ function startsAnotherTurn(item, previous, subagents) {
 }
 
 export async function userWroteSince(agent, bot, since) {
-  const items = (await readers[agent]?.(bot, since)) ?? [];
-  return items.some((item) => item.kind === "mine" && Date.parse(item.time) >= since.getTime() && !sentByMod.test(item.text) && !isFromTerminal(item.text));
+  const items = await readItems(agent, bot, since);
+  return items.some((item) => item.kind === "mine" && Date.parse(item.time) >= since.getTime() && !isSentByMod(item.text) && !isFromTerminal(item.text));
 }
 
 function withoutQueue(line) {
@@ -93,13 +95,13 @@ async function linesWith(text, paths) {
 
 export async function messageArrived(agent, bot, { id, sent_at }) {
   const since = new Date(Math.floor(Date.parse(sent_at) / 1000) * 1000);
-  const items = agent === "claude" ? parsers.claude(await linesWith(`message=\\"${id}\\"`, await claudeTranscripts(bot))) : ((await readers[agent]?.(bot, since)) ?? []);
+  const items = agent === "claude" ? parsers.claude(await linesWith(`message=\\"${id}\\"`, await claudeTranscripts(bot))) : await readItems(agent, bot, since);
   return items.some((item) => item.message?.id === String(id) && Date.parse(item.time) >= since.getTime());
 }
 
 export async function readTurn(agent, bot, sentAt, isPrompt, subagents = []) {
   const since = new Date(Math.floor(Date.parse(sentAt) / 1000) * 1000);
-  const items = (await readers[agent]?.(bot, since)) ?? [];
+  const items = await readItems(agent, bot, since);
   const start = items.findLastIndex((item) => item.kind === "mine" && isPrompt(item.text) && Date.parse(item.time) >= since.getTime());
   if (start < 0) return null;
   const following = items.slice(start + 1).filter((item) => !item.aside);

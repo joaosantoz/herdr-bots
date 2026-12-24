@@ -1,9 +1,9 @@
-import { hc } from "herdr";
 import { whenFree } from "./bot-lock.js";
 import { forgetDelivered, keepDelivered, readChange } from "./agents-file.js";
 import { instructionsFor, receiveCorrections, receivePlan } from "./delegations.js";
 import { neededResults, resemblesPlan } from "./plan.js";
 import { beginningOf, cleaned, quoted } from "./requests.js";
+import { sendText } from "./sent-texts.js";
 import { readSkills, skillProblem, skillRequest } from "./skills.js";
 import { hasOpenSubagents, holdRun, readRunSubagents } from "./subagents.js";
 import { hasEnding, problemWithResult, resultInstruction, splitResult, withoutResult } from "./task-result.js";
@@ -115,7 +115,7 @@ async function deliver(run, bot) {
     await failUnsentRun(run.id, problem);
     return;
   }
-  const result = await hc(["send", "--json", "--", bot.address, promptFor(run, request, instructions, notes, change?.notice)]);
+  const result = await sendText(bot, promptFor(run, request, instructions, notes, change?.notice));
   if (result.code === 0) {
     await markSent(run.id);
     await keepDelivered(bot, change, keyOf(run));
@@ -183,7 +183,7 @@ async function remind(run, bot, turn, answer) {
     if (!(await canSendTo(bot))) return true;
     const claimed = await claimReminder(run.id, withoutResult(answer));
     if (!claimed) return false;
-    const { code } = await hc(["send", "--json", "--", bot.address, reminderFor(run, claimed, await readCheck(run.task))]);
+    const { code } = await sendText(bot, reminderFor(run, claimed, await readCheck(run.task)));
     return code === 0;
   });
   return reminded ?? true;

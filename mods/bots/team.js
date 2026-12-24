@@ -11,7 +11,7 @@ import { isShown, showView } from "./views.js";
 import { shownName } from "./names.js";
 import { showTerminal } from "./terminal-guard.js";
 import { forgetStop, markStillWorking } from "./stops.js";
-import { holdStopped, mayHoldStopped, releaseStopped } from "./unsent-text.js";
+import { stopTurn } from "./stopped-text.js";
 
 const mostLooks = 25;
 const secondsToStop = 5;
@@ -225,37 +225,25 @@ function goesOn(name, { stdout }) {
 const wasSentLast = (item) => item?.kind === "mine" || item?.kind === "pending";
 
 export async function interruptBot(bot, lastItem, place = {}) {
-  const wasHeld = mayHoldStopped(bot.name);
-  if (!canReadBox(bot)) holdStopped(bot);
-  let last = null;
-  try {
-    last = await interrupt(bot, lastItem, place);
-  } finally {
-    if (!wasHeld && !wasSentLast(last)) releaseStopped(bot.name);
-  }
-}
-
-async function interrupt(bot, lastItem, place) {
   const draft = await readDraft(bot);
-  const result = await hc(["interrupt", "--json", "--timeout", String(secondsToStop), "--", bot.address]);
+  const { result, mayHaveText } = await stopTurn(bot, "--timeout", String(secondsToStop));
   if (result.code !== 0) {
     notify({ title: `Couldn't stop ${shownName(bot.name)}`, body: result.stderr.trim(), level: "error" });
-    return null;
+    return;
   }
-  const last = lastItem();
   if (goesOn(bot.name, result)) {
     markStillWorking(readBot(bot.name), place);
-    return last;
+    return;
   }
   forgetStop(bot.name);
-  if (draft !== "none" || !wasSentLast(last)) return last;
-  if (!canReadBox(bot)) {
+  if (mayHaveText) {
     notify({ title: `Look at the terminal of ${shownName(bot.name)}`, body: "The message that you stopped may be back in its text box. The app can't see that box, so it erased nothing. Erase the message there. The next ones wait until you say in the app that the box is clean." });
-    return last;
+    return;
   }
+  const last = lastItem();
+  if (!canReadBox(bot) || draft !== "none" || !wasSentLast(last)) return;
   const lines = sentText(last).split("\n").reduce((total, line) => total + 2 + Math.ceil(line.length / 40), 0);
   await hc(["keys", "--json", "--", bot.address, ...Array(lines).fill("ctrl+u")]);
-  return last;
 }
 
 const weekdays = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
