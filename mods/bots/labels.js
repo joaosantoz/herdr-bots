@@ -3,7 +3,7 @@ import { TextView } from "gpui-base";
 import { theme } from "herdr";
 import { linkPattern, partsOf, showImagesAsText } from "./image-text.js";
 import { withoutCode } from "./mentions.js";
-import { folderCalled, shownName } from "./names.js";
+import { knownBots, shownName } from "./names.js";
 import { selectBot } from "./team.js";
 
 const scheme = "herdr-bots:";
@@ -19,7 +19,8 @@ const escaped = (text) => text.replace(signs, "\\$&");
 const typed = (text) => escaped(text).replace(/\t/g, "    ").replace(/^ | (?= )/gm, "\u00a0").replace(/\n/g, "\\\n");
 
 function mentionsIn(text) {
-  return [...withoutCode(text).matchAll(mentions)].map((found) => ({ start: found.index, end: found.index + found[0].length, sign: found[1], folder: folderCalled(found[2]) })).filter(({ folder }) => folder);
+  const { folders } = knownBots();
+  return [...withoutCode(text).matchAll(mentions)].map((found) => ({ start: found.index, end: found.index + found[0].length, sign: found[1], folder: folders.get(found[2].toLowerCase()) })).filter(({ folder }) => folder);
 }
 
 export function withCurrentNames(text) {
@@ -46,9 +47,10 @@ class Writer {
 }
 
 function writeMarkdown(writer, text) {
+  const { folders } = knownBots();
   let written = 0;
   for (const found of text.matchAll(markdownMentions)) {
-    const folder = found.at(-1) && folderCalled(found.at(-1));
+    const folder = folders.get(found.at(-1)?.toLowerCase());
     if (!folder) continue;
     writer.write(text.slice(written, found.index));
     writer.label(folder);
@@ -78,22 +80,23 @@ export function labelledTyped(text) {
   return writer;
 }
 
-const kept = new Map();
+let kept = { version: "", texts: new Map() };
 
 function keeping(kind, text, work) {
-  const names = [...text.matchAll(mentions)].map(([, , word]) => folderCalled(word)).map((folder) => folder && `${folder} ${shownName(folder)}`);
-  if (!names.some(Boolean)) return null;
-  const key = JSON.stringify([kind, names, text]);
-  const found = kept.get(key) ?? work(text);
-  kept.delete(key);
-  kept.set(key, found);
-  if (kept.size > mostKept) kept.delete(kept.keys().next().value);
+  const { version } = knownBots();
+  if (kept.version !== version) kept = { version, texts: new Map() };
+  const { texts } = kept;
+  const key = `${kind} ${text}`;
+  const found = texts.get(key) ?? work(text);
+  texts.delete(key);
+  texts.set(key, found);
+  if (texts.size > mostKept) texts.delete(texts.keys().next().value);
   return found.labels.length ? found : null;
 }
 
 export function openLink(url, cx) {
   if (!url.toLowerCase().startsWith(scheme)) return cx.open_url(url);
-  const folder = url.startsWith(bots) && folderCalled(decodeURIComponent(url.slice(bots.length)));
+  const folder = url.startsWith(bots) && knownBots().folders.get(decodeURIComponent(url.slice(bots.length)).toLowerCase());
   return folder ? selectBot(folder) : null;
 }
 
