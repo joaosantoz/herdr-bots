@@ -37,7 +37,7 @@ import { botsRoot, hiddenNotice, interruptBot, isFree, memoryPath, readBot, sele
 import { RequestViews } from "./request-view.js";
 import { isSilent, silentNotice } from "./silent-starts.js";
 import { showTerminal } from "./terminal-guard.js";
-import { nextChange, readTranscript, transcriptsChanged } from "./transcript.js";
+import { nextChange, readConverted, readTranscript, transcriptsChanged } from "./transcript.js";
 import { isHeldByText, terminalWait } from "./unsent-text.js";
 import { inboxButton } from "./views.js";
 import { ignoredStop, stopNotice, waysToStop } from "./stops.js";
@@ -146,7 +146,7 @@ export class BotsChat {
     this.readings += 1;
     const reading = this.readings;
     const follow = !this.loaded || this.isFollowing();
-    const items = await this.withMessages(name, await readTranscript(readBot(name), transcriptLines));
+    const items = await this.withMessages(name, await readTranscript(readBot(name), transcriptLines, readConverted));
     await forgetOldBot(readBot(name));
     const isShown = () => this.name === name && reading >= this.shownReading;
     if (isShown()) await this.older.followLive(items);
