@@ -1,11 +1,12 @@
 import { div } from "gpui-kit";
 import { Input, InputState, Textarea, TextareaState, h_flex, v_flex } from "gpui-base";
 import { exists } from "fs/promises";
-import { closeOverlay, exec, knownAgents, openOverlay, props, theme, writeTextFile } from "herdr";
+import { closeOverlay, exec, knownAgents, openOverlay, props, writeTextFile } from "herdr";
 import { keepDraft, readDraft, replaceDraft } from "./drafts.js";
 import { saveBirth } from "./birth.js";
 import { saveChoice } from "./choices.js";
 import { query } from "./database.js";
+import { theme } from "./drawing.js";
 import { recruiter, recruiterName } from "./hiring.js";
 import { setAside } from "./former-bots.js";
 import { acceptFolders, whileCreating } from "./known-folders.js";

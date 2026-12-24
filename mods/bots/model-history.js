@@ -1,7 +1,7 @@
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { theme } from "herdr";
 import { readChoice, sameChoice } from "./choices.js";
+import { theme } from "./drawing.js";
 import { cancelChange, readChanges, undoChange } from "./model-changes.js";
 import { isPaused } from "./pause.js";
 import { choiceButton, quietButton } from "./pieces.js";
@@ -26,6 +26,7 @@ function undoable(bot, changes) {
 
 function progressOf(change, bot) {
   if (change.state !== "waiting") return `${shownName(bot.name)} is restarting with it.`;
+  if (bot.status === "unknown") return `It waits for you to say if ${shownName(bot.name)} is the same bot.`;
   if (isPaused()) return "Everything is paused, so it waits until you continue.";
   if (bot.status === "offline") return `${shownName(bot.name)} is off and uses it when it starts.`;
   if (bot.hidesBox) return `${hiddenNotice(bot.name)}. The change waits until it closes.`;

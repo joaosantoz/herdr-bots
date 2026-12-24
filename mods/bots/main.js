@@ -3,6 +3,7 @@ import { props } from "herdr";
 import { Conversation } from "./conversation.js";
 import { AgentDialog } from "./agent.js";
 import { CreateDialog } from "./create.js";
+import { whileDrawing } from "./drawing.js";
 import { BotsList } from "./list.js";
 import { ManagerDialog } from "./manager.js";
 import { BotNotice } from "./notice.js";
@@ -29,8 +30,10 @@ export default class Bots extends View {
   }
 
   render(cx) {
-    const drawn = this.part.render(cx);
-    return this.keys?.wrap(this.name, drawn) ?? drawn;
+    return whileDrawing(() => {
+      const drawn = this.part.render(cx);
+      return this.keys?.wrap(this.name, drawn) ?? drawn;
+    });
   }
 
   async close(cx) {

@@ -1,9 +1,10 @@
 import { div, svg } from "gpui-kit";
 import { ScrollHandle, TextareaState, h_flex, v_flex } from "gpui-base";
-import { notify, theme } from "herdr";
+import { notify } from "herdr";
 import { answerDraft, keepDraft, readDraft, saveDraft, timesForgotten } from "./drafts.js";
 import { avatar } from "./avatar.js";
 import { endCall } from "./calls.js";
+import { theme } from "./drawing.js";
 import { clearFinished, unseenOf } from "./finished-marks.js";
 import { actionButton, actionsFor, ageOf, noteFor, openTask, shortened, stopAction } from "./board.js";
 import { withKey } from "./card-keys.js";
@@ -138,9 +139,9 @@ function finishedHeader({ listed }) {
 }
 
 function finishedCard(item) {
-  const { task, bot } = item;
+  const { task, bot, isMoved } = item;
   const colors = theme();
-  const result = plainPreview((task.reply ?? "").replace(/!\[[^\]]*\]\([^)]*\)/g, "")).replace(/\s+/g, " ").trim();
+  const result = isMoved ? "" : plainPreview((task.reply ?? "").replace(/!\[[^\]]*\]\([^)]*\)/g, "")).replace(/\s+/g, " ").trim();
   return v_flex()
     .id(item.id)
     .w_full()
@@ -157,7 +158,7 @@ function finishedCard(item) {
       .child(avatar(bot, 22))
       .child(div().flex_1().min_w(0).text_size(13).font_semibold().text_color(colors.foreground).child(shortened(task.title, 120)))
       .child(div().flex_none().text_size(11).text_color(colors.dim).child(ageOf(item.since))))
-    .child(div().min_w(0).text_size(11).text_color(colors.dim).child(withKey(task, shownName(bot.name))))
+    .child(div().min_w(0).text_size(11).text_color(colors.dim).child(withKey(task, isMoved ? `Moved to Done by ${shownName(bot.name)}` : shownName(bot.name))))
     .when(Boolean(result), (element) => element.child(div().min_w(0).truncate().text_size(12).text_color(colors.muted).child(result)));
 }
 
@@ -382,6 +383,6 @@ export class Inbox {
           .on_click(closeInbox)
           .child(svg("mods/workspace-chrome/x.svg").size(14).text_color(colors.muted))))
       .when(Boolean(this.waiting.error), (element) => element.child(div().px(18).pb(8).flex_none().text_size(12).text_color(colors.blocked).child(this.waiting.error ?? "")))
-      .child(this.body(withFinished(this.waiting.items(), this.waiting.finished), cx));
+      .child(this.body(withFinished(this.waiting.items(), [...this.waiting.finished, ...this.waiting.moved]), cx));
   }
 }

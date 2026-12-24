@@ -1,7 +1,7 @@
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { theme } from "herdr";
 import { actionButton } from "./board.js";
+import { theme } from "./drawing.js";
 import { unknownBots } from "./known-folders.js";
 import { answerNew, answerSame } from "./returning-bots.js";
 import { showView } from "./views.js";

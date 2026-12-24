@@ -1,7 +1,8 @@
 import { div } from "gpui-kit";
 import { TextView, h_flex, v_flex } from "gpui-base";
-import { closeOverlay, openOverlay, props, theme } from "herdr";
+import { closeOverlay, openOverlay, props } from "herdr";
 import { fittingHeight } from "./dialog-height.js";
+import { theme } from "./drawing.js";
 import { solidButton } from "./pieces.js";
 
 const markdownSigns = /[!-/:-@[-`{-~]/g;

@@ -1,6 +1,7 @@
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { checking, notify, theme } from "herdr";
+import { checking, notify } from "herdr";
+import { theme } from "./drawing.js";
 import { isPairing, newCode, readFile, readPhones, readSettings, removePhone, turnOff, turnOn } from "./phone-files.js";
 import { centered, choiceButton, quietButton } from "./pieces.js";
 import { shortTime } from "./team.js";

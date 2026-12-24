@@ -30,8 +30,12 @@ export function gather(bots, tasks, answers, calls = []) {
 }
 
 const finishedByBot = (tasks) => tasks
-  .filter((task) => task.state === "done" && task.run_state === "answered" && !task.parent)
+  .filter((task) => task.state === "done" && task.run_state === "answered" && !task.moved_by && !task.parent)
   .map((task) => ({ kind: "finished", id: `finished-${task.id}`, bot: { name: task.bot }, since: Date.parse(task.since), task }));
+
+const movedByBots = (tasks) => tasks
+  .filter((task) => task.state === "done" && task.moved_by && !task.parent)
+  .map((task) => ({ kind: "finished", id: `moved-${task.id}`, bot: { name: task.moved_by }, since: Date.parse(task.moved_at), task, isMoved: true }));
 
 export class Waiting {
   constructor() {
@@ -40,6 +44,7 @@ export class Waiting {
     this.answers = [];
     this.calls = [];
     this.finished = [];
+    this.moved = [];
     this.loaded = false;
     this.error = null;
   }
@@ -55,11 +60,12 @@ export class Waiting {
         if (this.version !== version) return;
         this.tasks = tasks.filter((task) => task.state === "doing");
         this.finished = finishedByBot(tasks);
+        this.moved = movedByBots(tasks);
         this.answers = answers;
         this.calls = calls;
         this.loaded = true;
         this.error = null;
-        keepMarks(this.finished);
+        keepMarks([...this.finished, ...this.moved]);
       } catch (error) {
         this.error = `Couldn't read what waits for you: ${error.message}`;
       }

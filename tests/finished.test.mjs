@@ -28,6 +28,11 @@ async function draw() {
   return inbox.render(host);
 }
 
+async function move(id, time, kind = "bot", value = "done") {
+  await query`insert into tasks (id, title, details, bot, state) values (${id}, ${`Card ${id}`}, '', 'writer', ${value}) on conflict (id) do update set state = excluded.state`;
+  await query`insert into task_changes (task, author_kind, author, field, previous, value, created_at) values (${id}, ${kind}, ${kind === "bot" ? "planner" : ""}, 'column', 'todo', ${value}, ${time})`;
+}
+
 const titles = (drawn) => texts(drawn).filter((text) => /^Card \d+$/.test(text));
 
 beforeEach(async () => {
@@ -121,4 +126,54 @@ test("what waits for the user stays above 100 finished cards", async () => {
   const drawn = titles(await draw());
   assert.equal(drawn[0], "Card 200");
   assert.ok(drawn.length < 40);
+});
+
+test("a card that a bot moved to Done is listed with who moved it, without an alert or the number", async () => {
+  Object.assign(marks(), { from: at(-100), movedFrom: at(-100) });
+  await move(1, at(-10));
+  await finish(2, at(-20));
+  const drawn = await draw();
+  assert.deepEqual(titles(drawn), ["Card 1", "Card 2"]);
+  assert.ok(texts(drawn).some((text) => text.endsWith("Moved to Done by planner")));
+  assert.deepEqual(inbox.waiting.finished.map(({ task }) => task.id), [2]);
+  assert.equal(inbox.waiting.items().length, 0);
+  openTask(1);
+  assert.deepEqual(titles(inbox.render(host)), ["Card 2"]);
+  assert.deepEqual(titles(await draw()), ["Card 2"]);
+});
+
+test("only the last move counts: one by the user, one back to another column and a task of an epic aren't listed", async () => {
+  await move(1, at(60));
+  await move(1, at(61), "user", "todo");
+  await move(1, at(62), "user");
+  await move(2, at(60));
+  await move(2, at(61), "bot", "todo");
+  await move(3, at(60), "user");
+  await move(4, at(60));
+  await query`insert into tasks (id, title, details, bot, state) values (9, 'Epic', '', 'writer', 'doing')`;
+  await query`insert into delegations (id, task, state) values (1, 9, 'working')`;
+  await query`insert into subtasks (delegation, task, position) values (1, 4, 1)`;
+  assert.deepEqual(titles(await draw()), []);
+});
+
+test("a card that finished before and that a bot moved to Done is listed once, as moved", async () => {
+  await finish(1, at(50));
+  await move(1, at(60));
+  const drawn = await draw();
+  assert.deepEqual(titles(drawn), ["Card 1"]);
+  assert.ok(texts(drawn).some((text) => text.endsWith("Moved to Done by planner")));
+});
+
+test("moves from before this version aren't listed, and Clear doesn't bring them back", async () => {
+  world.shared["bots.finished"] = { from: at(-3600), seen: {} };
+  await move(1, at(-60));
+  await finish(2, at(-50));
+  assert.deepEqual(titles(inbox.render(host)), []);
+  const drawn = await draw();
+  assert.deepEqual(titles(drawn), ["Card 2"]);
+  const { movedFrom } = marks();
+  press(drawn, "clear-finished", host);
+  assert.equal(marks().movedFrom, movedFrom);
+  await move(3, at(60));
+  assert.deepEqual(titles(await draw()), ["Card 3"]);
 });
