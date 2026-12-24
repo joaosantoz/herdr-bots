@@ -179,6 +179,20 @@ test("a text that is empty, too long or has control characters is refused", asyn
   await refused(await message(["writer", "a".repeat(50001)]), "The message has more than 50000 characters. Nothing was changed.");
 });
 
+test("a long text with accents and emoji is accepted wherever they fall, also with 50,000 characters, and broken bytes are refused", async () => {
+  const texts = ["ç", "€", "🙂"].flatMap((sign) => [1020, 1021, 1022, 1023, 1024].map((before) => `${"a".repeat(before)}${sign}${"é".repeat(1500)}${sign}`));
+  const all = [...texts, "ã".repeat(50000)];
+  await Promise.all(all.map((text) => message(["writer", text], quickly())));
+  assert.deepEqual((await saved()).map(({ text }) => text).toSorted(), all.toSorted());
+  await query`delete from bot_messages`;
+  for (const bytes of ["\\303\\050", "\\355\\240\\200", "\\364\\220\\200\\200", "\\342\\202"]) {
+    openTerminals("planner");
+    const result = await run(["-c", `exec "$0" message writer "$(printf '${"a".repeat(1023)}${bytes}')"`, command], {}, []);
+    assert.deepEqual([result.code, result.stderr], [1, "The message is not valid UTF-8 text. Nothing was changed.\n"], bytes);
+  }
+  assert.deepEqual(await saved(), []);
+});
+
 test("a send that fails doesn't say that it was delivered", async () => {
   world.failedHc = "send";
   assert.equal((await delivered(["writer", "Hello"])).stdout, "Message 1 to writer had a problem. You receive a message about it.\n");

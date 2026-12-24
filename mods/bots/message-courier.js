@@ -149,9 +149,17 @@ export class MessageCourier {
     if (await isRemoved(message.receiver)) await endMessage(message, "removed");
   }
 
-  async find(message) {
+  async hasArrived(message) {
     const bot = readBot(message.receiver);
-    if (await messageArrived(await agentOf(bot.name), bot, message)) {
+    try {
+      return await messageArrived(await agentOf(bot.name), bot, message);
+    } catch {
+      return false;
+    }
+  }
+
+  async find(message) {
+    if (await this.hasArrived(message)) {
       await markMessageSent(message.id);
       return;
     }

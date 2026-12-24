@@ -172,7 +172,7 @@ need_number() {
 }
 
 need_text() {
-  printf '%s' "$2" | iconv -f UTF-8 -t UTF-8 >/dev/null 2>&1 || refuse "The $1 is not valid UTF-8 text. Nothing was changed."
+  printf '%s' "$2" | perl -0777 -ne 'exit(utf8::decode($_) && !/[\x{D800}-\x{DFFF}\x{110000}-\x{7FFFFFFF}]/ ? 0 : 1)' 2>/dev/null || refuse "The $1 is not valid UTF-8 text. Nothing was changed."
   plain=$(printf '%s.' "$2" | visible)
   [ "$plain" = "$2." ] || refuse "The $1 has control characters. Use only text, tabs and line breaks. Nothing was changed."
   size=$(printf '%s' "$2" | LC_ALL=C tr -d '\200-\277' | wc -c)

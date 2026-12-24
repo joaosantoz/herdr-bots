@@ -1,7 +1,7 @@
 import "./support/register.mjs";
 import test, { afterEach, beforeEach } from "node:test";
 import assert from "node:assert/strict";
-import { appendFileSync, mkdirSync, readFileSync, rmSync } from "node:fs";
+import { appendFileSync, chmodSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { cleanUp, prepare } from "./support/command.mjs";
 const { world } = await import("herdr");
 const source = "../mods/bots/";
@@ -431,6 +431,25 @@ test("after the app closed in the middle, a message that isn't found is a doubt 
   const [message, notice] = await saved();
   assert.deepEqual([message.state, notice.receiver, sends()], ["doubt", "planner", []]);
   assert.match(notice.text, /may have arrived or not/);
+});
+
+test("a conversation that can't be read doesn't hold the receiver: a message found in another one is sent, and one that isn't found is a doubt", async () => {
+  world.bots.planner = "offline";
+  const line = (text) => `${JSON.stringify({ type: "user", uuid: text, timestamp: new Date(realNow()).toISOString(), cwd: `${world.home}/botz/writer`, message: { content: text } })}\n`;
+  mkdirSync(project("writer"), { recursive: true });
+  const locked = `${project("writer")}/locked.jsonl`;
+  writeFileSync(locked, line("Private"));
+  chmodSync(locked, 0o000);
+  await save("writer", "Hello");
+  await query`update bot_messages set state = 'sending', sent_at = ${minutesAgo(5)}`;
+  appendFileSync(`${project("writer")}/b.jsonl`, line(`<hc from="t-planner planner" message="1">Hello</hc>`));
+  await pass(2);
+  assert.deepEqual(await states(), ["sent"]);
+  await save("writer", "Lost");
+  await query`update bot_messages set state = 'sending', sent_at = ${minutesAgo(5)} where text = 'Lost'`;
+  await pass(35);
+  assert.deepEqual(await query`select state from bot_messages where text = 'Lost'`, [{ state: "doubt" }]);
+  assert.deepEqual(await query`select bot from occupied_bots where bot = 'writer'`, []);
 });
 
 test("another copy of the app may still be sending: it is a doubt only after the longest send", async () => {
