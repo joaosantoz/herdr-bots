@@ -11,7 +11,7 @@ const shownValues = ["title", "bot", "skill", ...cardFields.map(({ field }) => f
 export const labelOfColumn = (column) => columnLabels[column];
 
 export const readHistory = (task) => query`
-  select author_kind, author, field, substr(previous, 1, 400) as previous, substr(value, 1, 400) as value, case field when 'comment' then note else substr(note, 1, 400) end as note, created_at as time from task_changes where task = ${String(task)} order by id`;
+  select id, author_kind, author, field, substr(previous, 1, 400) as previous, substr(value, 1, 400) as value, case field when 'comment' then note else substr(note, 1, 400) end as note, created_at as time from task_changes where task = ${String(task)} order by id`;
 
 const nameOf = ({ author_kind, author }) => ({ user: "You", app: "The app" })[author_kind] ?? shownName(author);
 
@@ -26,6 +26,8 @@ function columnChange(change) {
 
 const labelsOf = (fields) => [...new Set(fields.map((field) => fieldLabels[field] ?? field))];
 
+export const listedFields = (changes) => listed(labelsOf(changes.map(({ field }) => field)));
+
 const listed = (labels) => [labels.slice(0, -1).join(", "), labels.at(-1)].filter(Boolean).join(" and ");
 
 function editedFields(changes) {
@@ -37,7 +39,15 @@ function editedFields(changes) {
   return `the ${listed(labels)}${origin} to ${shown(value)}`;
 }
 
+function approvalChange(change) {
+  const name = nameOf(change);
+  const own = change.author_kind === "user" ? "approved it" : "recorded your approval";
+  return withNote(`${name} ${{ none: "took back the approval", user: own }[change.value] ?? "approved it"}`, change);
+}
+
 const sentences = {
+  approval: ([change]) => approvalChange(change),
+  idea: ([change]) => `${nameOf(change)} said that the idea came from ${shownName(change.value)}`,
   created: ([change]) => `${nameOf(change)} created it`,
   column: ([change]) => columnChange(change),
   sent: ([change]) => `${nameOf(change)} sent it to ${shownName(change.value)}`,
