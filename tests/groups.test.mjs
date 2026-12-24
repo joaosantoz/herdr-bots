@@ -8,6 +8,10 @@ const base = "../mods/bots/";
 const { query } = await import(base + "database.js");
 const { categoriesOfOthers, categoryFrom, longestCategory } = await import(base + "categories.js");
 const { compareConversations } = await import(base + "conversations.js");
+const { Board } = await import(base + "board.js");
+const { BotsChat } = await import(base + "chat.js");
+const { RoomChat } = await import(base + "room.js");
+const { announce } = await import(base + "tasks.js");
 const { createBot } = await import(base + "create.js");
 const { describedBot } = await import(base + "description.js");
 const { Groups, groupsOf } = await import(base + "groups.js");
@@ -398,4 +402,55 @@ test("a database that the previous version made opens and gets the categories", 
 test("the order of one group is the order of the conversations", () => {
   const team = [{ name: "ana", last: { time: at(1) } }, { name: "bia", last: { time: at(2) } }, { name: "caio" }];
   assert.deepEqual(groupsOf(team)[0].keys, team.toSorted(compareConversations).map(({ name }) => name));
+});
+
+const host = { ...cx, timer: { every: () => ({ detach() {} }) } };
+const places = {
+  "the chat": async () => {
+    const chat = new BotsChat();
+    chat.init(host);
+    return (name) => chat.header({ name, status: "idle", agent: "claude" });
+  },
+  "a room": async () => {
+    const room = new RoomChat();
+    room.init(host);
+    return (sender) => room.content({ id: 1, sender, text: "Hello", time: at(1) });
+  },
+  "the board": async () => {
+    await query`insert into tasks (id, title, details, bot, state) values (1, 'One', '', 'ana', 'todo'), (2, 'Two', '', 'bia', 'todo'), (3, 'Three', '', 'davi', 'todo')`;
+    announce();
+    const board = new Board();
+    board.init(host);
+    world.shared["bots.view"] = "board";
+    board.follow(host);
+    await settle();
+    return (name) => find(board.render(host), `task-${{ ana: 1, bia: 2, davi: 3 }[name]}`);
+  },
+};
+for (const [place, open] of Object.entries(places)) {
+  test(`${place} shows the category next to the name, follows a change and shows nothing without one`, async () => {
+    await saveProfile("ana", { category: "Engineering" });
+    const draw = await open();
+    const tag = (name) => find(draw(name), `category-of-${name}`);
+    assert.deepEqual(texts(tag("ana")), ["Engineering"]);
+    assert.equal(tag("davi"), null);
+    await saveProfile("ana", { category: "Design" });
+    await saveProfile("davi", { category: "Design" });
+    assert.deepEqual([texts(tag("ana")), texts(tag("davi"))], [["Design"], ["Design"]]);
+    await saveProfile("ana", { category: "" });
+    assert.equal(tag("ana"), null);
+  });
+}
+
+test("the lead of an epic has the tag on the board", async () => {
+  await saveProfile("ana", { category: "Engineering" });
+  await query`insert into tasks (id, title, details, bot, state) values (1, 'Big', '', 'ana', 'todo')`;
+  await query`insert into epics (task) values (1)`;
+  announce();
+  const board = new Board();
+  board.init(host);
+  world.shared["bots.view"] = "board";
+  board.follow(host);
+  await settle();
+  assert.deepEqual(texts(find(find(board.render(host), "epic-1"), "category-of-ana")), ["Engineering"]);
 });

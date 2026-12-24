@@ -6,6 +6,7 @@ import { avatar } from "./avatar.js";
 import { worksIn } from "./places.js";
 import { keepDraft, readDraft, roomDraft, saveDraft } from "./drafts.js";
 import { FoundMessage, chooseFound } from "./found.js";
+import { nameWithTag } from "./group-view.js";
 import { MentionMenu } from "./mention-menu.js";
 import { isPaused } from "./pause.js";
 import { bubble, centered, heightOfDay, heightOfTime, markdown, messageField, notice, quietButton, restoreText, roundButton, solidButton, submittedText, timed, timeOf } from "./pieces.js";
@@ -295,7 +296,7 @@ export class RoomChat {
         .child(h_flex()
           .gap(8)
           .items_center()
-          .child(div().min_w(0).truncate().text_size(12).font_semibold().text_color(theme().muted).child(message.sender))
+          .child(nameWithTag(message.sender, div().min_w(0).truncate().text_size(12).font_semibold().text_color(theme().muted).child(message.sender)))
           .child(timeOf(message)))
         .child(markdown(`room-message-${message.id}`, message.text)));
   }
