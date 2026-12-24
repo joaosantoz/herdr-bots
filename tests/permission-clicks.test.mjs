@@ -895,9 +895,10 @@ for (const strange of [NaN, undefined, Infinity]) {
   });
 }
 
-const asking = (...ids) => () => {
-  saveTool("", "AskUserQuestion", { questions: [{ question: "Which color?" }] }, ids);
-  return [line, " Ask · Color", " Which color?", " ❯ 1. Red", "   2. Blue"].join("\n");
+const asking = (...ids) => askingFor("Which color?", ...ids);
+const askingFor = (question, ...ids) => () => {
+  saveTool("", "AskUserQuestion", { questions: [{ question }] }, ids);
+  return [line, " Ask · Color", ` ${question}`, " ❯ 1. Red", "   2. Blue"].join("\n");
 };
 
 test("an equal question with another id is new, and the same one has Try again", async () => {
@@ -921,4 +922,13 @@ test("a question that comes to the file after the card is answered with one clic
   click(card);
   await settle();
   assert.equal(enters, 1);
+});
+
+test("a question of a bot that starts like one of the app keeps its id", async () => {
+  screen = askingFor("Enter plan mode for this?", "one");
+  onEnter = () => {};
+  const { draw } = await openCard();
+  click(draw());
+  await settle();
+  assert.ok(find(draw(), "question-again"));
 });
