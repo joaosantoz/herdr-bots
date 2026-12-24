@@ -30,9 +30,10 @@ import { loadProfiles, readProfile } from "./profiles.js";
 import { askInList } from "./returning-view.js";
 import { readRooms, roomsVersion } from "./rooms.js";
 import { SearchResults } from "./search-results.js";
+import { followSubagents } from "./subagents.js";
 import { botsRoot, followStarts, loadAgents, readBot, selectBot, selectRoom, selectedBot, selectedRoom, shortTime, statusLabels, writesSilently } from "./team.js";
 import { showTabBefore } from "./terminal-guard.js";
-import { transcriptsChanged } from "./transcript.js";
+import { nextChange } from "./transcript.js";
 import { UsageReader } from "./usage.js";
 import { isChatOnScreen, shareInboxCount, viewButtons } from "./views.js";
 import { Waiting } from "./waiting.js";
@@ -194,11 +195,17 @@ export class BotsList {
 
   async followMessages(cx) {
     let wait = firstRetry;
+    const followed = () => {
+      wait = firstRetry;
+      if (this.failures.delete("changes")) cx.notify();
+    };
     for (;;) {
       try {
-        await transcriptsChanged([botsRoot()]);
-        wait = firstRetry;
-      } catch {
+        this.watched ??= nextChange([botsRoot()]).finally(() => (this.watched = null));
+        await Promise.all([this.watched, followSubagents().then(followed)]);
+      } catch (error) {
+        this.failures.set("changes", error.message);
+        cx.notify();
         await cx.sleep(wait);
         wait = Math.min(wait * 2, longestRetry);
       }

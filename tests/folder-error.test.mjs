@@ -143,16 +143,24 @@ test("never more than one watcher of each folder, whatever fails", async () => {
     live.add(watch);
     return watch;
   };
+  let reads = 0;
+  let isFailing = true;
   world.beforeExec = (sql) => {
-    if (String(sql).includes("left join run_reminders")) throw new Error("database is locked");
+    if (!String(sql).includes("left join run_reminders")) return;
+    reads += 1;
+    if (isFailing) throw new Error("database is locked");
   };
   list.followMessages(cx);
   for (let turn = 0; turn < 6; turn += 1) {
-    await until(() => live.size || waits.length);
-    waits.splice(0).forEach((resolve) => resolve());
-    await new Promise((resolve) => setTimeout(resolve, 600));
+    await until(() => waits.length === 1);
+    assert.ok(drawn().includes("Couldn't read the bots: database is locked"));
     assert.ok(live.size <= 1, `${live.size} watchers`);
+    isFailing = turn < 5;
+    waits.shift()();
   }
+  assert.ok(reads >= 6, `${reads} reads`);
+  await until(() => !list.failures.size);
+  assert.ok(live.size <= 1, `${live.size} watchers`);
   world.beforeExec = null;
 });
 

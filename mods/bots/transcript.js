@@ -400,7 +400,7 @@ async function existingFolders() {
   return [botsRoot(), ...folders.filter((_folder, index) => found[index])];
 }
 
-async function nextChange(folders) {
+export async function nextChange(folders) {
   const watched = [...folders.map(projectFolder), ...folders.map(droidProject), devinDatabase()];
   const relevant = (path) => watched.some((prefix) => path.startsWith(prefix)) || [projectsFolder(), devinFolder(), droidFolder()].includes(path);
   for (;;) {
@@ -412,8 +412,4 @@ async function nextChange(folders) {
   }
 }
 
-export async function transcriptsChanged(folders) {
-  const results = await Promise.allSettled([nextChange(folders), folders.includes(botsRoot()) && followSubagents()]);
-  const failed = results.find((result) => result.status === "rejected");
-  if (failed) throw failed.reason;
-}
+export const transcriptsChanged = (folders) => Promise.all([nextChange(folders), folders.includes(botsRoot()) && followSubagents()]);
