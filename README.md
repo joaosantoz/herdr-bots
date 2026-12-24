@@ -107,6 +107,7 @@ Click **+**, then **New room**.
 - A bot can call another with `@name`. The chain stops after a few answers.
 - The button at the top of a room renames it, changes its bots or deletes it. Deleting a room keeps the bots.
 - **Stop** interrupts only the bots that are answering in that room.
+- With 4 or more answers that need attention, the room shows one line with how many failed, were stopped or wait for you, and the bots. **Show** opens the list, with the same buttons, and **Hide** closes it.
 - If you stop a bot in its own conversation or terminal while it answers a room, the unfinished answer is not posted and calls no other bot. The room says that the bot was stopped, with **Try again**. With Devin, the app doesn't see the stop, so a text cut while it is being written may still be posted.
 - The message that calls a bot arrives whole, and so does your last message in the room, unless the bot already answered or passed after receiving it. The others are the newest that the bot has not seen, each one up to 6,000 characters. Up to 30 messages go in all, or 31 when yours is older than those. If something was left out, the bot is told how much.
 - The first message after the app opens [a new conversation](#tasks) also carries up to 10 of the latest messages that the bot already saw or wrote, marked as a record. Your last message in the room goes too, whole, even if it is older than those.
