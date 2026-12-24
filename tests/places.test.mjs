@@ -10,6 +10,7 @@ const { query } = await import(source + "database.js");
 const { RoomCourier } = await import(source + "courier.js");
 const { publishPlaces, worksIn } = await import(source + "places.js");
 const { readBot } = await import(source + "team.js");
+const { epicsRow } = await import(source + "epics-row.js");
 const { selectRoom } = await import(source + "team.js");
 
 const tasks = [];
@@ -136,4 +137,20 @@ test("after the app opens again, the place comes from the database", async () =>
   courier.init(cx);
   await courier.advance();
   assert.deepEqual(where("editor"), [false, true, false, false]);
+});
+
+test("the lead of an epic dances on the card of the epic it is running", () => {
+  world.bots.editor = "working";
+  const items = [{ epic: { id: 7, title: "Epic", parts: 0 }, lead: readBot("editor"), note: "", buttons: [] }];
+  const isDancing = () => {
+    const nodes = [];
+    const walk = (element) => element?.node && (nodes.push(element.node), element.node.kids.forEach(walk));
+    walk(epicsRow(items, null, () => {}, []));
+    const avatar = nodes.find((node) => JSON.stringify(node.calls).includes("avatar-editor"));
+    return JSON.stringify(avatar.kids.map((kid) => kid.node.calls)).includes("loop");
+  };
+  publishPlaces([run("editor", 7, "2026-01-01T10:00:00.000Z")]);
+  assert.equal(isDancing(), true);
+  publishPlaces([delivery("editor", "one", "2026-01-01T11:00:00.000Z")]);
+  assert.equal(isDancing(), false);
 });
