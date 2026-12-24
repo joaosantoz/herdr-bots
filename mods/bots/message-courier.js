@@ -12,6 +12,7 @@ import { messageArrived } from "./turns.js";
 import { canSendTo, isHeldByText, terminalWait } from "./unsent-text.js";
 
 const timeToLookAgain = 5000;
+const timeToRepeat = 1000;
 const timeToStart = 5000;
 const timeToFind = 20000;
 const longestSend = 75000;
@@ -107,6 +108,7 @@ export class MessageCourier {
       this.lost = new Map(lost.map(({ id }) => [id, this.lost.get(id) ?? Date.now()]));
       lost.filter(({ receiver }) => !this.busy.has(receiver)).forEach((message) => this.begin(message, () => this.find(message), cx));
       const waits = open.filter(({ state }) => state === "waiting").map((message) => ({ message, bot: message.receiver, wait: this.busy.has(message.receiver) ? "busy" : this.waitFor(message) }));
+      if (waits.some(({ bot }) => isResting(bot))) this.nextLook = Date.now() + timeToRepeat;
       await keepWaits(waits.map(({ bot, wait }) => ({ bot, wait })));
       waits.filter(({ wait }) => !wait || wait === "closed").forEach(({ message, wait }) => this.begin(message, () => (wait ? this.endIfRemoved(message) : this.deliver(message)), cx));
     } finally {

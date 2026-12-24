@@ -189,7 +189,11 @@ test("a message waits while a card is stopping", async () => {
   await cardFor("stopping", minutesAgo(0));
   await save("writer", "Hello");
   await pass(2);
-  assert.deepEqual(await waits(), ["stopping"]);
+  await pass(6);
+  assert.deepEqual([sends(), await waits()], [[], ["stopping"]]);
+  await query`update task_runs set state = 'stopped'`;
+  await pass(6);
+  assert.equal(sends().length, 1);
 });
 
 test("a card waits for an older message, an older card doesn't, and one that needs another card holds nobody", async () => {
@@ -435,6 +439,15 @@ test("a terminal that changed while its box was read doesn't receive the message
   await save("writer", "Hello");
   await pass(8);
   assert.deepEqual([reads, sends().map(({ address }) => address)], [2, ["t-new"]]);
+});
+
+test("the next message goes out soon after a free bot starts to work", async () => {
+  await save("writer", "one");
+  await save("writer", "two");
+  await pass(2);
+  world.bots.writer = "working";
+  await pass(2);
+  assert.equal(sends().length, 2);
 });
 
 test("messages to a working bot don't make it rest", async () => {
