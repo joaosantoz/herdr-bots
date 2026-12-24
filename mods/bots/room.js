@@ -325,9 +325,8 @@ export class RoomChat {
   }
 
   pendingNotices(waiting, unanswered) {
-    const askedAt = (name) => this.deliveries.find((delivery) => delivery.bot === name && !endings[delivery.state]).id;
-    const blocked = waiting.filter((bot) => bot.status === "blocked").map((bot) => ({ id: askedAt(bot.name), name: bot.name, state: "waiting", draw: () => notice(`${bot.name} needs you`, solidButton(`open-${bot.name}`, "Open").on_click(() => selectBot(bot.name))) }));
-    const withText = waiting.filter((bot) => isFree(bot) && waitsForText(bot.name)).map((bot) => ({ id: askedAt(bot.name), name: bot.name, state: "waiting", draw: () => notice(terminalNotice(bot.name), this.terminalButtons(bot)) }));
+    const blocked = waiting.filter((bot) => bot.status === "blocked").map((bot) => ({ id: waiting.indexOf(bot), name: bot.name, state: "waiting", draw: () => notice(`${bot.name} needs you`, solidButton(`open-${bot.name}`, "Open").on_click(() => selectBot(bot.name))) }));
+    const withText = waiting.filter((bot) => isFree(bot) && waitsForText(bot.name)).map((bot) => ({ id: waiting.indexOf(bot), name: bot.name, state: "waiting", draw: () => notice(terminalNotice(bot.name), this.terminalButtons(bot)) }));
     const ended = unanswered.map((delivery) => ({ id: delivery.id, name: delivery.bot, state: delivery.state, draw: () => notice(`${delivery.bot} ${endings[delivery.state]}`, solidButton(`retry-${delivery.id}`, "Try again").on_click((_event, cx) => cx.spawn(() => changeDelivery(delivery.id, "waiting")))) }));
     return [...blocked, ...withText, ...ended];
   }

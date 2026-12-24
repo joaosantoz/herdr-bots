@@ -198,6 +198,6 @@ test("bots that wait keep the order of what they were asked, whatever holds them
   world.shared["bots.texts"] = { editor: { address: "t-editor", hasText: false, looks: 9, since: Date.now() - 61000, nextLook: Date.now() + 5000, until: Date.now() + 8000 } };
   const view = await open();
   press(view.render(cx), "toggle-pending", cx);
-  const lines = texts(find(view.render(cx), "pending-answers")).filter((text) => /needs you|terminal/.test(text));
+  const lines = texts(find(view.render(cx), "pending-answers")).filter((text) => /needs you|text box/.test(text));
   assert.deepEqual(lines.map((line) => line.match(/editor|tester/)[0]), ["editor", "tester"]);
 });
