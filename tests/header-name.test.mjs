@@ -15,7 +15,7 @@ beforeEach(() => {
 });
 
 const header = (showProfile) => BotsChat.prototype.profileButton.call({ showProfile }, { name: "writer", status: "offline" });
-const callsOf = (element) => element.node.calls.map(([key, values]) => `${key} ${values[0] ?? ""}`);
+const callsOf = (element) => element.node.calls.map(([key, values]) => `${key} ${["string", "number"].includes(typeof values[0]) ? values[0] : ""}`);
 
 test("a long role gives its space before the name does, and the tooltip has all of it", async () => {
   await saveProfile("writer", { role });
