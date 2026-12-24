@@ -3,6 +3,7 @@ import { ScrollHandle, TextareaState, h_flex, v_flex } from "gpui-base";
 import { notify, theme } from "herdr";
 import { withActions } from "./actions.js";
 import { avatar } from "./avatar.js";
+import { worksIn } from "./places.js";
 import { keepDraft, readDraft, roomDraft, saveDraft } from "./drafts.js";
 import { FoundMessage, chooseFound } from "./found.js";
 import { MentionMenu } from "./mention-menu.js";
@@ -235,7 +236,7 @@ export class RoomChat {
       .min_w(0)
       .gap(12)
       .items_start()
-      .child(avatar(readBot(message.sender), 28))
+      .child(this.avatarOf(message.sender, 28))
       .child(v_flex()
         .flex_1()
         .min_w(0)
@@ -248,12 +249,17 @@ export class RoomChat {
         .child(markdown(`room-message-${message.id}`, message.text)));
   }
 
+  avatarOf(name, size) {
+    const bot = readBot(name);
+    return avatar(bot, size, undefined, worksIn(bot, { room: this.name }));
+  }
+
   activity(bot) {
     const label = bot.status === "working" ? bot.action ?? "Working" : idleLabel(bot);
     return centered(h_flex()
       .gap(10)
       .items_center()
-      .child(avatar(bot, 28))
+      .child(this.avatarOf(bot.name, 28))
       .child(div().flex_1().min_w(0).truncate().text_size(13).text_color(theme().muted).child(`${bot.name} · ${label}`)));
   }
 
@@ -286,7 +292,7 @@ export class RoomChat {
       .items_center()
       .justify_center()
       .gap(14)
-      .child(h_flex().gap(8).flex_wrap().justify_center().children(members.map((member) => avatar(readBot(member), 48))))
+      .child(h_flex().gap(8).flex_wrap().justify_center().children(members.map((member) => this.avatarOf(member, 48))))
       .child(div().text_size(13).text_color(colors.muted).child("@name calls one bot, @everyone calls them all"));
   }
 
