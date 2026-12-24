@@ -19,6 +19,8 @@ const isStuck = (bot) => bot.agent === "claude" && bot.status === "blocked" && B
 
 export const isSilent = (bot) => isStuck(bot) && silent()[bot.name]?.address === bot.address;
 
+export const staysSilent = (bot) => isSilent(bot) && Boolean(silent()[bot.name].restarted);
+
 export const silentNotice = (name) => `${name} is on, but the app can't see its state. Messages from other bots reach it without their names. Type /exit in its terminal, then press Start`;
 
 async function readTerminal(address, command) {

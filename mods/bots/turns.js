@@ -3,7 +3,7 @@ import { readDevinSince } from "./devin.js";
 import { droidSessions } from "./droid.js";
 import { isOpenAt } from "./subagents.js";
 import { hasEnding } from "./task-result.js";
-import { claudeTranscript, hiddenPrompts, isFromTerminal, parsers } from "./transcript.js";
+import { claudeTranscript, claudeTranscripts, hiddenPrompts, isFromTerminal, parsers } from "./transcript.js";
 
 const sentByMod = new RegExp(hiddenPrompts);
 
@@ -72,6 +72,12 @@ function startsAnotherTurn(item, previous, subagents) {
 export async function userWroteSince(agent, bot, since) {
   const items = (await readers[agent]?.(bot, since)) ?? [];
   return items.some((item) => item.kind === "mine" && Date.parse(item.time) >= since.getTime() && !sentByMod.test(item.text) && !isFromTerminal(item.text));
+}
+
+export async function messageArrived(agent, bot, { id, sent_at }) {
+  const since = new Date(sent_at);
+  const items = agent === "claude" ? parsers.claude(await readLines(await claudeTranscripts(bot), since)) : ((await readers[agent]?.(bot, since)) ?? []);
+  return items.some((item) => item.message?.id === String(id));
 }
 
 export async function readTurn(agent, bot, sentAt, isPrompt, subagents = []) {

@@ -5,6 +5,7 @@ import { compactionEvent } from "./conversations.js";
 import { query, queryTogether } from "./database.js";
 import { devinDatabase, devinFolder, readDevin, readDevinSessions } from "./devin.js";
 import { droidEntries, droidFolder, droidProject, readDroidLines } from "./droid.js";
+import { messageIdIn, openedText } from "./message-tag.js";
 import { splitQuote } from "./quotes.js";
 import { withoutSideTalks } from "./side-talks.js";
 import { followSubagents } from "./subagents.js";
@@ -88,7 +89,7 @@ print map { "$_\n" } reverse @kept;`;
 const mostConversations = 5;
 const pastedMarks = /^<\/?pasted_content(?: id="[^"]*")?>\n?/gm;
 const withoutMarks = (text) => text.replace(pastedMarks, "").trim();
-const joinedMessage = /^([\s\S]*?\S)(?:\s*<pasted_content(?: id="[^"]*")?>\s*)?<hc from="([^"]*)"[^<>]*>((?:(?!<hc from=")[\s\S])*)<\/hc>\s*(?:<\/pasted_content(?: id="[^"]*")?>\s*)?$/;
+const joinedMessage = /^([\s\S]*?\S)(?:\s*<pasted_content(?: id="[^"]*")?>\s*)?<hc from="([^"]*)"([^<>]*)>((?:(?!<hc from=")[\s\S])*)<\/hc>\s*(?:<\/pasted_content(?: id="[^"]*")?>\s*)?$/;
 const picturesBeforeTag = /^(?:\[Image #\d+\]\s*)+(?=<hc from=")/;
 const roomMarker = /^\[room (\S+) #\d+\]/;
 const handoffMarker = /^\[handoff (.+) to (.+)\]/;
@@ -196,8 +197,13 @@ function assistantItems(entry, results) {
   });
 }
 
-function receivedEvent(entry, sender, detail, received = true, id = entry.uuid) {
-  return [{ kind: "event", id, time: entry.timestamp, title: `Message from ${sender}`, changes: null, failed: false, detail, received, ...(received && { message: { from: sender, text: detail.trim() } }) }];
+function receivedEvent(entry, sender, detail, received = true, id = entry.uuid, message = null) {
+  return [{ kind: "event", id, time: entry.timestamp, title: `Message from ${sender}`, changes: null, failed: false, detail, received, ...(received && { message: { from: sender, text: detail.trim(), ...(message && { id: message }) } }) }];
+}
+
+function taggedEvent(entry, [, sender, attributes, text], id) {
+  const message = messageIdIn(attributes);
+  return receivedEvent(entry, sender, message ? openedText(text) : text, true, id, message);
 }
 
 const mineEvent = (entry, text) => ({ kind: "mine", id: entry.uuid, time: entry.timestamp, ...splitQuote(text), queued: entry.queued === true });
@@ -208,12 +214,12 @@ function userItems(entry) {
   if (entry.notice) return noticeEvent(entry, text);
   if (entry.isCompactSummary) return [compactionEvent(entry.uuid, entry.timestamp)];
   if (entry.origin?.kind === "peer") return receivedEvent(entry, entry.origin.name ?? "another bot", entry.origin.body ?? text, !entry.origin.handback);
-  const terminalMessage = withoutPictures(text).match(/^<hc from="([^"]*)"[^>]*>([\s\S]*?)(?:<\/hc>)?$/);
-  if (terminalMessage) return receivedEvent(entry, terminalMessage[1], terminalMessage[2]);
+  const terminalMessage = withoutPictures(text).match(/^<hc from="([^"]*)"([^>]*)>([\s\S]*?)(?:<\/hc>)?$/);
+  if (terminalMessage) return taggedEvent(entry, terminalMessage);
   if (entry.isMeta || !text || (entry.origin?.kind !== "human" && startsWithAgentMark.test(text))) return [];
   if (text.startsWith("[Request interrupted")) return [{ kind: "event", id: entry.uuid, time: entry.timestamp, title: "Interrupted by you", changes: null, failed: false, detail: "", interrupted: true }];
   const joined = written.match(joinedMessage);
-  if (joined) return [mineEvent(entry, withoutMarks(joined[1])), ...receivedEvent(entry, joined[2], joined[3], true, `${entry.uuid}-received`)];
+  if (joined) return [mineEvent(entry, withoutMarks(joined[1])), ...taggedEvent(entry, joined.slice(1), `${entry.uuid}-received`)];
   return [mineEvent(entry, text)];
 }
 
