@@ -19,7 +19,7 @@ const readNews = (blocked) => query`
 
 const claimNews = (bot, blocked) => query`
   begin immediate;
-  create temp table claimed as select * from card_news where bot = ${bot} and bot not in (select bot from busy_bots) and bot not in (select bot from restarting_bots)
+  create temp table claimed as select * from card_news where bot = ${bot} and bot not in (select bot from occupied_bots) and bot not in (select bot from restarting_bots)
     and (reason <> 'blocked' or run in (select value from json_each(${JSON.stringify(blocked)})))
     and not exists (select 1 from start_notices where start_notices.change = card_news.change and start_notices.reason = card_news.reason)
     and not exists (select 1 from delivery_pauses) order by change limit ${String(mostNews)};

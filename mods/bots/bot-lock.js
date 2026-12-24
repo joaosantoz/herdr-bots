@@ -19,19 +19,19 @@ function extend(turn) {
   setShared("bots.held", { ...held(), [turn.name]: { id: turn.id, until: Date.now() + lease } });
 }
 
-async function renew(turn) {
-  const limit = Date.now() + longestHold;
+async function renew(turn, longest) {
+  const limit = Date.now() + longest;
   while (isCurrent(turn) && Date.now() < limit) {
     await exec("sleep", [String(timeToRenew)]);
     if (isCurrent(turn) && Date.now() < limit) extend(turn);
   }
 }
 
-export function hold(name) {
+export function hold(name, longest = longestHold) {
   if (isHeld(name)) return null;
   const turn = { name, id: `${Date.now()}-${Math.random()}` };
   extend(turn);
-  renew(turn);
+  renew(turn, longest);
   return turn;
 }
 
