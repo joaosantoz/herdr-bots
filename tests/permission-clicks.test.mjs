@@ -1100,13 +1100,13 @@ test("the text in doubt doesn't come back on an equal question with another id",
 for (const [name, first, second] of [["with ids", "one", "two"], ["without ids", undefined, undefined]]) {
   test(`the text in doubt doesn't come back after another question, ${name}`, async () => {
     const { draw } = await typedAnswer(() => {}, [first]);
+    screen = askingFor("Which size?", second);
+    await readShown();
+    screen = colorAsked(first);
+    await readShown();
+    assert.deepEqual([says(draw(), "Which color?"), says(draw(), "dark green")], [true, false]);
+  });
 }
-  screen = askingFor("Which size?", "two");
-  await readShown();
-  screen = colorAsked("one");
-  await readShown();
-  assert.deepEqual([says(draw(), "Which color?"), says(draw(), "dark green")], [true, false]);
-});
 
 test("a click on an equal question with another id says that it changed, without the text in doubt", async () => {
   const { draw } = await typedAnswer(() => {});
