@@ -2,7 +2,7 @@
 
 A layout and mod for the Herdr app that show terminal agents as a list of bots, with one conversation for each.
 
-- List with last message and status on the avatar. A bot that works moves only where it is working: in its row and its chat when you write to it or it works on a card, and only in the room, or in the row of the room, while it answers there. In place of the last message, a bot that waits for you says **Needs you** with the reason, and a bot that is off says **Offline**
+- List with last message and status on the avatar. The bot that wrote last comes first, whether it answered in its chat or in a room, replied in a task or sent `bots message` to another bot, and the line says where, such as **room launch:**. What a bot receives doesn't move it. A message sent with `hc send` doesn't count. A bot that works moves only where it is working: in its row and its chat when you write to it or it works on a card, and only in the room, or in the row of the room, while it answers there. In place of the last message, a bot that waits for you says **Needs you** with the reason, and a bot that is off says **Offline**
 - Search in names and in all messages, old conversations included
 - Conversation with the bot's replies and actions
 - Messages sent as you write them. One that ends with `@name` or `@file` gets a space at the end, because Claude Code can take Enter as choosing a suggestion
@@ -38,7 +38,7 @@ cd herdr-bots
 herdr-app do layout.switch --name bots
 ```
 
-The script copies only the `bots` layout and mod, and adds missing agents to `programs.json`. The previous version of that file is kept as `programs.json.before`. Other layouts and mods are not changed.
+The script copies only the `bots` layout and mod, and adds Devin and Droid to `programs.json` if they are missing. Then the previous version of that file is kept as `programs.json.before`. If the file isn't valid JSON, the script says so and installs nothing. Other layouts and mods are not changed.
 
 It also links the [command of the bots](#the-bots-command) as `~/.local/bin/bots`. If that folder has another `bots`, can't be written or isn't in your `PATH`, the script says so and goes on. With `HERDR_APP_HOME` set to another folder, the link is not made or changed, so a test copy never replaces the command you use. To remove the command, delete the link: `rm ~/.local/bin/bots`.
 
@@ -162,6 +162,8 @@ Write a category in the profile of a bot, or choose one that another bot has, th
 **Manage the board** makes the bot an owner of the board: with the [bots command](#the-bots-command), it can create cards for any bot, and change, assign and move any card. More than one bot can have it. Without it, a bot creates cards only for itself and changes only its own.
 
 **Change models** lets the bot change the model and the thinking level of any bot that runs on Claude Code or Devin, including its own, [with a reason](#changing-the-model-of-a-bot). Without it, a bot can't change any.
+
+**Record your approval** lets the bot write on a card that you [approved it](#approval) in a chat. It has to quote your words.
 
 - A permission works as soon as you press **Allow** or **Remove**. Only you can do that: no command gives or takes a permission.
 - A new bot starts without permissions, also when it is a copy of another. When you delete the folder of a bot, the app takes its permissions away, but only while it shows the `bots` layout. If another bot with the same name is made before that, for example in another layout, with Herdr closed or right after deleting, check the permissions of the new one.
@@ -288,6 +290,7 @@ Type at least 2 letters in the field at the top of the list. Names come first, t
 Click the agent name at the top of a conversation. The lists come from the agents installed on the computer.
 
 - **Change** restarts a running bot and continues its conversation. It stops what the bot is doing.
+- **Devin can go on working after its terminal closes,** since version 3000.13.4. So the app opens it with `--process-model in-process`, which ends it with the terminal. A Devin that is already open without this option isn't restarted by itself: the window or the profile says so, and **Change anyway** or **Restart anyway** does it. The Mac tells you when a change waits for this. If the app can't read the version of Devin, it doesn't restart it, and says so. A bot that is off still starts, without the option, and the Mac tells you. This comes from the documentation and wasn't seen in the real Devin. It isn't known if a command left in the background ends with it, nor if `--continue` opens a session that is still working.
 - With another agent, the bot keeps its folder, memory and rooms. The new agent receives the last messages from the conversation saved on this computer, so this works even when the old agent has no tokens left.
 - Droid keeps the model of an old conversation, so a new model opens a new one and receives the last messages.
 - An offline bot uses the choice the next time it starts.
@@ -390,6 +393,17 @@ In [Settings](#settings), write a prefix, such as `GUILD`, and press **Save**. C
 - They don't move the card: the order of the column still says what comes first.
 - The history says who changed them.
 
+### Approval
+
+Open a card and press **Approve** to say that it can be done. A card that you create in the app is already approved by you. The card says who approved it, when and why, and its history keeps each approval, also the ones that were taken back.
+
+- A bot that manages the board can approve the idea of another bot, never its own. If it created the card, it has to say whose idea it is.
+- When you approve a card in a chat, a bot with the permission **Record your approval** can write it on the card with your words. The card shows the name of that bot.
+- If a bot changes the title, the details or **Done when** later, the approval stays. The card says what changed and who changed it, and you can press **Approve again**.
+- **Take back the approval** removes it. No bot can take back your approval. After you took it back, a bot can only record that you approved the card again.
+- An epic has no approval.
+- An approval doesn't start a card, and a card without one can still start.
+
 ### Pause all
 
 The pause button beside **+**, at the top of the list, holds every new task and room message until you press **Continue**. While everything is paused, the list says so, and so does a card that is ready to be sent.
@@ -429,12 +443,15 @@ bots board order 15 first --version 44
 bots board order 15 after 9 --version 45
 bots board start 12 --version 43
 bots board comment 12 "The error is in the form"
+bots board approve 12 --version 46 --reason "It is small and unblocks card 9" --idea-of iris
+bots board list --approved no
 bots board confirm 57
 ```
 
 - A new card enters the backlog and belongs to the bot that creates it, unless the command says otherwise.
 - A card is its number, such as `12`, or its [key](#keys-of-the-cards), such as `GUILD-12`. A key with another prefix is refused.
 - `create`, `edit` and `list` take `--priority` and `--type`, with the values that `bots board help` prints. `none` leaves the field empty, and in `list` it finds the cards without it.
+- `approve` and `unapprove` always need `--reason`. `approve --user` records [your approval](#approval), and is refused without the permission.
 - `show` prints the version of the card, and a change must repeat it. If anyone changed the card after that, the change is refused, and the bot has to read the card again.
 - **Your choices stay.** After you move, start or stop a card, a bot can't move it out of that column. After you change its bot, a bot can't give it to another. It can comment and ask. A card that you only created is still open: an owner can move it or give it to another bot, until you do one of those.
 - A comment starts nothing. The bot of the card receives it with the next attempt, as information and with the name of who wrote it. When there are many, it receives the newest ones, up to 20,000 characters, and how many were left out.
@@ -561,7 +578,7 @@ Click the inbox icon at the top right of any view. The Inbox opens in a panel on
 - When there is little room, the Inbox covers the chat instead of squeezing it. Then it closes when you choose a bot, a room or another view. An answer that you are typing stays there.
 - Permissions and questions have the same card as in the conversation. Answer in either place.
 - The app answers only the request that the card shows. If the text, the command, the file, the options or their descriptions changed, it answers nothing, shows the new request with a notice, and the buttons wait one second so that you can read it. While the card is on the screen, it reads the terminal once a second, one card at a time.
-- **There is no button to approve what you can't read.** The card has buttons only when it shows the whole request: the app compares it with the one in the conversation of the bot. If a part is missing, such as the address of a link in a plan, if the request is taller than the terminal, or if a command has invisible characters, the card says it and offers only **Open terminal**. With Devin and Droid this proof was not tested in the real programs, so their permissions may have to be answered in the terminal.
+- **There is no button to approve what you can't read.** The card has buttons only when it shows the whole request: the app compares it with the one in the conversation of the bot. If a part is missing, such as the address of a link in a plan, if the request is taller than the terminal, or if a command has invisible characters, the card says it and offers only **Open terminal**. In a command of Droid, the card also shows its summary, its level of risk and its time limit. The bot writes the summary and the risk, so they are marked, and they never take the place of the command. If a request has a field that the app doesn't know, the card shows its name and its text, without buttons. The screens of Devin and Droid were not tested in the real programs, so their permissions may have to be answered in the terminal.
 - The card also says what the terminal doesn't show: that a command runs in the background or until it is stopped, its time limit, the mode of a web search, and the whole name of a tool or of a notebook cell that was cut. If the request has something else that the card can't show, it has no buttons. It is the same for a tool whose card has another name than the one in the conversation.
 - The approval of a plan shows the whole plan. A question that the app can't read says so and offers **Open terminal**.
 - **A long request has to be read to its end.** The card says how many lines are below, such as **12 more lines**. Click it, or press Enter on it, to open the card up to the size of the window, and then scroll. The options that approve wait until the last line was on the screen, in the chat or in the Inbox. A refusal, such as **No**, never waits. A request that fits is answered with one click, as before.
@@ -731,7 +748,7 @@ After the `touch`, wait a few seconds and look again. If the time of the app cha
 
 ## Agents in programs.json
 
-If `jq` is not installed, add this to `~/.config/herdr-app/programs.json`:
+The script adds this to `~/.config/herdr-app/programs.json`, so that Devin and Droid appear in **New bot**. An entry that you changed stays as it is:
 
 ```json
 {"programs": {"devin": {"name": "Devin", "run": ["devin"]}, "droid": {"name": "Droid", "run": ["droid"]}}}

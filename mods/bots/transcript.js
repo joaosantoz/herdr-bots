@@ -5,6 +5,7 @@ import { compactionEvent } from "./conversations.js";
 import { query, queryTogether } from "./database.js";
 import { devinDatabase, devinFolder, readDevin, readDevinSessions } from "./devin.js";
 import { droidEntries, droidFolder, droidProject, readDroidLines } from "./droid.js";
+import { readKeeping } from "./kept-lines.js";
 import { messageIdIn, openedText } from "./message-tag.js";
 import { splitQuote } from "./quotes.js";
 import { withoutSideTalks } from "./side-talks.js";
@@ -85,7 +86,14 @@ for my $path (@paths) {
     }
   }
 }
-print map { "$_\n" } reverse @kept;`;
+`;
+const everyLine = `${newestMessages}
+print map { "$_\\n" } reverse @kept;`;
+const newLines = `
+use Digest::MD5 qw(md5_base64);
+my %known = map { $_ => 1 } split / /, shift @ARGV;
+${newestMessages}
+print map { my $digest = md5_base64($_); $_ eq $between ? "$_\\n" : $known{$digest} ? "$digest\\n" : "$digest$_\\n" } reverse @kept;`;
 const mostConversations = 5;
 const pastedMarks = /^<\/?pasted_content(?: id="[^"]*")?>\n?/gm;
 const withoutMarks = (text) => text.replace(pastedMarks, "").trim();
@@ -148,6 +156,8 @@ function messageEntry(entry) {
   const { prompt, origin, isMeta } = entry.attachment;
   return { ...entry, type: "user", queued: true, origin, isMeta, message: { content: prompt } };
 }
+
+const entryOf = (line) => messageEntry(parseLine(line));
 
 function plainText(content) {
   if (typeof content === "string") return content;
@@ -266,12 +276,18 @@ export async function claudeTranscripts(bot, most = Infinity) {
 
 async function readClaude(paths, lines) {
   if (!paths.length) return [];
-  const output = await exec("perl", ["-e", newestMessages, String(lines), ...paths]);
+  const output = await exec("perl", ["-e", everyLine, String(lines), ...paths]);
   return output.stdout.split("\f\n").map((conversation) => parsers.claude(conversation.split("\n")));
 }
 
+async function readClaudeKeeping(folder, paths, lines) {
+  if (!paths.length) return [];
+  const read = async (known) => (await exec("perl", ["-C0", "-e", newLines, known, String(lines), ...paths])).stdout;
+  return (await readKeeping(`${lines} ${folder}`, read, entryOf)).map(parseEntries);
+}
+
 export const parsers = {
-  claude: (lines) => parseEntries(lines.map(parseLine).map(messageEntry)),
+  claude: (lines) => parseEntries(lines.map(entryOf)),
   droid: (lines) => parseEntries(droidEntries(lines)),
 };
 
@@ -303,6 +319,12 @@ function inOrder(conversations) {
 export const joinConversations = (conversations) => [...new Map(inOrder(conversations).map((item) => [item.id, item])).values()];
 
 const readConversations = async (agent, bot, lines) => joinConversations((await joinedReaders[agent]?.(bot, lines)) ?? []);
+
+// Only for the screen and the calls to the user. Delivery, the end of a turn and permissions convert the file again.
+export async function readConverted(agent, bot, lines) {
+  if (agent !== "claude") return readConversations(agent, bot, lines);
+  return joinConversations(await readClaudeKeeping(bot.folder, await claudeTranscripts(bot, mostConversations), lines));
+}
 
 export async function hasConversation(agent, bot) {
   const [{ opened }] = await query`select max(created_at) as opened from bot_conversations where bot = ${bot.name} and agent = ${agent} and state <> 'failed'`;

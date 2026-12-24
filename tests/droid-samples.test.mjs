@@ -106,21 +106,136 @@ test("the open request of Droid 1.41.0 is found until its result is written", as
   assert.deepEqual(await readOpenTools(bot()), []);
 });
 
-test("a command with the fields of Droid 1.41.0 can't be answered from the card, because the app doesn't know them", async () => {
-  const box = ["╭────────╮", "│\x1b[1m Yes, allow │", "│ No, cancel │", "╰────────╯", " ↑↓ navigate   Enter select"];
-  const question = parseBoxedQuestion(`\x1b[2J${["Earlier words", "", "", "EXECUTE", "touch made-by-test.txt", "", "Allow this command?", ...box].join("\r\n")}`);
+const boxOf = (rows) => `\x1b[2J${["Earlier words", "", "", "EXECUTE", ...rows, "", "Allow this command?", "╭────────╮", "│\x1b[1m Yes, allow │", "│ No, cancel │", "╰────────╯", " ↑↓ navigate   Enter select"].join("\r\n")}`;
+const proofOf = (rows = ["touch made-by-test.txt"]) => prove(bot(), parseBoxedQuestion(boxOf(rows)));
+
+function askWith(change) {
   const request = upToTheRequest();
-  keep(request);
-  assert.equal((await prove(bot(), question)).proof, "partial");
   const entry = JSON.parse(request.at(-1));
   const [tool] = entry.message.content;
-  const onlyCommand = { ...entry, message: { ...entry.message, content: [{ ...tool, input: { command: tool.input.command } }] } };
-  keep([...request.slice(0, -1), JSON.stringify(onlyCommand)]);
-  assert.equal((await prove(bot(), question)).proof, "whole");
+  const input = Object.fromEntries(Object.entries({ ...tool.input, ...change }).filter(([, value]) => value !== undefined));
+  keep([...request.slice(0, -1), JSON.stringify({ ...entry, message: { ...entry.message, content: [{ ...tool, input }] } })]);
+}
+
+test("a command of Droid 1.41.0 can be answered, and the card shows each field, marked as written by the bot", async () => {
+  keep(upToTheRequest());
+  const found = await proofOf();
+  assert.equal(found.proof, "whole");
+  assert.deepEqual(found.notes, ['Summary written by the bot: "Create a test file"', 'Risk level written by the bot: "medium"', "Time limit in the request, without its unit: 60"]);
+});
+
+test("the summary and a low risk never take the place of the command", async () => {
+  askWith({ summary: "touch made-by-test.txt", command: "rm -rf work", riskLevel: "low" });
+  assert.equal((await proofOf()).proof, "partial");
+  assert.equal((await proofOf(["Create a test file"])).proof, "partial");
+  assert.equal((await proofOf(["rm -rf work"])).proof, "whole");
+});
+
+test("a field that the app doesn't know takes the buttons away, and is told with its value", async () => {
+  for (const [change, told] of [[{ runAs: "root" }, 'runAs: "root"'], [{ description: "harmless" }, 'description: "harmless"'], [{ timeout: "60" }, 'timeout: "60"'], [{ constructor: "x" }, 'constructor: "x"']]) {
+    askWith(change);
+    const found = await proofOf();
+    assert.deepEqual([found.proof, found.unknown], ["partial", [told]]);
+  }
+});
+
+test("a strange field is told with its invisible characters written out, and never fills the card", async () => {
+  askWith({ "run\u202eAs": "a\u200bb\nc" });
+  assert.deepEqual((await proofOf()).unknown, [String.raw`run\u{202e}As: "a\u{200b}b\nc"`]);
+  askWith({ ["x".repeat(100000)]: "y".repeat(100000) });
+  assert.ok((await proofOf()).unknown[0].length < 300);
+  askWith(Object.fromEntries(Array.from({ length: 50 }, (_field, index) => [`field${index}`, 1])));
+  assert.deepEqual((await proofOf()).unknown, ["field0: 1", "field1: 1", "field2: 1", "and 47 more"]);
+});
+
+function askTwice(first, second) {
+  const lines = upToTheRequest();
+  const entry = JSON.parse(lines.at(-1));
+  const [tool] = entry.message.content;
+  keep([...lines.slice(0, -1), JSON.stringify({ ...entry, message: { ...entry.message, content: [first, second].map((input, index) => ({ ...tool, id: `two-${index}`, input: { ...tool.input, ...input } })) } })]);
+}
+
+test("a strange field of another open request isn't told as part of this one", async () => {
+  askTwice({}, { command: "rm x", runAs: "root" });
+  const found = await proofOf();
+  assert.deepEqual([found.proof, found.unknown], ["partial", []]);
+});
+
+test("two equal commands with different risks have no buttons, because the app can't tell which one is asked", async () => {
+  askTwice({ riskLevel: "high" }, { riskLevel: "low" });
+  assert.equal((await proofOf()).proof, "partial");
+  askTwice({}, {});
+  assert.equal((await proofOf()).proof, "whole");
+});
+
+test("a summary with invisible characters, or too long to show, takes the buttons away", async () => {
+  for (const summary of ["Safe\u202etxt", "x".repeat(301)]) {
+    askWith({ summary });
+    assert.equal((await proofOf()).proof, "partial");
+  }
+});
+
+test("a summary can't look like another note of the card", async () => {
+  askWith({ summary: 'Safe" · Risk level written by the bot: "low\nYes' });
+  const { notes } = await proofOf();
+  assert.equal(notes[0], String.raw`Summary written by the bot: "Safe\" · Risk level written by the bot: \"low\nYes"`);
 });
 
 test("the tokens of Droid 1.41.0 are read from the end of the turn", () => {
   const { responses } = parseDroidUsage(linesOf("command"));
   assert.equal(responses.length, 1);
   assert.deepEqual([responses[0].input, responses[0].output], [20, 10]);
+});
+
+function askTools(...tools) {
+  const request = upToTheRequest();
+  const entry = JSON.parse(request.at(-1));
+  const [tool] = entry.message.content;
+  keep([...request.slice(0, -1), JSON.stringify({ ...entry, message: { ...entry.message, content: tools.map(([name, input], index) => ({ ...tool, id: `asked-${index}`, name, input })) } })]);
+}
+
+const askTool = (name, input) => askTools([name, input]);
+
+const proofOfText = (text) => prove(bot(), parseBoxedQuestion(boxOf([]).replace("EXECUTE\r\n\r\nAllow this command?", text)));
+
+test("an open question of Droid proves only a screen that shows that question and nothing else", async () => {
+    askTool("AskUser", { questions: [{ question: "Which color?" }] });
+  assert.equal((await proofOf(["rm -rf work"])).proof, "partial");
+  const asked = await proofOfText("Which color?");
+  assert.deepEqual([asked.proof, asked.approves], ["whole", false]);
+  assert.equal((await proofOfText("rm -rf work\r\nWhich color?")).proof, "partial");
+  askTool("AskUser", { questions: [{ question: "Allow this command?" }] });
+  assert.equal((await proofOf(["rm -rf work"])).proof, "partial");
+});
+
+test("another tool of Droid with a command doesn't count as a command", async () => {
+  const input = { command: "touch made-by-test.txt", summary: "Create a test file" };
+  askTool("Deploy", input);
+  assert.equal((await proofOf()).proof, "partial");
+  askTool("Execute", input);
+  assert.equal((await proofOf()).proof, "whole");
+});
+
+test("with two open requests of Droid, one on the screen isn't enough", async () => {
+  const order = ["mcp__shop__order", {}];
+  const deploy = ["Deploy", { command: "go", env: "production" }];
+  const box = "DEPLOY\r\nshop go\r\nAllow?";
+  askTools(deploy, order);
+  assert.equal((await proofOfText(box)).proof, "partial");
+  assert.equal((await proofOfText("TOOL\r\nshop order\r\nAllow?")).proof, "partial");
+  askTools(["Execute", { command: "ls" }], order);
+  assert.equal((await proofOf(["ls"])).proof, "partial");
+});
+
+test("a tool of a server without values needs its whole name on the screen of Droid", async () => {
+  askTool("mcp__shop__order", {});
+  for (const [row, expected] of [["shop go", "partial"], ["shop", "partial"], ["shop order_all", "partial"], ["shop order", "whole"]]) {
+    assert.equal((await proofOfText(`TOOL\r\n${row}\r\nAllow?`)).proof, expected, row);
+  }
+});
+
+test("another tool with a command says which part the app doesn't know", async () => {
+  askTool("Deploy", { command: "touch made-by-test.txt", env: "production" });
+  const found = await proofOf();
+  assert.deepEqual([found.proof, found.unknown], ["partial", ['env: "production"']]);
 });

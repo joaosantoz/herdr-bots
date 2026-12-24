@@ -282,3 +282,16 @@ test("a chat whose watcher fails to start 20 times says why, waits longer each t
   assert.equal(live.size, before);
   assert.equal(chat.error, null);
 });
+
+test("a watcher of the chat of another bot that fails says nothing in this one", async () => {
+  let fail;
+  world.watchFolder = () => Object.assign(new Promise((_resolve, reject) => (fail = reject)), { cancel() {} });
+  changes.splice(0).forEach((wake) => wake([transcript()]));
+  await until(() => fail, "the chat follows the files");
+  const old = fail;
+  world.watchFolder = () => Object.assign(new Promise(() => {}), { cancel() {} });
+  chat.open("scout", cx);
+  old(new Error("no watches left"));
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  assert.equal(chat.error, null);
+});

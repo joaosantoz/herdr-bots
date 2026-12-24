@@ -26,6 +26,8 @@ function columnChange(change) {
 
 const labelsOf = (fields) => [...new Set(fields.map((field) => fieldLabels[field] ?? field))];
 
+export const listedFields = (changes) => listed(labelsOf(changes.map(({ field }) => field)));
+
 const listed = (labels) => [labels.slice(0, -1).join(", "), labels.at(-1)].filter(Boolean).join(" and ");
 
 function editedFields(changes) {
@@ -37,7 +39,15 @@ function editedFields(changes) {
   return `the ${listed(labels)}${origin} to ${shown(value)}`;
 }
 
+function approvalChange(change) {
+  const name = nameOf(change);
+  const own = change.author_kind === "user" ? "approved it" : "recorded your approval";
+  return withNote(`${name} ${{ none: "took back the approval", user: own }[change.value] ?? "approved it"}`, change);
+}
+
 const sentences = {
+  approval: ([change]) => approvalChange(change),
+  idea: ([change]) => `${nameOf(change)} said that the idea came from ${shownName(change.value)}`,
   created: ([change]) => `${nameOf(change)} created it`,
   column: ([change]) => columnChange(change),
   sent: ([change]) => `${nameOf(change)} sent it to ${shownName(change.value)}`,
