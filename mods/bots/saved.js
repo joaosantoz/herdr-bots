@@ -56,7 +56,8 @@ for my $entry (@files) {
     my @texts;
     if ($typed) {
       my $human = $line =~ /"origin":\{"kind":"human"/;
-      @texts = grep { $human || !/^<system-reminder>/ } $line =~ /"(?:text|content|prompt)":"($value)/g;
+      my $index = 0;
+      @texts = grep { my $isTyped = $human && !$index; $index++; $isTyped || !/^<system-reminder>/ } $line =~ /"(?:text|content|prompt)":"($value)/g;
       my $opening = $texts[0] // "";
       $opening =~ s/^(?:\\n|\s|<pasted_content id=\\"[^"]*">)+//;
       next unless is_prompt($line, $opening, $human);

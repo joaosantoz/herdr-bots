@@ -36,3 +36,10 @@ test("a message that starts with a tag is in the conversation, and the marks of 
 test("the search finds the same messages that the conversation shows", async () => {
   assert.deepEqual((await findSaved(folder(), ["word"])).map((item) => item.text).sort(), [...shown].sort());
 });
+
+test("what the agent adds beside a typed line doesn't take the place of an older message", async () => {
+  const project = `${world.home}/.claude/projects/${folder().replace(/[^a-zA-Z0-9]/g, "-")}`;
+  const queued = (index) => ({ type: "attachment", uuid: `q${index}`, cwd: folder(), timestamp: "2026-01-02T02:00:00.000Z", attachment: { type: "queued_command", prompt: "nothing here", origin: { kind: "human" }, rendered: [{ content: "<system-reminder>zebra</system-reminder>" }] } });
+  appendFileSync(`${project}/s.jsonl`, [line("the zebra is here", 51), ...Array.from({ length: 45 }, (_, index) => queued(index))].map((entry) => `${JSON.stringify(entry)}\n`).join(""));
+  assert.deepEqual((await findSaved(folder(), ["zebra"])).map((item) => item.text), ["the zebra is here"]);
+});
