@@ -352,13 +352,13 @@ for (const [name, before, after] of [
   });
 }
 
-test("a typed answer that the bot ignores comes back", async () => {
+test("a typed answer that the bot doesn't show is not given back", async () => {
   const { questions, draw } = await openCard();
   let back = 0;
   draw();
   questions.answer(readBot("editor"), questions.asked(readBot("editor")), 0, "my answer", cx, () => (back += 1));
   await settle();
-  assert.deepEqual([back, noticeOf(draw()), Boolean(find(draw(), "question-again"))], [1, [ignored], false]);
+  assert.deepEqual([back, says(draw(), "can't tell if your answer arrived"), Boolean(find(draw(), "question-again"))], [0, true, false]);
 });
 
 test("marks that change in the terminal hold the click", async () => {
@@ -454,7 +454,7 @@ test("typed text that stays in the terminal is not an answer taken", async () =>
   let back = 0;
   questions.answer(readBot("editor"), questions.asked(readBot("editor")), 1, "my answer", cx, () => (back += 1));
   await settle();
-  assert.deepEqual([back, noticeOf(draw())], [1, [ignored]]);
+  assert.deepEqual([back, says(draw(), "can't tell if your answer arrived"), says(draw(), "my answer")], [0, true, true]);
 });
 
 for (const [name, after] of [["the mark of another option", [" ", "✓"]], ["marks that go away", [" ", " "]]]) {
@@ -572,7 +572,6 @@ test("a request that is not whole has no button, says why and opens the terminal
 });
 
 test("the buttons wait while the app looks for the request", async () => {
-  world.sleep = null;
   screen = () => requestOf(["ls"]);
   const questions = new Questions(() => {});
   questions.follow(readBot("editor"), cx);
@@ -931,4 +930,62 @@ test("a question of a bot that starts like one of the app keeps its id", async (
   click(draw());
   await settle();
   assert.ok(find(draw(), "question-again"));
+});
+
+async function typedAnswer(change) {
+  screen = askingFor("Which color?", "one");
+  const plain = screen;
+  screen = () => plain().replace("2. Blue", "2. Type something.");
+  const { questions, draw } = await openCard();
+  draw();
+  const bot = readBot("editor");
+  const back = [];
+  world.onHc = ([command]) => {
+    if (command === "send") change();
+  };
+  const before = world.onHc;
+  world.onHc = (args) => {
+    if (args[0] === "keys" && args.includes("down")) screen = () => plain().replace("❯ 1.", "  1.").replace("  2. Blue", "❯ 2. Type something.");
+    before(args);
+  };
+  questions.answer(bot, questions.asked(bot), questions.freeOption(bot), "dark green", cx, () => back.push("again"));
+  await settle();
+  return { questions, draw, back };
+}
+
+test("a typed answer that was sent to a slow screen is not given back to be sent again", async () => {
+  const { draw, back } = await typedAnswer(() => {});
+  const card = draw();
+  assert.deepEqual([back, says(card, "can't tell if your answer arrived"), says(card, "dark green"), Boolean(find(card, "question-again"))], [[], true, true, false]);
+  const copied = [];
+  press(card, "copy-typed", { ...cx, write_to_clipboard: (text) => copied.push(text) });
+  assert.deepEqual(copied, ["dark green"]);
+});
+
+test("the notice about a typed answer goes away when the bot goes on", async () => {
+  const { draw } = await typedAnswer(() => {});
+  screen = askingFor("Which size?", "two");
+  await readShown();
+  assert.deepEqual([says(draw(), "can't tell if your answer arrived"), says(draw(), "dark green")], [false, false]);
+});
+
+test("a typed answer that never left comes back", async () => {
+  screen = askingFor("Which color?", "one");
+  const plain = screen;
+  screen = () => plain().replace("2. Blue", "2. Type something.");
+  const { questions, draw } = await openCard();
+  draw();
+  const bot = readBot("editor");
+  const back = [];
+  questions.answer(bot, questions.asked(bot), 1, "dark green", cx, () => back.push("again"));
+  await settle();
+  assert.deepEqual([back, noticeOf(draw()), world.hc.some(([command]) => command === "send")], [["again"], [ignored], false]);
+});
+
+test("a typed answer sent to a question that was equal to the next one is not in doubt", async () => {
+  const { draw, back } = await typedAnswer(() => {
+    const next = askingFor("Which color?", "two");
+    screen = () => next().replace("2. Blue", "2. Type something.");
+  });
+  assert.deepEqual([back, says(draw(), "dark green"), noticeOf(draw())], [[], false, [changed]]);
 });

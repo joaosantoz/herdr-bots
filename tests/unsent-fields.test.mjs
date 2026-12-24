@@ -417,3 +417,20 @@ test("a name typed while a room is being created is kept for the next one", asyn
   await rest();
   assert.equal(openDialog().room.name.value(), "another crew");
 });
+
+test("a typed answer stays in view, only to read and copy, when the app stops seeing the whole request", () => {
+  const { inbox } = openInbox();
+  inbox.openField("ana", cx);
+  inbox.write("ana", "my long answer", cx);
+  inbox.bringBack("ana", inbox.askedMark("ana"), "my long answer");
+  const card = (isPartial) => {
+    const asked = inbox.questions.asked();
+    inbox.questions.follow = () => ({ ...asked, asked, isPartial, notes: [], see() {} });
+    return inbox.questionItem({ bot: { name: "ana" }, tasks: [] }, cx);
+  };
+  assert.ok(texts(card(true)).includes("my long answer"));
+  assert.ok(find(card(true), "copy-typed"));
+  assert.equal(find(card(true), "field-ana"), null);
+  assert.equal(find(card(false), "copy-typed"), null);
+  assert.equal(inbox.fields.ana.value(), "my long answer");
+});

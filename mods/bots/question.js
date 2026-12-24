@@ -141,12 +141,13 @@ const isMarkOf = (question, other, index) => question.options[index].checked !==
 
 export const isOwnMark = (question, other, index) => isSameBeside(question, other, index) && isMarkOf(question, other, index) && question.options[index].label === other.options[index].label && question.options[index].description === other.options[index].description;
 
-const isOnlyTyped = (question, other, index) => isSameBeside(question, other, index) && !isMarkOf(question, other, index);
+export const isOnlyTyped = (question, other, index) => isSameBeside(question, other, index) && !isMarkOf(question, other, index);
 
 async function readIgnored(bot, question, index, text) {
   const latest = (await readQuestion(bot)) ?? question;
   const isWaiting = isSame(latest, question) || (Boolean(text) && isOnlyTyped(question, latest, index));
-  return { outcome: isWaiting ? "ignored" : "answered", question: latest };
+  if (!isWaiting) return { outcome: "answered", question: latest };
+  return { outcome: text ? "unsure" : "ignored", question: latest };
 }
 
 async function readSteady(bot) {
