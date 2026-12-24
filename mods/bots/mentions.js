@@ -8,16 +8,16 @@ export function activeMention(text, cursor) {
   return { start: cursor - match[1].length - 1, query: match[1].toLowerCase() };
 }
 
-export function mentionOptions(query, members) {
-  const mentionable = members.filter((name) => /^[\w-]+$/.test(name)).map((name) => ({ name, wholeRoom: false }));
-  const wholeRoom = everyone.filter((name) => !members.includes(name)).slice(0, 1).map((name) => ({ name, wholeRoom: true }));
-  return [...mentionable, ...wholeRoom].filter((option) => option.name.toLowerCase().startsWith(query));
+export function mentionOptions(query, members, shownOf = (name) => name) {
+  const mentionable = members.map((name) => ({ name, shown: shownOf(name), wholeRoom: false })).filter(({ shown }) => /^[\w-]+$/.test(shown));
+  const wholeRoom = everyone.filter((name) => !members.includes(name)).slice(0, 1).map((name) => ({ name, shown: name, wholeRoom: true }));
+  return [...mentionable, ...wholeRoom].filter(({ name, shown }) => [name, shown].some((written) => written.toLowerCase().startsWith(query)));
 }
 
 export function highlightedIndex(options, query, chosen) {
   const chosenIndex = options.findIndex((option) => option.name === chosen);
   if (chosenIndex >= 0) return chosenIndex;
-  return Math.max(0, options.findIndex((option) => option.name.toLowerCase() === query));
+  return Math.max(0, options.findIndex(({ name, shown }) => [name, shown].some((written) => written.toLowerCase() === query)));
 }
 
 export function mentionReplacement(mention, cursor, name, text) {

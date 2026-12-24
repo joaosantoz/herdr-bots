@@ -406,7 +406,7 @@ export class BotsList {
   rows(conversations, query, read) {
     this.shown = [];
     if (query) {
-      const found = conversations.filter(({ name }) => name.toLowerCase().includes(query)).toSorted(compareConversations);
+      const found = conversations.filter(({ name, room }) => [name, room ? name : shownName(name)].some((written) => written.toLowerCase().includes(query))).toSorted(compareConversations);
       this.shown = found.map(conversationKey);
       return found.map((conversation) => this.row(conversation, read));
     }

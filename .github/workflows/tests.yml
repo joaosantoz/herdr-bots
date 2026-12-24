@@ -1,0 +1,53 @@
+name: Tests
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  part:
+    name: Part ${{ matrix.part }}
+    runs-on: macos-26
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1/2, 2/2]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26.15.1
+          package-manager-cache: false
+      - name: Versions
+        run: |
+          sw_vers
+          command -v node sqlite3 perl
+          node --version
+          sqlite3 --version
+          /usr/bin/sqlite3 --version
+          node -p "'SQLite in Node ' + process.versions.sqlite"
+          perl -v | head -2
+      - name: Tests
+        env:
+          SHELL: /bin/zsh
+        run: ./tests/run.sh --test-shard=${{ matrix.part }}
+
+  result:
+    name: Tests
+    needs: part
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - run: test "${{ needs.part.result }}" = success

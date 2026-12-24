@@ -21,7 +21,7 @@ import { messageKeys, onScreen } from "./shortcuts.js";
 import { isFree, openTerminalOf, readBot, selectBot, selectedRoom, startBot } from "./team.js";
 import { inboxButton } from "./views.js";
 import { roomWaitOf, terminalNotice, waitsForText, wayToContinue } from "./waits.js";
-import { shownName } from "./names.js";
+import { namesOf, shownName } from "./names.js";
 
 const rowGap = 18;
 const isQuoted = (line) => line.startsWith(">");
@@ -58,7 +58,9 @@ const shortestList = 70;
 const heightAroundList = 400;
 const listHeight = (roomHeight) => Math.min(tallestList, Math.max(shortestList, roomHeight - heightAroundList));
 
-const wordOf = (name) => new RegExp(`(?<![\\w@./-])${name}(?![\\w@-]|[./'’]\\w)`, "i");
+const isWord = (name) => /^[\w-]+$/.test(name);
+
+const wordOf = (name) => new RegExp(`(?<![\\w@./-])(?:${namesOf(name).filter(isWord).join("|")})(?![\\w@-]|[./'’]\\w)`, "i");
 
 const idleLabel = (bot) => (isPaused() ? "Paused" : (isFree(bot) && roomWaitOf(bot.name)) || "Waiting");
 
@@ -153,7 +155,7 @@ export class RoomChat {
   mention(name, cx) {
     const lines = this.message.value().split("\n");
     const place = lines.findIndex((line) => !isQuoted(line) && wordOf(name).test(line));
-    if (place >= 0) lines[place] = lines[place].replace(wordOf(name), `@${name}`);
+    if (place >= 0) lines[place] = lines[place].replace(wordOf(name), `@${shownName(name)}`);
     restoreText(this.message, lines.join("\n"));
     this.mentions.restored();
     this.message.focus();
@@ -165,7 +167,7 @@ export class RoomChat {
     if (!text || !this.loaded || !members.length) return [];
     const received = recipientsOf(text, members, this.messages, readQuote(roomDraft(this.name)));
     const written = text.split("\n").filter((line) => !isQuoted(line)).join("\n");
-    const named = members.filter((name) => !received.includes(name) && /^[\w-]+$/.test(name) && wordOf(name).test(written));
+    const named = members.filter((name) => !received.includes(name) && isWord(shownName(name)) && wordOf(name).test(written));
     return [h_flex()
       .id("recipients")
       .px(12)
@@ -173,7 +175,7 @@ export class RoomChat {
       .flex_wrap()
       .items_center()
       .child(div().min_w(0).text_size(12).text_color(theme().muted).child(`To ${received.map(shownName).join(", ")}`))
-      .children(named.map((name) => quietButton(`mention-${name}`, `Mention ${name}`, (cx) => this.mention(name, cx))))];
+      .children(named.map((name) => quietButton(`mention-${name}`, `Mention ${shownName(name)}`, (cx) => this.mention(name, cx))))];
   }
 
   atEnd() {

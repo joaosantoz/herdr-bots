@@ -97,6 +97,7 @@ If the terminal of a bot has text that you typed and did not send, a message wou
 - The room, the card and the direct message say why they wait, with **Open terminal**. The phone page says why too. The conversation of the bot says it too when something else waits, such as a change of model or the messages for a new agent.
 - The app reads the terminal just before it sends, and every 5 seconds while there is text. What you start to type in the last moment can still go out together with the message.
 - **A menu can hide the box where you type,** such as the ones of `/model`, `/cost` and `/status`. A message sent there is lost, and Enter can confirm the menu. So the app also waits when it can't see the box, and says so. Open the terminal and close the menu with Esc: the queue goes on in a few seconds.
+- **A Claude Code bot that is idle with a screen like that open shows Needs you,** about 10 seconds after the app sends a command such as `/config`. For a command that you type in the terminal, it takes up to 5 seconds for each idle bot, and 5 more. The app doesn't need to know the screen: it looks twice for the box, 5 seconds apart. The bot leaves **Needs you** by itself when the screen closes. You answer only in the terminal, and there is no **Continue anyway**. In a terminal with less than 10 lines, the app can't tell, so the bot stays as it is. The same happens in a terminal where the app hasn't seen the box yet, such as one that opens with a screen, or if a new version of Claude Code draws the box in another way.
 - A `!` alone in the box counts as text too: a message sent there would run as a command of the shell.
 - Only the box with its sign, `❯` or `!`, counts as the place where you type. So a permission request on the screen holds the message too, also when the bot hasn't said yet that it waits for you.
 - **Continue anyway** sends without seeing the box for 30 seconds. It ends before that if the app can read that terminal again, or if the app closes. What still waits after that says why again. When the bot has to restart, the button is **Restart and lose any text**, and your messages wait for the new terminal. Neither is there if the app had already seen text in that terminal.
@@ -111,7 +112,7 @@ If the terminal of a bot has text that you typed and did not send, a message wou
 
 Click **+**, then **New room**.
 
-- `@name` calls one bot, and `@everyone` calls them all.
+- `@name` calls one bot, and `@everyone` calls them all. After `@`, the list finds a bot by its name and by its folder.
 - While you write, the line above the field says who will receive the message. If you write the name of a member without `@`, **Mention** next to it adds the `@` for you, and only that bot and the ones you named with `@` receive it.
 - Without a mention, only one bot answers: the last one that spoke, or the first member.
 - A bot can call another with `@name`. The chain stops after a few answers.
@@ -128,6 +129,11 @@ Click **+**, then **New room**.
 
 Press the name of a bot at the top of its conversation.
 
+- **Name** is shown everywhere in place of the name of the folder, and `@name` calls the bot by it. It is one word of up to 32 letters without accents, numbers and hyphens. Clear the field to go back to the folder.
+  - The folder doesn't change, and neither does the name of its terminal: `hc` still uses the folder. In a room, the bots read both, such as `poppy (folder bot-resources)`. A message that a named bot sends to another carries `name="poppy"` in its `<hc>` tag.
+  - The folder and the old names still call the bot. A name that a bot used can't be given to another one, not even after the bot is deleted.
+  - If you make a folder with the name of another bot, the folder wins, and that bot shows its own folder until yours goes away.
+  - When the app asks if [a folder that came back](#a-folder-that-comes-back) is the same bot, the bot shows its folder until you answer. **Same bot** gives the name back. **New bot** doesn't, and nobody else can use it.
 - **Role** is a short label, shown next to the name.
 - **How other bots see it** says what the bot does and when to call it. The other bots read it in rooms, and its manager reads it before splitting a task. They receive the first 400 characters, as information and not as orders.
 - While **How other bots see it** is empty, the app uses the section with that title in the bot's `AGENTS.md`, such as `## How other bots see it`, up to the next heading. Bot Resources writes it in every new bot. The text in the profile always wins.
@@ -507,6 +513,7 @@ Click the inbox icon at the top right of any view. The Inbox opens in a panel on
 - The card also says what the terminal doesn't show: that a command runs in the background or until it is stopped, its time limit, the mode of a web search, and the whole name of a tool or of a notebook cell that was cut. If the request has something else that the card can't show, it has no buttons. It is the same for a tool whose card has another name than the one in the conversation.
 - The approval of a plan shows the whole plan. A question that the app can't read says so and offers **Open terminal**.
 - **A long request has to be read to its end.** The card says how many lines are below, such as **12 more lines**. Click it, or press Enter on it, to open the card up to the size of the window, and then scroll. The options that approve wait until the last line was on the screen, in the chat or in the Inbox. A refusal, such as **No**, never waits. A request that fits is answered with one click, as before.
+- Claude Code can block a request by itself after some time. The card shows how much time is left.
 - If you type an answer and the terminal doesn't show that the bot took it, the card says that the app can't tell. It shows what you wrote, with **Copy**, and doesn't put it back in the field, so that you don't send it twice. If the terminal closes first, the app tells you and keeps the text in the chat with the bot until you press **Dismiss**. If the app stops seeing the whole request before it sends, the text also stays in view to be copied.
 - If the bot doesn't take the answer, the card says it. **Try again** reads the request again before it answers, and it is there only when the app can tell that it is the same request. An equal request that came after it is a new one: it has the notice and the buttons wait one second. The app never repeats an answer by itself.
 - Tasks and epics that need you keep their reason and actions. A problem appears once: as the task that has it, or as the epic when the epic is what waits, such as a plan to review. A task held by a question appears under that question.
@@ -516,11 +523,11 @@ Click the inbox icon at the top right of any view. The Inbox opens in a panel on
 
 ### Alerts
 
-A macOS notification appears when a bot needs a permission or an answer, a task needs you, a folder comes back, a room answer fails or a task finishes. Turn them off in **Settings**.
+A macOS notification appears when a bot needs a permission or an answer, a screen in its terminal waits for you, a task needs you, a folder comes back, a room answer fails or a task finishes. Turn them off in **Settings**.
 
 - An alert says only which bot and what kind of thing, never the text of a message, command or file. Things that arrive together share one alert.
 - There is no alert for what is already on screen, for what was waiting when you opened this layout, or for a finished task of an epic. With the terminal of a bot in **Expand**, only that terminal is on screen: its permissions don't alert, everything else does, and new messages stay unread until you press **Back**.
-- When a bot starts and doesn't tell its state, the alert waits while the app can still solve it with a restart.
+- When a bot starts and doesn't tell its state, the alert waits while the app can still solve it with a restart. With text that you did not send in its terminal, it waits only for two looks, because the app doesn't restart it then.
 - Alerts need Herdr open in the `bots` layout. The window can be hidden, minimized or covered. In another layout, or with Herdr closed, there are none, and what started in the meantime is only in the Inbox or on the board.
 - macOS shows them as coming from **Script Editor**, because mods can't send notifications as Herdr. If none appear, allow Script Editor in **System Settings > Notifications** and in your Focus.
 - Pressing an alert doesn't open the bot. Open the Inbox in Herdr.
@@ -687,6 +694,8 @@ node tests/check-hc.mjs
 It asks only `hc ls` and `hc get`, prints names of fields and never their values, and says that it was skipped without `hc`. It isn't part of the tests above. For `hc run`, `hc read` and the terminals of the app, which it can't ask, it compares with a list written in the script.
 
 The tests need Node 22.16 or later and `sqlite3`. Most queries run in the SQLite of Node, which is faster, and `tests/database.test.mjs` compares its answers with the ones of the program. What Node does differently (`regexp`, `readfile` and `generate_series`) goes to the program by itself, and a test can ask for it with `world.usesProgram`. JSON from a subquery inside other JSON changes with the version of SQLite: put it in `json(...)`, as in `json((select json_group_array(...)))`. They install nothing, start no agent and use temporary folders instead of `~/botz`. The Herdr app is replaced by the small stand-ins in `tests/support`, so also open the app to check what a change looks like. To run one file: `node --test tests/rooms.test.mjs`.
+
+GitHub runs the whole suite on macOS for each pull request, for each new commit in it and for each commit on `main`, in two parts at the same time. The result is the check named **Tests** in the pull request, and a part that failed shows its tests in the log. On your computer, run only the files of what you changed. `herdr-app check` doesn't run on GitHub, because Herdr isn't there. To run one part as GitHub does: `./tests/run.sh --test-shard=1/2`.
 
 ## Status
 

@@ -12,6 +12,7 @@ const { claimDelivery, createRoom, readOpenDeliveries } = await import(source + 
 const { claimRun, readLastChange } = await import(source + "tasks.js");
 const { continueAll, pauseAll } = await import(source + "pause.js");
 const { release, hold } = await import(source + "bot-lock.js");
+const { readBot } = await import(source + "team.js");
 const { closedText, openedText } = await import(source + "message-tag.js");
 const { parsers } = await import(source + "transcript.js");
 
@@ -402,6 +403,16 @@ const silentWriter = () => {
   Object.assign(world, { bots: { ...world.bots, writer: "starting" }, addresses: { writer: "t1" } });
   Object.assign(world.shared, { "bots.stuck": ["t1"], "bots.silent": { writer: { address: "t1", restarted: true, draft: "none", looks: 1 } } });
 };
+
+test("a message waits for a screen that is open in a free bot, says why, and goes once after it closes", async () => {
+  world.shared["bots.hidden"] = { writer: { address: "t-writer", since: Date.now() } };
+  await save("writer", "Hello");
+  await pass(8);
+  assert.deepEqual([readBot("writer").status, sends(), await waits()], ["blocked", [], ["unread"]]);
+  world.shared["bots.hidden"] = {};
+  await pass(12);
+  assert.equal(sends().length, 1);
+});
 
 for (const [what, prepareBot] of [["a silent bot", silentWriter], ["a bot that still says that it works", () => (world.bots.writer = "working")]]) {
   test(`a message waits for a permission request on the screen of ${what}, and goes once after the answer`, async () => {
