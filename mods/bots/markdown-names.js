@@ -7,10 +7,14 @@ export const markdownMentions = new RegExp(String.raw`\\[\s\S]|(?<!${"`"})(?<mar
 
 const hidden = (text) => text.replace(/\w/g, "x").replace(/[@/-]/g, ".").replace(/[^x.\n]/g, "!");
 
-const withoutLinks = (text) => text.replace(markdownMentions, (part) => (/^[@`]/.test(part) ? part : hidden(part)));
+const onlyNames = (text) => text.replace(markdownMentions, (part) => (part[0] === "@" ? part : hidden(part))).replace(/`/g, "!");
 
-const readers = { text: withoutLinks, indented: hidden };
+const neverCloses = (parts, index) => ["opening", "code"].includes(parts[index].kind) && parts.slice(index + 1, index + 3).find(({ kind }) => kind !== "code")?.kind !== "closing";
 
-const readPart = ({ kind, lines }) => (readers[kind] ?? String)(lines.join("\n"));
+function readPart({ kind, lines }, index, parts) {
+  const text = lines.join("\n");
+  if (kind === "text") return onlyNames(text);
+  return kind === "blank" || neverCloses(parts, index) ? text : hidden(text);
+}
 
 export const calledInReply = (text) => calledNames(partsOf(text).map(readPart).join("\n"));

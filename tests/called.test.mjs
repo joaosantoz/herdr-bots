@@ -105,3 +105,20 @@ test("an earlier answer that names a bot in a link doesn't tell the next one tha
   await courier.advance();
   assert.doesNotMatch(world.hc.filter(([name]) => name === "send").at(-1)[4], /The last message/);
 });
+
+test("a later answer asks something of a bot only by a name with a label", async () => {
+  const promptAfter = async (answer) => {
+    world.bots.reviewer = "working";
+    await rooms.postMessage("one", "", "check it", 0, ["reviewer"]);
+    await rooms.postMessage("one", "writer", answer, 0, []);
+    world.bots.reviewer = "idle";
+    await courier.advance();
+    const prompt = world.hc.filter(([name]) => name === "send").at(-1)[4];
+    write("reviewer", "assistant", "PASS");
+    world.bots.reviewer = "idle";
+    await courier.advance();
+    return prompt;
+  };
+  assert.match(await promptAfter("now @writer"), /Other messages above ask something of writer/);
+  assert.doesNotMatch(await promptAfter("see [@writer](https://a.b)"), /Other messages above/);
+});

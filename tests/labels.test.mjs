@@ -152,6 +152,11 @@ const inReplies = [
   ["the definition of a link", "[@dante]: https://a.b", false],
   ["a name after a backslash", "\\@dante", false],
   ["a name between angle brackets", "<@dante>", false],
+  ["a closed block in a list", "1. Run:\n\n    ```sh\n    npm i @dante\n    ```\n\n2. ok", false],
+  ["a name after a closed block in a list", "1. Run:\n\n    ```sh\n    npm i\n    ```\n\n2. ok @dante", true],
+  ["code that crosses a line", "Use `npm i\n@dante` ok", false],
+  ["a name after a lone backtick", "it`s for @dante", true],
+  ["a name between an escaped backtick and a lone one", "\\`` @dante`", true],
   ["a name after a link", "[plan](https://a.b)@dante", true],
   ["a name after a tag", "<b>@dante</b>", true],
   ["a package after a tag", "<b>@dante/www.a.b", false],
@@ -167,6 +172,8 @@ for (const [place, text, calls] of inReplies) {
 test("a block that never closes in a reply still calls", () => {
   for (const text of ["```\n@dante", "~~~\nx\n@dante", "```\n    @dante"]) assert.deepEqual(mentionedBots(text, team, { isReply: true }), ["dante"], text);
   assert.deepEqual(mentionedBots("```\n@dante\n```", team, { isReply: true }), []);
+  assert.deepEqual(mentionedBots("1. a\n\n    ```\n    @dante", team, { isReply: true }), ["dante"]);
+  assert.deepEqual(mentionedBots("```\n@bia\n```\n\n```\n@dante", team, { isReply: true }), ["dante"]);
 });
 
 test("a message of the user that ends in a line break shows no sign for it", () => {

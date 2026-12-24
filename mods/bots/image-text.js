@@ -93,7 +93,9 @@ class Reader {
     const { quotes, indent, marks } = this.fence;
     const inside = withoutQuotes(line, quotes);
     const end = inside.trim();
-    if (end.length >= marks.length && end === marks[0].repeat(end.length) && indentOf(inside) < indent + 4) this.fence = null;
+    const isClosing = end.length >= marks.length && end === marks[0].repeat(end.length) && indentOf(inside) < indent + 4;
+    if (isClosing) this.fence = null;
+    return isClosing;
   }
 
   leave(indent) {
@@ -108,8 +110,7 @@ class Reader {
 
   kindOf(line) {
     if (this.isInFence(line)) {
-      this.closeFence(line);
-      return "code";
+      return this.closeFence(line) ? "closing" : "code";
     }
     this.fence = null;
     const quotes = quotesOf(line);
@@ -125,7 +126,7 @@ class Reader {
       this.enter(inside);
       this.fence = { marks, quotes, indent: this.indents.at(-1) ?? 0 };
       this.wasText = false;
-      return "code";
+      return "opening";
     }
     const isContinued = this.wasText && !listItem.test(inside);
     if (!isContinued) this.leave(indent);

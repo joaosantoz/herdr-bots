@@ -1,5 +1,6 @@
 import { exec, home } from "herdr";
-import { readOpenTools, tooLong } from "./open-tools.js";
+import { readOpenTools, requestKey, tooLong } from "./open-tools.js";
+import { recordsAreOn } from "./permission-records.js";
 
 const attempts = 6;
 const largestFile = 400000;
@@ -279,6 +280,8 @@ function hasDroidName({ text }, { name, input }) {
   return filled(text).some((row) => [whole, `${whole}tool`].includes(wordsOf(row).toLowerCase()));
 }
 
+const missingFor = ({ agent }) => (agent === "claude" && recordsAreOn() ? { isMissing: true } : null);
+
 async function matching(bot, request) {
   const isApproval = request.dashes > 0 || Boolean(kindOf(request.title)) || asksToApprove.test(linesOf(request.text).at(-1));
   if (!isApproval && !request.isQuestion && bot.agent === "claude" && approvesNoCommand.test(request.title)) return { tools: [], approves: true };
@@ -295,13 +298,14 @@ async function matching(bot, request) {
   const tools = open.filter((tool) => !asking.includes(tool) && isKind(tool.name));
   const isDroid = bot.agent === "droid";
   const answerable = isDroid ? asking.filter(({ input }) => isOnlyQuestion(request, input)) : asking;
-  if (!tools.length) return !isApproval && answerable.length ? { tools: answerable, approves: false } : null;
+  if (!tools.length) return !isApproval && answerable.length ? { tools: answerable, approves: false } : missingFor(bot);
   const strange = await partsNotKnown(bot, request, tools);
   if (strange) return strange;
   if (tools.some((tool) => hidesPart(bot, request, tool))) return null;
   const shown = await Promise.all(tools.map((tool) => (isDroid ? hasDroidName(request, tool) : hasName(request, tool)) && isShown(bot, request, tool)));
   const found = tools.filter((_tool, index) => shown[index]);
   if (isDroid && new Set(found.map((tool) => notesOf(bot, request, tool).join("\n"))).size > 1) return null;
+  if (found.some((tool) => tool.isRecord) && new Set(found.map(requestKey)).size > 1) return null;
   const isAnyEnough = !isDroid && (request.dashes > 0 || !tools.some(isCommand));
   return found.length && (isAnyEnough || found.length === tools.length) ? { tools: found, approves: true } : null;
 }
@@ -313,13 +317,15 @@ export const unproven = { proof: "partial", approves: true, ids: [], notes: [], 
 export async function prove(bot, { request }, first = 0) {
   if (request.isCut || request.dashes % 2) return unproven;
   let unknown = [];
+  let isMissing = false;
   for (let attempt = first; attempt < attempts; attempt += 1) {
     const found = await matching(bot, request).catch(() => null);
     unknown = found?.unknown ?? [];
+    isMissing = Boolean(found?.isMissing);
     if (found?.tools) return { proof: "whole", approves: found.approves, ids: idsOf(found.tools), notes: [...new Set(found.tools.flatMap((tool) => notesOf(bot, request, tool)))], unknown };
     await exec("sleep", ["0.4"]);
   }
-  return { ...unproven, unknown };
+  return { ...unproven, unknown, ...(isMissing && { isMissing }) };
 }
 
 export const proveNow = (bot, question) => prove(bot, question, attempts - 1);

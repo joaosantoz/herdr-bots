@@ -140,8 +140,8 @@ test("the user's last message goes even with more than 30 newer messages, and a 
   await rooms.postMessage("one", "", "written after the call", 0, []);
   await courier.advance();
   const prompt = sends()[0][4];
-  assert.ok(prompt.includes(`(6 older messages of this room were left out. At least one of them came after the user's message below.)\n\nUser: ${longRequest}\n\neditor: answer 6.`));
-  assert.ok(!prompt.includes("written after the call"));
+  assert.ok(prompt.includes(`(7 older messages of this room were left out. At least one of them came after the user's message below.)\n\nUser: ${longRequest}\n\neditor: answer 7.`));
+  assert.ok(prompt.includes("User: written after the call"));
 });
 
 test("when nothing is missing after the user's message, the text doesn't say it", async () => {
@@ -349,6 +349,7 @@ test("removing a member closes its open and failed deliveries and drops its late
   await rooms.postMessage("one", "", "hi", 0, ["editor", "reviewer"]);
   await courier.advance();
   await rooms.changeRoom("one", "one", ["reviewer", "tester"]);
+  await courier.advance();
   const open = await query`select bot, state from room_deliveries order by bot`;
   assert.deepEqual(open, [
     { bot: "editor", state: "removed" },
@@ -588,7 +589,7 @@ test("stop during the send interrupts after the prompt arrives", async () => {
 test("stop, delete or removal before the send keeps the prompt from going out", async () => {
   const actions = [() => rooms.stopRoom("one"), () => rooms.changeRoom("one", "one", ["reviewer", "tester"]), () => rooms.deleteRoom("one", null)];
   for (const action of actions) {
-    for (const moment of ["set state = 'sending'", "current.message_id"]) {
+    for (const moment of ["set state = 'sending'", "current.read_to"]) {
       await rooms.deleteRoom("one", null);
       await rooms.createRoom("one", ["editor", "reviewer"]);
       await rooms.postMessage("one", "", "hi", 0, ["editor"]);
@@ -629,7 +630,8 @@ test("a stop is not held up by another bot's slow send", async () => {
       });
     arrive(args);
   };
-  await rooms.postMessage("one", "", "hi", 0, ["editor", "reviewer"]);
+  await rooms.postMessage("one", "", "hi", 0, ["editor"]);
+  await rooms.postMessage("one", "", "hi", 0, ["reviewer"]);
   const slow = courier.advance();
   while (!release || (await states())[1] !== "sent") await new Promise((resolve) => setTimeout(resolve, 10));
   await rooms.stopRoom("one");
