@@ -3,6 +3,7 @@ import { callIn } from "./calls.js";
 import { query } from "./database.js";
 import { quoteOf } from "./quotes.js";
 import { movedKey } from "./conversations.js";
+import { calledInReply } from "./markdown-names.js";
 import { calledNames, everyone } from "./mentions.js";
 import { namesOf } from "./names.js";
 import { selectBot, selectRoom, selectedRoom } from "./team.js";
@@ -104,8 +105,8 @@ export async function stopRoom(name) {
   announce();
 }
 
-export function mentionedBots(text, members, { canCallAll = true } = {}) {
-  const names = calledNames(text);
+export function mentionedBots(text, members, { canCallAll = true, isReply = false } = {}) {
+  const names = isReply ? calledInReply(text) : calledNames(text);
   if (canCallAll && names.some((name) => everyone.includes(name) && !members.includes(name))) return members;
   return members.filter((member) => namesOf(member).some((name) => names.includes(name.toLowerCase())));
 }

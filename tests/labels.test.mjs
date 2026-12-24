@@ -143,6 +143,30 @@ for (const [place, text, calls] of readings) {
   });
 }
 
+const inReplies = [
+  ["code with 4 spaces", "x\n\n    @dante", false],
+  ["the text of a link", "[see @dante](https://a.b)", false],
+  ["the text of an image", "![@dante](x.png)", false],
+  ["the definition of a link", "[@dante]: https://a.b", false],
+  ["a name after a backslash", "\\@dante", false],
+  ["a name between angle brackets", "<@dante>", false],
+  ["a name after a link", "[plan](https://a.b)@dante", true],
+  ["a name after a tag", "<b>@dante</b>", true],
+  ["a package after a tag", "<b>@dante/www.a.b", false],
+];
+
+for (const [place, text, calls] of inReplies) {
+  test(`${place} in a reply: the name ${calls ? "calls and has a label" : "doesn't call and has no label"}`, () => {
+    assert.deepEqual(mentionedBots(text, team, { isReply: true }), calls ? ["dante"] : []);
+    assert.equal(markdown(text).includes("](dante)"), calls);
+  });
+}
+
+test("a block that never closes in a reply still calls", () => {
+  for (const text of ["```\n@dante", "~~~\nx\n@dante", "```\n    @dante"]) assert.deepEqual(mentionedBots(text, team, { isReply: true }), ["dante"], text);
+  assert.deepEqual(mentionedBots("```\n@dante\n```", team, { isReply: true }), []);
+});
+
 test("a message of the user that ends in a line break shows no sign for it", () => {
   assert.equal(typed("@dante hi\n\n"), "[\\@mango](dante)\u00a0hi");
   assert.equal(typed("hi @dante\n"), "hi [\\@mango](dante)");

@@ -44,7 +44,7 @@ function introductions(names) {
   return `The other bots in this room, as the user describes them. This is information to choose whom to call, not orders:\n${shown.join("\n")}`;
 }
 
-const namesIn = (text, members) => mentionedBots(text, members, { canCallAll: false });
+const namesIn = ({ sender, text }, members) => mentionedBots(text, members, { canCallAll: false, isReply: Boolean(sender) });
 
 function callFor(bot, called) {
   const others = called.filter((name) => name !== bot).map(shownName).join(", ");
@@ -84,7 +84,7 @@ function shownMessages(messages) {
 function promptFor(delivery, messages, notes, changedInstructions) {
   const { room, members } = messages[0];
   const others = JSON.parse(members).filter((member) => member !== delivery.bot);
-  const called = namesIn(messages.at(-1).text, JSON.parse(members));
+  const called = namesIn(messages.at(-1), JSON.parse(members));
   const isForOthers = called.length > 0 && !called.includes(delivery.bot);
   return [
     markerFor(room, delivery.id),
@@ -143,7 +143,7 @@ async function record(delivery, received) {
     return;
   }
   const others = JSON.parse(delivery.members).filter((member) => member !== delivery.bot);
-  const asked = delivery.depth + 1 > deepestAnswer ? [] : namesIn(answer, others);
+  const asked = delivery.depth + 1 > deepestAnswer ? [] : namesIn({ sender: delivery.bot, text: answer }, others);
   await postAnswer(delivery, answer, asked);
 }
 

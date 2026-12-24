@@ -117,7 +117,7 @@ Click **+**, then **New room**.
 - While you write, the line above the field says who will receive the message. If you write the name of a member without `@`, **Mention** next to it adds the `@` for you, and only that bot and the ones you named with `@` receive it.
 - Without a mention, only one bot answers: the last one that spoke, or the first member.
 - A bot can call another with `@name`. The chain stops after a few answers.
-- To name a bot without calling it, write `@@name`. `@name` inside code, a link or a line that starts with `>` calls nobody. A code block that doesn't close, or a lone backtick, counts as common text, so an `@name` after it calls.
+- To name a bot without calling it, write `@@name`. `@name` inside code, a link or a line that starts with `>` calls nobody. A code block that doesn't close, or a lone backtick, counts as common text, so an `@name` after it calls. In the answer of a bot, only a name with a label calls, and that code block is the one exception.
 - The button at the top of a room renames it, changes its bots or deletes it. Deleting a room keeps the bots.
 - **Stop** interrupts only the bots that are answering in that room.
 - With 4 or more answers that need attention, the room shows one line with how many failed, were stopped or wait for you, and the bots. **Show** opens the list, with the same buttons, and **Hide** closes it.

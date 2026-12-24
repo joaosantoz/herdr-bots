@@ -129,7 +129,7 @@ class Reader {
     }
     const isContinued = this.wasText && !listItem.test(inside);
     if (!isContinued) this.leave(indent);
-    if (!this.wasText && indent >= (this.indents.at(-1) ?? 0) + 4) return "code";
+    if (!this.wasText && indent >= (this.indents.at(-1) ?? 0) + 4) return "indented";
     if (!isContinued) this.enter(inside);
     this.wasText = !isRule(inside) && !heading.test(inside);
     return "text";
