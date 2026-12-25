@@ -1,5 +1,5 @@
 const src = {
-  "gpui-kit": `export const {div,svg,View}=globalThis.S;`,
+  "gpui-kit": `export const {div,svg,image,View}=globalThis.S;`,
   "gpui-base": `export const {h_flex,v_flex,Input,InputState,Textarea,TextareaState,TextView,ScrollHandle}=globalThis.S;`,
   "fs/promises": `export const readdir=()=>[],exists=()=>false,stat=()=>null;`,
   herdr: `const H=globalThis.H; export const {${"appHome,checking,setBadge,exec,layouts,openOverlay,closeOverlay,props,run,setShared,shared,spaces,theme,watchFolder,window,terminals,agents,hc,home,knownAgents,notify,readTextFile,writeTextFile,settings,layout,focused".split(",")}}=H;`,

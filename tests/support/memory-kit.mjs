@@ -17,6 +17,7 @@ const make = (tag, arg) => {
 };
 export const div = () => make("div"),
   svg = (p) => make("svg", p),
+  image = (p) => make("image", p),
   h_flex = () => make("h"),
   v_flex = () => make("v");
 class State {
