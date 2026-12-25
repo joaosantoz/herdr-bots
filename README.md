@@ -181,6 +181,8 @@ bots profile change iris --category ""
 
 **Record your approval** lets the bot write on a card that you [approved it](#approval) in a chat. It has to quote your words.
 
+**Start and stop bots** lets the bot [start and stop any other bot](#starting-and-stopping-a-bot). Without it, a bot can't start or stop any.
+
 - A permission works as soon as you press **Allow** or **Remove**. Only you can do that: no command gives or takes a permission.
 - A new bot starts without permissions, also when it is a copy of another. When you delete the folder of a bot, the app takes its permissions away, but only while it shows the `bots` layout. If another bot with the same name is made before that, for example in another layout, with Herdr closed or right after deleting, check the permissions of the new one.
 
@@ -366,6 +368,25 @@ bots model change iris default --reason "The simple work is back"
 - If Herdr closes in the middle, the change ends or waits again when you open it, and the bot restarts only once.
 - If the app can't stop the bot or doesn't find its agent, it leaves the bot as it is, drops the change and tells you. If the bot doesn't start again, the app tries once more and then tells you.
 - To let a bot use the command without asking you, in Claude Code, add `Bash(bots model *)` as shown in [The bots command](#the-bots-command).
+
+### Starting and stopping a bot
+
+A bot with the permission **Start and stop bots** can turn another one on or off. Any bot can see which ones are on:
+
+```sh
+bots list
+bots start iris
+bots stop iris --reason "It deletes files outside its folder"
+```
+
+- **`start`** does the same as **Start**: the bot opens with the agent, the model and the folders that you chose, and continues its conversation. If its terminal stops at a question, such as whether you trust the folder, the command says so, and only you answer it.
+- **`stop`** closes the terminal at once, also in the middle of the work. Text that you did not send there is lost. The conversation goes on at the next start.
+- **You see who did it.** A notice says which bot stopped which, and why. While the bot is off, its chat says it too, with **Start**. The profile keeps the last starts and stops under **Started and stopped by bots**.
+- The card that the stopped bot worked on goes to **Needs you** with the reason. So does a card started by a bot that still waits for the stopped one, because it would open it again. A card that a bot starts after the stop opens it.
+- A command that the bot left in the background, detached from its terminal, can go on. In some versions of Devin the work itself can too, and the answer of the command says so.
+- The app does it, in about 2 seconds, while Herdr shows the `bots` layout. If the app doesn't take the order, the command cancels it and says that nothing changed.
+- A bot can't start or stop itself. **Pause all** doesn't hold these commands.
+- To let a bot use the command without asking you, in Claude Code, add `Bash(bots start *)` and `Bash(bots stop *)` as shown in [The bots command](#the-bots-command).
 
 ## Templates
 

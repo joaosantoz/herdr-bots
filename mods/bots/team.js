@@ -223,9 +223,12 @@ export async function explainEarlyExit(bot, address) {
   if (exit) notify({ title: `${shownName(bot.name)} closed right after starting`, body: exit.reason, level: "error" });
 }
 
-export async function problemWithStart(bot) {
+export async function problemWithStart(bot, isWanted = () => true) {
   try {
-    const exit = await earlyExit(await whileHeld(bot.name, () => openTerminal(bot)));
+    const exit = await earlyExit(await whileHeld(bot.name, async () => {
+      if (!(await isWanted())) throw new Error("It was stopped before it started");
+      return openTerminal(bot);
+    }));
     return exit && ["It closed right after starting", exit.reason].filter(Boolean).join(": ");
   } catch (error) {
     return error.message;

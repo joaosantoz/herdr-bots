@@ -18,6 +18,8 @@ longest_project=24
 longest_notes=4000
 longest_note=300
 looks_for_delivery=20
+looks_for_order=40
+looks_for_end=140
 group=board
 
 visible() {
@@ -97,6 +99,20 @@ bots profile change BOT [--role TEXT] [--category TEXT]
 It needs the permission "Change roles and categories", which only the user gives.
 A role has up to 80 characters, and a category up to 24. A category that another bot already has keeps its capitals.
 Only the user changes the name, the description and the look of a bot.
+HELP
+}
+
+show_power_help() {
+  cat <<'HELP'
+bots list
+bots start BOT
+bots stop BOT --reason TEXT
+
+"list" prints every bot, and if it is on or off.
+"start" does the same as the Start button: the bot opens with the agent, the model and the folders that the user chose, and continues its conversation.
+"stop" closes the terminal of the bot at once, also in the middle of its work. The user reads who stopped it, when and why. The conversation goes on at the next start.
+The work in progress of a stopped bot fails, and so does a card of a bot that waits for it. A new card of a bot opens it again.
+"start" and "stop" need the permission "Start and stop bots", which only the user gives. A bot can't stop itself.
 HELP
 }
 
@@ -195,7 +211,7 @@ open_database() {
       ('task_runs', 'id'), ('task_runs', 'task'), ('task_runs', 'bot'), ('task_runs', 'state'), ('task_runs', 'comment'), ('task_conditions', 'done_when'), ('task_skills', 'skill'), ('task_checks', 'command'),
       ('task_needs', 'needs'), ('held_tasks', 'task'), ('kept_answers', 'reply'), ('epics', 'task'), ('delegations', 'state'), ('delegation_runs', 'run'), ('delegation_runs', 'purpose'), ('task_checks', 'folder'),
       ('task_changes', 'author_kind'), ('task_changes', 'author'), ('task_changes', 'field'), ('task_changes', 'previous'), ('task_changes', 'value'), ('task_changes', 'note'), ('task_changes', 'run'), ('card_writers', 'bot'), ('bot_starts', 'bot'), ('card_lines', 'line'), ('card_places', 'position'), ('task_places', 'chosen_by_user'), ('bot_cards', 'place'), ('delivery_pauses', 'id'),
-      ('bot_names', 'state'), ('bots', 'agent'), ('bot_models', 'effort'), ('agent_models', 'label'), ('model_changes', 'state'), ('model_changes', 'reason'), ('changing_bots', 'bot'),
+      ('bot_names', 'state'), ('bots', 'agent'), ('bot_models', 'effort'), ('agent_models', 'label'), ('model_changes', 'state'), ('model_changes', 'reason'), ('changing_bots', 'bot'), ('bot_orders', 'note'),
       ('bot_permissions', 'bot'), ('bot_permissions', 'permission'), ('bot_profiles', 'role'), ('team_notes', 'removed_at'), ('removed_notes', 'bot'), ('edited_notes', 'bot'), ('bot_categories', 'category'), ('bot_messages', 'looked_at'), ('card_keys', 'label'), ('card_fields', 'type'), ('card_projects', 'project'), ('card_values', 'label'))
     select count(*) from needed where not exists (select 1 from pragma_table_info(place) where name = field)") || refuse "Couldn't read $database: $missing"
   [ "$missing" = 0 ] || refuse "This command and $database are from different versions. Open Herdr in the bots layout to update the database. If this continues, install herdr-bots again. Nothing was changed."
@@ -557,6 +573,7 @@ change() {
       exists (select 1 from bot_permissions where bot = $(text_value "$caller") and permission = 'models') as changes_models,
       exists (select 1 from bot_permissions where bot = $(text_value "$caller") and permission = 'profiles') as changes_profiles,
       exists (select 1 from bot_permissions where bot = $(text_value "$caller") and permission = 'notes') as manages_notes,
+      exists (select 1 from bot_permissions where bot = $(text_value "$caller") and permission = 'power') as has_power,
       exists (select 1 from bot_permissions where bot = $(text_value "$caller") and permission = 'approval') as records_user" \
     "create temp table decision as $decision" "$@" "commit") || refuse "Couldn't change the $group: ${result%%"$line_break"+*}. Nothing was changed."
   case "$result" in
@@ -1260,6 +1277,72 @@ use_models() {
   exit 0
 }
 
+list_power() {
+  [ $# -eq 0 ] || misuse "bots list takes nothing else."
+  open_database
+  opened=$(hc ls --json 2>/dev/null) || refuse "Couldn't read the terminals. hc did not answer."
+  say "$(for folder in "$root"/*/; do folder=${folder%/}; ask -readonly "$database" "with found as (select $(text_value "${folder##*/}") as bot)
+    select $shown_bot || ': ' || iif(exists (select 1 from json_each($(text_value "$opened"), '\$.terminals') where value ->> 'state' = 'live' and value ->> 'name' = found.bot and value ->> 'cwd' = $(text_value "$folder")), 'on', 'off') from found"; done)"
+}
+
+order_state() {
+  ask -readonly "$database" "select state from bot_orders where id = $order" || refuse "Couldn't read the answer of the app. Run bots list to see the bot."
+}
+
+follow_order() {
+  look=0
+  while :; do
+    state=$(order_state) || exit 1
+    case "$state" in
+      waiting) [ "$look" -lt "$looks_for_order" ] || return 0 ;;
+      working) [ "$look" -lt "$looks_for_end" ] || return 0 ;;
+      *) return 0 ;;
+    esac
+    look=$((look + 1))
+    sleep 0.5
+  done
+}
+
+give_order() {
+  action=$1
+  shift
+  group=$action
+  case "${1:-}" in
+    help | --help | -h) show_power_help; exit 0 ;;
+    '' | --*) misuse "Say the bot, as in: bots $action iris" ;;
+  esac
+  name=$1
+  shift
+  if [ "$action" = stop ]; then
+    read_options "--reason" "$@"
+    is_blank "$reason" && refuse "Say why, with --reason. The user reads it. Nothing was changed."
+    need_text reason "$reason" "$longest_reason"
+  else
+    read_options "" "$@"
+    reason=
+  fi
+  open_database
+  need_caller "which bots are on" "list"
+  need_bot "$name"
+  name=$known
+  order=$(change "select case when not has_power then $shown_caller || ' can''t start or stop bots. Only the user can allow it, in the profile of ' || $shown_caller || '. Nothing was changed.'
+      when name = $(text_value "$name") then 'A bot can''t start or stop itself. Nothing was changed.' end as reason, name from caller" \
+    "insert into bot_orders (bot, action, author, reason) select $(text_value "$name"), $(text_value "$action"), name, trim($(text_value "$reason"), char(9, 10, 32)) from decision where reason is null" \
+    "select case when reason is not null then '-' || reason else '+' || last_insert_rowid() end from decision") || exit 1
+  notice=$(layout_notice "The app starts and stops bots")
+  case "$notice" in
+    *"another layout"*) ;;
+    *) follow_order ;;
+  esac
+  answer=$(ask "$database" "begin immediate" "update bot_orders set state = 'dropped', ended_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') where id = $order and state = 'waiting'" \
+    "select case state when 'done' then '+' || note when 'failed' then '-Couldn''t $action ' || $shown_bot || ': ' || note
+      when 'working' then '+The app is still working on it. Run bots list to see the bot.' else '-The app did not take it, so nothing was changed.' || $(text_value "$notice") end from bot_orders where id = $order" "commit") || refuse "Couldn't read the answer of the app: $answer. Run bots list to see the bot."
+  case "$answer" in
+    -*) refuse "${answer#-}" ;;
+  esac
+  say "${answer#+}"
+}
+
 on_card() {
   action=$1
   shift
@@ -1269,14 +1352,16 @@ on_card() {
   "$action" "$@"
 }
 
-[ $# -gt 0 ] || { show_help; echo; show_model_help; echo; show_profile_help; echo; show_note_help; echo; show_message_help; exit 0; }
+[ $# -gt 0 ] || { show_help; echo; show_model_help; echo; show_profile_help; echo; show_note_help; echo; show_power_help; echo; show_message_help; exit 0; }
 case "$1" in
-  help | --help | -h) show_help; echo; show_model_help; echo; show_profile_help; echo; show_note_help; echo; show_message_help; exit 0 ;;
+  help | --help | -h) show_help; echo; show_model_help; echo; show_profile_help; echo; show_note_help; echo; show_power_help; echo; show_message_help; exit 0 ;;
   board) shift ;;
   model) shift; use_models "$@" ;;
   profile) shift; use_profiles "$@" ;;
   note) shift; use_notes "$@" ;;
   message) shift; use_messages "$@" ;;
+  list) shift; list_power "$@"; exit 0 ;;
+  start | stop) give_order "$@"; exit 0 ;;
   *) misuse "$1 is not a command of bots." ;;
 esac
 [ $# -gt 0 ] || { show_help; exit 0; }

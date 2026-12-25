@@ -7,6 +7,7 @@ import { avatar } from "./avatar.js";
 import { theme } from "./drawing.js";
 import { worksIn } from "./places.js";
 import { release } from "./bot-lock.js";
+import { stopOf } from "./bot-orders.js";
 import { BotMessages } from "./bot-messages.js";
 import { ChatImages } from "./chat-images.js";
 import { descriptionRequest } from "./description.js";
@@ -34,7 +35,7 @@ import { OlderMessages, aboveIn, heightOfStart, startOfConversation, withSign } 
 import { answerInDoubt, dismissAnswer } from "./questions.js";
 import { messageRequest } from "./requests.js";
 import { placeOf, readNear } from "./saved.js";
-import { botsRoot, hiddenNotice, interruptBot, isFree, memoryPath, readBot, selectedBot, startBot, statusLabels, writesSilently } from "./team.js";
+import { botsRoot, hiddenNotice, interruptBot, isFree, memoryPath, readBot, selectedBot, shortTime, startBot, statusLabels, writesSilently } from "./team.js";
 import { RequestViews } from "./request-view.js";
 import { isSilent, silentNotice } from "./silent-starts.js";
 import { showTerminal } from "./terminal-guard.js";
@@ -69,6 +70,11 @@ const checkReasons = { folder: "Waits: can't check the folder of the bot. The ap
 const widthBesideName = 46;
 const widthOfLetter = 8;
 const widestKept = 150;
+
+function offlineNotice(name) {
+  const stop = stopOf(name);
+  return stop ? `${shownName(stop.author)} stopped ${shownName(name)}, ${shortTime(stop.time)}: ${stop.reason}` : `${shownName(name)} is offline`;
+}
 
 export class BotsChat {
   init(cx, questions, isOnScreen = () => true) {
@@ -731,7 +737,7 @@ export class BotsChat {
 
   footer(bot, question, view) {
     if (bot.status === "unknown") return askInChat(bot.name);
-    if (bot.status === "offline") return notice(`${shownName(bot.name)} is offline`, solidButton("start", "Start").on_click((_event, cx) => cx.spawn(() => startBot(bot))));
+    if (bot.status === "offline") return notice(offlineNotice(bot.name), solidButton("start", "Start").on_click((_event, cx) => cx.spawn(() => startBot(bot))));
     return v_flex()
       .gap(8)
       .when(Boolean(this.error), (element) => element.child(div().text_size(12).text_color(theme().blocked).child(`Couldn't read the conversation: ${this.error}`)))

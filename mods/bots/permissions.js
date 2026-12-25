@@ -32,6 +32,12 @@ export const permissionChoices = [
     allowed: (name) => `${name} can record on a card that you approved it in a chat, with your words.`,
     refused: (name) => `${name} can't record that you approved a card.`,
   },
+  {
+    id: "power",
+    label: "Start and stop bots",
+    allowed: (name) => `${name} can start any other bot, and stop it at once, also in the middle of its work.`,
+    refused: (name) => `${name} can't start or stop a bot.`,
+  },
 ];
 
 export const hasPermission = (name, permission) => Boolean(shared("bots.permissions")?.[name]?.includes(permission));
@@ -52,6 +58,7 @@ export async function refuse(name, permission) {
     begin immediate;
     delete from bot_permissions where bot = ${name} and permission = ${permission};
     update model_changes set state = 'dropped', ended_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') where ${permission} = 'models' and author_kind = 'bot' and author = ${name} and state = 'waiting';
+    update bot_orders set state = 'dropped', ended_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') where ${permission} = 'power' and author = ${name} and state = 'waiting';
     commit;`;
   await loadPermissions();
 }

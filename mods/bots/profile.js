@@ -11,6 +11,7 @@ import { takesFolders } from "./extra-folders.js";
 import { ExtraFoldersView } from "./extra-folders-view.js";
 import { lookChoices, lookOf, surprisingLook, unchosenLook } from "./look.js";
 import { ModelHistory } from "./model-history.js";
+import { OrderHistory } from "./order-history.js";
 import { allow, hasPermission, permissionChoices, refuse } from "./permissions.js";
 import { centered, choiceButton, notice, quietButton, solidButton, restoreText } from "./pieces.js";
 import { readProfile, saveName, saveProfile } from "./profiles.js";
@@ -81,6 +82,7 @@ export class ProfileView {
     this.permissionError = null;
     this.models = new ModelHistory();
     this.models.init();
+    this.orders = new OrderHistory();
     this.folders = new ExtraFoldersView();
     this.folders.init();
     this.tools = new ToolsView();
@@ -103,6 +105,7 @@ export class ProfileView {
     this.name = name;
     this.permissionError = null;
     this.models.open(name);
+    this.orders.open(name);
     this.folders.open(name);
     this.tools.open(name);
     this.fill(this.unsaved(), cx);
@@ -112,6 +115,7 @@ export class ProfileView {
       Object.entries(this.unsaved()).filter(([field]) => field in fields && this.name === name).forEach(([field, value]) => restoreText(fields[field], value ?? ""));
     });
     cx.spawn((cx) => this.models.refresh(cx));
+    cx.spawn((cx) => this.orders.refresh(cx));
     cx.spawn((cx) => this.tools.read(cx));
   }
 
@@ -390,6 +394,7 @@ export class ProfileView {
         .child(centered(this.categories(bot.name)))
         .child(centered(this.details(bot)))
         .child(centered(this.models.render(bot)))
+        .when(this.orders.hasOrders, (element) => element.child(centered(this.orders.render())))
         .child(centered(this.permissions(bot.name)))
         .when(takesFolders(bot.agent), (element) => element.child(centered(this.folders.render(bot.name))))
         .child(centered(this.tools.render(bot)))
