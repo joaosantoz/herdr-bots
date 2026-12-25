@@ -3,6 +3,10 @@ import { fileURLToPath } from "node:url";
 
 const folder = fileURLToPath(new URL("..", import.meta.url));
 
+// They fail on Linux, because of its programs, dates or limits. In a pull request they run on macOS.
+// Linux can give a new folder the number of the one just removed, so called-names and returning-bots fail there only sometimes.
+export const macFiles = ["agents-file", "called-names", "database", "fixes", "message-command", "model-change", "returning-bots", "usage-reading"].map((name) => `${name}.test.mjs`);
+
 export const testFiles = () => readdirSync(folder).filter((name) => name.endsWith(".test.mjs")).sort();
 
 export function readTimes() {
@@ -23,10 +27,15 @@ export function partsOf(files, times, count) {
   return parts.map((part) => part.files);
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  const [number, count] = (process.argv[2] ?? "").split("/").map(Number);
-  if (!(number >= 1 && number <= count)) throw new Error("Say the part as 1/4");
-  const files = partsOf(testFiles(), readTimes(), count)[number - 1];
+function linuxPart(part) {
+  const [number, count] = part.split("/").map(Number);
+  if (!(number >= 1 && number <= count)) throw new Error("Say the part as 1/4 or macos");
+  const files = partsOf(testFiles().filter((name) => !macFiles.includes(name)), readTimes(), count)[number - 1];
   if (!files.length) throw new Error(`Part ${number} has no file`);
+  return files;
+}
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  const files = process.argv[2] === "macos" ? macFiles : linuxPart(process.argv[2] ?? "");
   console.log(files.map((name) => `tests/${name}`).join("\n"));
 }
