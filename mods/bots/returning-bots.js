@@ -7,6 +7,7 @@ import { HeldNames } from "./held-names.js";
 import { loadExtraFolders } from "./extra-folders.js";
 import { acceptFolders, identityOf } from "./known-folders.js";
 import { endMessagesOf } from "./messages.js";
+import { forgetOrders } from "./bot-orders.js";
 import { forgetChanges } from "./model-changes.js";
 import { adoptMessages, keepOutgoing, outgoingQueues } from "./outgoing.js";
 import { forgetPermissions, loadPermissions } from "./permissions.js";
@@ -43,6 +44,7 @@ async function forgetWork(name, messages) {
   await leaveUndelivered(name);
   await forgetPermissions(name);
   await forgetChanges(name);
+  await forgetOrders(name);
   await forgetConversations(name);
   await forgetAgent(name);
   await Promise.all([loadKept(), loadPermissions(), loadExtraFolders()]);

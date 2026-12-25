@@ -11,6 +11,7 @@ import { recruiter, recruiterName } from "./hiring.js";
 import { findAgents } from "./found-agents.js";
 import { setAside } from "./former-bots.js";
 import { acceptFolders, whileCreating } from "./known-folders.js";
+import { forgetOrders } from "./bot-orders.js";
 import { forgetChanges } from "./model-changes.js";
 import { forgetPermissions } from "./permissions.js";
 import { forgetConversations } from "./task-conversations.js";
@@ -114,6 +115,7 @@ async function makeBot(name, { agent, instructions = instructionsFor(name), prof
     await setAside(name);
     await forgetPermissions(name);
     await forgetChanges(name);
+    await forgetOrders(name);
     await forgetConversations(name);
     await writeTextFile(`${folder}/AGENTS.md`, instructions, null);
     await writeTextFile(`${folder}/CLAUDE.md`, "@AGENTS.md\n@MEMORY.md\n", null);

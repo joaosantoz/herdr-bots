@@ -52,7 +52,7 @@ export class BotOpener {
       return;
     }
     await openForRun(run, bot);
-    const problem = await problemWithStart(bot);
+    const problem = await problemWithStart(bot, () => canBeSent(run.id));
     this.starts.set(run.id, { time: Date.now(), problem });
     if (isNameTaken(problem)) await failConversationOf(run.id);
     if (problem && !isNameTaken(problem)) await this.giveUp(run, bot, problem);

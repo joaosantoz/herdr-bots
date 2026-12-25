@@ -1,5 +1,6 @@
 import { checking } from "herdr";
 import { followLastMessage } from "./messages.js";
+import { followOrders, forgetStarted } from "./bot-orders.js";
 import { announce, readLastChange } from "./tasks.js";
 import { announceNotes } from "./team-notes.js";
 
@@ -26,6 +27,8 @@ export class OutsideChanges {
       if (last.notes !== this.notes) announceNotes();
       this.notes = last.notes;
       followLastMessage(last.message);
+      forgetStarted();
+      if (last.has_orders) await followOrders();
     } finally {
       this.reading = false;
     }
