@@ -184,6 +184,15 @@ bots profile change iris --category ""
 - A permission works as soon as you press **Allow** or **Remove**. Only you can do that: no command gives or takes a permission.
 - A new bot starts without permissions, also when it is a copy of another. When you delete the folder of a bot, the app takes its permissions away, but only while it shows the `bots` layout. If another bot with the same name is made before that, for example in another layout, with Herdr closed or right after deleting, check the permissions of the new one.
 
+### Other folders
+
+The profile of a bot that runs on Antigravity has **Other folders**. Antigravity asks you before each read, change or command outside the folder of the bot. The app opens it with `--add-dir` for each folder that you add here, and there it reads and changes files as in its own folder: without asking. It still asks before the commands that you did not allow.
+
+- Add the smallest folder that the work needs, such as the copy of one repository. The bot can change everything in it.
+- The app refuses your home folder, its hidden folders, `Library`, the folder of the bots and anything outside your home. It follows links before it checks.
+- A change counts the next time that the bot starts. Each start checks the folders again. If one was moved, or is now a link to another place, the bot opens without it and a notification tells you.
+- Only you add folders: no command does it. A new bot starts with none, also when it is a copy of another, and they go away together with the [permissions](#permissions).
+
 ### Tools
 
 The profile shows the **MCP servers**, **Skills**, **Plugins** and **Connectors** that the files of the agent tell, each with where it comes from and whether it is on. The app reads the files when the profile opens and with **Read again**. It changes nothing in them, starts no server and saves nothing.
@@ -808,7 +817,7 @@ The script adds this to `~/.config/herdr-app/programs.json`, so that Devin and D
 
 ## Data
 
-Each bot is a folder in `~/botz`. The agent, the model, the category and the permissions chosen for each one, the changes of model, the rooms, the tasks, the pause, the team notes, the number of each folder, the names of bots that are not their folders and the version of `AGENTS.md` that each running bot knows are stored in `~/botz/bots.db`. The model for Droid is also written to `~/botz/.droid`, because Droid reads it from a file. The mod reads the conversations that agents save on this computer and never changes them.
+Each bot is a folder in `~/botz`. The agent, the model, the category, the permissions and the other folders chosen for each one, the changes of model, the rooms, the tasks, the pause, the team notes, the number of each folder, the names of bots that are not their folders and the version of `AGENTS.md` that each running bot knows are stored in `~/botz/bots.db`. The model for Droid is also written to `~/botz/.droid`, because Droid reads it from a file. The mod reads the conversations that agents save on this computer and never changes them.
 
 ### Daily copy
 
@@ -899,4 +908,5 @@ About bots that run on Antigravity, checked with version 1.6.4:
 
 - They open with `--mode accept-edits`: Antigravity changes files without asking, and asks before a command that you did not allow. In its own default mode it also runs the commands that it finds safe.
 - The first time that a bot opens, Antigravity asks in the terminal if you trust its folder.
+- Outside that folder it asks before each step, except in the [other folders](#other-folders) that you add in the profile.
 - Only you change their model.

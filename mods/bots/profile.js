@@ -7,6 +7,8 @@ import { avatar, drawing } from "./avatar.js";
 import { categoriesOfOthers, categoryFrom } from "./categories.js";
 import { descriptionRequest, descriptionTurn, longestDescription } from "./description.js";
 import { theme } from "./drawing.js";
+import { takesFolders } from "./extra-folders.js";
+import { ExtraFoldersView } from "./extra-folders-view.js";
 import { lookChoices, lookOf, surprisingLook, unchosenLook } from "./look.js";
 import { ModelHistory } from "./model-history.js";
 import { allow, hasPermission, permissionChoices, refuse } from "./permissions.js";
@@ -79,6 +81,8 @@ export class ProfileView {
     this.permissionError = null;
     this.models = new ModelHistory();
     this.models.init();
+    this.folders = new ExtraFoldersView();
+    this.folders.init();
     this.tools = new ToolsView();
     this.tools.init();
     this.givenName = InputState.new({ placeholder: "Name" });
@@ -99,6 +103,7 @@ export class ProfileView {
     this.name = name;
     this.permissionError = null;
     this.models.open(name);
+    this.folders.open(name);
     this.tools.open(name);
     this.fill(this.unsaved(), cx);
     cx.spawn(async () => {
@@ -386,6 +391,7 @@ export class ProfileView {
         .child(centered(this.details(bot)))
         .child(centered(this.models.render(bot)))
         .child(centered(this.permissions(bot.name)))
+        .when(takesFolders(bot.agent), (element) => element.child(centered(this.folders.render(bot.name))))
         .child(centered(this.tools.render(bot)))
         .child(centered(usageSection(bot.name)))
         .child(centered(this.look(look, profile)).pb(8)))
