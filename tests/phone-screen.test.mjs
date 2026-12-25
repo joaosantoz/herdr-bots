@@ -235,3 +235,41 @@ test("the message field has the height of its text after a reload inside a conve
   assert.equal(element("message").style.height, "88px");
   delete element("message").scrollHeight;
 });
+
+const answer = async (text) => {
+  mac.views["room:team"] = { older: false, items: [{ kind: "reply", id: 1, sender: "ana", time: "2026-12-23T10:00:00Z", text }], outgoing: [], activity: [] };
+  await open("bots");
+  await open("room/team");
+  await poll();
+  return content.all("reply")[0].children;
+};
+const named = (nodes, name) => nodes.filter((node) => typeof node !== "string").flatMap((node) => [...(node.name === name ? [node] : []), ...named(node.children, name)]);
+const shapes = (nodes) => nodes.map((node) => [node.className || node.name, node.textContent]);
+
+test("a title, a list, a quote and a line show without their marks, also without an empty line between them", async () => {
+  const found = await answer("## Result\nAll done\n- one\n  more of one\n  - nested\n2. two\n> said\n> twice\n---\nend");
+  assert.deepEqual(shapes(found), [["h3", "Result"], ["p", "All done"], ["item", "•|one\nmore of one"], ["item", "•|nested"], ["item", "2.|two"], ["blockquote", "said\ntwice"], ["hr", ""], ["p", "end"]]);
+  assert.deepEqual(found.filter(({ className }) => className === "item").map(({ style }) => style.paddingLeft), ["0px", "16px", "0px"]);
+});
+
+test("a link opens in a new tab, and only http and https are links", async () => {
+  const found = await answer("[the page](https://a.test/x_(y)) and https://b.test/z?q=1, (https://c.test/w). **https://d.test** [bad](javascript:alert(1)) `https://code.test`");
+  const links = named(found, "a");
+  assert.deepEqual(links.map(({ href, textContent }) => [href, textContent]), [["https://a.test/x_(y)", "the page"], ["https://b.test/z?q=1", "https://b.test/z?q=1"], ["https://c.test/w", "https://c.test/w"], ["https://d.test", "https://d.test"]]);
+  assert.ok(links.every(({ target, rel }) => target === "_blank" && rel === "noopener noreferrer"));
+  assert.match(found[0].textContent, /\[bad\]\(javascript:alert\(1\)\)/);
+  assert.deepEqual(named(found, "code").map(({ textContent }) => textContent), ["https://code.test"]);
+});
+
+test("a table has rows and cells, and a line with a bar alone is text", async () => {
+  const found = await answer("Times:\n| Bot | Time |\n|---|:-:|\n| ana | **1** s |\n| a \\| b | 2 |\n\none | two");
+  assert.deepEqual(found.map(({ name }) => name), ["p", "div", "p"]);
+  const cells = named(found, "tr").map((row) => row.children.map((cell) => [cell.name, cell.textContent]));
+  assert.deepEqual(cells, [[["th", "Bot"], ["th", "Time"]], [["td", "ana"], ["td", "1| s"]], [["td", "a | b"], ["td", "2"]]]);
+  assert.equal(found[2].textContent, "one | two");
+});
+
+test("code keeps its text, also inside a list, and nothing in it is formatted", async () => {
+  const found = await answer("- run\n  ```sh\n  # not a title\n  ls | wc\n  ```\n- then");
+  assert.deepEqual(shapes(found), [["item", "•|run"], ["pre", "  # not a title\n  ls | wc"], ["item", "•|then"]]);
+});

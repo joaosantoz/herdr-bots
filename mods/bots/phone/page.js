@@ -109,23 +109,105 @@ function appendNames(parent, text) {
   return parent;
 }
 
+const inline = /(`[^`\n]+`|\[[^\]\n]+\]\(https?:\/\/[^\s()]+(?:\([^\s()]*\)[^\s()]*)*\)|\*\*[^*\n]+\*\*|https?:\/\/[^\s<>"`|*\ue000-\ue002]+)/i;
+const plainNames = (text) => text.replace(/\ue000[^\ue001]*\ue001|\ue002/g, "");
+
+function link(address, shown) {
+  const anchor = made("a", "", plainNames(shown));
+  Object.assign(anchor, { href: address, target: "_blank", rel: "noopener noreferrer" });
+  return anchor;
+}
+
+function appendAddress(parent, text) {
+  const hasOpening = text.includes("(");
+  const address = text.replace(hasOpening ? /[.,;:!?'\]]+$/ : /[.,;:!?'\])]+$/, "");
+  parent.append(link(address, address));
+  if (address.length < text.length) parent.append(text.slice(address.length));
+}
+
 function appendInline(parent, text) {
-  text.split(/(`[^`\n]+`|\*\*[^*\n]+\*\*)/).filter(Boolean).forEach((part) => {
+  text.split(inline).filter(Boolean).forEach((part) => {
     if (/^`[^`]+`$/.test(part)) return parent.append(made("code", "", part.slice(1, -1)));
-    if (/^\*\*[^*]+\*\*$/.test(part)) return parent.append(appendNames(made("b"), part.slice(2, -2)));
+    if (/^\*\*[^*]+\*\*$/.test(part)) return parent.append(appendInline(made("b"), part.slice(2, -2)));
+    const written = part.match(/^\[([^\]]+)\]\((https?:.+)\)$/i);
+    if (written) return parent.append(link(written[2], written[1]));
+    if (/^https?:\/\//i.test(part)) return appendAddress(parent, part);
     return appendNames(parent, part);
   });
   return parent;
 }
 
+const cellsOf = (line) => line.trim().replace(/^\||\|$/g, "").replace(/\\\|/g, "\ue003").split("|").map((cell) => cell.replace(/\ue003/g, "|").trim());
+const isDivider = (line = "") => line.includes("|") && cellsOf(line).every((cell) => /^:?-+:?$/.test(cell));
+
+function table(lines) {
+  const grid = made("table");
+  lines.filter((_line, index) => index !== 1).forEach((line, index) => {
+    const row = made("tr");
+    row.append(...cellsOf(line).map((cell) => appendInline(made(index ? "td" : "th"), cell)));
+    grid.append(row);
+  });
+  const area = made("div", "table");
+  area.append(grid);
+  return area;
+}
+
+function listItem([, space, mark, text]) {
+  const item = made("div", "item");
+  item.style.paddingLeft = `${Math.min(Math.floor(space.replace(/\t/g, "    ").length / 2), 4) * 16}px`;
+  item.append(made("span", "mark", /\d/.test(mark) ? mark : "•"), appendInline(made("span", "words"), text));
+  return item;
+}
+
+const title = /^ {0,3}#{1,6} +(.*)$/;
+const listLine = /^(\s*)([-*+]|\d{1,9}[.)])\s+(.*)$/;
+const quoteLine = /^ {0,3}> ?(.*)$/;
+const ruleLine = /^ {0,3}([-*_])( *\1){2,} *$/;
+
+function takeBlock(lines) {
+  const [first, second] = lines;
+  if (!first.trim()) return [null, 1];
+  if (title.test(first)) return [appendInline(made("h3"), first.match(title)[1]), 1];
+  if (ruleLine.test(first)) return [made("hr"), 1];
+  const until = (isPart) => {
+    const end = lines.findIndex((line, index) => index > 0 && !isPart(line));
+    return end < 0 ? lines.length : end;
+  };
+  if (first.includes("|") && isDivider(second) && cellsOf(first).length === cellsOf(second).length) {
+    const size = Math.max(2, until((line) => line.includes("|")));
+    return [table(lines.slice(0, size)), size];
+  }
+  if (quoteLine.test(first)) {
+    const size = until((line) => quoteLine.test(line));
+    const quoted = made("blockquote");
+    quoted.append(...blocks(lines.slice(0, size).map((line) => line.match(quoteLine)[1])));
+    return [quoted, size];
+  }
+  if (listLine.test(first)) {
+    const size = until((line) => /^\s+\S/.test(line) && !listLine.test(line));
+    const [, space, mark, text] = first.match(listLine);
+    return [listItem([first, space, mark, [text, ...lines.slice(1, size).map((line) => line.trim())].join("\n")]), size];
+  }
+  const size = lines.findIndex((line, index) => index > 0 && (!line.trim() || [title, listLine, quoteLine, ruleLine].some((kind) => kind.test(line)) || (line.includes("|") && isDivider(lines[index + 1]))));
+  const end = size < 0 ? lines.length : size;
+  return [appendInline(made("p"), lines.slice(0, end).join("\n")), end];
+}
+
+function blocks(lines) {
+  const found = [];
+  for (let start = 0; start < lines.length;) {
+    const [block, size] = takeBlock(lines.slice(start));
+    if (block) found.push(block);
+    start += size;
+  }
+  return found;
+}
+
 function formatted(text) {
   const reply = made("div", "reply");
-  text.split(/^(```[^\n]*\n[\s\S]*?(?:\n```[ \t]*$|$(?![\s\S])))/m).filter((part) => part.trim()).forEach((part) => {
-    if (part.startsWith("```")) return reply.append(made("pre", "", part.replace(/^```[^\n]*\n/, "").replace(/\n?```[ \t]*$/, "")));
-    return part.trim().split(/\n{2,}/).forEach((block) => {
-      const title = block.match(/^#{1,6} (.*)$/);
-      reply.append(appendInline(made(title ? "h3" : "p"), title ? title[1] : block));
-    });
+  text.split(/^([ \t]*```[^\n]*\n[\s\S]*?(?:\n[ \t]*```[ \t]*$|$(?![\s\S])))/m).filter((part) => part.trim()).forEach((part) => {
+    if (/^[ \t]*```/.test(part)) return reply.append(made("pre", "", part.replace(/^[ \t]*```[^\n]*\n/, "").replace(/\n?[ \t]*```[ \t]*$/, "")));
+    return reply.append(...blocks(part.split("\n")));
   });
   return reply;
 }

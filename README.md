@@ -654,6 +654,7 @@ The code works once, for 5 minutes, and five wrong tries in total cancel it, no 
 
 **Rooms and board**
 
+- Answers show titles, lists, tables, quotes and code. A link opens in a new tab if it starts with `http://` or `https://`. Any other one stays as text.
 - In a room, type `@` to choose who answers. Without a name, the message goes to the last bot that spoke there, as in the app. It appears in the room on the Mac as yours, and the bots answer with the same rules.
 - The board has the columns, the cards and the order of the app, always with all the epics and bots, no matter what you filter on the Mac. A card shows its title, its bot and the notice that asks for something or explains a wait. Touch it to see the details, the **Done when** and the answer. Nothing on the phone changes a card.
 
