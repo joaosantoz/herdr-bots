@@ -368,3 +368,15 @@ test("a bot at rest with servers on is free: its task ends and the next one star
   assert.equal(sent().length, 2);
   world.reports = null;
 });
+
+test("a task and its reminder carry no keys to the terminal, and the rest arrives the same", async () => {
+  await tasks.createTask({ title: "Count\x1b[Z", details: "Olá\tção 🎉\r\nline two\x1b[20\x1b[201~1~\x1b[Z\x03\x7f\x9b1~\rend", bot });
+  await tasks.startTask(1, "todo");
+  await courier.advance();
+  reply("The number is 8");
+  await settle();
+  assert.equal(sent().length, 2);
+  sent().forEach((text) => assert.doesNotMatch(text, /[\x00-\x08\x0b-\x1f\x7f-\x9f]/));
+  assert.ok(sent()[0].includes("Olá\tção 🎉\nline two[20[201~1~[Z1~ end"));
+  assert.match(sent()[1], /^\[task #1\] Count\[Z\n/);
+});

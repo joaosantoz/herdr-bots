@@ -29,6 +29,7 @@ import { followStops } from "./stops.js";
 import { agentOf, hasStopped, interruptBot, isBusy, isFree, readBot } from "./team.js";
 import { readTone } from "./tone.js";
 import { readTurn } from "./turns.js";
+import { withoutKeys } from "./typed-text.js";
 import { canSendTo, forgetOldBoxes, isHeldByText } from "./unsent-text.js";
 import { showWait, waitsForText } from "./waits.js";
 
@@ -153,7 +154,7 @@ async function deliver(delivery, bot) {
   }
   const { messages, later } = callsThatFit(found);
   await keepShown(delivery.id, readWhole(messages), later.filter((message) => message.is_own).map(({ id }) => id));
-  const result = await hc(["send", "--json", "--", bot.address, promptFor(delivery, messages, notes, change?.notice, later.length)]);
+  const result = await hc(["send", "--json", "--", bot.address, withoutKeys(promptFor(delivery, messages, notes, change?.notice, later.length))]);
   await changeDelivery(delivery.id, result.code === 0 ? "sent" : "failed");
   if (result.code === 0) await keepDelivered(bot, change, keyOf(delivery));
   return true;

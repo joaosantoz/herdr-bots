@@ -321,3 +321,15 @@ test("deleting a card forgets what was told about it", async () => {
   await t.deleteTask(1);
   assert.deepEqual([await task(1), await query`select * from start_notices`], [undefined, []]);
 });
+
+test("the news carry no keys to the terminal", async () => {
+  await as("planner", ["create", "--title", "Card 1", "--bot", "writer"]);
+  await t.changeTask(1, { title: "Card\x1b[Z 1" });
+  await start("planner", 1);
+  await courier.advance();
+  await t.finishRun(1, "It works");
+  await courier.advance();
+  const [notice] = received("planner");
+  assert.match(notice, /\nTitle: Card\[Z 1\n/);
+  assert.doesNotMatch(notice, /[\x00-\x08\x0b-\x1f\x7f-\x9f]/);
+});

@@ -230,6 +230,15 @@ test("the messages for a new agent wait for the text too", async () => {
   assert.deepEqual([sent().length, world.shared["bots.handoffs"]], [1, {}]);
 });
 
+test("the messages for a new agent carry no keys to the terminal", async () => {
+  write("user", "Olá\tção\nline two\x1b[20\x1b[201~1~\x1b[Z\x03\x9b1~ end");
+  world.shared["bots.handoffs"] = { writer: { previous: "devin", fresh: true } };
+  await deliverHandoff(readBot("writer"));
+  assert.equal(sent().length, 1);
+  assert.ok(sent()[0].includes("Olá\tção\nline two[20[201~1~[Z1~ end"));
+  assert.doesNotMatch(sent()[0], /[\x00-\x08\x0b-\x1f\x7f-\x9f]/);
+});
+
 test("the terminal is read every 5 seconds while it has text, not each second", async () => {
   type("half a text");
   await createRoom("team", ["writer", "planner"]);
