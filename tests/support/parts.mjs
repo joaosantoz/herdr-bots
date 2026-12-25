@@ -4,7 +4,8 @@ import { fileURLToPath } from "node:url";
 const folder = fileURLToPath(new URL("..", import.meta.url));
 
 // They fail on Linux, because of its programs, dates or limits. In a pull request they run on macOS.
-export const macFiles = ["agents-file", "database", "fixes", "message-command", "model-change", "returning-bots", "usage-reading"].map((name) => `${name}.test.mjs`);
+// Linux can give a new folder the number of the one just removed, so called-names and returning-bots fail there only sometimes.
+export const macFiles = ["agents-file", "called-names", "database", "fixes", "message-command", "model-change", "returning-bots", "usage-reading"].map((name) => `${name}.test.mjs`);
 
 export const testFiles = () => readdirSync(folder).filter((name) => name.endsWith(".test.mjs")).sort();
 
