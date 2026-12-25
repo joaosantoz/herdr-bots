@@ -3,6 +3,7 @@ import { isFromBefore, isOverdue, withoutArrived } from "./arrivals.js";
 import { isHeld } from "./bot-lock.js";
 import { canReceive, isCommand, reserveBot, sendUnlessTextWaits } from "./direct-messages.js";
 import { abandonMessages, changeMessage, conversationFile, finishMessage, forgetCopies, hasFile, readFile, readMessages, readSettings, saveFile, startServer } from "./phone-files.js";
+import { refusalOf } from "./phone-text.js";
 import { boardFor, cardFor, conversationFor, roomFor, roomItems, stateFor } from "./phone-views.js";
 import { postMessage, readDeliveries, readMessages as readRoomMessages, readRooms, recipientsOf, roomsVersion } from "./rooms.js";
 import { readTask, readTasks, tasksVersion } from "./tasks.js";
@@ -175,6 +176,12 @@ export class PhonePage {
 
   async deliver(message) {
     try {
+      const refusal = refusalOf(message);
+      if (refusal) {
+        await changeMessage(message, { state: "failed" });
+        tellFailure(message, `It was not sent. ${refusal}`);
+        return;
+      }
       if (message.bot && !(await canSendTo(readBot(message.bot)))) return;
       const claimed = await claim(message);
       if (!claimed) return;

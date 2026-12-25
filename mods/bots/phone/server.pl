@@ -279,6 +279,14 @@ sub show_state {
   return answer(200, 'application/json', $body, "X-Version: $version");
 }
 
+# The app refuses the same texts before it sends, in phone-text.js.
+sub problem_in {
+  my ($text, $kind) = @_;
+  return 'keys' if $text =~ /[\x00-\x08\x0b-\x1f\x7f-\x9f]/;
+  return undef if $kind eq 'room' || $text !~ /\A[\s\p{C}\p{Z}]*[!\/\x{ff01}\x{fe57}\x{ff0f}]/;
+  return $text =~ /\A\/(?:clear|compact(?: .*)?)\z/s ? undef : 'command';
+}
+
 sub receive_message {
   my $body = shift;
   my ($id, $text, $replaces, $bot, $room) = @$body{qw(id text replaces bot room)};
@@ -288,6 +296,8 @@ sub receive_message {
   return answer_json(200, { received => JSON::PP::true }) if was_received($id);
   return refuse(413, 'too_long') if length $text > $longest_text;
   my ($kind, $name) = defined $room ? ('room', $room) : ('bot', $bot);
+  my $problem = problem_in($text, $kind);
+  return refuse(400, $problem) if $problem;
   my $target = find_in("${kind}s", $name) or return refuse(409, "no_$kind");
   return refuse(409, 'stopped') if is_stopped();
   return refuse(409, 'cannot_write') unless $target->{can_write};

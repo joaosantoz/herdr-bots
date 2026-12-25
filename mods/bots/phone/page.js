@@ -17,6 +17,8 @@ const problems = {
   no_bot: "Not sent. This bot no longer exists",
   no_room: "Not sent. This room no longer exists",
   too_long: "Not sent. The message is too long",
+  command: "Not sent. From the phone, a message can't start with ! or /, except /clear and /compact. Start it with a word",
+  keys: "Not sent. The text has characters that act as keys in the terminal",
   invalid: "Not sent. The Mac refused the message",
 };
 

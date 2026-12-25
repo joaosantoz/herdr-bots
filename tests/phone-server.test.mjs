@@ -190,6 +190,20 @@ test("a message is saved once, only for its owner to read, even when the phone r
   assert.deepEqual(readdirSync(join(folder, "messages")), []);
 });
 
+test("a message never carries keys nor a command of the agent, and normal text arrives the same", () => {
+  const problems = (...requests) => ask(...requests).map(({ body }) => JSON.parse(body).problem);
+  const keys = ["\x1b[Z", "a\x1b[20\x1b[201~1~\x1b[Z", "a\x03", "a\rb", "a\x7f", "a\x9b13u", "a\0"];
+  assert.deepEqual(problems(...keys.map((text) => message({ text }))), keys.map(() => "keys"));
+  const commands = ["!ls", "  !ls", "\n!ls", "\u200b!ls", "！ls", "﹗ls", "/permissions", " /clear", "／plan", "/clearing", "/compactor", "/clear\n!ls"];
+  assert.deepEqual(problems(...commands.map((text) => message({ text }))), commands.map(() => "command"));
+  assert.deepEqual(problems(message({ bot: undefined, room: "team", text: "a\x1b[Z" })), ["keys"]);
+  nothingWritten();
+  const texts = ["Olá!\n\tção ! /x\n!no meio", "# title", "/clear", "/compact keep the plan"];
+  assert.deepEqual(statuses(...texts.map((text) => message({ text }))), texts.map(() => 200));
+  assert.deepEqual(readdirSync(join(folder, "messages")).map((name) => load(`messages/${name}`).text).sort(), [...texts].sort());
+  assert.deepEqual(statuses(message({ bot: undefined, room: "team", text: "!wow" })), [200]);
+});
+
 test("messages that can't be delivered are refused with the reason", () => {
   const problems = (...requests) => ask(...requests).map(({ body }) => JSON.parse(body).problem);
   assert.deepEqual(problems(message({ bot: "bia" }), message({ bot: "../ana" }), message({ bot: "" }), message({ text: " " }), message({ id: "../../x" }), message({ text: "a".repeat(10_001) })), ["cannot_write", "no_bot", "no_bot", "invalid", "invalid", "too_long"]);

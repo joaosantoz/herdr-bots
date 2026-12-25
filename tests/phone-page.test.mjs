@@ -428,6 +428,26 @@ test("a command of the agent leaves the queue when it is sent", async () => {
   assert.equal(existsSync(join(folder, "done", id)), true);
 });
 
+test("a waiting message with keys or a command of the agent is never sent, and the user is told", async () => {
+  await turnedOn();
+  for (const text of ["!ls", "\n ！ls", "/permissions", "\u200b!ls", "hello\x1b[201~", "a\rb", "a\x9bZ"]) {
+    const id = receive({ text });
+    await advance(pageNow());
+    assert.equal(stateOf(id), "failed", JSON.stringify(text));
+    rmSync(messagePath(id));
+  }
+  assert.deepEqual(sends(), []);
+  assert.match(world.notified.at(-1).body, /It was not sent/);
+});
+
+test("text with tabs, lines, accents and a ! inside arrives the same", async () => {
+  await turnedOn();
+  const text = "Olá!\n\tção ! /x\n!no meio";
+  receive({ text });
+  await advance(pageNow());
+  assert.deepEqual(sends().map((args) => args.at(-1)), [text]);
+});
+
 test("turning the page off erases the copies and marks what was waiting as not sent, for good", async () => {
   await turnedOn();
   const page = pageNow();
