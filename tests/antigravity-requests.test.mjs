@@ -108,6 +108,19 @@ test("the notes tell what the screen doesn't, and an unknown or invisible part s
   assert.equal(await proofOf(saved("command-second")), "partial");
 });
 
+test("a command outside the sandbox shows the reason of Antigravity, and the card says where it runs", async () => {
+  const removes = (CommandLine) => run(CommandLine, { BypassSandbox: true });
+  keep(calls(1, removes("rm -rf ~/work/notes.txt")));
+  const question = parseAntigravityQuestion(saved("command-outside-sandbox"));
+  assert.match(question.text, /^Command\nReason: The command deletes a pre-existing file/);
+  const { proof, notes } = await prove(bot(), question);
+  assert.deepEqual([proof, notes], ["whole", ["Runs outside the sandbox, with all the access of your user", "Goes on in the background after 5 s"]]);
+  keep(calls(1, removes("rm -rf ~/work")));
+  assert.equal(await proofOf(saved("command-outside-sandbox")), "partial");
+  keep(calls(1, removes("rm -rf ~/work/notes.txt")));
+  assert.equal(await proofOf(saved("command-outside-sandbox").replace("Reason: ", "Note: ")), "partial");
+});
+
 test("the option that opens every folder isn't offered, and each refusal is known", () => {
   for (const name of ["read", "edit", "create"]) {
     const { options } = parseAntigravityQuestion(saved(name));

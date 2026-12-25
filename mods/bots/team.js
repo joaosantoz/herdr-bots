@@ -44,8 +44,8 @@ const always = (flags) => async () => flags;
 
 const continueFlags = { claude: always(["--continue"]), devin: always(["--continue"]), droid: always(["--resume", "--last"]), antigravity: ({ folder }) => continueOptions(folder) };
 
-// Without it, Antigravity runs the commands that it finds safe without asking.
-const modeOptions = { antigravity: ["--mode", "accept-edits"] };
+// Said each time, so that a mode saved in Antigravity never changes how a bot opens.
+const modeOptions = { antigravity: ["--mode", "auto"] };
 
 export const botsRoot = () => String(props()?.botsRoot ?? "~/botz").replace(/^~/, home());
 
