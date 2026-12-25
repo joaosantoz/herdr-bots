@@ -1,4 +1,5 @@
 import { exec, home } from "herdr";
+import { antigravityFields, antigravityNotes, isAntigravityKind, isShownByAntigravity } from "./antigravity-request.js";
 import { readOpenTools, requestKey, tooLong } from "./open-tools.js";
 import { recordsAreOn } from "./permission-records.js";
 
@@ -38,7 +39,7 @@ function isMadeOf(text, parts) {
   return rests.includes("");
 }
 
-const writers = ["Edit", "Write", "NotebookEdit"];
+const writers = ["Edit", "Write", "NotebookEdit", "edit_file", "write_file"];
 const commandFields = { command: "string", description: "string", timeout: "number", run_in_background: "boolean", dangerouslyDisableSandbox: "boolean" };
 const fields = {
   Edit: { file_path: "string", old_string: "string", new_string: "string", replace_all: "boolean" },
@@ -69,6 +70,7 @@ function typeOf(value) {
 }
 
 function knownFields({ agent }, { name, input }) {
+  if (agent === "antigravity") return antigravityFields[name] ?? null;
   if (isCommand({ name, input }) && agent === "droid") return droidCommandFields;
   return fields[name] ?? (isCommand({ name, input }) ? commandFields : null);
 }
@@ -107,6 +109,7 @@ function droidNotes({ summary, riskLevel, timeout }) {
 }
 
 function notesOf({ agent }, { title, text }, { name, input }) {
+  if (agent === "antigravity") return antigravityNotes({ name, input });
   if (name === "WebSearch" && input.mode) return [`Search mode: ${input.mode}`];
   if (name === "NotebookEdit" && filled(text).some((row) => isCutCell(row, input))) return [cellOf(input)];
   if (name.startsWith("mcp__") && title.startsWith("Tool use") && filled(text)[1]?.includes("…")) return [`Tool: ${name}`];
@@ -119,7 +122,7 @@ function notesOf({ agent }, { title, text }, { name, input }) {
 
 function hidesPart({ agent }, { title }, { name, input }) {
   if (agent === "droid" && [input.summary, input.riskLevel].some((text) => text?.length > longestSummary)) return true;
-  if (writers.includes(name)) return invisible.test(input.file_path ?? input.notebook_path ?? "") || textsOf(input).some((text) => hiddenInFile.test(text));
+  if (writers.includes(name)) return invisible.test(input.file_path ?? input.notebook_path ?? input.Path ?? "") || textsOf(input).some((text) => hiddenInFile.test(text));
   return textsOf(input).some(isHidden) || (input.dangerouslyDisableSandbox === true && !/sandbox/i.test(title));
 }
 
@@ -251,6 +254,7 @@ function hasPlan({ title, text, inside, dashes }, { plan, planFilePath, allowedP
 }
 
 function isShown(bot, request, { name, input }) {
+  if (bot.agent === "antigravity") return isShownByAntigravity(request, { name, input }, typeof input.Path === "string" ? pathsOf(input.Path, bot.folder) : []);
   if (writers.includes(name)) return hasChange(bot, request, name, input);
   if (name === "ExitPlanMode") return hasPlan(request, input);
   if (name === "WebSearch") return hasSearch(request, input);
@@ -282,7 +286,16 @@ function hasDroidName({ text }, { name, input }) {
 
 const missingFor = ({ agent }) => (agent === "claude" && recordsAreOn() ? { isMissing: true } : null);
 
+async function matchingInAntigravity(bot, request) {
+  const tools = (await readOpenTools(bot)).filter((tool) => isAntigravityKind(request, tool));
+  const strange = request.isQuestion ? null : await partsNotKnown(bot, request, tools);
+  if (strange) return strange;
+  const found = tools.filter((tool) => !hidesPart(bot, request, tool) && isShown(bot, request, tool));
+  return new Set(found.map(requestKey)).size === 1 ? { tools: found, approves: !request.isQuestion } : null;
+}
+
 async function matching(bot, request) {
+  if (bot.agent === "antigravity") return matchingInAntigravity(bot, request);
   const isApproval = request.dashes > 0 || Boolean(kindOf(request.title)) || asksToApprove.test(linesOf(request.text).at(-1));
   if (!isApproval && !request.isQuestion && bot.agent === "claude" && approvesNoCommand.test(request.title)) return { tools: [], approves: true };
   const isOnlyAsked = !isApproval && request.isQuestion;

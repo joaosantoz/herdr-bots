@@ -1,0 +1,22 @@
+● Working
+
+Pending edit
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+/work/other/multi.txt  +2 -2
+  1     row 10
+  2  -  row 11
+  2  +  row eleven
+  3     row 12
+  4  -  row 13
+  4  +  row 13 and more
+  5     row 14
+Reason: outside workspace
+
+Accept this file edit?
+> 1. Yes, accept this change
+  2. Yes, and always allow non-workspace access
+  3. No, reject this change
+
+  ↑/↓ Navigate · f full diff
+esc to cancel                                                                                                                        accept-edits · Gemini Hydrogen · low · ⚑ 1 needs you · alt+[ agents

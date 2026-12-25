@@ -1,0 +1,17 @@
+● Working
+
+Pending edit
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+/work/other/long.txt  +1 -1
+  1  -  line 20
+  1  +  line twenty
+Reason: outside workspace
+
+Accept this file edit?
+> 1. Yes, accept this change
+  2. Yes, and always allow non-workspace access
+  3. No, reject this change
+
+  ↑/↓ Navigate · f full diff
+esc to cancel                                                                                                                        accept-edits · Gemini Hydrogen · low · ⚑ 1 needs you · alt+[ agents

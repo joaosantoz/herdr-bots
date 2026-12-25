@@ -893,10 +893,14 @@ The app gives the place of each button but not its name, so the name is read fro
 | Claude Code | yes | yes |
 | Devin | yes | yes |
 | Droid | yes | yes |
-| Antigravity | yes | no, answer in the terminal |
+| Antigravity | yes | yes |
 
 About bots that run on Antigravity, checked with version 1.6.4:
 
 - They open with `--mode accept-edits`: Antigravity changes files without asking, and asks before a command that you did not allow. In its own default mode it also runs the commands that it finds safe.
 - The first time that a bot opens, Antigravity asks in the terminal if you trust its folder.
+- Its requests and questions are answered in the chat and in the Inbox. When Antigravity hides lines of a long command, answer in the terminal.
+- The card leaves out the option "always allow non-workspace access", because it opens every folder of the computer to the bot. To open one folder, use the profile of the bot. The option is still in the terminal.
+- "Persist to settings.json" allows the command in every conversation of Antigravity, also outside this app.
+- The phone page doesn't answer questions of these bots.
 - Only you change their model.
