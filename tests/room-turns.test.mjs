@@ -786,3 +786,11 @@ for (const [end, isDue] of [["answered", false], ["failed", true]]) {
     assert.equal((await rooms.readUnseen(one.id)).some((message) => message.is_own && !message.known), isDue);
   });
 }
+
+test("a room message carries no keys to the terminal, and the rest arrives the same", async () => {
+  await rooms.postMessage("lab", "ana", "Olá\tção 🎉\r\nline two\x1b[20\x1b[201~1~\x1b[Z\x03\x7f\x9b1~\rend", 1, ["bia"]);
+  await pass();
+  const prompt = lastPrompt("bia");
+  assert.doesNotMatch(prompt, /[\x00-\x08\x0b-\x1f\x7f-\x9f]/);
+  assert.match(prompt, /Olá\tção 🎉\n[> ]*line two\[20\[201~1~\[Z1~ end/);
+});

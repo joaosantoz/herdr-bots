@@ -262,6 +262,7 @@ bots message cancel 12
 ```
 
 - The command saves the message, and the app delivers it while Herdr shows the `bots` layout. The app writes the name of the sender, so the bot that receives it always knows who wrote.
+- **The text of a message never presses keys in the other terminal.** The app takes out the control characters, which could change the permission mode, and keeps lines, tabs, accents and emoji. The same goes for room messages, tasks, news of cards and what a new agent receives. What you write yourself to a bot goes as you typed it.
 - **It never joins a message to your text.** If the terminal of the other bot has text you didn't send, a question open or [a text box the app can't see](#text-left-in-a-terminal), the message waits. The app reads the text box only in Claude Code.
 - A bot that is working receives the message in the middle of its work. During a room answer, the message waits for the end of it. What you wrote in the chat goes first.
 - The command waits up to 10 seconds and says if the message was delivered or why it waits. A message that waits goes out later by itself, also after a restart of the bot or of Herdr. While everything is paused, it waits for **Continue**.

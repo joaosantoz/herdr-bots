@@ -11,6 +11,7 @@ import { failDeliveriesOf } from "./rooms.js";
 import { failRunsOf } from "./tasks.js";
 import { agentNames, isBusy, pressStop, readBot, restartBot, saveAgent, warnOfEarlierDevin } from "./team.js";
 import { readAgent, readTranscript } from "./transcript.js";
+import { withoutKeys } from "./typed-text.js";
 import { canSendTo, isHeldByText } from "./unsent-text.js";
 import { shownName } from "./names.js";
 
@@ -109,7 +110,7 @@ export async function deliverHandoff(bot) {
     const items = await missedItems(bot, fresh);
     if (items.some((item) => item.kind !== "event")) {
       if (!(await canSendTo(bot))) return;
-      const result = await hc(["send", "--json", "--", bot.address, handoffText(bot, previous, items)]);
+      const result = await hc(["send", "--json", "--", bot.address, withoutKeys(handoffText(bot, previous, items))]);
       if (result.code !== 0) throw new Error(result.stderr.trim());
     }
   } catch (error) {

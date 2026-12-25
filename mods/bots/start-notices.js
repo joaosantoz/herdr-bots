@@ -3,6 +3,7 @@ import { query } from "./database.js";
 import { beginningOf, cleaned, quoted } from "./requests.js";
 import { shownTitle, writtenText } from "./task-history.js";
 import { isFree, readBot } from "./team.js";
+import { withoutKeys } from "./typed-text.js";
 import { canSendTo } from "./unsent-text.js";
 
 const longestBlock = 60000;
@@ -108,7 +109,7 @@ export class StartNotices {
     if (!(await canSendTo(bot))) return;
     const news = await claimNews(bot.name, this.blocked);
     if (!news.length) return;
-    const { code } = await hc(["send", "--json", "--", bot.address, noticeFor(news)]);
+    const { code } = await hc(["send", "--json", "--", bot.address, withoutKeys(noticeFor(news))]);
     await (code === 0 ? markSent(bot.name) : release(bot.name));
     this.rests.set(bot.name, Date.now() + (code === 0 ? timeToStart : timeToRetry));
   }

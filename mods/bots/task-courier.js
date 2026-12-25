@@ -14,6 +14,7 @@ import { acceptNotes, currentNotes, savingInstruction } from "./team-notes.js";
 import { agentOf, hasStopped, interruptBot, isBusy, isFree, readBot } from "./team.js";
 import { readTone } from "./tone.js";
 import { readTurn } from "./turns.js";
+import { withoutKeys } from "./typed-text.js";
 import { canSendTo } from "./unsent-text.js";
 
 const keyOf = (run) => `task-${run.id}`;
@@ -115,7 +116,7 @@ async function deliver(run, bot) {
     await failUnsentRun(run.id, problem);
     return;
   }
-  const result = await hc(["send", "--json", "--", bot.address, promptFor(run, request, instructions, notes, change?.notice)]);
+  const result = await hc(["send", "--json", "--", bot.address, withoutKeys(promptFor(run, request, instructions, notes, change?.notice))]);
   if (result.code === 0) {
     await markSent(run.id);
     await keepDelivered(bot, change, keyOf(run));
@@ -183,7 +184,7 @@ async function remind(run, bot, turn, answer) {
     if (!(await canSendTo(bot))) return true;
     const claimed = await claimReminder(run.id, withoutResult(answer));
     if (!claimed) return false;
-    const { code } = await hc(["send", "--json", "--", bot.address, reminderFor(run, claimed, await readCheck(run.task))]);
+    const { code } = await hc(["send", "--json", "--", bot.address, withoutKeys(reminderFor(run, claimed, await readCheck(run.task)))]);
     return code === 0;
   });
   return reminded ?? true;
