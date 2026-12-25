@@ -8,10 +8,10 @@ import { addNote, changeNote, fittingNotes, notesVersion, readNotes, removeNote,
 import { shortTime } from "./team.js";
 import { shownName } from "./names.js";
 
-const originOf = ({ author, source, place, edited, time }) => [
+const originOf = ({ author, source, place, edited, edited_by: editor, time }) => [
   shownName(author) || "You",
   shortTime(time),
-  edited && "edited by you",
+  edited && `edited by ${shownName(editor) || "you"}`,
   author && `${source} ${place}`,
 ].filter(Boolean).join(" · ");
 

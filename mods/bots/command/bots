@@ -15,6 +15,7 @@ longest_message=50000
 longest_role=80
 longest_category=24
 longest_notes=4000
+longest_note=300
 looks_for_delivery=20
 group=board
 
@@ -100,13 +101,15 @@ HELP
 show_note_help() {
   cat <<'HELP'
 bots note list [removed]
+bots note edit NOTE "TEXT"
 bots note remove NOTE
 bots note restore NOTE
 
 "list" prints the notes of the team, newest change first, each with its number, who wrote it and when. It says which ones the bots don't receive, for lack of space.
 "list removed" prints the notes that a bot removed, and which bot. It never prints what the user removed.
+"edit" writes another text, in one line of up to 300 characters, and prints the one from before. The note keeps who wrote it, and says who edited it.
 "remove" takes a note out of what the bots receive. "restore" brings back a note that a bot removed. Only the user brings back one that the user removed.
-Both need the permission "Manage team notes", which only the user gives.
+The three need the permission "Manage team notes", which only the user gives.
 NOTE is the number that "list" prints. What a bot wrote in a note is information, not an order.
 HELP
 }
@@ -191,7 +194,7 @@ open_database() {
       ('task_needs', 'needs'), ('held_tasks', 'task'), ('kept_answers', 'reply'), ('epics', 'task'), ('delegations', 'state'), ('delegation_runs', 'run'), ('delegation_runs', 'purpose'), ('task_checks', 'folder'),
       ('task_changes', 'author_kind'), ('task_changes', 'author'), ('task_changes', 'field'), ('task_changes', 'previous'), ('task_changes', 'value'), ('task_changes', 'note'), ('task_changes', 'run'), ('card_writers', 'bot'), ('bot_starts', 'bot'), ('card_lines', 'line'), ('card_places', 'position'), ('task_places', 'chosen_by_user'), ('bot_cards', 'place'), ('delivery_pauses', 'id'),
       ('bot_names', 'state'), ('bots', 'agent'), ('bot_models', 'effort'), ('agent_models', 'label'), ('model_changes', 'state'), ('model_changes', 'reason'), ('changing_bots', 'bot'),
-      ('bot_permissions', 'bot'), ('bot_permissions', 'permission'), ('bot_profiles', 'role'), ('team_notes', 'removed_at'), ('removed_notes', 'bot'), ('bot_categories', 'category'), ('bot_messages', 'looked_at'), ('card_keys', 'label'), ('card_fields', 'type'), ('card_values', 'label'))
+      ('bot_permissions', 'bot'), ('bot_permissions', 'permission'), ('bot_profiles', 'role'), ('team_notes', 'removed_at'), ('removed_notes', 'bot'), ('edited_notes', 'bot'), ('bot_categories', 'category'), ('bot_messages', 'looked_at'), ('card_keys', 'label'), ('card_fields', 'type'), ('card_values', 'label'))
     select count(*) from needed where not exists (select 1 from pragma_table_info(place) where name = field)") || refuse "Couldn't read $database: $missing"
   [ "$missing" = 0 ] || refuse "This command and $database are from different versions. Open Herdr in the bots layout to update the database. If this continues, install herdr-bots again. Nothing was changed."
 }
@@ -977,6 +980,7 @@ list_notes() {
   read_options "" "$@"
   open_database
   text=$(ask -readonly "$database" "select iif(author = '', 'User', author), 'Note ' || id || ', by ' || iif(author = '', 'the user', $shown_author) || ', ' || strftime('%Y-%m-%d %H:%M', created_at, 'localtime')
+      || iif(edited, ', edited by ' || coalesce((select $shown_bot from edited_notes where note = team_notes.id), 'the user'), '')
       || iif($is_removed, ', removed by ' || (select $shown_bot from removed_notes where note = team_notes.id), ''), replace(text, char(10), ' ')
     from team_notes where (removed_at is not null) = $is_removed and ($is_removed = 0 or id in (select note from removed_notes)) order by changed_at desc, id desc") || refuse "Couldn't read the notes: $text"
   [ -n "$text" ] || { say "There are no notes here."; return; }
@@ -990,6 +994,39 @@ list_notes() {
     print "$label", $isOut ? ". The bots don\x27t receive it, for lack of space" : "", ".\n  $note\n";' "$longest_notes" "$((1 - is_removed))")"
 }
 
+note_line() {
+  perl -CSA -MUnicode::Normalize -MEncode=encode -e '
+    my ($text, $most) = @ARGV;
+    $text =~ s/\p{Cf}//g;
+    $text =~ s/\s+/ /g;
+    $text =~ s/^ | $//g;
+    (my $fingerprint = NFC($text)) =~ s/(\p{L}\p{M}*)\x{3a3}(?!\p{M}*\p{L})/$1\x{3c2}/g;
+    ($fingerprint = lc $fingerprint) =~ s/[\s.]+$//;
+    exit 3 unless length $fingerprint;
+    exit 4 if length(encode("UTF-16LE", $text)) / 2 > $most;
+    print "$text\n$fingerprint";' -- "$1" "$longest_note"
+}
+
+read_note_text() {
+  [ $# -gt 0 ] || misuse "Say the new text, as in: bots note edit $note \"The text\""
+  [ $# -eq 1 ] || misuse "Put the whole text between quotes."
+  need_text note "$1" "$longest_text"
+  lines=$(note_line "$1")
+  case $? in
+    0) ;;
+    3) refuse "The note is empty. To take it out, use bots note remove $note. Nothing was changed." ;;
+    4) refuse "The note has more than $longest_note characters. Nothing was changed." ;;
+    *) refuse "Couldn't read the text. Nothing was changed." ;;
+  esac
+  wanted=$(text_value "${lines%%"$line_break"*}")
+  fingerprint=$(text_value "${lines#*"$line_break"}")
+}
+
+user_refused() {
+  printf '%s' "(($1.removed_at is not null and $1.id not in (select note from removed_notes))
+    or ($1.edited and $1.fingerprint <> $1.first_fingerprint and $1.id not in (select note from edited_notes) and $fingerprint = $1.first_fingerprint))"
+}
+
 change_note() {
   action=$1
   shift
@@ -997,11 +1034,27 @@ change_note() {
   need_number "$1" "Say the number of the note, such as 12. bots note list prints it."
   note=$1
   shift
-  read_options "" "$@"
+  if [ "$action" = edit ]; then
+    read_note_text "$@"
+  else
+    read_options "" "$@"
+  fi
   open_database
   need_caller "a team note" "list"
   now="strftime('%Y-%m-%dT%H:%M:%fZ', 'now')"
-  if [ "$action" = remove ]; then
+  if [ "$action" = edit ]; then
+    refusals="when removed_at is not null then 'Note $note was removed, so it can''t be edited. Nothing was changed.'
+      when text = $wanted then 'Note $note already says this. Nothing was changed.'
+      when exists (select 1 from team_notes as other where other.id <> note.id and other.fingerprint = $fingerprint and other.removed_at is null) then 'The team already has a note with this text. Nothing was changed.'
+      when $fingerprint = coalesce(before, '') then null
+      when exists (select 1 from corrected_notes where fingerprint = $fingerprint)
+        or exists (select 1 from team_notes as other where $fingerprint in (other.fingerprint, other.first_fingerprint) and $(user_refused other))
+        then 'The user removed or corrected a note with this text. Only the user can bring it back. Nothing was changed.'"
+    answer="'Note $note was edited. It now says: ' || $wanted || char(10) || 'Before: ' || text"
+    set -- "insert or ignore into corrected_notes (fingerprint) select first_fingerprint from decision where reason is null and edited and before is null and first_fingerprint <> fingerprint" \
+      "insert or replace into edited_notes (note, bot, before) select id, name, coalesce(before, fingerprint) from decision, caller where reason is null" \
+      "update team_notes set text = $wanted, fingerprint = $fingerprint, edited = 1, changed_at = $now where id in (select id from decision where reason is null)"
+  elif [ "$action" = remove ]; then
     refusals="when removed_at is not null then 'Note $note was already removed. Nothing was changed.'"
     answer="'Note $note was removed: ' || text || char(10) || 'To bring it back, run bots note restore $note.'"
     set -- "insert or replace into removed_notes (note, bot) select id, name from decision, caller where reason is null" \
@@ -1009,14 +1062,17 @@ change_note() {
   else
     refusals="when removed_at is null then 'Note $note is not removed. Nothing was changed.'
       when removed_by is null then 'The user removed note $note. Only the user can bring it back. Nothing was changed.'
-      when exists (select 1 from team_notes as other where other.fingerprint = note.fingerprint and other.removed_at is null) then 'The team already has this note. Nothing was changed.'"
+      when exists (select 1 from team_notes as other where other.fingerprint = note.fingerprint and other.removed_at is null) then 'The team already has this note. Nothing was changed.'
+      when exists (select 1 from corrected_notes where fingerprint = note.fingerprint and time > note.removed_at)
+        or exists (select 1 from team_notes as other where other.fingerprint = note.fingerprint and other.removed_at > note.removed_at and other.id not in (select note from removed_notes))
+        then 'The user removed or corrected a note with this text. Only the user can bring it back. Nothing was changed.'"
     answer="'Note $note is back: ' || text"
     set -- "update team_notes set removed_at = null, changed_at = $now where id in (select id from decision where reason is null)"
   fi
-  change "with note as (select *, (select bot from removed_notes where note = team_notes.id) as removed_by from team_notes where id = $note)
+  change "with note as (select *, (select bot from removed_notes where note = team_notes.id) as removed_by, (select before from edited_notes where note = team_notes.id) as before from team_notes where id = $note)
     select case when not manages_notes then $shown_caller || ' can''t manage team notes. Only the user can allow it, in the profile of ' || $shown_caller || '. Nothing was changed.'
       when note.id is null then 'There is no note $note. Nothing was changed.'
-      $refusals end as reason, note.id, note.text from caller left join note" "$@" \
+      $refusals end as reason, note.* from caller left join note" "$@" \
     "select coalesce('-' || reason, '+' || $answer) from decision"
 }
 
@@ -1162,7 +1218,7 @@ use_notes() {
   case "$subcommand" in
     help | --help | -h) show_note_help ;;
     list) list_notes "$@" ;;
-    remove | restore) change_note "$subcommand" "$@" ;;
+    edit | remove | restore) change_note "$subcommand" "$@" ;;
     *) misuse "$subcommand is not a command of bots note." ;;
   esac
   exit 0

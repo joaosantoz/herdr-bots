@@ -50,7 +50,7 @@ beforeEach(async () => {
 after(() => rmSync(world.home, { recursive: true, force: true }));
 
 const ofApproval = ["Record your approval", "writer can't record that you approved a card.", "Allow"];
-const ofModels = ["Change models", "writer can't change the model of a bot, not even its own.", "Allow", "Change roles and categories", "writer can't change the role or the category of a bot, not even its own.", "Allow", "Manage team notes", "writer can't remove a team note, not even its own.", "Allow"];
+const ofModels = ["Change models", "writer can't change the model of a bot, not even its own.", "Allow", "Change roles and categories", "writer can't change the role or the category of a bot, not even its own.", "Allow", "Manage team notes", "writer can't edit or remove a team note, not even its own.", "Allow"];
 
 test("the profile gives and takes the permission to manage the board, one bot at a time", async () => {
   const profile = openProfile("writer");

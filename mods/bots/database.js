@@ -165,6 +165,8 @@ const schema = `
     select bot from busy_bots union all select receiver from bot_messages where state = 'sending';
   create table if not exists read_instructions (bot text primary key, reader text not null, text text not null, previous text, delivery text);
   create table if not exists removed_notes (note integer primary key, bot text not null);
+  create table if not exists edited_notes (note integer primary key, bot text not null, before text not null);
+  create table if not exists corrected_notes (fingerprint text primary key, time text not null default (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')));
   create table if not exists team_notes (id integer primary key autoincrement, text text not null, fingerprint text not null, first_fingerprint text not null,
     author text not null, source text not null, place text not null, edited integer not null default 0,
     created_at text not null default (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')), changed_at text not null default (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')), removed_at text);`;

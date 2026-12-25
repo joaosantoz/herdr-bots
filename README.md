@@ -177,7 +177,7 @@ bots profile change iris --category ""
 - If you are writing in the same field of the profile, your text stays, and the profile tells you that the saved one changed.
 - To let a bot use the command without asking you, in Claude Code, add `Bash(bots profile *)` as shown in [The bots command](#the-bots-command).
 
-**Manage team notes** lets the bot remove any [team note](#team-notes) and bring back the ones that a bot removed. Without it, a bot can only read the notes.
+**Manage team notes** lets the bot edit and remove any [team note](#team-notes) and bring back the ones that a bot removed. Without it, a bot can only read the notes.
 
 **Record your approval** lets the bot write on a card that you [approved it](#approval) in a chat. It has to quote your words.
 
@@ -739,16 +739,18 @@ Notes for the whole team, separate from the `MEMORY.md` of each bot. They appear
 - Tasks and room messages carry the notes, as information and not as orders. The most recently changed come first, up to 4,000 characters. When some don't fit, the message and the memory view say so.
 - Each note shows which bot wrote it, when, and in which task or room. **Remove** keeps it in `bots.db`, so **Undo** can bring it back.
 - A repeated note is saved once. A bot can't bring back a note that you removed, or the original text of one that you corrected.
-- A bot with the permission **Manage team notes** can remove a note and undo it from its terminal. The memory view says which bot removed it, and you can press **Undo** too. To let it use the command without asking you, in Claude Code, add `Bash(bots note *)` as shown in [The bots command](#the-bots-command).
+- A bot with the permission **Manage team notes** can edit a note, remove it and undo the removal from its terminal. The memory view says which bot did it, and for a removal you can press **Undo** too. To let it use the command without asking you, in Claude Code, add `Bash(bots note *)` as shown in [The bots command](#the-bots-command).
 
 ```sh
 bots note list
+bots note edit 12 "The tests run on GitHub"
 bots note remove 12
 bots note restore 12
 bots note list removed
 ```
 
 - `list` prints the number of each note, who wrote it and when, and says which ones the bots don't receive because they don't fit in the 4,000 characters.
+- `edit` follows the same rules as the screen, and prints the text from before, so the bot can write it again. It is refused when you removed or corrected a note with that text. The note keeps who wrote it. An edited note becomes the newest change.
 - `list removed` prints only what a bot removed. The text of a note that you removed doesn't appear in any command.
 - Bots are told not to save secrets, but the app doesn't check. If a secret gets in, removing the note stops sending it but doesn't erase it from `bots.db`.
 - One-to-one conversations don't carry the notes and can't save them, because they send only what you type. There, a `TEAM NOTE:` line is only text.
