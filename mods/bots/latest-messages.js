@@ -1,4 +1,5 @@
 import { exec, setShared, shared, terminals } from "herdr";
+import { antigravityFolder, conversationsOf } from "./antigravity.js";
 import { birthOf, since } from "./birth.js";
 import { ChatCalls } from "./chat-calls.js";
 import { devinDatabase } from "./devin.js";
@@ -14,7 +15,9 @@ const mostParts = 8;
 const marksOfFiles = String.raw`
 use strict;
 use Time::HiRes qw(stat);
-my ($database, @folders) = @ARGV;
+${conversationsOf}
+my ($database, $antigravity, @folders) = @ARGV;
+my $conversations = conversations_of($antigravity, @folders[grep { $_ % 3 == 0 } 0 .. $#folders]);
 
 sub mark {
   my ($path) = @_;
@@ -29,6 +32,7 @@ while (my ($own, $claude, $droid) = splice(@folders, 0, 3)) {
     opendir(my $entries, $folder) or next;
     push @marks, map { mark("$folder/$_") } sort grep { /\.jsonl$/ } readdir $entries;
   }
+  push @marks, map { mark($_) } @{$conversations->{$own} // []};
   print join("\t", @marks), "\0";
 }
 print $shared, "\0";
@@ -59,7 +63,7 @@ const processOf = (bot) => terminals().find((terminal) => terminal.address === b
 
 async function readMarks(bots) {
   const folders = bots.flatMap(({ folder }) => [folder, projectFolder(folder), droidProject(folder)]);
-  const result = await exec("perl", ["-e", marksOfFiles, devinDatabase(), ...folders]).catch(() => ({ code: 1 }));
+  const result = await exec("perl", ["-e", marksOfFiles, devinDatabase(), antigravityFolder(), ...folders]).catch(() => ({ code: 1 }));
   if (result.code) return new Map();
   const marks = result.stdout.split("\0");
   if (marks.length !== bots.length + 2) return new Map();

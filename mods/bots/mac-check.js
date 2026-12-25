@@ -68,6 +68,7 @@ async function checkPrograms() {
 }
 
 const signInUnknown = {
+  antigravity: "The app can't tell if you are signed in. Run `agy login --status` in a terminal to see.",
   devin: "The app can't tell if you are signed in. Run `devin auth status` in a terminal to see.",
   droid: "The app can't tell if you are signed in. Open `droid` in a terminal to see.",
 };
@@ -85,7 +86,7 @@ async function checkAgents() {
   try {
     const agents = await findAgents();
     const isAnyInstalled = agents.some(({ key, installed }) => installed && agentNames[key]);
-    const none = isAnyInstalled ? [] : [row("agents", "Agents", "missing", "No agent is installed, so no bot can start. Install Claude Code, Devin or Droid.")];
+    const none = isAnyInstalled ? [] : [row("agents", "Agents", "missing", "No agent is installed, so no bot can start. Install Claude Code, Devin, Droid or Antigravity.")];
     const checked = Object.keys(agentNames).map((key) => {
       const agent = agents.find((candidate) => candidate.key === key);
       if (!agent) return row(key, agentNames[key], "optional", "It isn't in programs.json, so New bot doesn't offer it. Run install.sh again to add it.");

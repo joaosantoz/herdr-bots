@@ -110,7 +110,8 @@ async function openInDevin(folder) {
   }).filter(({ status }) => openStates.includes(status)).map(({ id, kind, rawInput }) => ({ id, name: kind ?? "", input: rawInput ?? {} }));
 }
 
-export function readOpenTools({ agent, folder, address }) {
+export async function readOpenTools({ agent, folder, address }) {
+  if (agent === "antigravity") return [];
   if (agent === "devin") return openInDevin(folder);
   if (agent === "droid") return openInFiles(droidProject(folder));
   return openInClaude({ folder, address });

@@ -42,6 +42,16 @@ export function droidModels(help, blocked) {
   })];
 }
 
+export function antigravityModels(text) {
+  const rows = [...text.matchAll(/^(\S+)\t(.+?)(?: \((\w+)\))?$/gm)].map(([, id, label, level]) => ({ id, label, level }));
+  const families = Map.groupBy(rows, ({ label }) => label);
+  return [unchanged, ...[...families].map(([label, found]) => ({
+    id: found[0].level ? found[0].id.slice(0, found[0].id.lastIndexOf("-")) : found[0].id,
+    label,
+    levels: found.slice(0, mostLevels).map(({ id, level }) => ({ id, label: level ?? label, name: [label, level].filter(Boolean).join(" ") })),
+  }))];
+}
+
 async function output(command, options) {
   const result = await exec(command, options);
   if (result.code !== 0) throw new Error(result.stderr.trim());
@@ -56,6 +66,7 @@ async function blockedModels() {
 const listings = {
   claude: async (command) => claudeModels(await output(command, ["--help"])),
   devin: async (command) => devinModels(await output(command, ["models", "list", "--format", "json", "--process-model", "in-process"])),
+  antigravity: async (command) => antigravityModels(await output(command, ["models"])),
   droid: async (command) => droidModels(await output(command, ["exec", "--help"]), await blockedModels()),
 };
 

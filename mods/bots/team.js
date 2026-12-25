@@ -1,5 +1,6 @@
 import { agents, exec, hc, home, knownAgents, notify, props, run, setShared, shared, terminals, window } from "herdr";
 import { drawnAgents, drawnTerminals } from "./drawing.js";
+import { continueOptions } from "./antigravity.js";
 import { findAgents } from "./found-agents.js";
 import { isUnknown, refuseUnknown } from "./known-folders.js";
 import { sentText } from "./quotes.js";
@@ -28,7 +29,7 @@ export const statusLabels = {
   unknown: "Same bot or a new one?",
 };
 
-export const agentNames = { claude: "Claude Code", devin: "Devin", droid: "Droid" };
+export const agentNames = { claude: "Claude Code", devin: "Devin", droid: "Droid", antigravity: "Antigravity" };
 
 const longestStart = 10000;
 
@@ -38,7 +39,12 @@ const passingError = /^API Error: (?!.{0,40}\b4\d\d\b)/;
 
 const onlyWaits = /^\d+ .+ still running$/;
 
-const continueFlags = { claude: ["--continue"], devin: ["--continue"], droid: ["--resume", "--last"] };
+const always = (flags) => async () => flags;
+
+const continueFlags = { claude: always(["--continue"]), devin: always(["--continue"]), droid: always(["--resume", "--last"]), antigravity: ({ folder }) => continueOptions(folder) };
+
+// Without it, Antigravity runs the commands that it finds safe without asking.
+const modeOptions = { antigravity: ["--mode", "accept-edits"] };
 
 export const botsRoot = () => String(props()?.botsRoot ?? "~/botz").replace(/^~/, home());
 
@@ -168,11 +174,11 @@ async function programFor(bot) {
   const isWanted = (agent) => agent.key === wanted && agent.installed;
   const agent = (await knownAgents()).find(isWanted) ?? (await findAgents()).find(isWanted);
   if (!agent) throw new Error(`The agent ${wanted} is not installed on this computer`);
-  const flags = continueFlags[agent.key];
   const fresh = shared("bots.handoffs")?.[bot.name]?.fresh;
-  const continues = flags && !fresh && (await hasConversation(agent.key, bot));
+  const continues = continueFlags[agent.key] && !fresh && (await hasConversation(agent.key, bot));
+  const flags = continues ? await continueFlags[agent.key](bot) : [];
   const { options, problem } = await processOptions(agent);
-  return { agent: agent.key, problem, command: [...agent.run, ...options, ...(continues ? flags : []), ...(await choiceOptions(bot.name, agent.key))] };
+  return { agent: agent.key, problem, command: [...agent.run, ...options, ...(modeOptions[agent.key] ?? []), ...flags, ...(await choiceOptions(bot.name, agent.key))] };
 }
 
 export async function checkStart(bot) {

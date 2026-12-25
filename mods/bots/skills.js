@@ -10,6 +10,7 @@ const continuedLine = /^[\s-]/;
 
 const folders = {
   claude: { personal: [".claude/skills"], own: [".claude/skills"] },
+  antigravity: { personal: [".gemini/config/skills", ".agents/skills"], own: [".agents/skills"] },
   droid: { personal: [".factory/skills", ".agents/skills"], own: [".factory/skills"] },
   devin: { personal: [".config/devin/skills", ".agents/skills"], own: [".devin/skills", ".agents/skills"] },
 };

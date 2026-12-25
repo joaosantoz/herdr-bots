@@ -1,17 +1,25 @@
 import { exec, shared, terminals } from "herdr";
+import { antigravityFolder, conversationsOf } from "./antigravity.js";
 import { droidProject } from "./droid.js";
 import { botsRoot } from "./team.js";
 import { parsers, projectFolder } from "./transcript.js";
 
 const newMessages = String.raw`
 use strict;
-my ($since, $count, @rest) = @ARGV;
+${conversationsOf}
+my ($since, $antigravity, $count, @rest) = @ARGV;
 my @folders = splice(@rest, 0, $count);
 my %positions = @rest;
+my $conversations = conversations_of($antigravity, map { /^antigravity:(.*)/s ? $1 : () } @folders);
 my $space = 300_000;
 for my $folder (@folders) {
-  opendir(my $entries, $folder) or next;
-  for my $path (map { "$folder/$_" } sort grep { /\.jsonl$/ } readdir $entries) {
+  my ($own) = $folder =~ /^antigravity:(.*)/s;
+  my @paths = @{$conversations->{$own // ""} // []};
+  if (!defined $own) {
+    opendir(my $entries, $folder) or next;
+    @paths = map { "$folder/$_" } sort grep { /\.jsonl$/ } readdir $entries;
+  }
+  for my $path (@paths) {
     my ($size, $changed) = (stat $path)[7, 9];
     my $position = $positions{$path} // 0;
     $position = 0 if $position > $size;
@@ -22,7 +30,7 @@ for my $folder (@folders) {
       last if substr($line, -1) ne "\n";
       $position += length $line;
       next if index($line, '"kind":"peer"') < 0 && index($line, '<hc from=') < 0;
-      next if $line !~ /"type":"(?:user|queued_command|message)"/ || index($line, '"tool_use_id":') >= 0;
+      next if $line !~ /"type":"(?:user|queued_command|message|USER_INPUT)"/ || index($line, '"tool_use_id":') >= 0;
       $line =~ s/"data":"[A-Za-z0-9+\/=]*"/"data":""/g;
       print "line\t$folder\t$line";
       last if ($space -= length $line) < 0;
@@ -41,7 +49,11 @@ const botNames = () => Object.keys(shared("bots.agents") ?? {});
 
 const foldersOf = (name) => {
   const folder = `${botsRoot()}/${name}`;
-  return [{ path: projectFolder(folder), bot: name, agent: "claude" }, { path: droidProject(folder), bot: name, agent: "droid" }];
+  return [
+    { path: projectFolder(folder), bot: name, agent: "claude" },
+    { path: droidProject(folder), bot: name, agent: "droid" },
+    { path: `antigravity:${folder}`, bot: name, agent: "antigravity" },
+  ];
 };
 
 function isOtherTerminal(address, name, open) {
@@ -71,7 +83,7 @@ export class BotMessages {
     if (!folders.size) return;
     const start = Math.floor(Date.parse(since) / 1000);
     for (;;) {
-      const result = await exec("perl", ["-e", newMessages, String(start), String(folders.size), ...folders.keys(), ...[...this.positions].flat().map(String)]);
+      const result = await exec("perl", ["-e", newMessages, String(start), antigravityFolder(), String(folders.size), ...folders.keys(), ...[...this.positions].flat().map(String)]);
       if (result.code) throw new Error(result.stderr.trim());
       const rows = result.stdout.split("\n").filter(Boolean).map((row) => row.split("\t"));
       rows.filter(([kind]) => kind === "line").forEach(([, path, ...line]) => this.keep(folders.get(path), line.join("\t")));

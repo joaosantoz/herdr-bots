@@ -1,11 +1,12 @@
 import { checking, exec, home, readTextFile, setShared, shared } from "herdr";
 import { exists } from "fs/promises";
+import { antigravityFiles, conversationIn } from "./antigravity.js";
 import { readFrom } from "./database.js";
 import { devinDatabase } from "./devin.js";
 import { droidProject } from "./droid.js";
 import { botsRoot } from "./team.js";
 import { projectFolder } from "./transcript.js";
-import { parseClaudeQuota, parseClaudeUsage, parseDroidSession, parseDroidUsage } from "./usage-parse.js";
+import { parseAntigravityUsage, parseClaudeQuota, parseClaudeUsage, parseDroidSession, parseDroidUsage } from "./usage-parse.js";
 import { readAllSources, readFirstTime, readLimits, readSources, readTotals, readTurnTotals, saveLimits, saveResponses, saveSource } from "./usage-store.js";
 
 const pause = 3000;
@@ -14,6 +15,8 @@ const devinOverlap = 200;
 const longestListing = 2700000;
 const claudeLines = '"type":"assistant"';
 const droidLines = '"type":"(message|agent_turn_outcome|agent_turn_figures)"';
+
+const antigravityLines = '"input_tokens":';
 
 const readNewLines = `
   tail -c "+$(($2 + 1))" "$1" | head -c "$3" | LC_ALL=C awk -v range="$3" -v pattern="$4" '
@@ -133,6 +136,15 @@ async function readDevin(name, folder, sources) {
   await saveSource(name, { path, position: rows.at(-1).row_id });
 }
 
+async function readAntigravity(name, folder, sources) {
+  for (const file of await antigravityFiles([folder])) {
+    await followFile(file, sources.get(file.path), antigravityLines, async (lines, position) => {
+      await saveResponses("antigravity", name, file.path, parseAntigravityUsage(lines, conversationIn(file.path)));
+      await saveSource(name, { path: file.path, position });
+    });
+  }
+}
+
 async function readQuota() {
   const path = `${home()}/.claude.json`;
   if (!(await exists(path))) return null;
@@ -143,16 +155,16 @@ async function readQuota() {
   return saved ? parseClaudeQuota(saved) : null;
 }
 
-const readers = { claude: readClaude, droid: readDroid, devin: readDevin };
+const readers = { claude: readClaude, droid: readDroid, devin: readDevin, antigravity: readAntigravity };
 
 const hasClaudeNews = (files, sources) => files.some(({ path, size }) => path.endsWith(".jsonl") && size > 0 && Number(sources.get(path)?.position) !== size);
 
 const hasDroidNews = (files, sources) => droidSessionsIn(files).some(({ file, settings }) => !isDroidRead(file, settings, sources));
 
-function agentsWithNews(folder, files, sources, hasDevin) {
+function agentsWithNews(folder, files, sources, hasDevin, conversations) {
   const claudeFiles = files.get(projectFolder(folder)) ?? [];
   const droidFiles = files.get(droidProject(folder)) ?? [];
-  const news = { claude: hasClaudeNews(claudeFiles, sources), droid: hasDroidNews(droidFiles, sources), devin: hasDevin };
+  const news = { claude: hasClaudeNews(claudeFiles, sources), droid: hasDroidNews(droidFiles, sources), devin: hasDevin, antigravity: hasClaudeNews(conversations.filter((file) => file.folder === folder), sources) };
   return Object.keys(news).filter((agent) => news[agent]);
 }
 
@@ -171,8 +183,8 @@ async function listByProject(folders) {
 async function listNews(names) {
   const folders = names.map((name) => `${botsRoot()}/${name}`);
   try {
-    const [sources, files, hasDevin] = await Promise.all([readAllSources(), listByProject(folders), exists(devinDatabase())]);
-    return new Map(names.map((name, index) => [name, agentsWithNews(folders[index], files, sources.get(name) ?? new Map(), hasDevin)]));
+    const [sources, files, hasDevin, conversations] = await Promise.all([readAllSources(), listByProject(folders), exists(devinDatabase()), antigravityFiles(folders)]);
+    return new Map(names.map((name, index) => [name, agentsWithNews(folders[index], files, sources.get(name) ?? new Map(), hasDevin, conversations)]));
   } catch {
     return new Map(names.map((name) => [name, Object.keys(readers)]));
   }

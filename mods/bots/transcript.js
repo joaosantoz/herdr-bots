@@ -1,5 +1,6 @@
 import { readTextFile, exec, home, terminals, watchFolder } from "herdr";
 import { exists } from "fs/promises";
+import { antigravityConversations, antigravityEntries, antigravitySessions, readAntigravityLines } from "./antigravity.js";
 import { birthOf, isFrom, since } from "./birth.js";
 import { compactionEvent } from "./conversations.js";
 import { query, queryTogether } from "./database.js";
@@ -177,7 +178,7 @@ function changedLines(result) {
 function toolEvent(block, entry, results) {
   const answer = results.get(block.id);
   const input = block.input ?? {};
-  const title = toolTitles[block.name]?.(input) ?? `Used ${block.name.split("__").pop().replaceAll("_", " ")}`;
+  const title = block.title ?? toolTitles[block.name]?.(input) ?? `Used ${block.name.split("__").pop().replaceAll("_", " ")}`;
   const request = input.command ?? input.message ?? JSON.stringify(input, null, 2);
   return {
     kind: "event",
@@ -289,15 +290,20 @@ async function readClaudeKeeping(folder, paths, lines) {
 export const parsers = {
   claude: (lines) => parseEntries(lines.map(entryOf)),
   droid: (lines) => parseEntries(droidEntries(lines)),
+  antigravity: (lines) => parseEntries(antigravityEntries(lines)),
 };
 
+const readAntigravity = async (bot, lines, most) => (await readAntigravityLines(await antigravitySessions(bot.folder, most), lines)).map(parsers.antigravity);
+
 const readers = {
+  antigravity: async (bot, lines) => (await readAntigravity(bot, lines, 1)).flat(),
   claude: async (bot, lines) => (await readClaude([await claudeTranscript(bot)].filter(Boolean), lines)).flat(),
   devin: (bot, lines) => readDevin(bot.folder, lines),
   droid: async (bot, lines) => parsers.droid(await readDroidLines(bot.folder, lines)),
 };
 
 const joinedReaders = {
+  antigravity: (bot, lines) => readAntigravity(bot, lines, mostConversations),
   droid: async (bot, lines) => [await readers.droid(bot, lines)],
   claude: async (bot, lines) => readClaude(await claudeTranscripts(bot, mostConversations), lines),
   devin: (bot, lines) => readDevinSessions(bot.folder, lines, mostConversations),
@@ -423,14 +429,14 @@ export async function readTranscript(bot, lines, read = readConversations) {
 }
 
 async function existingFolders() {
-  const folders = [projectsFolder(), devinFolder(), droidFolder()];
+  const folders = [projectsFolder(), devinFolder(), droidFolder(), antigravityConversations()];
   const found = await Promise.all(folders.map(exists));
   return [botsRoot(), ...folders.filter((_folder, index) => found[index])];
 }
 
 export async function nextChange(folders) {
-  const watched = [...folders.map(projectFolder), ...folders.map(droidProject), devinDatabase()];
-  const relevant = (path) => watched.some((prefix) => path.startsWith(prefix)) || [projectsFolder(), devinFolder(), droidFolder()].includes(path);
+  const watched = [...folders.map(projectFolder), ...folders.map(droidProject), devinDatabase(), `${antigravityConversations()}/`];
+  const relevant = (path) => watched.some((prefix) => path.startsWith(prefix)) || [projectsFolder(), devinFolder(), droidFolder(), antigravityConversations()].includes(path);
   for (;;) {
     const watches = (await existingFolders()).map((folder) => watchFolder(folder));
     const changed = await Promise.race(watches).finally(() => watches.forEach((watch) => watch.cancel()));

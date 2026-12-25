@@ -15,8 +15,10 @@ const { readBot, startBot } = await import(base + "team.js");
 const { readSource, readTemplate, saveTemplate } = await import(base + "templates.js");
 const { hasConversation, readTranscript } = await import(base + "transcript.js");
 
-const agents = ["claude", "devin", "droid"];
-const flags = { claude: "--continue", devin: "--continue", droid: "--resume --last" };
+const agents = ["claude", "devin", "droid", "antigravity"];
+const flags = { claude: "--continue", devin: "--continue", droid: "--resume --last", antigravity: "--conversation 0" };
+const always = { antigravity: " --mode accept-edits" };
+const opens = (agent, more = "") => `${agent}${always[agent] ?? ""}${more}`;
 const folder = (name = "eva") => `${world.home}/botz/${name}`;
 const birthPath = (name) => `${folder(name)}/.herdr-bot.json`;
 const old = "2026-01-02T01:00:00.000Z";
@@ -30,7 +32,14 @@ function append(project, session, entries) {
 const devinPath = () => `${world.home}/.local/share/devin/cli/sessions.db`;
 const devin = (sql) => execFileSync("sqlite3", [devinPath()], { input: sql });
 
+const sessions = { old: "0", new: "1" };
 const talk = {
+  antigravity(word, time) {
+    const root = `${world.home}/.gemini/antigravity-cli`;
+    const id = sessions[word] ?? "2";
+    append(`${root}/brain/${id}/.system_generated/logs`, "transcript_full", [["USER_INPUT", `<USER_REQUEST>\n${word} question\n</USER_REQUEST>`], ["PLANNER_RESPONSE", `${word} answer`]].map(([type, content], index) => ({ step_index: index, type, status: "DONE", created_at: time.replace(/\.\d+Z/, "Z"), content })));
+    append(root, "history", [{ display: word, timestamp: 1, workspace: folder(), conversationId: id }]);
+  },
   claude: (word, time) => append(`${world.home}/.claude/projects/${folder().replace(/[^a-zA-Z0-9]/g, "-")}`, word, ["user", "assistant"].map((type) => ({
     type, uuid: `${word}-${type}`, sessionId: word, cwd: folder(), timestamp: time, message: { role: type, content: type === "user" ? `${word} question` : [{ type: "text", text: `${word} answer` }], stop_reason: "end_turn" },
   }))),
@@ -88,10 +97,10 @@ for (const agent of agents) {
   test(`${agent}: a new bot starts its own conversation and goes on in it, and the old files stay`, async () => {
     talk[agent]("old", old);
     await createAgain(agent);
-    assert.deepEqual([starts(), await shown(), await found("old")], [[agent], [], []]);
-    assert.deepEqual(await start(), [agent]);
+    assert.deepEqual([starts(), await shown(), await found("old")], [[opens(agent)], [], []]);
+    assert.deepEqual(await start(), [opens(agent)]);
     talk[agent]("new", later());
-    assert.deepEqual([await start(), await shown(), await found("question")], [[`${agent} ${flags[agent]}`], both("new"), ["new question"]]);
+    assert.deepEqual([await start(), await shown(), await found("question")], [[opens(agent, ` ${flags[agent].replace("0", "1")}`)], both("new"), ["new question"]]);
     rmSync(birthPath());
     assert.deepEqual([await shown(), await found("old")], [[...both("old"), ...both("new")], both("old").sort()]);
   });
@@ -100,7 +109,7 @@ for (const agent of agents) {
     await createAgain(agent);
     rmSync(birthPath());
     talk[agent]("old", old);
-    assert.deepEqual([await start(), await shown(), (await found("old")).length], [[`${agent} ${flags[agent]}`], both("old"), 2]);
+    assert.deepEqual([await start(), await shown(), (await found("old")).length], [[opens(agent, ` ${flags[agent]}`)], both("old"), 2]);
   });
 }
 

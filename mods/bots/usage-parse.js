@@ -41,6 +41,20 @@ export function parseClaudeUsage(lines) {
   };
 }
 
+export function parseAntigravityUsage(lines, conversation) {
+  const steps = lines.map(parsed).filter((step) => step?.created_at && Number.isFinite(step.input_tokens));
+  const responses = steps.map((step) => ({
+    id: `${conversation} ${step.step_index}`,
+    model: step.model ?? "Summary of the conversation",
+    time: new Date(step.created_at).toISOString(),
+    input: step.input_tokens,
+    written: null,
+    cached: step.cache_read_tokens ?? null,
+    output: step.output_tokens ?? null,
+  }));
+  return [...new Map(responses.map((response) => [response.id, response])).values()];
+}
+
 const droidTokens = (usage) => ({ input: usage?.inputTokens ?? 0, written: usage?.cacheCreationTokens ?? 0, cached: usage?.cacheReadTokens ?? 0, output: usage?.outputTokens ?? 0 });
 
 const without = (tokens, others) => Object.fromEntries(Object.entries(tokens).map(([kind, count]) => [kind, Math.max(0, count - (others?.[kind] ?? 0))]));

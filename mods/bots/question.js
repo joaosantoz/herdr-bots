@@ -133,6 +133,7 @@ export function parseBoxedQuestion(output) {
 }
 
 export async function readQuestion(bot) {
+  if (bot.agent === "antigravity") return null;
   if (bot.agent === "droid") return parseBoxedQuestion((await exec("sh", ["-c", observeScreen, "sh", bot.address])).stdout);
   const result = await hc(["read", "--json", "--lines", "0", "--", bot.address]);
   if (result.code !== 0) throw new Error(result.stderr.trim());

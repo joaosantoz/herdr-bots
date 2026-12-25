@@ -845,7 +845,7 @@ named() {
   printf "case %s when '' then 'Default' else %s end" "$1" "$1"
 }
 
-agent_name="case agent when 'claude' then 'Claude Code' when 'devin' then 'Devin' when 'droid' then 'Droid' else agent end"
+agent_name="case agent when 'claude' then 'Claude Code' when 'devin' then 'Devin' when 'droid' then 'Droid' when 'antigravity' then 'Antigravity' else agent end"
 
 read_target() {
   target=$(text_value "$1")
