@@ -13,53 +13,27 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  before:
-    name: Tested before
-    if: github.event_name == 'push'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    permissions:
-      actions: read
-    outputs:
-      run: ${{ steps.find.outputs.run }}
-    steps:
-      - id: find
-        env:
-          GH_TOKEN: ${{ github.token }}
-          TREE: ${{ github.event.head_commit.tree_id }}
-        run: |
-          passed='select(.event == "pull_request" and .conclusion == "success" and .path == ".github/workflows/tests.yml" and .head_repository.id == .repository.id) | .id'
-          found=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=tested-$TREE" --jq '.artifacts[] | select(.expired | not) | .workflow_run.id' | head -1) || found=
-          run=
-          [ -z "$found" ] || run=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$found" --jq "$passed") || run=
-          echo "Files $TREE passed in the run: ${run:-none}"
-          echo "run=$run" >> "$GITHUB_OUTPUT"
-
-  part:
+  linux:
     name: Part ${{ matrix.part }}
-    needs: before
-    if: ${{ !cancelled() && !needs.before.outputs.run }}
-    runs-on: ${{ github.event_name == 'push' && 'macos-26' || 'ubuntu-24.04' }}
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
-    outputs:
-      tree: ${{ steps.files.outputs.tree }}
     strategy:
       fail-fast: false
       matrix:
-        part: ${{ fromJSON(github.event_name == 'push' && '["1/1"]' || '["1/4", "2/4", "3/4", "4/4"]') }}
+        part: ["1/4", "2/4", "3/4", "4/4"]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - id: files
-        run: echo "tree=$(git rev-parse 'HEAD^{tree}')" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 26.15.1
           package-manager-cache: false
       - name: Versions
         run: |
-          [ "$RUNNER_OS" = macOS ] && sw_vers || { sudo apt-get update -q; sudo apt-get install -yq zsh sqlite3; }
+          sudo apt-get update -q
+          sudo apt-get install -yq zsh sqlite3
           command -v node sqlite3 perl
           node --version
           sqlite3 --version
@@ -71,13 +45,43 @@ jobs:
           SHELL: /bin/zsh
         run: ./tests/run.sh --part=${{ matrix.part }} --test-concurrency=5 --test-reporter=spec --test-reporter-destination=stdout --test-reporter=./tests/support/file-times.mjs --test-reporter-destination=stdout
 
+  # GitHub runs few macOS jobs at once. So a pull request has one, with the files that need macOS, and main runs every file.
+  macos:
+    name: macOS
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26.15.1
+          package-manager-cache: false
+      - name: Versions
+        run: |
+          sw_vers
+          command -v node sqlite3 perl
+          node --version
+          sqlite3 --version
+          /usr/bin/sqlite3 --version
+          node -p "'SQLite in Node ' + process.versions.sqlite"
+          perl -v | head -2
+      - name: Tests
+        env:
+          SHELL: /bin/zsh
+        run: ./tests/run.sh ${{ github.event_name == 'pull_request' && '--part=macos' || '' }} --test-concurrency=5 --test-reporter=spec --test-reporter-destination=stdout --test-reporter=./tests/support/file-times.mjs --test-reporter-destination=stdout
+
   result:
     name: Tests
-    needs: [before, part]
-    if: ${{ !cancelled() || github.event_name == 'pull_request' }}
+    needs: [linux, macos]
+    if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     env:
-      TREE: ${{ needs.part.outputs.tree }}
+      LINUX: ${{ needs.linux.result }}
+      MACOS: ${{ needs.macos.result }}
     steps:
-      - run: test "${{ needs.part.result }}" = success || test -n "${{ needs.before.outputs.run }}"
+      - run: |
+          test "$MACOS" = success
+          test "$LINUX" = "${{ github.event_name == 'pull_request' && 'success' || 'skipped' }}"
