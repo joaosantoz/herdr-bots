@@ -151,10 +151,21 @@ test("a summary that was prepared earlier does not pull the messages below it", 
   save("planner", mine(1, "Start"), peer(4, "writer", "Done"), reply(6, "All done"), entry(2, "user", "The summary", { isCompactSummary: true }), mine(8, "Next"), peer(9, "writer", "More"));
   assert.deepEqual(words(await shown("planner")), ["Start", "writer > planner: Done", "All done", "Summarized the earlier conversation", "Next", "writer > planner: More"]);
 });
-test("a message in the middle of a task is shown after the task", async () => {
+test("a message in the middle of a task is shown between the task and its answer", async () => {
   save("planner", mine(1, "[task #1] Count\n\nCount the files"), sends(2, "writer", "How many?"), peer(4, "writer", "Three"), reply(5, "Three\nRESULT: done"), mine(6, "Thanks"));
   save("writer", peer(3, "planner", "How many?"));
-  assert.deepEqual(words(await shown("planner")), ["Worked on the task Count", "planner > writer: How many?", "writer > planner: Three", "Thanks"]);
+  assert.deepEqual(words(await shown("planner")), ["Worked on the task Count", "planner > writer: How many?", "writer > planner: Three", "Three", "Thanks"]);
+});
+test("the work of a card is one line, with its last answer below it", async () => {
+  const ls = entry(7, "assistant", [{ type: "tool_use", id: "ls", name: "Bash", input: { command: "ls", description: "List files" } }]);
+  save("planner", mine(1, "[task #1] Count\n\nCount the files"), reply(2, "I will count"), reply(3, "**Three**\nRESULT: done"), mine(4, "[task #2] Wait"), mine(5, "Thanks"), reply(6, "RESULT: done"), ls, mine(8, "[task #3] Sum\n\nAdd them"), reply(9, "Six"));
+  const chat = await shown("planner");
+  assert.deepEqual(words(chat), ["Worked on the task Count", "**Three**", "Received the task Wait", "Thanks", "RESULT: done", "List files", "Worked on the task Sum", "Six"]);
+  const lines = chat.items.map((item) => texts(chat.row({ name: "planner", status: "idle" }, item, null)));
+  assert.ok(lines[0].includes("Worked on the task Count") && lines[1].includes("**Three**"));
+  assert.ok(lines[5].includes("Worked on the task Sum"));
+  const [first, , waits] = chat.items;
+  assert.deepEqual([first, waits].map(({ events }) => Boolean(events[0].detail)), [false, true]);
 });
 test("messages from before the shown part are left out", async () => {
   save("writer", peer(1, "planner", "Old"), peer(9, "planner", "New"));

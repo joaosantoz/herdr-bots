@@ -2,7 +2,7 @@ import { marksOf } from "./card-fields.js";
 import { reasonFor } from "./alerts.js";
 import { ageOf, columns, epicsInOrder, groupsOf, noteFor, shortened, stateLabel } from "./board.js";
 import { compareConversations } from "./conversations.js";
-import { canWrite, groupEvents, groupTitle, isHeldByFailed } from "./direct-messages.js";
+import { canWrite, groupEvents, groupTitle, isHeldByFailed, withAnswers } from "./direct-messages.js";
 import { isPaused } from "./pause.js";
 import { runningNote } from "./subagents-view.js";
 import { labelOfColumn } from "./task-history.js";
@@ -87,7 +87,7 @@ const outgoingFor = (messages) => messages.map((message) => {
 });
 
 export function conversationFor(items, outgoing) {
-  const shown = groupEvents(items).map(itemFor);
+  const shown = groupEvents(withAnswers(items)).map(itemFor);
   const kept = newest(shown);
   return { older: kept.length < shown.length, items: kept.map(withNames), outgoing: outgoingFor(outgoing) };
 }

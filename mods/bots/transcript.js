@@ -391,7 +391,7 @@ function roomEvent(turn) {
 
 function taskEvent({ id, time }, items, title) {
   const reply = items.findLast((item) => item.kind === "reply");
-  return { kind: "event", id, time, title: `${reply ? "Worked on" : "Received"} the task ${title}`, changes: null, failed: false, detail: reply?.text ?? items[0].text ?? "" };
+  return { kind: "event", id, time, title: `${reply ? "Worked on" : "Received"} the task ${title}`, changes: null, failed: false, detail: reply?.text ?? items[0].text ?? "", answer: reply };
 }
 
 function cutTurn(turn, runs) {

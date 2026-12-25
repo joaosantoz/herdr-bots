@@ -2,6 +2,7 @@ import { hc } from "herdr";
 import { hold, release } from "./bot-lock.js";
 import { awaitsHandoff } from "./handoff.js";
 import { uncheckedOf } from "./known-folders.js";
+import { splitResult } from "./task-result.js";
 import { readBot } from "./team.js";
 import { canSendTo, terminalWait } from "./unsent-text.js";
 import { shownName } from "./names.js";
@@ -11,6 +12,8 @@ const timeToStart = 5000;
 const endsWithName = /(?:^|\s)@\S+$/;
 
 const withClosedName = (text) => (endsWithName.test(text) ? `${text} ` : text);
+
+export const withAnswers = (items) => items.flatMap((item) => (item.answer ? [{ ...item, detail: "" }, { ...item.answer, text: splitResult(item.answer.text).text }] : [item]));
 
 export function groupEvents(items) {
   return items.reduce((groups, item) => {
@@ -32,7 +35,7 @@ export function eventTitle({ title, message }) {
   return folder && title.endsWith(folder) ? `${title.slice(0, -folder.length)}${shownName(folder)}` : title;
 }
 
-export const groupTitle = (group) => eventTitle(group.events.findLast((item) => item.detail) ?? group.events[0]);
+export const groupTitle = (group) => eventTitle(group.events.findLast((item) => item.detail || item.answer) ?? group.events[0]);
 
 export const isHeldByFailed = (messages, message) => message.state === "waiting" && messages.slice(0, messages.indexOf(message)).some((earlier) => earlier.state === "failed");
 
