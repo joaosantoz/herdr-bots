@@ -1,8 +1,8 @@
 import { setShared, shared } from "herdr";
-import { cardFields, marksOf } from "./card-fields.js";
+import { markFields, marksOf } from "./card-fields.js";
 import { inShownOrder, shownName } from "./names.js";
 
-const noFields = Object.fromEntries(cardFields.map(({ field }) => [field, null]));
+const noFields = Object.fromEntries(markFields.map((field) => [field, null]));
 
 const readChoice = () => ({ epic: null, bot: null, ...noFields, ...shared("bots.boardFilter") });
 
