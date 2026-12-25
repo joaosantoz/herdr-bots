@@ -17,9 +17,10 @@ const total = (parts) => parts.reduce((sum, part) => sum + part.count, 0);
 const lastTime = (row) => row?.events?.at(-1).time ?? row?.time ?? "";
 
 export class OlderMessages {
-  constructor(rows, readerOf) {
+  constructor(rows, readerOf, readLive = async () => {}) {
     this.rows = rows;
     this.readerOf = readerOf;
+    this.readLive = readLive;
     this.stopFollowing = () => {};
     this.leave();
   }
@@ -56,7 +57,7 @@ export class OlderMessages {
   }
 
   follow(goesUp, live, cx) {
-    if (goesUp) this.endLive();
+    if (goesUp && !this.rows.isAtEnd()) this.endLive();
     if (this.isLive) return;
     if (this.turn || (this.error && goesUp === this.failedUp)) return;
     if (goesUp ? !this.needsOlder(live) : !this.past) return;
@@ -192,6 +193,8 @@ export class OlderMessages {
       await this.settle(cx);
     }
     if (this.turn !== turn || this.left > 0 || !this.rows.isAtEnd()) return;
+    if (!this.canJoin(live())) await this.readLive(cx);
+    if (this.turn !== turn || !this.rows.isAtEnd()) return;
     if (this.canJoin(live())) {
       this.join(live());
       return;

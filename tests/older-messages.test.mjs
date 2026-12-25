@@ -120,11 +120,11 @@ test("a Droid conversation is read by parts", async () => {
 const view = 600;
 const heightOf = (item) => (item.kind === "start" ? 30 : 60 + (String(item.id).length * 7 + Number(String(item.id).match(/\d+/)?.[0] ?? 0) * 13) % 90);
 
-function screen(readerOf, live) {
+function screen(readerOf, live, readLive) {
   const state = { y: 0, height: 0, asked: [], notes: 0, waits: [], live };
   const scroll = { offset: () => ({ y: state.y }), viewport_size: () => ({ width: 700, height: view }), content_size: () => ({ height: state.height }), scroll_to_item: (index) => state.asked.push(index) };
   const rows = new RowWindow(scroll, () => 90, { top: 12, followsEnd: true });
-  const older = new OlderMessages(rows, readerOf);
+  const older = new OlderMessages(rows, readerOf, readLive && (async () => { state.live = await readLive(); }));
   let places = [];
   const items = () => older.withStart(older.past ?? state.live);
   const layOut = () => {
@@ -568,7 +568,7 @@ async function liveAgain() {
 const isDone = (work) => Promise.race([work.then(() => true), new Promise((resolve) => { setTimeout(() => resolve(false), 200); })]);
 const exits = {
   "another chat": (shown) => shown.older.leave(),
-  "scrolling up": (shown) => shown.older.follow(true, () => shown.state.live, { ...shown.cx, spawn: () => {} }),
+  "scrolling up": (shown) => { shown.state.y -= 100; shown.older.follow(true, () => shown.state.live, { ...shown.cx, spawn: () => {} }); },
 };
 for (const [what, exit] of Object.entries(exits)) {
   test(`a reading that never ends holds no update after ${what}`, async () => {
@@ -581,6 +581,34 @@ for (const [what, exit] of Object.entries(exits)) {
     assert.deepEqual([await isDone(waiting), await isDone(shown.older.followLive(await latest()))], [true, true]);
   });
 }
+
+test("a small movement up at the end changes nothing, and a real one leaves the latest", async () => {
+  const shown = await liveAgain();
+  const { past } = shown.older;
+  for (let turn = 0; turn < 5; turn += 1) {
+    await shown.wheel(-10);
+    assert.deepEqual([shown.older.holdsPosition(), shown.older.past === past], [false, true]);
+    await shown.wheel(10);
+  }
+  await shown.wheel(-100);
+  assert.ok(shown.older.holdsPosition());
+});
+
+test("the end joins the latest messages also when a message of another bot came after they were read", async () => {
+  save("one", talk(1500));
+  const card = { kind: "message", id: "card", time: time(1499.5), from: "planner", to: "writer", text: "Hello" };
+  const withCard = (items) => items.toSpliced(-1, 0, card);
+  const reader = () => {
+    const lines = linesOf(bot);
+    return { ...lines, compose: async (parts, newer) => { const items = await lines.compose(parts, newer); return items.at(-1)?.id === "entry-1500-0" ? withCard(items) : items; } };
+  };
+  let reads = 0;
+  const shown = screen(reader, await readTranscript(bot, 400), async () => { reads += 1; return withCard(await readTranscript(bot, 400)); });
+  while (!shown.older.past) await shown.wheel(-520);
+  for (let turn = 0; turn < 300 && shown.older.past; turn += 1) await shown.wheel(520, false);
+  assert.deepEqual([shown.older.past, reads], [null, 1]);
+  assert.deepEqual(shown.seen().slice(-2).map((place) => place.id), ["card", "entry-1500-0"]);
+});
 
 test("a stuck reading of one conversation doesn't stop the next one from being followed", async () => {
   const shown = await liveAgain();
