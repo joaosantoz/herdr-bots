@@ -79,6 +79,21 @@ test("each bot is told whose part is whose, from the last message only", async (
   }
 });
 
+test("a room answer cut by a connection error fails, so the bot can receive messages, and a question holds the room", async () => {
+  await rooms.postMessage("one", "", "hi", 0, ["writer"]);
+  await courier.advance();
+  const line = { type: "assistant", uuid: "cut", timestamp: new Date().toISOString(), isApiErrorMessage: true, message: { content: [{ type: "text", text: "API Error: Connection lost mid-response." }] } };
+  appendFileSync(`${transcript("writer")}/s.jsonl`, `${JSON.stringify(line)}\n`);
+  await query`update room_deliveries set sent_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-1 minute')`;
+  world.bots.writer = "blocked";
+  await courier.advance();
+  assert.deepEqual(await states(), ["sent"]);
+  Object.assign(world, { bots: { ...world.bots, writer: "error" }, reports: { writer: "API Error: Connection lost mid-response." } });
+  await courier.advance();
+  world.reports = null;
+  assert.deepEqual(await states(), ["failed"]);
+});
+
 async function calledBy(answer) {
   world.bots.writer = "idle";
   await rooms.postMessage("one", "", "hi", 0, ["writer"]);

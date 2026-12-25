@@ -58,7 +58,7 @@ beforeEach(async () => {
 
 afterEach(async () => {
   Date.now = realNow;
-  Object.assign(world, { paint: null, answerHc: null, failedHc: null, onHc: null, beforeExec: null, afterExec: null, afterShell: null, addresses: null, programs: null, shared: {} });
+  Object.assign(world, { paint: null, answerHc: null, failedHc: null, onHc: null, beforeExec: null, afterExec: null, afterShell: null, addresses: null, programs: null, reports: null, since: null, shared: {} });
   await cleanUp();
 });
 
@@ -294,6 +294,80 @@ test("after a send to a free bot its terminal rests, and nothing else enters bef
   await pass(3);
   assert.equal(sends().length, 1);
   world.bots.writer = "working";
+  await pass(6);
+  assert.equal(sends().length, 2);
+});
+
+const lostConnection = "API Error: Connection lost mid-response. The response above may be incomplete.";
+const later = (seconds) => {
+  ahead += (seconds - 6) * 1000;
+  return pass(6);
+};
+const stopWith = (error, seconds = 90) => Object.assign(world, { bots: { ...world.bots, writer: "error" }, reports: { writer: error }, since: { writer: Date.now() - seconds * 1000 } });
+
+for (const error of [lostConnection, "API Error: Connection dropped (ECONNRESET). Check the gateway.", "API Error: 529 Overloaded. This is a server-side issue, usually temporary — try again in a moment."]) {
+  test(`a message wakes, once, a bot that stopped with ${error.slice(0, 32)}`, async () => {
+    stopWith(error);
+    await save("writer", "Hello");
+    world.onHc = ([name]) => name === "send" && (world.bots.writer = "working");
+    await pass(6);
+    assert.deepEqual([sends().length, await states()], [1, ["sent"]]);
+  });
+}
+
+test("a bot that stopped with an error receives one message a minute while the error comes back", async () => {
+  stopWith(lostConnection, 0);
+  world.onHc = ([name]) => name === "send" && stopWith(lostConnection, 0);
+  for (const text of ["one", "two"]) await save("writer", text);
+  await later(50);
+  assert.deepEqual([sends().length, await waits()], [0, ["retry", "retry"]]);
+  await later(16);
+  assert.deepEqual([sends().length, await states()], [1, ["sent", "waiting"]]);
+  await later(40);
+  assert.equal(sends().length, 1);
+  await later(30);
+  assert.deepEqual([sends().length, await states()], [2, ["sent", "sent"]]);
+  await later(120);
+  assert.equal(sends().length, 2);
+});
+
+for (const error of ["You've hit your limit · resets 3pm", "Credit balance is too low", "API Error: Request rejected (429) · This request would exceed your account's rate limit.", "API Error: 400 The request is not valid", null]) {
+  test(`a message waits for a bot that stopped with ${error?.slice(0, 40) ?? "an error without a text"}`, async () => {
+    stopWith(error);
+    await save("writer", "Hello");
+    await later(130);
+    assert.deepEqual([sends(), await waits()], [[], ["error"]]);
+    world.bots.writer = "idle";
+    await pass(6);
+    assert.equal(sends().length, 1);
+  });
+}
+
+test("a question holds the message, also when its text looks like an error", async () => {
+  stopWith(lostConnection);
+  world.bots.writer = "blocked";
+  await save("writer", "Hello");
+  await later(130);
+  assert.deepEqual([sends(), await waits()], [[], ["question"]]);
+});
+
+test("text not sent in the terminal of a bot that stopped with an error stays alone", async () => {
+  stopWith(lostConnection);
+  world.paint = () => box("half a word");
+  await save("writer", "Hello");
+  await pass(6);
+  assert.deepEqual([sends(), await waits()], [[], ["text"]]);
+  world.paint = () => box("\x1b[7mS\x1b[0m\x1b[2mend a message to try again\x1b[0m");
+  await pass(6);
+  assert.equal(sends().length, 1);
+});
+
+test("after a message to a bot that stopped with an error, its terminal rests", async () => {
+  stopWith(lostConnection);
+  for (const text of ["one", "two"]) await save("writer", text);
+  world.onHc = ([name]) => name === "send" && (world.bots.writer = "idle");
+  await pass(3);
+  assert.equal(sends().length, 1);
   await pass(6);
   assert.equal(sends().length, 2);
 });

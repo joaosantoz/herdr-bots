@@ -6,7 +6,7 @@ const sample = { address: "t1", name: "bot", cwd: "/bot", state: "live", created
 const documented = {
   "hc run": { address: ["string"] },
   "hc read": { text: ["string"] },
-  "terminals() of the app": { report: ["object"], "report.msg": ["string"] },
+  "terminals() of the app": { report: ["object"], "report.msg": ["string"], "report.state": ["string"] },
 };
 
 const typeOf = (value) => {
