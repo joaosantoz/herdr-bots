@@ -550,6 +550,12 @@ test("a long conversation keeps its newest messages", () => {
   assert.deepEqual(conversationFor([], []), { older: false, items: [], outgoing: [] });
 });
 
+test("the phone shows the last answer of a card below its line", () => {
+  const answer = { kind: "reply", id: "a", time: "2026-01-02", text: "Three\nRESULT: done" };
+  const { items } = conversationFor([{ kind: "event", id: "t", time: "2026-01-01", title: "Worked on the task Count", detail: answer.text, answer }], []);
+  assert.deepEqual(items.map(({ kind, title, text }) => [kind, title ?? text]), [["steps", "Worked on the task Count"], ["reply", "Three"]]);
+});
+
 test("the code is not saved anywhere, only its hash", async () => {
   await turnedOn();
   const { text, expires } = await files.newCode();

@@ -10,7 +10,7 @@ import { release } from "./bot-lock.js";
 import { BotMessages } from "./bot-messages.js";
 import { ChatImages } from "./chat-images.js";
 import { descriptionRequest } from "./description.js";
-import { canWrite, eventTitle, groupEvents, groupTitle, isCommand, isHeldByFailed, reserveBot, sendUnlessTextWaits } from "./direct-messages.js";
+import { canWrite, eventTitle, groupEvents, groupTitle, isCommand, isHeldByFailed, reserveBot, sendUnlessTextWaits, withAnswers } from "./direct-messages.js";
 import { chatDraft, giveBack, keepDraft, readDraft, saveDraft, timesForgotten } from "./drafts.js";
 import { FoundMessage, chooseFound } from "./found.js";
 import { nameWithTag } from "./group-view.js";
@@ -130,7 +130,7 @@ export class BotsChat {
 
   async withMessages(name, items, end) {
     if (items.length) await this.messages.refresh(items[0].time);
-    return groupEvents(this.messages.placedIn(name, items, end));
+    return groupEvents(this.messages.placedIn(name, withAnswers(items), end));
   }
 
   olderReader(name) {

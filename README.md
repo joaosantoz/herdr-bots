@@ -231,6 +231,8 @@ A chat opens with its latest messages. Scroll up to load the older ones, in chat
 - The app keeps about 800 lines around what you read, so that a long conversation stays light. A longer run of steps in a row stays whole while it is near. The others are loaded again when you go back to them.
 - If a part can't be loaded, the conversation says so, with **Try again**.
 
+The work of a card is one line in the chat, such as **Worked on the task Fix the login**. The last answer of the bot is below it, on the Mac and on the phone.
+
 On the Mac, an image named in a message of a chat or room appears under it. A click opens it in its app.
 
 - It can be `![chart](chart.png)`, from the folder of the bot, or a path such as `/Users/you/chart.png`, also in inline code. The text of the message stays.
@@ -574,7 +576,7 @@ A bot ends its answer to a task with one of these lines:
 | `RESULT: not finished` | **Needs you** |
 | No line, or one the app can't read | One reminder to the bot, then **Needs you** |
 
-- The card says which case it was. The app takes the line out of the card and of what other bots receive. A line it can't read stays in the answer. The conversation of the bot itself keeps the full answer.
+- The card says which case it was. The app takes the line out of the card and of what other bots receive. A line it can't read stays in the answer. The terminal of the bot keeps the full answer.
 - A review that finds problems is done.
 - Without the line, the app waits 20 seconds after the bot stops and then asks the bot once for it. The card keeps both answers. It doesn't ask if you wrote to the bot meanwhile.
 - Done is what the bot says. The app checks the work only if the task has a **Check**.
