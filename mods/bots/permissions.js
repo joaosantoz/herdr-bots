@@ -56,6 +56,14 @@ export async function refuse(name, permission) {
   await loadPermissions();
 }
 
-export const forgetMissingBots = (names) => query`delete from bot_permissions where bot not in (select value from json_each(${JSON.stringify(names)}))`;
+export const forgetMissingBots = (names) => query`
+  begin immediate;
+  delete from bot_permissions where bot not in (select value from json_each(${JSON.stringify(names)}));
+  delete from bot_extra_folders where bot not in (select value from json_each(${JSON.stringify(names)}));
+  commit;`;
 
-export const forgetPermissions = (name) => query`delete from bot_permissions where bot = ${name}`;
+export const forgetPermissions = (name) => query`
+  begin immediate;
+  delete from bot_permissions where bot = ${name};
+  delete from bot_extra_folders where bot = ${name};
+  commit;`;

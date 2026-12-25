@@ -106,7 +106,7 @@ export class BotsChat {
       const items = await readNear(readBot(target.key), source);
       return this.withMessages(target.key, items, [items.at(-1)?.time ?? "", target.time].sort().at(-1));
     });
-    this.older = new OlderMessages(this.rows, () => this.olderReader(this.name));
+    this.older = new OlderMessages(this.rows, () => this.olderReader(this.name), (cx) => this.reload(this.name, cx));
     this.message = TextareaState.new({ placeholder: "Message", rows: 1 });
     this.message.set_auto_grow(1, 8);
     this.message.on("submit", (event, cx) => this.submit(event, cx));

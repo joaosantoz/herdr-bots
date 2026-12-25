@@ -1,6 +1,7 @@
 import { agents, exec, hc, home, knownAgents, notify, props, run, setShared, shared, terminals, window } from "herdr";
 import { drawnAgents, drawnTerminals } from "./drawing.js";
 import { continueOptions } from "./antigravity.js";
+import { folderOptions } from "./extra-folders.js";
 import { findAgents } from "./found-agents.js";
 import { isUnknown, refuseUnknown } from "./known-folders.js";
 import { sentText } from "./quotes.js";
@@ -178,7 +179,8 @@ async function programFor(bot) {
   const continues = continueFlags[agent.key] && !fresh && (await hasConversation(agent.key, bot));
   const flags = continues ? await continueFlags[agent.key](bot) : [];
   const { options, problem } = await processOptions(agent);
-  return { agent: agent.key, problem, command: [...agent.run, ...options, ...(modeOptions[agent.key] ?? []), ...flags, ...(await choiceOptions(bot.name, agent.key))] };
+  const { folders, left } = await folderOptions(bot.name, agent.key);
+  return { agent: agent.key, problem, left, command: [...agent.run, ...options, ...(modeOptions[agent.key] ?? []), ...folders, ...flags, ...(await choiceOptions(bot.name, agent.key))] };
 }
 
 export async function checkStart(bot) {
@@ -206,9 +208,10 @@ export async function earlyExit(address) {
 }
 
 export async function openTerminal(bot, label = null) {
-  const { agent, command, problem } = await programFor(bot);
+  const { agent, command, problem, left } = await programFor(bot);
   if (agent === "devin") await warnOfEarlierDevin(bot);
   if (problem) notify({ title: `${shownName(bot.name)} may go on working after its terminal closes`, body: problem });
+  if (left.length) notify({ title: `${shownName(bot.name)} starts without ${left.length === 1 ? "a folder" : "some folders"} of its profile`, body: `Not found, moved or not allowed now: ${left.join(", ")}` });
   const first = agent === "claude" ? ["sh", "-c", stateThenProgram, "--"] : [];
   const result = await hc(["run", "--json", "--bg", "--no-parent", "--name", bot.name, "--cwd", bot.folder, "--label", "herdr.space=bots", ...(label ? ["--label", label] : []), "--", ...first, ...command]);
   if (result.code !== 0) throw new Error(result.stderr.trim());

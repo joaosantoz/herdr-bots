@@ -24,6 +24,7 @@ import { checkFolders, hasCutCreation } from "./known-folders.js";
 import { LatestMessages } from "./latest-messages.js";
 import { BotWrites } from "./bot-writes.js";
 import { arcFor } from "./motions.js";
+import { loadExtraFolders } from "./extra-folders.js";
 import { forgetMissingQueues } from "./outgoing.js";
 import { OutsideChanges } from "./outside-changes.js";
 import { pauseButton, pausedNotice } from "./pause-view.js";
@@ -330,7 +331,7 @@ export class BotsList {
   async loadMessages(cx) {
     const version = roomsVersion();
     const together = queryTogether();
-    await Promise.all([this.loadTeam(together), loadProfiles(together), loadPermissions(together), loadChoices(together), this.readRooms(together)]);
+    await Promise.all([this.loadTeam(together), loadProfiles(together), loadPermissions(together), loadExtraFolders(together), loadChoices(together), this.readRooms(together)]);
     [this.last, this.written] = await Promise.all([this.latest.read(this.names.map(botsNow())), this.writes.read(this.names)]);
     if (this.listed) this.usage.follow(this.names);
     if (version !== roomsVersion()) await this.readRooms();

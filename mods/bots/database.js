@@ -24,6 +24,7 @@ const schema = `
     created_at text not null default (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')));
   create table if not exists bot_folders (bot text primary key, place text not null, birth text);
   create table if not exists bot_permissions (bot text not null, permission text not null, primary key (bot, permission));
+  create table if not exists bot_extra_folders (bot text not null, path text not null, primary key (bot, path));
   create table if not exists bot_models (bot text not null, agent text not null, model text not null, effort text not null, label text not null, primary key (bot, agent));
   create table if not exists agent_models (agent text not null, position integer not null, model text not null, effort text not null, label text not null, primary key (agent, model, effort));
   create table if not exists model_changes (id integer primary key autoincrement, bot text not null, agent text not null,
