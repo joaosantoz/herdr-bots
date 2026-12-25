@@ -26,7 +26,7 @@ import { publishPlaces } from "./places.js";
 import { RoomTurns, absentBots } from "./room-turns.js";
 import { acceptNotes, currentNotes, savingInstruction } from "./team-notes.js";
 import { followStops } from "./stops.js";
-import { agentOf, hasStopped, interruptBot, isBusy, isFree, readBot } from "./team.js";
+import { agentOf, canTryAgain, hasStopped, interruptBot, isBusy, isFree, readBot } from "./team.js";
 import { readTone } from "./tone.js";
 import { readTurn } from "./turns.js";
 import { withoutKeys } from "./typed-text.js";
@@ -160,8 +160,10 @@ async function deliver(delivery, bot) {
   return true;
 }
 
+const isWorking = (bot) => !hasStopped(bot) && !canTryAgain(bot) && bot.status !== "offline";
+
 async function collect(delivery, bot, isSettling) {
-  if (!hasStopped(bot) && bot.status !== "offline") return;
+  if (isWorking(bot)) return;
   const turn = await turnFor(delivery, bot);
   if (turn?.items.some((item) => item.interrupted)) {
     await changeDelivery(delivery.id, "interrupted");
@@ -325,7 +327,7 @@ export class RoomCourier {
 
   isSettling(delivery, bot) {
     const key = keyOf(delivery);
-    if (!hasStopped(bot) && bot.status !== "offline") {
+    if (isWorking(bot)) {
       this.settled.delete(key);
       return true;
     }

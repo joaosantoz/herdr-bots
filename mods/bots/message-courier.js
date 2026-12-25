@@ -9,7 +9,7 @@ import { announceMessages, claimMessage, endMessage, giveBackMessage, keepWaits,
 import { outgoingQueues } from "./outgoing.js";
 import { isPaused } from "./pause.js";
 import { staysSilent } from "./silent-starts.js";
-import { agentOf, botsRoot, clockTime, isFree, neverReported, readBot } from "./team.js";
+import { agentOf, botsRoot, canTryAgain, clockTime, isFree, neverReported, readBot } from "./team.js";
 import { messageArrived } from "./turns.js";
 import { canSendTo, isHeldByText, terminalWait } from "./unsent-text.js";
 
@@ -17,6 +17,7 @@ const timeToLookAgain = 5000;
 const timeToRepeat = 1000;
 const timeToStart = 5000;
 const timeToFind = 20000;
+const timeToTryAgain = 60000;
 const longestSend = 75000;
 const longestHold = 3900000;
 const longestPreparation = 60000;
@@ -39,7 +40,7 @@ function userIsFirst(name) {
 
 const textWait = (name) => uncheckedOf(name) ?? terminalWait(name) ?? "unread";
 
-const canStart = (bot) => isFree(bot) || staysSilent(bot);
+const canStart = (bot) => isFree(bot) || canTryAgain(bot) || staysSilent(bot);
 
 function stateWait(bot) {
   if (bot.status === "unknown") return "unknown";
@@ -48,6 +49,8 @@ function stateWait(bot) {
   if (staysSilent(bot)) return null;
   if (bot.status === "starting") return "starting";
   if (bot.status !== "blocked") return null;
+  if (canTryAgain(bot)) return Date.now() - bot.since < timeToTryAgain ? "retry" : null;
+  if (bot.failure) return "error";
   return neverReported(bot.address) ? "starting" : "question";
 }
 

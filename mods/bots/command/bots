@@ -864,6 +864,8 @@ why_it_waits="case wait when 'paused' then 'everything is paused. It goes out af
     when 'starting' then shown || ' is starting'
     when 'restarting' then shown || ' is restarting'
     when 'question' then shown || ' has a question open'
+    when 'retry' then shown || ' stopped with a temporary error. It goes out one minute after the error'
+    when 'error' then shown || ' stopped with an error that a message does not solve, such as a usage limit'
     when 'room' then shown || ' is answering in a room'
     when 'stopping' then 'a card of ' || shown || ' is being stopped'
     when 'line' then 'older work of ' || shown || ' goes first'

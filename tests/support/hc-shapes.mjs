@@ -4,7 +4,7 @@ export const shown = ({ address, name, cwd, state, created_ms = 0, pid = 0, exit
 
 export const marked = (terminal, [name, value]) => ({ ...terminal, labels: value ? { ...terminal.labels, [name]: value } : {} });
 
-export const inApp = ({ address, name, cwd, state = "live", pid = null, message = null }) => ({ state, name, cwd, address, foreground: { pid }, report: { msg: message } });
+export const inApp = ({ address, name, cwd, state = "live", pid = null, message = null, status = null }) => ({ state, name, cwd, address, foreground: { pid }, report: { state: status, msg: message } });
 
 export const started = (address) => ({ address });
 

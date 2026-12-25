@@ -265,6 +265,8 @@ bots message cancel 12
 - **The text of a message never presses keys in the other terminal.** The app takes out the control characters, which could change the permission mode, and keeps lines, tabs, accents and emoji. The same goes for room messages, tasks, news of cards and what a new agent receives. What you write yourself to a bot goes as you typed it.
 - **It never joins a message to your text.** If the terminal of the other bot has text you didn't send, a question open or [a text box the app can't see](#text-left-in-a-terminal), the message waits. The app reads the text box only in Claude Code.
 - A bot that is working receives the message in the middle of its work. During a room answer, the message waits for the end of it. What you wrote in the chat goes first.
+- **A message wakes a bot that stopped with a connection error or a failure of the server**, which Claude Code shows as `API Error`. It goes out one minute after the error, and only once. If the error comes back, the next message waits another minute. A room answer that was cut by the error counts as failed.
+- After any other error, such as a usage limit or no credit, the message waits until you make the bot work again. When Claude Code asks you to sign in, the message waits too.
 - The command waits up to 10 seconds and says if the message was delivered or why it waits. A message that waits goes out later by itself, also after a restart of the bot or of Herdr. While everything is paused, it waits for **Continue**.
 - `list` prints the messages of that bot that didn't go out yet, and `cancel` takes back one that still waits.
 - If nobody delivers, for example because Herdr shows another layout, the command says so and ends with exit code 3. The message stays saved.

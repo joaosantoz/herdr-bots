@@ -34,6 +34,8 @@ const longestStart = 10000;
 
 const startsSeen = new Map();
 
+const passingError = /^API Error: (?!.{0,40}\b4\d\d\b)/;
+
 const onlyWaits = /^\d+ .+ still running$/;
 
 const continueFlags = { claude: ["--continue"], devin: ["--continue"], droid: ["--resume", "--last"] };
@@ -86,7 +88,8 @@ function botAmong(name, terminalsNow, agentsNow) {
   const hidden = shared("bots.hidden")?.[name];
   const hidesBox = savedAgent === "claude" && isFree({ status }) && hidden?.address === terminal.address;
   if (hidesBox) return { name, folder, agent: savedAgent, address: terminal.address, status: "blocked", since: hidden.since, action: "A screen in its terminal waits for you", hidesBox };
-  return { name, folder, agent: savedAgent, address: terminal.address, status, since: agent?.since ?? null, action };
+  const failure = status === "blocked" && terminal.report?.state === "error" ? { failure: passingError.test(action ?? "") ? "passing" : "lasting" } : {};
+  return { name, folder, agent: savedAgent, address: terminal.address, status, since: agent?.since ?? null, action, ...failure };
 }
 
 export const readBot = (name) => botAmong(name, terminals, agents);
@@ -123,6 +126,8 @@ export function followStarts(names, botOf = botsNow()) {
 export const isFree = (bot) => bot.status === "idle" || bot.status === "done";
 
 export const hasStopped = (bot) => isFree(bot) || Boolean(bot.hidesBox);
+
+export const canTryAgain = (bot) => bot.failure === "passing";
 
 export const isBusy = (bot) => bot.status === "working" || (bot.status === "blocked" && !bot.hidesBox);
 
