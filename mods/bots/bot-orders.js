@@ -1,11 +1,16 @@
-import { hc, notify, setShared, shared } from "herdr";
+import { exec, hc, notify, setShared, shared } from "herdr";
+import { isHeld } from "./bot-lock.js";
 import { reasonIn } from "./bot-opener.js";
-import { endOfClosing } from "./closings.js";
+import { closingOf, endOfClosing } from "./closings.js";
 import { query } from "./database.js";
 import { outlivesTerminal } from "./devin-process.js";
 import { shownName } from "./names.js";
+import { terminalOf } from "./safe-restart.js";
+import { failConversationOf } from "./task-conversations.js";
 import { failRunsOf, failUnsentRun } from "./tasks.js";
-import { pressStop, problemWithStart, readBot } from "./team.js";
+import { appearance, pressStop, problemWithStart, readBot } from "./team.js";
+
+const longestStop = 20000;
 
 const stops = () => shared("bots.stopped") ?? {};
 
@@ -40,34 +45,63 @@ function noteOfStart(name) {
   return `${shownName(name)} is on.`;
 }
 
-async function start({ bot: name }) {
+const isLatest = async ({ id, bot }) => !(await query`select 1 from bot_orders where bot = ${bot} and action = 'stop' and state <> 'dropped' and id > cast(${String(id)} as integer)`).length;
+
+async function start(order) {
+  const { bot: name } = order;
   await endOfClosing(name);
   const bot = readBot(name);
   if (bot.address) return `${shownName(name)} was already on.`;
-  const problem = await problemWithStart(bot);
+  const problem = await problemWithStart(bot, () => isLatest(order));
+  if (!(await isLatest(order))) throw new Error("A stop came after this start");
   if (problem) throw new Error(reasonIn(problem));
   return noteOfStart(name);
 }
 
-async function failWork(name, problem) {
+async function failWaiting(name, problem) {
   const waiting = await query`select id from task_runs where bot = ${name} and state = 'waiting' and task in (select task from bot_cards)`;
-  for (const { id } of waiting) await failUnsentRun(id, problem, "waiting");
-  await failRunsOf(name, problem);
+  for (const { id } of waiting) {
+    await failConversationOf(id);
+    await failUnsentRun(id, problem, "waiting");
+  }
 }
 
-// It doesn't wait for the turn of the bot, because a stop can be an emergency.
-async function stop({ bot: name, author, reason }) {
-  await endOfClosing(name);
-  const bot = readBot(name);
-  if (!bot.address) return `${shownName(name)} was already off.`;
+async function close(bot) {
   const outlives = await outlivesTerminal(bot).catch(() => true);
   if (bot.agent === "devin") await pressStop(bot, "--timeout", "3");
   const { code, stderr } = await hc(["kill", "--json", "--", bot.address]);
   if (code !== 0) throw new Error(stderr.trim());
-  setShared("bots.stopped", { ...stops(), [name]: { address: bot.address, author, reason, time: new Date().toISOString() } });
-  notify({ title: `${shownName(author)} stopped ${shownName(name)}`, body: reason });
-  await failWork(name, `${shownName(author)}, a bot, stopped ${shownName(name)}: ${reason}`);
-  return outlives ? `${shownName(name)} is off, but its Devin may go on working in the background.` : `${shownName(name)} is off.`;
+  return { address: bot.address, outlives };
+}
+
+// It kills without waiting for the turn of the bot, because a stop can be an emergency. Then it waits for what was opening the bot, and closes that too.
+// It asks hc, because the app can still show an old terminal, or not show a new one yet.
+async function closeEvery(name) {
+  const limit = Date.now() + longestStop;
+  let closed = null;
+  for (;;) {
+    const isBeingOpened = isHeld(name) || Boolean(closingOf(name));
+    const terminal = await terminalOf(readBot(name));
+    if (terminal) closed = await close({ ...readBot(name), address: terminal.address });
+    if (!terminal && !isBeingOpened) return { closed, isSure: true };
+    if (Date.now() >= limit) return { closed, isSure: false };
+    if (!terminal) await exec("sleep", ["0.2"]);
+  }
+}
+
+async function stop({ bot: name, author, reason }) {
+  const problem = `${shownName(author)}, a bot, asked to stop ${shownName(name)}: ${reason}`;
+  await failWaiting(name, problem);
+  const { closed, isSure } = await closeEvery(name);
+  if (closed) {
+    await appearance(name, null);
+    setShared("bots.stopped", { ...stops(), [name]: { address: closed.address, author, reason, time: new Date().toISOString() } });
+    notify({ title: `${shownName(author)} stopped ${shownName(name)}`, body: reason });
+    await failRunsOf(name, problem);
+  }
+  if (!isSure) throw new Error("The app is still opening it or sending it something. Run bots list to see it, and try again");
+  if (!closed) return `${shownName(name)} was already off.`;
+  return closed.outlives ? `${shownName(name)} is off, but its Devin may go on working in the background.` : `${shownName(name)} is off.`;
 }
 
 const works = { start, stop };

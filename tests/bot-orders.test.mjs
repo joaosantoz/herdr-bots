@@ -7,6 +7,7 @@ const { listed, shown, started } = await import("./support/hc-shapes.mjs");
 const { texts } = await import("gpui-kit");
 const { world } = await import("herdr");
 const base = "../mods/bots/";
+const { BotOpener } = await import(base + "bot-opener.js");
 const { stopOf } = await import(base + "bot-orders.js");
 const { BotsChat } = await import(base + "chat.js");
 const { query } = await import(base + "database.js");
@@ -14,6 +15,7 @@ const { OrderHistory } = await import(base + "order-history.js");
 const { OutsideChanges } = await import(base + "outside-changes.js");
 const { allow, refuse } = await import(base + "permissions.js");
 const { Questions } = await import(base + "questions.js");
+const { readOpenRuns } = await import(base + "tasks.js");
 const { readBot } = await import(base + "team.js");
 
 let outside;
@@ -143,9 +145,78 @@ test("a card that waits or runs in a stopped bot goes to Needs you with the reas
   assert.equal((await start("planner", 2)).code, 0);
   await give("stop");
   await look();
-  const reason = "planner, a bot, stopped writer: It deletes files";
+  const reason = "planner, a bot, asked to stop writer: It deletes files";
   assert.deepEqual([(await task(1)).problem, (await task(2)).problem], [reason, reason]);
   assert.equal((await query`select count(*) as open from task_runs where state in ('waiting', 'sent')`)[0].open, 0);
+});
+
+const turnOff = () => {
+  programs.kill(["kill", "t-writer"]);
+  world.hc = [];
+};
+const notes = async () => (await query`select state, note from bot_orders order by id`).map(Object.values);
+const isOpen = () => terminals.some(({ name }) => name === "writer");
+const openForCard = async () => {
+  const [run] = await readOpenRuns();
+  const opener = new BotOpener();
+  opener.follow([run]);
+  opener.absences.set("writer", 0);
+  return opener.open(run, readBot("writer"));
+};
+const slowly = (called) => {
+  world.onHc = ([name]) => (name === called ? new Promise((resolve) => setTimeout(resolve, 300)) : null);
+};
+
+test("a stop of a bot that is off also ends the card that would open it", async () => {
+  turnOff();
+  await card();
+  assert.equal((await start("planner", 1)).code, 0);
+  await give("stop");
+  await look();
+  assert.deepEqual([await notes(), (await task(1)).problem], [[["done", "writer was already off."]], "planner, a bot, asked to stop writer: It deletes files"]);
+  assert.equal((await readOpenRuns()).length, 0);
+});
+
+test("a stop during a start closes what the start opens", async () => {
+  turnOff();
+  slowly("run");
+  await give("start");
+  await outside.follow();
+  await new Promise((resolve) => setTimeout(resolve, 150));
+  await give("stop");
+  await look();
+  assert.deepEqual([await notes(), isOpen(), calls("kill").length], [[["failed", "A stop came after this start"], ["done", "writer is off."]], false, 1]);
+});
+
+test("a stop closes a bot that a card is opening, and a card that is about to open it gives up", async () => {
+  turnOff();
+  await card();
+  await start("planner", 1);
+  slowly("run");
+  const opening = openForCard();
+  while (!calls("run").length) await new Promise((resolve) => setTimeout(resolve, 5));
+  await give("stop");
+  await look();
+  await opening;
+  assert.deepEqual([(await notes())[0], isOpen(), (await task(1)).problem], [["done", "writer is off."], false, "planner, a bot, asked to stop writer: It deletes files"]);
+  world.hc = [];
+  world.onHc = null;
+  await card();
+  await start("planner", 2);
+  world.beforeExec = async (sql) => {
+    if (!sql.includes("as is_own")) return;
+    world.beforeExec = null;
+    await query`update task_runs set state = 'failed' where task = 2`;
+  };
+  await openForCard();
+  assert.deepEqual([world.beforeExec, calls("run").length], [null, 0]);
+});
+
+test("a stop closes the terminal that hc has, also when the app still shows the one from before", async () => {
+  terminals = terminals.map((terminal) => (terminal.name === "writer" ? { ...terminal, address: "t-new" } : terminal));
+  await give("stop");
+  await look();
+  assert.deepEqual([calls("kill").map((args) => args.at(-1)), isOpen(), await notes()], [["t-new"], false, [["done", "writer is off."]]]);
 });
 
 test("the chat says who stopped the bot, when and why, until it starts, and the profile keeps it", async () => {
