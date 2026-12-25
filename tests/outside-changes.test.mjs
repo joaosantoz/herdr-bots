@@ -8,6 +8,7 @@ const base = "../mods/bots/";
 const { query } = await import(base + "database.js");
 const t = await import(base + "tasks.js");
 const { Board } = await import(base + "board.js");
+const { addNote, notesVersion } = await import(base + "team-notes.js");
 const { OutsideChanges } = await import(base + "outside-changes.js");
 
 const pending = [];
@@ -61,6 +62,23 @@ test("what changed before the first question is not missed", async () => {
   await moveFromOutside();
   await outside.follow();
   assert.notEqual(t.tasksVersion(), before);
+});
+
+test("a team note that another program removes or brings back is read again, and the board isn't", async () => {
+  await addNote("One");
+  const outside = new OutsideChanges();
+  outside.init(cx);
+  await outside.follow();
+  const work = t.tasksVersion();
+  for (const removed of ["strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '+1 second')", "null"]) {
+    const before = notesVersion();
+    await outside.follow();
+    assert.equal(notesVersion(), before);
+    await query([`update team_notes set removed_at = ${removed}`]);
+    await outside.follow();
+    assert.notEqual(notesVersion(), before);
+  }
+  assert.equal(t.tasksVersion(), work);
 });
 
 test("the app asks for the last change every two seconds, once at a time, and again after an error", async () => {

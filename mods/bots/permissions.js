@@ -21,6 +21,12 @@ export const permissionChoices = [
     refused: (name) => `${name} can't change the role or the category of a bot, not even its own.`,
   },
   {
+    id: "notes",
+    label: "Manage team notes",
+    allowed: (name) => `${name} can remove any team note, and bring back the ones that a bot removed.`,
+    refused: (name) => `${name} can't remove a team note, not even its own.`,
+  },
+  {
     id: "approval",
     label: "Record your approval",
     allowed: (name) => `${name} can record on a card that you approved it in a chat, with your words.`,

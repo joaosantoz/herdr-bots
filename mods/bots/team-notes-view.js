@@ -189,7 +189,7 @@ export class TeamNotes {
       .child(h_flex()
         .gap(12)
         .items_center()
-        .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(colors.muted).child(note.removed ? `Removed · ${originOf(note)}` : originOf(note)))
+        .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(colors.muted).child(note.removed ? `Removed${note.removed_by ? ` by ${shownName(note.removed_by)}` : ""} · ${originOf(note)}` : originOf(note)))
         .children(this.buttons(note)));
   }
 

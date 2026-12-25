@@ -15,7 +15,7 @@ export const savingInstruction = `(To save a fact for the whole team, end your f
 
 export const notesVersion = () => shared("bots.notesVersion") ?? 0;
 
-const announce = () => setShared("bots.notesVersion", notesVersion() + 1);
+export const announceNotes = () => setShared("bots.notesVersion", notesVersion() + 1);
 
 const oneLine = (text) => cleaned(text.replace(invisibleCharacters, "")).toWellFormed().replace(/\s+/g, " ").trim();
 
@@ -60,12 +60,13 @@ export async function acceptNotes({ kind, id }, answer) {
       ) as origin
       where not exists (select 1 from team_notes where value ->> 'fingerprint' in (fingerprint, first_fingerprint))
       returning id`;
-  if (saved.length) announce();
+  if (saved.length) announceNotes();
   return text || onlyNotes;
 }
 
 export const readNotes = () => query`
-  select id, text, author, source, place, edited, created_at as time, removed_at is not null as removed
+  select id, text, author, source, place, edited, created_at as time, removed_at is not null as removed,
+    (select bot from removed_notes where note = team_notes.id and removed_at is not null) as removed_by
   from team_notes order by changed_at desc, id desc`;
 
 export async function addNote(text) {
@@ -76,7 +77,7 @@ export async function addNote(text) {
       select ${note}, ${fingerprint}, ${fingerprint}, '', 'user', ''
       where not exists (select 1 from team_notes where fingerprint = ${fingerprint} and removed_at is null) returning id`;
   if (!added) throw new Error("The team already has this note");
-  announce();
+  announceNotes();
 }
 
 export async function changeNote({ id, text: previous }, text) {
@@ -88,14 +89,17 @@ export async function changeNote({ id, text: previous }, text) {
       where id = ${String(id)} and text = ${previous} and removed_at is null
         and not exists (select 1 from team_notes as other where other.id <> team_notes.id and other.fingerprint = ${fingerprint} and other.removed_at is null) returning id`;
   if (!changed) throw new Error("Not saved: this note changed meanwhile, or the team already has one like it");
-  announce();
+  announceNotes();
   return note;
 }
 
 export async function removeNote(id) {
   await query`
-    update team_notes set removed_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') where id = ${String(id)} and removed_at is null`;
-  announce();
+    begin immediate;
+    delete from removed_notes where note in (select id from team_notes where id = ${String(id)} and removed_at is null);
+    update team_notes set removed_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') where id = ${String(id)} and removed_at is null;
+    commit;`;
+  announceNotes();
 }
 
 export async function restoreNote(id) {
@@ -104,7 +108,7 @@ export async function restoreNote(id) {
       where id = ${String(id)} and removed_at is not null
         and not exists (select 1 from team_notes as other where other.fingerprint = team_notes.fingerprint and other.removed_at is null) returning id`;
   if (!restored) throw new Error("The team already has this note");
-  announce();
+  announceNotes();
 }
 
 const listed = ({ author, text }) => `- ${author || "User"}: ${text}`;

@@ -89,7 +89,8 @@ export async function readTasks() {
 
 export async function readLastChange() {
   const [last] = await query`select (select coalesce(max(id), 0) from task_changes) || ' ' || (select coalesce(max(id), 0) from model_changes) as work,
-    (select coalesce(max(id), 0) from bot_messages) as message`;
+    (select coalesce(max(id), 0) from bot_messages) as message,
+    (select coalesce(max(id), 0) || ' ' || coalesce(max(changed_at), '') || ' ' || coalesce(max(removed_at), '') from team_notes) as notes`;
   return last;
 }
 
