@@ -161,7 +161,7 @@ Write a category in the profile of a bot, or choose one that another bot has, th
 
 **Manage the board** makes the bot an owner of the board: with the [bots command](#the-bots-command), it can create cards for any bot, and change, assign and move any card. More than one bot can have it. Without it, a bot creates cards only for itself and changes only its own.
 
-**Change models** lets the bot change the model and the thinking level of any bot that runs on Claude Code or Devin, including its own, [with a reason](#changing-the-model-of-a-bot). Without it, a bot can't change any.
+**Change models** lets the bot change the model and the thinking level of any bot that runs on Claude Code, Devin or Antigravity, including its own, [with a reason](#changing-the-model-of-a-bot). Without it, a bot can't change any.
 
 **Change roles and categories** lets the bot write the role and the category of any bot, including its own. Without it, a bot can't change any. It never changes the name, how other bots see it or the look.
 
@@ -351,10 +351,10 @@ bots model change iris default --reason "The simple work is back"
 ```
 
 - `list` prints the model that the bot uses, the change that waits for it, and the models of its agent with their levels. The app reads them from the agent when it opens and once an hour.
-- Without a level, the command uses `default`. In Devin the level is part of the model, so it has to be said.
+- Without a level, the command uses `default`. In Devin and Antigravity the level is part of the model, so it has to be said.
 - The command only asks. The app makes the change, while Herdr shows the `bots` layout.
 - **It never stops work.** The change waits while the bot works, waits for your answer, has a subagent running or has a task or a room message in progress. Then the bot restarts and continues the same conversation. A command left in the background holds the change until it ends or the bot stops it, for at most 30 minutes after the last answer of the bot.
-- **It looks for text that you did not send.** If there is any in the terminal of the bot, the change waits until you send or erase it. It also waits, and the profile says why, when the app [can't see the box where you type](#text-left-in-a-terminal). The app looks just before the restart, so what you start to type in that last second is lost. Only in Claude Code: in Devin the app can't see that text, and the restart loses it. When you change the model yourself, the bot restarts at once, and that text is lost too.
+- **It looks for text that you did not send.** If there is any in the terminal of the bot, the change waits until you send or erase it. It also waits, and the profile says why, when the app [can't see the box where you type](#text-left-in-a-terminal). The app looks just before the restart, so what you start to type in that last second is lost. Only in Claude Code: in Devin and Antigravity the app can't see that text, and the restart loses it. In them it can't see a subagent or a command left in the background either, and the restart ends them. When you change the model yourself, the bot restarts at once, and that text is lost too.
 - **Your own change goes on if you close its window.** If it fails after that, a notice says why. What you write to the bot in the meantime waits for the new terminal.
 - While the change waits, the bot receives no new task or room message. They go out after it. Your own messages still go to the bot. One that you send during the restart, from the app or from the phone, waits and arrives after it.
 - A bot that is off is not turned on. It uses the new model when it starts.
@@ -938,4 +938,3 @@ About bots that run on Antigravity, checked with version 1.6.4:
 - The card leaves out the option "always allow non-workspace access", because it opens every folder of the computer to the bot. To open one folder, use [other folders](#other-folders) in the profile. The option is still in the terminal.
 - "Persist to settings.json" allows the command in every conversation of Antigravity, also outside this app.
 - The phone page doesn't answer questions of these bots.
-- Only you change their model.

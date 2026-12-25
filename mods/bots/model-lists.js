@@ -2,7 +2,7 @@ import { knownAgents, notify } from "herdr";
 import { query } from "./database.js";
 import { listModels } from "./models.js";
 
-const changeableAgents = ["claude", "devin"];
+export const changeableAgents = ["claude", "devin", "antigravity"];
 
 const rowsOf = (models) => models.flatMap((model) => model.levels.map((level) => ({ model: model.id, effort: level.id, label: level.name })));
 
