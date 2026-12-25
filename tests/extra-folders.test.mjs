@@ -99,10 +99,12 @@ for (const [typed, reason] of [
   ["~/Library", /Hidden folders/],
   ["~/Library/Mail", /Hidden folders/],
   ["~/botz", /other bots/],
+  ["~/BOTZ", /other bots/],
   ["~/botz/planner", /other bots/],
   ["~/link", /Hidden folders/],
 ]) {
   test(`the folder ${typed} is refused`, async () => {
+    mkdirSync(inHome("BOTZ"), { recursive: true });
     symlinkSync(inHome(".ssh"), inHome("link"));
     await assert.rejects(addFolder("writer", typed), reason);
     assert.deepEqual(await rows(), []);
@@ -125,6 +127,12 @@ test("a folder that became a link, or is gone, is left out and said", async () =
   assert.match(world.notified[0].body, /\/site$/);
   rmSync(inHome("other"), { recursive: true });
   assert.equal(await started(), "antigravity --mode accept-edits");
+});
+
+test("a folder that is not allowed is left out, also when it is already saved", async () => {
+  await query`insert into bot_extra_folders (bot, path) values ('writer', ${inHome(".ssh")})`;
+  assert.equal(await started(), "antigravity --mode accept-edits");
+  assert.match(world.notified[0].body, /\/\.ssh$/);
 });
 
 test("the profile adds and removes a folder, and says why one is refused", async () => {
