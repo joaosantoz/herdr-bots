@@ -560,6 +560,17 @@ bots board confirm 57
 
 For the other agents, see how each one allows a command.
 
+### After the team moves to another app
+
+If your bots move to another app on the same Mac, the `bots` command is still installed, and a bot could use it by mistake. In the [settings](#settings), turn on **The team moved to another app**. From then on:
+
+- `bots` refuses to change the board, send a message, change a model, a profile or a team note, and start or stop a bot. The answer tells the bot to use `guild`, the command of the new app.
+- A bot that already runs in the new app gets the same answer.
+- The commands that read still work, and so does `bots message cancel`.
+- The list of bots says that the switch is on. Press **Undo** there, or **Off** in the settings, to go back. The permissions of the bots stay as they were.
+- It stops only the command. What you do in the app still works, and the messages and cards that were already waiting still go out. To hold them, use [Pause all](#pause-all).
+- A bot can't turn it on or off with the command. It is saved in `bots.db`, so it stays after Herdr closes.
+
 ### Epics and filters
 
 Epics are in a row above the columns, with the ones that need you first. Each one shows its lead, how many tasks are done and what it waits for. The columns have only tasks, and a task of an epic shows the name of the epic.
@@ -688,6 +699,7 @@ The gear at the bottom of the list opens the settings. They belong to this compu
 - **Keep the Mac awake:** on or off. See [below](#keep-the-mac-awake).
 - **Prefix of the cards:** gives each card a key, such as `GUILD-96`. See [Keys of the cards](#keys-of-the-cards).
 - **Changes to AGENTS.md in any message:** on or off. See [Changes to AGENTS.md](#changes-to-agentsmd).
+- **The team moved to another app:** on or off. It comes off. See [After the team moves to another app](#after-the-team-moves-to-another-app).
 - **Phone page:** talk to your bots from a phone on the same Wi-Fi. It comes off. See [Phone](#phone).
 - **Check this Mac:** press **Check** to see if the app has what it needs: Herdr, `hc`, `sqlite3`, `perl`, the programs of macOS, the `bots` command and the agents. For each thing that is missing, it says what stops working and how to solve it. It installs nothing and sends nothing. Only Claude Code tells the app if you are signed in, so for the others the list says **Don't know**. `sqlite3` must be 3.38 or later, and 3.42 or later for the list of skills and connectors.
 

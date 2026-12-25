@@ -146,6 +146,7 @@ The command waits up to 10 seconds, and says if the message was delivered or why
 If the app doesn't know whether a message arrived, you receive a message about it.
 Exit code 3 means that the message is saved, but nobody delivers it now. If it can't wait, cancel it, and then use hc send.
 Use hc send also for an emergency while everything is paused, and for a terminal that is not a bot.
+If the answer says that the team moved, use the command guild, and not hc send.
 HELP
 }
 
@@ -210,7 +211,7 @@ open_database() {
       ('tasks', 'id'), ('tasks', 'title'), ('tasks', 'details'), ('tasks', 'bot'), ('tasks', 'state'), ('tasks', 'created_at'),
       ('task_runs', 'id'), ('task_runs', 'task'), ('task_runs', 'bot'), ('task_runs', 'state'), ('task_runs', 'comment'), ('task_conditions', 'done_when'), ('task_skills', 'skill'), ('task_checks', 'command'),
       ('task_needs', 'needs'), ('held_tasks', 'task'), ('kept_answers', 'reply'), ('epics', 'task'), ('delegations', 'state'), ('delegation_runs', 'run'), ('delegation_runs', 'purpose'), ('task_checks', 'folder'),
-      ('task_changes', 'author_kind'), ('task_changes', 'author'), ('task_changes', 'field'), ('task_changes', 'previous'), ('task_changes', 'value'), ('task_changes', 'note'), ('task_changes', 'run'), ('card_writers', 'bot'), ('bot_starts', 'bot'), ('card_lines', 'line'), ('card_places', 'position'), ('task_places', 'chosen_by_user'), ('bot_cards', 'place'), ('delivery_pauses', 'id'),
+      ('task_changes', 'author_kind'), ('task_changes', 'author'), ('task_changes', 'field'), ('task_changes', 'previous'), ('task_changes', 'value'), ('task_changes', 'note'), ('task_changes', 'run'), ('card_writers', 'bot'), ('bot_starts', 'bot'), ('card_lines', 'line'), ('card_places', 'position'), ('task_places', 'chosen_by_user'), ('bot_cards', 'place'), ('delivery_pauses', 'id'), ('team_moves', 'id'),
       ('bot_names', 'state'), ('bots', 'agent'), ('bot_models', 'effort'), ('agent_models', 'label'), ('model_changes', 'state'), ('model_changes', 'reason'), ('changing_bots', 'bot'), ('bot_orders', 'note'),
       ('bot_permissions', 'bot'), ('bot_permissions', 'permission'), ('bot_profiles', 'role'), ('team_notes', 'removed_at'), ('removed_notes', 'bot'), ('edited_notes', 'bot'), ('bot_categories', 'category'), ('bot_messages', 'looked_at'), ('card_keys', 'label'), ('card_fields', 'type'), ('card_projects', 'project'), ('card_values', 'label'))
     select count(*) from needed where not exists (select 1 from pragma_table_info(place) where name = field)") || refuse "Couldn't read $database: $missing"
@@ -223,7 +224,17 @@ read_called_names() {
   called_names="create temp view called_names as select bot as folder, name as given, state as given_state from main.bot_names where state <> 'left' and (name = bot or not $is_folder);"
 }
 
+refuse_after_move() {
+  refuse "The team moved to another app. Here you can only read. Nothing was changed or sent. Use the command guild."
+}
+
+# A bot in the new app is not recognized here, so it has to hear about the move before anything else that is wrong.
+check_move() {
+  [ "$(ask -readonly "$database" "select count(*) from team_moves")" != 1 ] || refuse_after_move
+}
+
 need_caller() {
+  [ -n "$caller" ] || check_move
   [ -n "$caller" ] || refuse "Only a bot can change $1, from its own terminal, and this one was not recognized. Here you can use $2."
 }
 
@@ -343,17 +354,22 @@ need_card() {
   key=$1
 }
 
+refuse_card() {
+  [ -n "$caller" ] || check_move
+  refuse "$1"
+}
+
 find_card() {
   number=${1##*-}
   prefix=$(ask -readonly "$database" "select prefix from card_counts where board = ''") || refuse "Couldn't read the prefix of the cards: $prefix"
   case "$1" in
     *-*)
-      [ -n "$prefix" ] || refuse "The cards have no prefix, so $1 is not a card. Use only the number, such as $number. Nothing was changed."
-      [ "$(printf '%s' "${1%-*}" | LC_ALL=C tr '[:lower:]' '[:upper:]')" = "$prefix" ] || refuse "The prefix of the cards is $prefix, so $1 is not a card. Nothing was changed."
+      [ -n "$prefix" ] || refuse_card "The cards have no prefix, so $1 is not a card. Use only the number, such as $number. Nothing was changed."
+      [ "$(printf '%s' "${1%-*}" | LC_ALL=C tr '[:lower:]' '[:upper:]')" = "$prefix" ] || refuse_card "The prefix of the cards is $prefix, so $1 is not a card. Nothing was changed."
       ;;
   esac
   found_card=$(ask -readonly "$database" "select task || ' ' || label from card_keys where number = $number") || refuse "Couldn't read card $1: $found_card"
-  [ -n "$found_card" ] || refuse "Card $1 was not found."
+  [ -n "$found_card" ] || refuse_card "Card $1 was not found."
 }
 
 open_card() {
@@ -503,6 +519,7 @@ confirm_task() {
   shift
   read_options "" "$@"
   open_database
+  [ -n "$caller" ] || check_move
   [ -n "$caller" ] || refuse "Can't check. This terminal was not recognized as the one of a bot, so the task was neither confirmed nor refused."
   author="case author_kind when 'user' then 'the user' when 'app' then 'the app' else $shown_author || ', a bot' end"
   written_by="coalesce(', written by ' || (select $shown_bot from card_writers where task = card.id and field ="
@@ -565,17 +582,27 @@ create_card() {
     "select coalesce('-' || reason, '+Card ' || $(label_of_card '(select id from created)') || ' was created for ' || $(shown_name "$(text_value "$bot")") || '. Its version is ' || (select max(id) from task_changes) || '.') from decision"
 }
 
+# It runs inside the transaction that writes, so a command that started before the user turned the switch on can't pass.
+only_before_move="create temp table old_app (is_closed integer constraint old_app_is_closed check (not is_closed));
+  insert into old_app select exists (select 1 from team_moves);"
+
+explain_move() {
+  case "$1" in
+    *"constraint failed: old_app_is_closed"*) refuse_after_move ;;
+  esac
+}
+
 change() {
   decision=$1
   shift
-  result=$(ask "$database" "begin immediate" \
+  result=$(ask "$database" "begin immediate" "$only_before_move" \
     "create temp table caller as select $(text_value "$caller") as name, exists (select 1 from bot_permissions where bot = $(text_value "$caller") and permission = 'board') as is_owner,
       exists (select 1 from bot_permissions where bot = $(text_value "$caller") and permission = 'models') as changes_models,
       exists (select 1 from bot_permissions where bot = $(text_value "$caller") and permission = 'profiles') as changes_profiles,
       exists (select 1 from bot_permissions where bot = $(text_value "$caller") and permission = 'notes') as manages_notes,
       exists (select 1 from bot_permissions where bot = $(text_value "$caller") and permission = 'power') as has_power,
       exists (select 1 from bot_permissions where bot = $(text_value "$caller") and permission = 'approval') as records_user" \
-    "create temp table decision as $decision" "$@" "commit") || refuse "Couldn't change the $group: ${result%%"$line_break"+*}. Nothing was changed."
+    "create temp table decision as $decision" "$@" "commit") || { explain_move "$result"; refuse "Couldn't change the $group: ${result%%"$line_break"+*}. Nothing was changed."; }
   case "$result" in
     -*) refuse "${result#-}" ;;
   esac
@@ -1116,6 +1143,7 @@ change_note() {
 }
 
 need_sender() {
+  [ -n "$caller" ] || check_move
   [ -n "$caller" ] || refuse "Only a bot can use bots message, from its own terminal, and this one was not recognized. Nothing was sent. Use hc send."
 }
 
@@ -1169,10 +1197,10 @@ send_message() {
     *[\"\<\>]*) refuse "The name of your folder has quotes or < >, which can't go in a message. Nothing was sent." ;;
   esac
   read_receivers "$names"
-  sent=$(ask "$database" "begin immediate" \
+  sent=$(ask "$database" "begin immediate" "$only_before_move" \
     "create temp table before as select coalesce(max(id), 0) as id from bot_messages" \
     "insert into bot_messages (sender, receiver, text) select $(text_value "$caller"), bot, trim($(text_value "$message"), char(9, 10, 32)) from ($receivers)" \
-    "select group_concat(id) from bot_messages where id > (select id from before)" "commit") || refuse "Couldn't save the message: $sent. Nothing was sent."
+    "select group_concat(id) from bot_messages where id > (select id from before)" "commit") || { explain_move "$sent"; refuse "Couldn't save the message: $sent. Nothing was sent."; }
   notice=$(layout_notice "Messages go out")
   case "$notice" in
     *"another layout"*) ;;
