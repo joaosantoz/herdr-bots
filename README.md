@@ -24,7 +24,7 @@ A layout and mod for the Herdr app that show terminal agents as a list of bots, 
 - Templates: make a new bot from one that already works
 - Usage: what each bot used today, in the last 7 days and in total, by agent and model
 - Unread marks, and pins to keep a conversation at the top. The pin is on the row of the list. A message counts as read only when its conversation is on the screen
-- Copy a message, reply to it, or ask the bot to remember it
+- Copy a message, reply to it, or ask the bot to remember it. A block of text or code in an answer has its own **Copy**, which copies only the block, except inside a list or a quote
 - Terminal hidden until you click the monitor icon
 
 ## Install
