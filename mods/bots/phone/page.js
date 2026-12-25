@@ -3,11 +3,12 @@ import { activeMention, mentionOptions, mentionReplacement } from "/mentions.js"
 const pollTime = 2000;
 const longestRequest = 10000;
 const storageKey = "messages";
+const draftsKey = "drafts";
 const cardsShown = 40;
 const tabs = { bots: "Bots", rooms: "Rooms", board: "Board" };
 const parents = { bot: "bots", room: "rooms", card: "board" };
 const element = (id) => document.getElementById(id);
-const page = { data: null, version: "", open: { kind: "bots", name: "" }, column: null, shown: {}, connected: true, paired: true, drafts: {}, removed: new Set(), polling: false, posting: false, positions: {}, restore: null, touching: false, late: false };
+const page = { data: null, version: "", open: { kind: "bots", name: "" }, column: null, shown: {}, connected: true, paired: true, drafts: readDrafts(), removed: new Set(), polling: false, posting: false, positions: {}, restore: null, touching: false, late: false };
 
 const statusLabels = { working: "Working", blocked: "Needs you", idle: "Idle", done: "Done", starting: "Starting", offline: "Offline", unknown: "Same bot or a new one?" };
 const problems = {
@@ -38,6 +39,20 @@ function readKept() {
   } catch {
     return [];
   }
+}
+
+function readDrafts() {
+  try {
+    return JSON.parse(localStorage.getItem(draftsKey)) ?? {};
+  } catch {
+    return {};
+  }
+}
+
+function keepDraft(text) {
+  const { [keyOf(page.open)]: _before, ...others } = page.drafts;
+  page.drafts = text ? { ...others, [keyOf(page.open)]: text } : others;
+  localStorage.setItem(draftsKey, JSON.stringify(page.drafts));
 }
 
 const keep = (messages) => localStorage.setItem(storageKey, JSON.stringify(messages));
@@ -470,6 +485,8 @@ function show(id, text) {
 function drawPairing() {
   page.data = null;
   page.version = "";
+  page.drafts = {};
+  localStorage.setItem(draftsKey, "{}");
   element("content").replaceChildren();
   element("message").value = "";
   show("warning", "");
@@ -498,7 +515,9 @@ function draw() {
   element("tabs").replaceChildren(...Object.entries(tabs).map(([id, label]) => tab(`tab-${id}`, label, null, id === kind, () => go(id))));
   element("title").textContent = tabs[kind] ?? (kind === "card" ? "Card" : titleOf(openTalk() ?? { name }));
   show("subtitle", talk ? (kind === "room" ? talk.members.map(titleIn(talk)).join(", ") : statusOf(talk)) : "");
+  const appears = element("composer").hidden && talk;
   element("composer").hidden = !talk;
+  if (appears) resize();
   if (!page.data) return;
   if (isTalk() && talk) {
     const reason = unavailableReason(talk);
@@ -619,7 +638,6 @@ function resize() {
 }
 
 function openFromAddress() {
-  if (isTalk()) page.drafts[keyOf(page.open)] = element("message").value;
   page.positions[keyOf(page.open) || page.open.kind] = element("content").scrollTop;
   page.open = readAddress();
   page.restore = parents[page.open.kind] ? null : page.positions[keyOf(page.open) || page.open.kind] ?? null;
@@ -639,6 +657,7 @@ element("composer").addEventListener("submit", (event) => {
   if (!text || element("send").disabled) return;
   keep([...readKept(), { id: newId(), ...target(), text, time: new Date().toISOString() }]);
   element("message").value = "";
+  keepDraft("");
   page.scrolls = true;
   resize();
   drawMentions();
@@ -648,6 +667,7 @@ element("composer").addEventListener("submit", (event) => {
 
 element("message").addEventListener("input", () => {
   element("send").disabled = !element("message").value.trim();
+  keepDraft(element("message").value);
   resize();
   drawMentions();
 });

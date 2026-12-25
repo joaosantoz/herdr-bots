@@ -660,6 +660,7 @@ The code works once, for 5 minutes, and five wrong tries in total cancel it, no 
 
 **What to expect**
 
+- Text that you typed and didn't send stays on the phone, one for each bot and room, also when the page reloads.
 - A message from the phone goes to the bot as yours, with the same rules as in the app, and appears in the conversation on the Mac. It waits while the bot is starting, and the page shows if it is waiting, was sent or failed. If the connection drops, the phone sends it when it comes back, and only once. If Herdr closes while a message goes out, the app looks for it in the conversation, as it does with [yours](#your-messages-to-a-bot). If it isn't there after 90 seconds, the page says that it may not have arrived, and never repeats it by itself. The next messages wait for it, as in the app, until you press **Send again**, which keeps its place in the line, or **Remove**.
 - Permissions and questions are answered on the Mac. The page only says that the bot needs you.
 - The Mac must stay awake, with Herdr open in the `bots` layout. The window can be hidden and the screen can be off, but a Mac that sleeps delivers nothing: change it in **System Settings**, in the battery or energy options, or use an app that keeps it awake. When Herdr is closed or in another layout, the page says so and takes no messages.

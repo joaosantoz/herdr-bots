@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { beforeEach, test } from "node:test";
-import { element, kept, mac, open, pause, poll, press, send, startPage, type } from "./support/browser.mjs";
+import { element, kept, mac, open, pause, poll, press, reloadPage, send, startPage, type } from "./support/browser.mjs";
 
 const content = element("content");
 const room = (name) => ({ name, members: ["ana", "bia"], needs: null, can_write: true, last: null });
@@ -198,6 +198,42 @@ test("the name of a bot in a message is a label with its name of today, and a ta
   assert.equal(content.all("bubble")[0].textContent.replaceAll("|", ""), "ask @poppy now");
   await press(labels[1]);
   assert.equal(location.hash.replace("#", ""), "bot/ana");
+});
+
+test("text not sent is still there after a reload, one for each conversation, and a sent message leaves none", async () => {
+  await open("room/team");
+  type("for the room");
+  await open("bot/ana");
+  type("for ana");
+  await reloadPage(readFileSync);
+  assert.equal(element("message").value, "for ana");
+  await send("for ana");
+  await open("room/team");
+  assert.equal(element("message").value, "for the room");
+  await reloadPage(readFileSync);
+  await open("bot/ana");
+  assert.equal(element("message").value, "");
+});
+
+test("a phone without access keeps no text", async () => {
+  await open("room/team");
+  type("private");
+  mac.isLocked = true;
+  await poll();
+  assert.equal(element("pairing").hidden, false);
+  assert.doesNotMatch(localStorage.getItem("drafts"), /private/);
+  mac.isLocked = false;
+});
+
+test("the message field has the height of its text after a reload inside a conversation", async () => {
+  Object.defineProperty(element("message"), "scrollHeight", { configurable: true, get: () => (element("composer").hidden ? 0 : 88) });
+  await open("room/team");
+  element("composer").hidden = true;
+  await reloadPage(readFileSync);
+  await poll();
+  assert.equal(element("composer").hidden, false);
+  assert.equal(element("message").style.height, "88px");
+  delete element("message").scrollHeight;
 });
 
 const answer = async (text) => {
