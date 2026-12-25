@@ -1,4 +1,5 @@
 import { exec } from "herdr";
+import { antigravityKinds, antigravitySessions } from "./antigravity.js";
 import { readDevinSince } from "./devin.js";
 import { droidSessions } from "./droid.js";
 import { isOpenAt } from "./subagents.js";
@@ -15,14 +16,14 @@ my @kept;
 
 sub reads_on {
   my $line = shift;
-  return 1 unless $line =~ /"type":"(?:user|assistant|queued_command|message|session_start|agent_turn_outcome)"/;
-  my $written = $line =~ /"type":"assistant"|"role":"assistant"/;
+  return 1 unless $line =~ /"type":"(?:user|assistant|queued_command|message|session_start|agent_turn_outcome|${antigravityKinds})"/;
+  my $written = $line =~ /"type":"assistant"|"role":"assistant"|"type":"PLANNER_RESPONSE"/;
   return 1 if !$written && index($line, '"tool_use_id":') >= 0;
   if ($written) {
-    my ($time) = sort { $b cmp $a } $line =~ /"timestamp":"(\d{4}-[^"]*)"/g;
+    my ($time) = sort { $b cmp $a } $line =~ /"(?:timestamp|created_at)":"(\d{4}-[^"]*)"/g;
     return 0 if $time && $time lt $since;
   }
-  if ($written && index($line, '"type":"text"') < 0) {
+  if ($written && index($line, '"type":"text"') < 0 && index($line, '"type":"PLANNER_RESPONSE"') < 0) {
     return 1 if $space < 0;
     $space -= length $line;
   }
@@ -57,6 +58,7 @@ async function readLines(paths, since) {
 const readers = {
   claude: async (bot, since) => parsers.claude(await readLines([await claudeTranscript(bot)].filter(Boolean), since)),
   devin: (bot, since) => readDevinSince(bot.folder, since),
+  antigravity: async (bot, since) => parsers.antigravity(await readLines(await antigravitySessions(bot.folder, 1), since)),
   droid: async (bot, since) => parsers.droid(await readLines(await droidSessions(bot.folder), since)),
 };
 

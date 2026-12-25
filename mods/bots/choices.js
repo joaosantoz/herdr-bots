@@ -33,6 +33,7 @@ async function droidSettings(name, { model, effort }) {
 const options = {
   claude: (_name, { model, effort }) => [...(model ? ["--model", model] : []), ...(effort ? ["--effort", effort] : [])],
   devin: (_name, { effort }) => ["--model", effort],
+  antigravity: (_name, { effort }) => ["--model", effort],
   droid: droidSettings,
 };
 

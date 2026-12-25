@@ -107,6 +107,22 @@ test("a change of agent and the files of Droid are read", async () => {
   assert.deepEqual(await read(), ["scout"]);
 });
 
+test("the conversations of Antigravity are read when they change", async () => {
+  world.shared["bots.agents"].scout = "antigravity";
+  await query`insert or replace into bots (name, agent) values ('scout', 'antigravity')`;
+  await read();
+  const root = `${world.home}/.gemini/antigravity-cli`;
+  const logs = `${root}/brain/11-22/.system_generated/logs`;
+  mkdirSync(logs, { recursive: true });
+  const say = (index, content) => appendFileSync(`${logs}/transcript_full.jsonl`, `${JSON.stringify({ step_index: index, type: "PLANNER_RESPONSE", status: "DONE", created_at: "2026-12-25T10:00:00Z", content })}\n`);
+  say(1, "Hello");
+  appendFileSync(`${root}/history.jsonl`, `${JSON.stringify({ display: "hi", timestamp: 1, workspace: `${world.home}/botz/scout`, conversationId: "11-22" })}\n`);
+  assert.deepEqual([await read(), texts()[1]], [["scout"], "Hello"]);
+  assert.deepEqual(await read(), []);
+  say(2, "Bye");
+  assert.deepEqual([await read(), texts()[1]], [["scout"], "Bye"]);
+});
+
 test("the database of Devin reads only the bots of Devin, and one that works is always read", async () => {
   world.shared["bots.agents"].scout = "devin";
   await read();

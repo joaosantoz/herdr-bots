@@ -38,7 +38,7 @@ cd herdr-bots
 herdr-app do layout.switch --name bots
 ```
 
-The script copies only the `bots` layout and mod, and adds Devin and Droid to `programs.json` if they are missing. Then the previous version of that file is kept as `programs.json.before`. If the file isn't valid JSON, the script says so and installs nothing. Other layouts and mods are not changed. To see if something is missing on your Mac, press **Check** under **Check this Mac** in the [settings](#settings).
+The script copies only the `bots` layout and mod, and adds Devin and Droid to `programs.json` if they are missing. Then the previous version of that file is kept as `programs.json.before`. Herdr already knows Claude Code and Antigravity (`agy`). If the file isn't valid JSON, the script says so and installs nothing. Other layouts and mods are not changed. To see if something is missing on your Mac, press **Check** under **Check this Mac** in the [settings](#settings).
 
 It also links the [command of the bots](#the-bots-command) as `~/.local/bin/bots`. If that folder has another `bots`, can't be written or isn't in your `PATH`, the script says so and goes on. With `HERDR_APP_HOME` set to another folder, the link is not made or changed, so a test copy never replaces the command you use. To remove the command, delete the link: `rm ~/.local/bin/bots`.
 
@@ -74,7 +74,7 @@ When a folder with the name of a bot you had appears and it isn't the folder tha
 
 ### Changes to AGENTS.md
 
-A bot reads its `AGENTS.md` when it starts. If the file changes while the bot is running, the next message that it receives also carries the new and the removed lines, once. A bot that runs on Claude Code gets them with any message: from its chat, its terminal, another bot, a task or a room. Devin and Droid get them only with a task or a room message.
+A bot reads its `AGENTS.md` when it starts. If the file changes while the bot is running, the next message that it receives also carries the new and the removed lines, once. A bot that runs on Claude Code gets them with any message: from its chat, its terminal, another bot, a task or a room. Devin, Droid and Antigravity get them only with a task or a room message.
 
 - Nothing is sent only for this. Several changes go together, and a change that you undo is not sent.
 - If the message fails, or you stop the bot before it starts to answer, the changes go with the next one.
@@ -105,7 +105,7 @@ If the terminal of a bot has text that you typed and did not send, a message wou
 - After 1 minute without seeing the box, the Mac tells you, once in each wait, if the alerts are on.
 - **Stop** never erases that text. If the terminal can't be read at that moment, the message that you stopped can stay in it, and the next ones wait for it.
 - If a card ended without saying its result and you send the text, instead of erasing it, the card goes to **Needs you**: the bot moved on to your message.
-- Only in Claude Code: in Devin and Droid the app can't see that text. There, if you press **Stop**, the app erases nothing, because the message that you stopped may be back in it. The next messages of that bot wait after every **Stop**, also after you close Herdr, until you press **The box is clean** or its terminal closes. The button appears when the bot has stopped.
+- Only in Claude Code: in Devin, Droid and Antigravity the app can't see that text. There, if you press **Stop**, the app erases nothing, because the message that you stopped may be back in it. The next messages of that bot wait after every **Stop**, also after you close Herdr, until you press **The box is clean** or its terminal closes. The button appears when the bot has stopped.
 - If a bot goes on working for 5 seconds after **Stop**, its chat says so, and so does the room or the card where you stopped it. **Stop again** and **Open terminal** are there. The notice goes away when the bot stops, and the app doesn't press anything else by itself.
 
 **Pasted text stays out of a hidden terminal.** Herdr gives a paste to the last terminal used when no text field has the keyboard, for example from a dictation app. In this layout that terminal can be hidden, so the app keeps a tab called **No terminal** as the active one. A text pasted at that moment goes nowhere: click the message field and paste again. The tab also appears in the main layout of Herdr. If you close it, the app makes it again.
@@ -274,7 +274,7 @@ When one bot writes to another, both conversations show a card with who wrote, w
 - Messages exchanged during a task or a room answer are shown after it.
 - The text is shown as it was written, without formatting. A long one shows the first three lines, and **Show more** opens the rest.
 - A message from a terminal or a subagent that is not one of your bots stays as a single line, **Message from**.
-- This works for bots that receive messages in Claude Code or Droid.
+- This works for bots that receive messages in Claude Code, Droid or Antigravity.
 
 ### Sending a message from a bot
 
@@ -398,7 +398,7 @@ Click the board icon at the foot of the list, then **+** to write a **Task** or 
 - A message you send while the bot works on a task is part of that task.
 - With Claude Code, a task stays in progress while a background subagent works, and the card keeps the answer that comes after the last one ends. If a subagent writes nothing for 30 minutes, the app stops waiting for it. The app also stops waiting when the terminal closes, the agent changes or you press **Stop**. **Stop** may leave a background subagent running in the terminal.
 - With Claude Code, a command or a monitor left running in the background also counts as work, but only until the bot says `done` or `needs you`. A server that never stops doesn't hold a finished task. The card says how many commands are running, and the app waits at most 30 minutes after the last thing the bot wrote.
-- With Droid and Devin, the app doesn't know yet how a background subagent is recorded. It lists none, and the card can move before a subagent ends.
+- With Droid, Devin and Antigravity, the app doesn't show background subagents. It lists none, and the card can move before a subagent ends.
 - Waiting tasks and room messages are sent, and answers collected, only while Herdr shows the `bots` layout. In another layout a bot finishes what it already received, and the rest continues when you come back.
 - When Claude Code or Droid stops with its own error, such as a reached limit, the card shows that error as the reason. It is never kept as the answer. The chat shows it too.
 - **Stop** interrupts the bot and returns the card to **To do**.
@@ -584,6 +584,7 @@ When you write or edit a task that is not an epic, you can choose the skill that
 | Claude Code | `~/.claude/skills` | `.claude/skills` |
 | Devin | `~/.config/devin/skills`, `~/.agents/skills` | `.devin/skills`, `.agents/skills` |
 | Droid | `~/.factory/skills`, `~/.agents/skills` | `.factory/skills` |
+| Antigravity | `~/.gemini/config/skills`, `~/.agents/skills` | `.agents/skills` |
 
 ### Epics
 
@@ -656,7 +657,7 @@ The gear at the bottom of the list opens the settings. They belong to this compu
 - **Prefix of the cards:** gives each card a key, such as `GUILD-96`. See [Keys of the cards](#keys-of-the-cards).
 - **Changes to AGENTS.md in any message:** on or off. See [Changes to AGENTS.md](#changes-to-agentsmd).
 - **Phone page:** talk to your bots from a phone on the same Wi-Fi. It comes off. See [Phone](#phone).
-- **Check this Mac:** press **Check** to see if the app has what it needs: Herdr, `hc`, `sqlite3`, `perl`, the programs of macOS, the `bots` command and the agents. For each thing that is missing, it says what stops working and how to solve it. It installs nothing and sends nothing. Only Claude Code tells the app if you are signed in, so for Devin and Droid the list says **Don't know**. `sqlite3` must be 3.38 or later, and 3.42 or later for the list of skills and connectors.
+- **Check this Mac:** press **Check** to see if the app has what it needs: Herdr, `hc`, `sqlite3`, `perl`, the programs of macOS, the `bots` command and the agents. For each thing that is missing, it says what stops working and how to solve it. It installs nothing and sends nothing. Only Claude Code tells the app if you are signed in, so for the others the list says **Don't know**. `sqlite3` must be 3.38 or later, and 3.42 or later for the list of skills and connectors.
 
 ### Keep the Mac awake
 
@@ -694,7 +695,7 @@ The code works once, for 5 minutes, and five wrong tries in total cancel it, no 
 - A message from the phone goes to the bot as yours, with the same rules as in the app, and appears in the conversation on the Mac. It waits while the bot is starting, and the page shows if it is waiting, was sent or failed. If the connection drops, the phone sends it when it comes back, and only once. If Herdr closes while a message goes out, the app looks for it in the conversation, as it does with [yours](#your-messages-to-a-bot). If it isn't there after 90 seconds, the page says that it may not have arrived, and never repeats it by itself. The next messages wait for it, as in the app, until you press **Send again**, which keeps its place in the line, or **Remove**.
 - **A message from the phone never runs a command or presses a key in the terminal.** The page refuses text to a bot that starts with `!` or `/`, because the agent would take it as a command, a text that is only a word that closes the agent, such as `exit`, and any text with control characters. Only `/clear` and `/compact` are allowed. An answer that you type follows the same rules. In a room, a message can start with any character, because the bots receive it after a line of the app.
 - **A question of a Claude Code bot can be answered on the phone.** It appears at the end of its conversation, with the same options as on the Mac. Press one, or type another answer in the message field when the question takes it. If you choose several, press each one and then **Next** or **Submit**. If the question changed before your answer arrived, nothing is answered and the page says so. An answer that takes more than 30 seconds to reach the Mac isn't given.
-- **Permissions and plans are answered only on the Mac.** The page isn't encrypted, so someone who copied the access of your phone could approve a command. The app gives an answer of the phone only when the screen shows exactly the question that Claude Code has open, and in doubt it asks you to answer on the Mac. The questions of Devin and Droid are also answered there.
+- **Permissions and plans are answered only on the Mac.** The page isn't encrypted, so someone who copied the access of your phone could approve a command. The app gives an answer of the phone only when the screen shows exactly the question that Claude Code has open, and in doubt it asks you to answer on the Mac. The questions of the other agents are also answered there.
 - The Mac must stay awake, with Herdr open in the `bots` layout. The window can be hidden and the screen can be off, but a Mac that sleeps delivers nothing: change it in **System Settings**, in the battery or energy options, or use an app that keeps it awake. When Herdr is closed or in another layout, the page says so and takes no messages.
 
 **Who can get in**
@@ -728,6 +729,7 @@ Open the profile of a bot to see its tokens. The team view shows the total of to
 | Claude Code | yes | yes | yes |
 | Devin | yes | not available | not available |
 | Droid | yes, except when the organization hides them | yes | not available |
+| Antigravity | yes, without the ones of subagents | not available | not available |
 
 ## Emergency stop
 
@@ -891,3 +893,10 @@ The app gives the place of each button but not its name, so the name is read fro
 | Claude Code | yes | yes |
 | Devin | yes | yes |
 | Droid | yes | yes |
+| Antigravity | yes | no, answer in the terminal |
+
+About bots that run on Antigravity, checked with version 1.6.4:
+
+- They open with `--mode accept-edits`: Antigravity changes files without asking, and asks before a command that you did not allow. In its own default mode it also runs the commands that it finds safe.
+- The first time that a bot opens, Antigravity asks in the terminal if you trust its folder.
+- Only you change their model.

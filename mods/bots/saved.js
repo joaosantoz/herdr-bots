@@ -1,4 +1,5 @@
 import { exec } from "herdr";
+import { antigravityPlace, findAntigravityLines, linesNearStep } from "./antigravity.js";
 import { birthOf, since } from "./birth.js";
 import { findInDevin, readDevin } from "./devin.js";
 import { droidProject } from "./droid.js";
@@ -173,11 +174,14 @@ async function findInFiles(agent, project, folder, words, skipped = []) {
   return lines.flatMap((line) => foundInLine(agent, line));
 }
 
+const findInAntigravity = async (folder, words) => (await findAntigravityLines(folder, words.map(bytePattern), hiddenPrompts, mostFound)).flatMap((line) => foundInLine("antigravity", line));
+
 export async function findSaved(folder, words) {
   const { matches } = matcher(words);
   const found = await Promise.all([
     sideTalksIn(projectFolder(folder)).then((skipped) => findInFiles("claude", projectFolder(folder), folder, words, skipped)),
     findInFiles("droid", droidProject(folder), folder, words),
+    findInAntigravity(folder, words),
     findInDevin(folder, sqlPatterns(words), hiddenPrompts, mostFound),
   ]);
   const messages = found.flat().filter(since(await birthOf(folder))).filter((item) => isMessage(item) && matches(item.text));
@@ -186,12 +190,14 @@ export async function findSaved(folder, words) {
 
 async function itemsNear(folder, source) {
   if (source.agent === "devin") return readDevin(folder, linesAround * 2, source.session, String(source.entry));
+  if (source.agent === "antigravity") return parsers.antigravity(await linesNearStep(source.path, source.entry, linesAround));
   return parsers[source.agent](await perl(linesNear, [source.path, source.entry, linesAround]));
 }
 
 export async function placeOf(folder, { id, time }) {
   const [, session, node] = id.match(/^devin-(.+)-(\d+)$/) ?? [];
   if (session) return { agent: "devin", session, entry: Number(node) };
+  if (id.startsWith("antigravity-")) return antigravityPlace(folder, id);
   const projects = { claude: projectFolder(folder), droid: droidProject(folder) };
   const [found] = await perl(findPlace, [(await sideTalksIn(projects.claude)).join("\n"), JSON.stringify(folder).slice(1, -1), time, id, id.replace(/-\d+$/, ""), ...Object.values(projects)]);
   if (!found) return null;

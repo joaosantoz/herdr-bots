@@ -1,4 +1,5 @@
 import { exec } from "herdr";
+import { antigravityKinds, antigravitySessions } from "./antigravity.js";
 import { birthOf, isFrom } from "./birth.js";
 import { devinSessions, hasDevinNode, readDevinPart } from "./devin.js";
 import { droidProject, droidSessions } from "./droid.js";
@@ -57,9 +58,9 @@ while ($messages < $limit && ($position > 0 || length $buffer)) {
 my $next = $position + length $buffer;
 print join("\t", $found[1], $end, mark_at($end), $next, mark_at($next)), "\n", reverse @kept;`;
 
-const kindsOfFile = { claude: ["user|assistant|queued_command", "3000"], droid: ["message|agent_turn_outcome", "0"] };
+const kindsOfFile = { claude: ["user|assistant|queued_command", "3000"], droid: ["message|agent_turn_outcome", "0"], antigravity: [antigravityKinds, "0"] };
 const fileChanged = 3;
-const timeIn = (line) => line?.match(/"timestamp":"([^"]*)"/)?.[1];
+const timeIn = (line) => line?.match(/"(?:timestamp|created_at)":"([^"]*)"/)?.[1];
 
 export class ConversationChanged extends Error {}
 
@@ -90,6 +91,7 @@ async function partOfDevin(folder, session, place, limit) {
 const sourcesOf = {
   claude: (bot) => claudeTranscripts(bot),
   droid: (bot) => droidSessions(bot.folder, 1000000),
+  antigravity: (bot) => antigravitySessions(bot.folder),
   devin: (bot) => devinSessions(bot.folder),
 };
 

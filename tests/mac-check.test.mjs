@@ -44,7 +44,7 @@ beforeEach(() => {
   install("git", `touch "${world.home}/git-ran"`);
   signedIn(true);
   process.env.PATH = bin();
-  Object.assign(world, { usesProgram: true, shared: {}, bots: {}, hc: [], notified: [], props: { botsRoot: "~/botz" }, knownAgents: ["claude", "devin", "droid"].map((key) => agent(key)) });
+  Object.assign(world, { usesProgram: true, shared: {}, bots: {}, hc: [], notified: [], props: { botsRoot: "~/botz" }, knownAgents: ["claude", "devin", "droid", "antigravity"].map((key) => agent(key)) });
 });
 
 after(() => {
@@ -52,9 +52,9 @@ after(() => {
   rmSync(world.home, { recursive: true, force: true });
 });
 
-test("with everything in place only the sign-in of Devin and Droid isn't known", async () => {
+test("with everything in place only the sign-in of Claude Code is known", async () => {
   const rows = await checkMac();
-  assert.deepEqual(statesOf(rows), { "herdr-app": "ready", hc: "ready", sqlite3: "ready", perl: "ready", macos: "ready", bots: "ready", git: "ready", claude: "ready", devin: "unknown", droid: "unknown" });
+  assert.deepEqual(statesOf(rows), { "herdr-app": "ready", hc: "ready", sqlite3: "ready", perl: "ready", macos: "ready", bots: "ready", git: "ready", claude: "ready", devin: "unknown", droid: "unknown", antigravity: "unknown" });
   assert.equal(rows[0].detail, "Version 0.1.21");
   assert.doesNotMatch(JSON.stringify(rows), /someone@example/);
 });

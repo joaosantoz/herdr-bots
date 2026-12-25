@@ -124,6 +124,21 @@ test("a conversation that gets smaller is read again", async () => {
   assert.deepEqual(await totals(), { editor: 1, scout: 35, writer: 100 });
 });
 
+test("a conversation of Antigravity is counted from where the reading stopped", async () => {
+  const root = `${world.home}/.gemini/antigravity-cli`;
+  const logs = `${root}/brain/11-22/.system_generated/logs`;
+  mkdirSync(logs, { recursive: true });
+  const answer = (index, input) => appendFileSync(`${logs}/transcript_full.jsonl`, `${JSON.stringify({ step_index: index, type: "PLANNER_RESPONSE", created_at: "2026-12-25T10:00:00Z", model: "g", input_tokens: input, cache_read_tokens: 1, output_tokens: 1 })}\n`);
+  writeFileSync(`${root}/history.jsonl`, `${JSON.stringify({ display: "hi", timestamp: 1, workspace: home("editor"), conversationId: "11-22" })}\n`);
+  answer(1, 1000);
+  await read();
+  assert.deepEqual(await totals(), { editor: 1001, scout: 10, writer: 100 });
+  assert.deepEqual(await read(), { finds: 1, own: 0 });
+  answer(2, 2000);
+  await read();
+  assert.deepEqual(await totals(), { editor: 3001, scout: 10, writer: 100 });
+});
+
 test("a Droid session is read again when only its settings changed", async () => {
   const folder = droidProject(home("editor"));
   mkdirSync(folder, { recursive: true });
