@@ -1,6 +1,9 @@
 import { randomBytes } from "crypto";
 import { TextView } from "gpui-base";
+import { div } from "gpui-kit";
+import { notify } from "herdr";
 import { theme } from "./drawing.js";
+import { fileOf, mayHavePaths, openFile, pathInCode, pathsInText } from "./file-links.js";
 import { partsOf, showImagesAsText } from "./image-text.js";
 import { KeptTexts } from "./kept-texts.js";
 import { markdownMentions, mentions } from "./markdown-names.js";
@@ -25,11 +28,26 @@ function placesOf(found, offset = 0) {
 
 const placesInTyped = (text) => placesOf(withoutCode(text).matchAll(mentions));
 
-function placesInMarkdown(text) {
+const inOrder = (places) => places.toSorted((first, second) => first.start - second.start);
+
+const filesInTyped = (text) => (mayHavePaths(text) ? pathsInText(text) : []);
+
+const maskedText = (text) => text.replace(markdownMentions, (part) => (part[0] === "@" ? part : "`".repeat(part.length)));
+
+function filesInPart(text, offset) {
+  const codes = [...text.matchAll(markdownMentions)].filter(({ groups }) => groups.marks).map((found) => ({ start: found.index, end: found.index + found[0].length, file: pathInCode(found[0]), isCode: true }));
+  return [...codes.filter(({ file }) => file), ...pathsInText(maskedText(text))].map((place) => ({ ...place, start: offset + place.start, end: offset + place.end }));
+}
+
+const filesInMarkdown = (text) => (mayHavePaths(text) ? inTextParts(text, filesInPart) : []);
+
+const placesInMarkdown = (text) => inTextParts(text, (part, offset) => placesOf(part.matchAll(markdownMentions), offset));
+
+function inTextParts(text, find) {
   let offset = 0;
   return partsOf(text).flatMap(({ kind, lines }) => {
     const part = lines.join("\n");
-    const places = kind === "text" ? placesOf(part.matchAll(markdownMentions), offset) : [];
+    const places = kind === "text" ? find(part, offset) : [];
     offset += part.length + 1;
     return places;
   });
@@ -54,22 +72,27 @@ function labelled(text, places, write) {
     parts.push(part);
     length += part.length;
   };
-  for (const { start, end, folder } of places) {
-    const name = escaped(`@${shownName(folder)}`);
+  for (const { start, end, folder, file, isCode } of places) {
     add(withoutImage(write(text.slice(written, start))));
+    written = end;
+    if (file) {
+      const path = text.slice(start, end);
+      add(`[${isCode ? path : escaped(path)}](${file})`);
+      continue;
+    }
+    const name = escaped(`@${shownName(folder)}`);
     labels.push({ start: length + 1, end: length + 1 + name.length });
     add(`[${name}](${addressOf(folder)})`);
-    written = end;
   }
   add(write(text.slice(written)));
-  return { text: parts.join(""), labels };
+  return { text: parts.join(""), labels, isChanged: places.length > 0 };
 }
 
-export const labelledMarkdown = (text) => labelled(text, placesInMarkdown(text), (part) => part);
+export const labelledMarkdown = (text) => labelled(text, inOrder([...placesInMarkdown(text), ...filesInMarkdown(text)]), (part) => part);
 
 export function labelledTyped(text) {
   const shown = text.trimEnd();
-  return labelled(shown, placesInTyped(shown), typed);
+  return labelled(shown, inOrder([...placesInTyped(shown), ...filesInTyped(shown)]), typed);
 }
 
 const kept = new KeptTexts(mostKept, mostCharacters);
@@ -80,7 +103,7 @@ function keeping(kind, text, work) {
   if (namesOfKept !== version) kept.clear();
   namesOfKept = version;
   const found = kept.read(`${kind} ${text}`, () => work(text));
-  return found.labels.length ? found : null;
+  return found.isChanged ? found : null;
 }
 
 const phoneMarks = /[\ue000-\ue002]/g;
@@ -89,7 +112,7 @@ function markNames(source, placesIn) {
   const text = source.replace(phoneMarks, "");
   const places = placesIn(text);
   const shown = places.map(({ start, end, folder }, index) => `${text.slice(places[index - 1]?.end ?? 0, start)}\ue000${folder}\ue001@${shownName(folder)}\ue002`);
-  return { text: `${shown.join("")}${text.slice(places.at(-1)?.end ?? 0)}`, labels: places };
+  return { text: `${shown.join("")}${text.slice(places.at(-1)?.end ?? 0)}`, isChanged: places.length > 0 };
 }
 
 const forPhone = (kind, text, placesIn) => (text.includes("@") && keeping(kind, text, () => markNames(text, placesIn))?.text) || text.replace(phoneMarks, "");
@@ -98,7 +121,20 @@ export const phoneMarkdown = (text) => forPhone("phone markdown", text, placesIn
 
 export const phoneTyped = (text) => forPhone("phone typed", text, placesInTyped);
 
+let isCommandDown = false;
+
+const hold = (event) => {
+  isCommandDown = event.modifiers.platform;
+};
+
+function openPath(path) {
+  if (isCommandDown) return openFile(path);
+  notify({ title: "Press Command and click to open the file", body: path, level: "info" });
+}
+
 export function openLink(url, cx) {
+  const path = fileOf(url);
+  if (path) return void openPath(path);
   if (!url.toLowerCase().startsWith(scheme)) return cx.open_url(url);
   const folder = url.startsWith(bots) && knownBots().folders.get(decodeURIComponent(url.slice(bots.length)).toLowerCase());
   return folder ? selectBot(folder) : null;
@@ -106,15 +142,17 @@ export function openLink(url, cx) {
 
 function view(id, { text, labels }) {
   const plain = TextView.markdown(id, text).raw_html(false).selectable(true).on_link_click(openLink);
-  return labels.reduce((shown, { start, end }) => shown.highlight_range(start, end, theme().selected), plain);
+  return div().min_w(0).on_mouse_down("left", hold).child(labels.reduce((shown, { start, end }) => shown.highlight_range(start, end, theme().selected), plain));
 }
+
+const hasPlaces = (text) => text.includes("@") || mayHavePaths(text);
 
 export function markdownView(id, source) {
   const text = showImagesAsText(source);
-  return view(id, (text.includes("@") && keeping("markdown", text, labelledMarkdown)) || { text, labels: [] });
+  return view(id, (hasPlaces(text) && keeping("markdown", text, labelledMarkdown)) || { text, labels: [] });
 }
 
 export function typedView(id, text) {
-  const found = text.includes("@") && keeping("typed", text, labelledTyped);
+  const found = hasPlaces(text) && keeping("typed", text, labelledTyped);
   return found ? view(id, found) : text;
 }

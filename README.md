@@ -224,6 +224,11 @@ A chat opens with its latest messages. Scroll up to load the older ones, in chat
 
 On the Mac, an image that a bot writes in a message, such as `![chart](chart.png)`, shows its text and its path. An image from the internet shows a link, and nothing is loaded.
 
+The path of a file or a folder of the Mac, such as `/Users/you/site/index.html` or `~/notes.md`, is a link in the messages, cards and notes. Press Command and click to open it. A click alone only says how.
+
+- A page, a picture, a PDF, a text, a sound or a video opens in its app. A source file, such as `.js` or `.sh`, opens in the text editor and never runs. Anything else, such as an app, is only shown in the Finder.
+- The path has to start with `~/` or a folder such as `/Users`, `/tmp` or `/Volumes`. A path relative to the folder of the bot, or inside a block of code, stays as text. So does one with spaces, unless it is in inline code and ends with the name of a file.
+
 A message that you write while the bot can't receive it waits, and goes out when the bot is ready. It also waits for [text left in the terminal](#text-left-in-a-terminal).
 
 - If a message may not have arrived, it is never sent again by itself, and the next ones to that bot wait for it and say so. The [phone](#phone) has its own line.

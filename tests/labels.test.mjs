@@ -64,7 +64,7 @@ test("a click opens the bot, and an address that a bot writes does nothing", () 
 });
 
 test("the views call openLink, also without a label", () => {
-  for (const view of [markdownView("1", "Hi"), markdownView("2", "@dante"), typedView("3", "@dante")]) assert.equal(view.node.calls.find(([key]) => key === "on_link_click")[1][0], openLink);
+  for (const view of [markdownView("1", "Hi"), markdownView("2", "@dante"), typedView("3", "@dante")]) assert.equal(view.node.kids[0].node.calls.find(([key]) => key === "on_link_click")[1][0], openLink);
 });
 
 test("a copied text and a preview have the names of today in plain text", () => {
