@@ -1,12 +1,12 @@
-import { cardFields, labelOf } from "./card-fields.js";
+import { labelOf, markFields } from "./card-fields.js";
 import { query } from "./database.js";
 import { cleaned, quoted } from "./requests.js";
 import { shownName } from "./names.js";
 
 const columnLabels = { backlog: "Backlog", todo: "To do", doing: "Doing", attention: "Needs you", done: "Done" };
-const fieldLabels = { title: "title", details: "details", done_when: "Done when", check_command: "check", check_folder: "check", bot: "bot", skill: "skill", priority: "priority", type: "type" };
+const fieldLabels = { title: "title", details: "details", done_when: "Done when", check_command: "check", check_folder: "check", bot: "bot", skill: "skill", project: "project", priority: "priority", type: "type" };
 const longestComments = 20000;
-const shownValues = ["title", "bot", "skill", ...cardFields.map(({ field }) => field)];
+const shownValues = ["title", "bot", "skill", ...markFields];
 
 export const labelOfColumn = (column) => columnLabels[column];
 

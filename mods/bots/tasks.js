@@ -1,6 +1,7 @@
 import { checking, setShared, shared } from "herdr";
 import { callIn } from "./calls.js";
 import { refuseUnknownValues } from "./card-fields.js";
+import { inNameOrder } from "./categories.js";
 import { query } from "./database.js";
 import { readSkills, skillProblem } from "./skills.js";
 import { readBot } from "./team.js";
@@ -78,7 +79,7 @@ export async function readTasks() {
       where subtasks.task = tasks.id) as parent,
     coalesce((select skill from task_skills where task = tasks.id), '') as skill,
     coalesce((select substr(done_when, 1, 400) from task_conditions where task = tasks.id), '') as done_when, coalesce(priority, '') as priority, coalesce(type, '') as type,
-    moved.author as moved_by, moved.created_at as moved_at
+    coalesce((select project from card_projects where task = tasks.id), '') as project, moved.author as moved_by, moved.created_at as moved_at
   from tasks left join card_fields on card_fields.task = tasks.id left join task_runs as last on last.id = (select max(id) from task_runs where task = tasks.id)
     left join delegation_runs on delegation_runs.run = last.id left join delegations on delegations.id = delegation_runs.delegation
     left join card_places on card_places.task = tasks.id
@@ -102,6 +103,7 @@ export async function readTask(id) {
       coalesce((select skill from task_skills where task = tasks.id), '') as skill,
       coalesce((select done_when from task_conditions where task = tasks.id), '') as done_when,
       coalesce((select priority from card_fields where task = tasks.id), '') as priority, coalesce((select type from card_fields where task = tasks.id), '') as type,
+      coalesce((select project from card_projects where task = tasks.id), '') as project,
       coalesce((select command from task_checks where task = tasks.id), '') as check_command,
       coalesce((select folder from task_checks where task = tasks.id), '') as check_folder
     from tasks left join task_runs as last on last.id = (select max(id) from task_runs where task = tasks.id)
@@ -110,7 +112,12 @@ export async function readTask(id) {
   return task;
 }
 
-export async function createTask({ title, details, bot, skill = "", done_when = "", check_command = "", check_folder = "", priority = "", type = "", is_epic = false }) {
+export async function readProjects(besides) {
+  const projects = await query`select distinct project from card_projects where task <> ${String(besides ?? 0)}`;
+  return projects.map(({ project }) => project).sort(inNameOrder);
+}
+
+export async function createTask({ title, details, bot, skill = "", done_when = "", check_command = "", check_folder = "", project = "", priority = "", type = "", is_epic = false }) {
   refuseUnknownValues({ priority, type });
   await query`
     begin immediate;
@@ -119,6 +126,7 @@ export async function createTask({ title, details, bot, skill = "", done_when = 
     insert into task_conditions (task, done_when) select max(id), ${done_when} from tasks;
     insert into task_checks (task, command, folder) select max(id), ${check_command}, ${check_folder} from tasks where ${check_command} <> '' having max(id) is not null;
     insert into card_fields (task, priority, type) select max(id), ${priority}, ${type} from tasks where ${priority + type} <> '' having max(id) is not null;
+    insert into card_projects (task, project) select max(id), ${project} from tasks where ${project} <> '' having max(id) is not null;
     insert into epics (task) select max(id) from tasks where ${String(is_epic)} = 'true' having max(id) is not null;
     insert into task_changes (task, author_kind, field) select max(id), 'user', 'created' from tasks;
     insert into task_changes (task, author_kind, field, value) select max(id), 'user', 'approval', 'user' from tasks where ${String(is_epic)} = 'false' having max(id) is not null;
@@ -134,10 +142,11 @@ export async function changeTask(id, changes) {
       and not exists (select 1 from task_runs where task = tasks.id and state in ('sending', 'sent', 'stopping', 'planned'));
     create temp table edited as
       with card as (select tasks.*, coalesce(skill, '') as skill, coalesce(done_when, '') as done_when, coalesce(command, '') as check_command, coalesce(folder, '') as check_folder,
-          coalesce(priority, '') as priority, coalesce(type, '') as type
+          coalesce(priority, '') as priority, coalesce(type, '') as type,
+          coalesce((select project from card_projects where task = tasks.id), '') as project
         from tasks left join task_skills on task_skills.task = id left join task_conditions on task_conditions.task = id left join task_checks on task_checks.task = id left join card_fields on card_fields.task = id where id in free)
       select card.id as task, key as field, value,
-        case key when 'title' then title when 'details' then details when 'bot' then bot when 'skill' then skill when 'done_when' then done_when when 'check_command' then check_command when 'check_folder' then check_folder when 'priority' then priority when 'type' then card.type end as previous
+        case key when 'title' then title when 'details' then details when 'bot' then bot when 'skill' then skill when 'done_when' then done_when when 'check_command' then check_command when 'check_folder' then check_folder when 'priority' then priority when 'type' then card.type when 'project' then project end as previous
       from card, json_each(${JSON.stringify(changes)});
     delete from edited where previous = value;
     insert into task_changes (task, author_kind, field, previous, value) select task, 'user', field, previous, value from edited;
@@ -153,6 +162,8 @@ export async function changeTask(id, changes) {
     insert or ignore into card_fields (task) select distinct task from edited where field in ('priority', 'type');
     update card_fields set priority = coalesce((select value from edited where field = 'priority'), priority), type = coalesce((select value from edited where field = 'type'), type)
       where task in (select task from edited);
+    delete from card_projects where task in (select task from edited where field = 'project');
+    insert into card_projects (task, project) select task, value from edited where field = 'project' and value <> '';
     select id from free;
     commit;`;
   announce();

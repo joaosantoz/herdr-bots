@@ -8,12 +8,14 @@ const visible = /[^\p{C}\p{Z}\p{M}\u115f\u1160\u2800\u3164\uffa0]/u;
 
 export const inNameOrder = (first, second) => first.localeCompare(second);
 
-export function categoryFrom(text, known) {
-  const category = text.normalize("NFC").replace(widthless, "").replace(invisible, " ").replace(/\s+/g, " ").trim();
-  if (!visible.test(category)) return "";
-  if ([...category].length > longestCategory) throw new Error(`use up to ${longestCategory} characters for the category`);
-  return known.find((other) => other.toLowerCase() === category.toLowerCase()) ?? category;
+export function labelFrom(text, known, kind) {
+  const label = text.normalize("NFC").replace(widthless, "").replace(invisible, " ").replace(/\s+/g, " ").trim();
+  if (!visible.test(label)) return "";
+  if ([...label].length > longestCategory) throw new Error(`use up to ${longestCategory} characters for the ${kind}`);
+  return known.find((other) => other.toLowerCase() === label.toLowerCase()) ?? label;
 }
+
+export const categoryFrom = (text, known) => labelFrom(text, known, "category");
 
 export function categoriesOfOthers(name) {
   const profiles = shared("bots.profiles") ?? {};

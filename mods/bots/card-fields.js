@@ -9,7 +9,9 @@ const choicesOf = (field) => cardFields.find((candidate) => candidate.field === 
 
 export const labelOf = (field, value) => choicesOf(field).find((choice) => choice.value === value)?.label ?? value;
 
-export const marksOf = (task) => cardFields.filter(({ field }) => task[field]).map(({ field }) => labelOf(field, task[field]));
+export const markFields = ["project", ...cardFields.map(({ field }) => field)];
+
+export const marksOf = (task) => markFields.filter((field) => task[field]).map((field) => labelOf(field, task[field]));
 
 export function refuseUnknownValues(values) {
   for (const { field, choices } of cardFields) {

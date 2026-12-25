@@ -6,6 +6,7 @@ import { revealTask } from "./board-filter.js";
 import { approvalOf, describeApproval } from "./card-approval.js";
 import { cardFields, marksOf } from "./card-fields.js";
 import { withKey } from "./card-keys.js";
+import { labelFrom } from "./categories.js";
 import { directReports } from "./delegations.js";
 import { keepDraft, readDraft, replaceDraft, saveDraft } from "./drafts.js";
 import { theme } from "./drawing.js";
@@ -18,7 +19,7 @@ import { runningNote, subagentsSection } from "./subagents-view.js";
 import { readSubagents, subagentsOf } from "./subagents.js";
 import { readHistory } from "./task-history.js";
 import { historySection } from "./task-history-view.js";
-import { approveTask, changeTask, columnOf, createTask, deleteTask, isWithBot, readTask, readTasks, startTask, takeBackApproval, tasksVersion } from "./tasks.js";
+import { approveTask, changeTask, columnOf, createTask, deleteTask, isWithBot, readProjects, readTask, readTasks, startTask, takeBackApproval, tasksVersion } from "./tasks.js";
 import { agentNames, readBot, selectedBot } from "./team.js";
 import { inShownOrder, shownName } from "./names.js";
 
@@ -30,7 +31,7 @@ const botNames = () => Object.keys(shared("bots.agents") ?? {}).sort(inShownOrde
 
 const textFields = ["title", "details", "done_when"];
 const checkFields = ["check_command", "check_folder"];
-const emptyCard = { title: "", details: "", done_when: "", skill: "", priority: "", type: "", check_command: "", check_folder: "" };
+const emptyCard = { title: "", details: "", done_when: "", skill: "", project: "", priority: "", type: "", check_command: "", check_folder: "" };
 
 export class TaskDialog {
   init(cx) {
@@ -47,6 +48,7 @@ export class TaskDialog {
     this.bot = this.names.includes(selectedBot()) ? selectedBot() : this.names[0] ?? null;
     this.skill = "";
     this.fields = { priority: "", type: "" };
+    this.projects = [];
     this.skills = null;
     this.editing = this.id === null;
     this.error = null;
@@ -62,10 +64,12 @@ export class TaskDialog {
     this.condition.set_auto_grow(1, 3);
     this.command = InputState.new({ placeholder: "Command the app runs when the bot says done (optional)" });
     this.folder = InputState.new({ placeholder: "Folder where it runs, such as ~/code/app" });
+    this.project = InputState.new({ placeholder: "Write a new project (optional)" });
     this.comment = TextareaState.new({ placeholder: "Answer, or say what should change", rows: 1 });
     this.comment.set_auto_grow(1, 4);
-    [this.title, this.details, this.condition, this.command, this.folder, this.comment].forEach((field) => field.on("change", (_event, cx) => this.edited(cx)));
-    this.title.on("submit", (_event, cx) => this.save(cx));
+    [this.title, this.details, this.condition, this.command, this.folder, this.project, this.comment].forEach((field) => field.on("change", (_event, cx) => this.edited(cx)));
+    [this.title, this.project].forEach((field) => field.on("submit", (_event, cx) => this.save(cx)));
+    cx.spawn((cx) => this.loadProjects(cx));
     this.comment.on("submit", (event, cx) => {
       if (!event.shift) this.sendBack(submittedText(this.comment), cx);
     });
@@ -90,6 +94,15 @@ export class TaskDialog {
     this.tasks = tasks;
     this.history = history;
     this.isEpic = Boolean(this.card()?.is_epic);
+  }
+
+  async loadProjects(cx) {
+    try {
+      this.projects = await readProjects();
+    } catch (error) {
+      this.error = `Couldn't read the projects: ${error.message}`;
+    }
+    cx.notify();
   }
 
   card() {
@@ -144,7 +157,7 @@ export class TaskDialog {
   }
 
   fill(values, write = (state, text) => state.set_value(text)) {
-    const fields = { title: this.title, details: this.details, done_when: this.condition, check_command: this.command, check_folder: this.folder };
+    const fields = { title: this.title, details: this.details, done_when: this.condition, check_command: this.command, check_folder: this.folder, project: this.project };
     Object.entries(fields).filter(([field]) => field in values).forEach(([field, state]) => write(state, values[field]));
     this.bot = values.bot ?? this.bot;
     this.skill = values.skill ?? this.skill;
@@ -262,7 +275,7 @@ export class TaskDialog {
     if (!this.ready()) return;
     const values = this.values();
     this.finish(async () => {
-      const task = this.changed({ ...values, ...(await this.check(values)) });
+      const task = this.changed({ ...values, ...(await this.check(values)), project: await this.settledProject(values) });
       if (this.id === null) await this.create(task);
       if (this.id !== null && Object.keys(task).length) await changeTask(this.id, task);
     }, this.draftOf({}, this.comment.value()), cx);
@@ -276,10 +289,15 @@ export class TaskDialog {
       done_when: this.condition.value().trim(),
       bot: this.bot,
       skill: this.skill,
+      project: this.project.value().trim(),
       ...this.fields,
       check_command: command,
       check_folder: command && this.folder.value().trim(),
     };
+  }
+
+  async settledProject({ project }) {
+    return project === (this.loaded.project ?? "") ? project : labelFrom(project, await readProjects(this.id), "project");
   }
 
   async check({ check_command, check_folder }) {
@@ -301,6 +319,7 @@ export class TaskDialog {
   chooseKind(kind, cx) {
     this.isEpic = kind === "epic";
     this.skill = "";
+    this.project.set_value("");
     this.fields = { priority: "", type: "" };
     this.edited(cx);
   }
@@ -413,6 +432,7 @@ export class TaskDialog {
         .when(Boolean(this.command.value().trim()), (element) => element.child(field().child(Input.new(this.folder).w_full()))))
       .when(this.isEpic, (element) => element.child(div().flex_none().text_size(12).text_color(colors.muted).child("Lead")))
       .child(h_flex().id("task-bots").flex_none().flex_wrap().gap(8).children(choices))
+      .children(this.isEpic ? [] : [this.projectSection()])
       .children(this.isEpic ? [] : cardFields.map((given) => this.fieldSection(given)))
       .when(Boolean(this.skills) && (!this.isEpic || Boolean(this.task?.skill)), (element) => element.child(this.skillSection()))
       .when(this.hasSubagents(), (element) => element.child(subagentsSection(this.subagents)))
@@ -428,6 +448,22 @@ export class TaskDialog {
         .items_center()
         .child(div().flex_1().min_w(0).text_size(12).text_color(alert ? colors.blocked : colors.muted).child(this.hint()))
         .child(solidButton("save-task", this.id === null ? "Create" : "Save").opacity(this.ready() ? 1 : 0.4).on_click((_event, cx) => this.save(cx))));
+  }
+
+  projectSection() {
+    const current = this.project.value().trim();
+    const choose = (project) => (cx) => {
+      this.project.set_value(project);
+      this.edited(cx);
+    };
+    const choices = this.projects.map((project) => choiceButton(`project-${project}`, project, project === current, choose(project)).role("button"));
+    return v_flex()
+      .id("task-project")
+      .flex_none()
+      .gap(8)
+      .child(div().text_size(12).text_color(theme().muted).child("Project"))
+      .child(div().px(12).py(8).rounded(9).bg(theme().raised).text_size(14).text_color(theme().foreground).child(Input.new(this.project).w_full()))
+      .child(h_flex().flex_wrap().gap(8).children([choiceButton("no-project", "None", !current, choose("")).role("button"), ...choices]));
   }
 
   fieldSection({ field, label, choices }) {

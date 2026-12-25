@@ -9,6 +9,7 @@ import { chooseBot, chooseEpic, chooseValue, emptyMessage, filtered, showEveryth
 import { CardDrag, dropLine } from "./board-drag.js";
 import { BoardWindow } from "./board-window.js";
 import { cardFields, marksOf } from "./card-fields.js";
+import { inNameOrder } from "./categories.js";
 import { withKey } from "./card-keys.js";
 import { delegateTask } from "./delegations.js";
 import { fittingHeight } from "./dialog-height.js";
@@ -518,7 +519,8 @@ export class Board {
   }
 
   values({ values, fields }) {
-    const rows = cardFields.map(({ field, choices }) => ({ field, shown: choices.filter(({ value }) => values[field].includes(value)) }));
+    const projects = values.project.toSorted(inNameOrder).map((project) => ({ value: project, label: project }));
+    const rows = [{ field: "project", shown: projects }, ...cardFields.map(({ field, choices }) => ({ field, shown: choices.filter(({ value }) => values[field].includes(value)) }))];
     return h_flex()
       .id("field-filter")
       .flex_none()
