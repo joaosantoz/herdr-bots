@@ -8,6 +8,7 @@ import { theme } from "./drawing.js";
 import { worksIn } from "./places.js";
 import { release } from "./bot-lock.js";
 import { BotMessages } from "./bot-messages.js";
+import { ChatImages } from "./chat-images.js";
 import { descriptionRequest } from "./description.js";
 import { canWrite, eventTitle, groupEvents, groupTitle, isCommand, isHeldByFailed, reserveBot, sendUnlessTextWaits } from "./direct-messages.js";
 import { chatDraft, giveBack, keepDraft, readDraft, saveDraft, timesForgotten } from "./drafts.js";
@@ -98,6 +99,7 @@ export class BotsChat {
     this.scroll = ScrollHandle.new();
     this.rows = new RowWindow(this.scroll, heightOfRow, { top: spaceAbove, followsEnd: true });
     this.messages = new BotMessages();
+    this.images = new ChatImages();
     this.found = new FoundMessage(this.rows, async (target) => {
       const source = target.source ?? (await placeOf(readBot(target.key).folder, target));
       if (!source) return [];
@@ -588,7 +590,7 @@ export class BotsChat {
   row(bot, item, previous) {
     if (item.kind === "start") return startOfConversation();
     if (item.kind === "events") return timed(item, previous, this.events(item)).pb(14);
-    const views = { mine: () => this.bubble(item), pending: () => this.pending(bot, item), reply: () => timedReply(item), message: () => messageCard(item, this.expanded.has(item.id), (cx) => this.toggle(item.id, cx)) };
+    const views = { mine: () => this.images.under(item.id, this.bubble(item), (row) => row.justify_end()), pending: () => this.pending(bot, item), reply: () => this.images.under(item.id, timedReply(item)), message: () => messageCard(item, this.expanded.has(item.id), (cx) => this.toggle(item.id, cx)) };
     const actions = item.kind === "pending" ? [this.copyAction(item)] : [replyAction(item, this.canWrite(bot), (cx) => this.reply(bot, item, cx)), this.copyAction(item), this.rememberAction(bot, item)];
     return this.found.mark(item, timed(item, previous, withActions(views[item.kind](), this.hovered === item.id, actions)))
       .id(`row-${item.id}`)
@@ -829,6 +831,7 @@ export class BotsChat {
     this.deliverWaiting(cx);
     this.memory.followRequests();
     const bot = readBot(name);
+    this.images.follow(this.items, ({ id, kind, text }) => (["mine", "reply"].includes(kind) ? { id, text, folder: bot.folder, isTyped: kind === "mine" } : null), cx);
     const question = this.questions.follow(bot, cx, () => this.scrollToEnd(name));
     const hasNewStatus = this.followStatus(bot);
     if (this.isBehind || hasNewFound || hasNewStatus) this.readAgain(name, cx);

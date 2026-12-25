@@ -21,6 +21,7 @@ export const div = () => element("div");
 export const h_flex = () => element("h");
 export const v_flex = () => element("v");
 export const svg = (path) => element("svg", path);
+export const image = (path) => element("image", path);
 export const Input = { new: () => element("input") };
 export const Textarea = Input;
 export const TextView = { markdown: (id, text) => element("markdown", text) };

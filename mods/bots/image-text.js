@@ -63,11 +63,12 @@ function shown(text, path, canLink) {
   return text ? `${text} (${code(readable(path))})` : code(readable(path));
 }
 
-function withImagesAsText(prose, addresses) {
+function withImagesAsText(prose, addresses, found = () => {}) {
   return prose.replace(images, (whole, _marks, signs, text, bracketed, plain, reference, position) => {
     if (text === undefined) return whole;
     const path = bracketed ?? plain ?? addresses.get(keyOf(reference || text));
     if (!path) return whole;
+    found(unescaped(path));
     const end = position + whole.length;
     const result = shown(text, unescaped(path), !isInLink(prose, position, end));
     const joins = signs && result.startsWith("[");
@@ -160,6 +161,15 @@ function converted(text) {
   const parts = partsOf(text);
   const addresses = addressesIn(parts);
   return parts.map(({ kind, lines }) => (kind === "text" ? withImagesAsText(lines.join("\n"), addresses) : lines.join("\n"))).join("\n");
+}
+
+export function imagePathsIn(text) {
+  if (text.length > longestText || !text.includes("![")) return [];
+  const parts = partsOf(text);
+  const addresses = addressesIn(parts);
+  const paths = [];
+  parts.filter(({ kind }) => kind === "text").forEach(({ lines }) => withImagesAsText(lines.join("\n"), addresses, (path) => paths.push(path)));
+  return paths;
 }
 
 const kept = new Map();

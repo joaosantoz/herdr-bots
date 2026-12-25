@@ -222,7 +222,12 @@ A chat opens with its latest messages. Scroll up to load the older ones, in chat
 - The app keeps about 800 lines around what you read, so that a long conversation stays light. A longer run of steps in a row stays whole while it is near. The others are loaded again when you go back to them.
 - If a part can't be loaded, the conversation says so, with **Try again**.
 
-On the Mac, an image that a bot writes in a message, such as `![chart](chart.png)`, shows its text and its path. An image from the internet shows a link, and nothing is loaded.
+On the Mac, an image named in a message of a chat or room appears under it. A click opens it in its app.
+
+- It can be `![chart](chart.png)`, from the folder of the bot, or a path such as `/Users/you/chart.png`, also in inline code. The text of the message stays.
+- Up to 6 PNG or JPEG images of each message appear, each one up to 15 MB and 16 megapixels. Other images, and one that doesn't exist, show only the path. A file that is created after the message appears when you open the chat again.
+- An image from the internet shows a link, and nothing is loaded.
+- Herdr only draws files of its own folder, so the app makes links to the images in `~/.config/herdr-app/bots-images`, without copying them. It removes the links after 30 days.
 
 The path of a file or a folder of the Mac, such as `/Users/you/site/index.html` or `~/notes.md`, is a link in the messages, cards and notes. Press Command and click to open it. A click alone only says how.
 

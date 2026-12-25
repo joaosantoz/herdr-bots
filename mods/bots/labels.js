@@ -41,6 +41,12 @@ function filesInPart(text, offset) {
 
 const filesInMarkdown = (text) => (mayHavePaths(text) ? inTextParts(text, filesInPart) : []);
 
+const pathOf = ({ file }) => decodeURIComponent(fileOf(file));
+
+export const filePathsIn = (text) => filesInMarkdown(showImagesAsText(text)).map(pathOf);
+
+export const typedPathsIn = (text) => filesInTyped(text).map(pathOf);
+
 const placesInMarkdown = (text) => inTextParts(text, (part, offset) => placesOf(part.matchAll(markdownMentions), offset));
 
 function inTextParts(text, find) {
