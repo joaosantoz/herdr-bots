@@ -10,6 +10,7 @@ import { KeySettings } from "./key-settings.js";
 import { MacSettings } from "./mac-settings.js";
 import { PhoneSettings } from "./phone-settings.js";
 import { centered, choiceButton } from "./pieces.js";
+import { hasMoved, setMoved } from "./team-move.js";
 import { sizeChoices, textSize } from "./text-size.js";
 import { readTone, tones } from "./tone.js";
 import { UserNameSetting } from "./user-name.js";
@@ -111,6 +112,14 @@ export class Preferences {
           onOrOff("any-message"),
           tellsInAnyMessage(),
           tellInAnyMessage,
+        ))
+        .child(preference(
+          "The team moved to another app",
+          "The bots command only reads: it refuses to change the board or send a message, and tells the bot to use guild, the command of the new app. Off brings everything back.",
+          null,
+          onOrOff("team-moved"),
+          hasMoved(),
+          setMoved,
         ))
         .child(this.keys.render())
         .child(this.phone.render())

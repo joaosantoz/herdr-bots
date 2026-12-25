@@ -125,6 +125,7 @@ const schema = `
     from bot_cards join tasks on tasks.id = bot_cards.task left join task_runs on task_runs.id = bot_cards.run
     where coalesce(task_runs.bot, tasks.bot) <> bot_cards.bot;
   create table if not exists delivery_pauses (id integer primary key check (id = 1), created_at text not null default (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')));
+  create table if not exists team_moves (id integer primary key check (id = 1), created_at text not null default (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')));
   create table if not exists bot_messages (id integer primary key autoincrement, sender text not null, receiver text not null, text text not null,
     state text not null default 'waiting', wait text, looked_at text, created_at text not null default (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')), sent_at text);
   create index if not exists bot_messages_by_state on bot_messages (state, receiver, id);

@@ -29,6 +29,8 @@ import { forgetMissingQueues } from "./outgoing.js";
 import { OutsideChanges } from "./outside-changes.js";
 import { pauseButton, pausedNotice } from "./pause-view.js";
 import { loadPause } from "./pause.js";
+import { loadMove } from "./team-move.js";
+import { movedNotice } from "./team-move-view.js";
 import { forgetMissingBots, loadPermissions } from "./permissions.js";
 import { PhonePage } from "./phone-page.js";
 import { isPinned, pinButton, togglePin } from "./pins.js";
@@ -212,6 +214,11 @@ export class BotsList {
       await loadPause();
     } catch (error) {
       notify({ title: "Couldn't read if everything is paused", body: error.message, level: "error" });
+    }
+    try {
+      await loadMove();
+    } catch (error) {
+      notify({ title: "Couldn't read if the team moved", body: error.message, level: "error" });
     }
     try {
       await numberOldCards();
@@ -602,6 +609,7 @@ export class BotsList {
         .when(Boolean(message), (element) => element.child(div().p(12).text_size(13).text_color(colors.muted).child(message ?? ""))))
       .children(askInList())
       .children(pausedNotice())
+      .children(movedNotice())
       .child(h_flex()
         .flex_none()
         .items_center()

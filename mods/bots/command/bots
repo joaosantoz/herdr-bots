@@ -210,7 +210,7 @@ open_database() {
       ('tasks', 'id'), ('tasks', 'title'), ('tasks', 'details'), ('tasks', 'bot'), ('tasks', 'state'), ('tasks', 'created_at'),
       ('task_runs', 'id'), ('task_runs', 'task'), ('task_runs', 'bot'), ('task_runs', 'state'), ('task_runs', 'comment'), ('task_conditions', 'done_when'), ('task_skills', 'skill'), ('task_checks', 'command'),
       ('task_needs', 'needs'), ('held_tasks', 'task'), ('kept_answers', 'reply'), ('epics', 'task'), ('delegations', 'state'), ('delegation_runs', 'run'), ('delegation_runs', 'purpose'), ('task_checks', 'folder'),
-      ('task_changes', 'author_kind'), ('task_changes', 'author'), ('task_changes', 'field'), ('task_changes', 'previous'), ('task_changes', 'value'), ('task_changes', 'note'), ('task_changes', 'run'), ('card_writers', 'bot'), ('bot_starts', 'bot'), ('card_lines', 'line'), ('card_places', 'position'), ('task_places', 'chosen_by_user'), ('bot_cards', 'place'), ('delivery_pauses', 'id'),
+      ('task_changes', 'author_kind'), ('task_changes', 'author'), ('task_changes', 'field'), ('task_changes', 'previous'), ('task_changes', 'value'), ('task_changes', 'note'), ('task_changes', 'run'), ('card_writers', 'bot'), ('bot_starts', 'bot'), ('card_lines', 'line'), ('card_places', 'position'), ('task_places', 'chosen_by_user'), ('bot_cards', 'place'), ('delivery_pauses', 'id'), ('team_moves', 'id'),
       ('bot_names', 'state'), ('bots', 'agent'), ('bot_models', 'effort'), ('agent_models', 'label'), ('model_changes', 'state'), ('model_changes', 'reason'), ('changing_bots', 'bot'), ('bot_orders', 'note'),
       ('bot_permissions', 'bot'), ('bot_permissions', 'permission'), ('bot_profiles', 'role'), ('team_notes', 'removed_at'), ('removed_notes', 'bot'), ('edited_notes', 'bot'), ('bot_categories', 'category'), ('bot_messages', 'looked_at'), ('card_keys', 'label'), ('card_fields', 'type'), ('card_projects', 'project'), ('card_values', 'label'))
     select count(*) from needed where not exists (select 1 from pragma_table_info(place) where name = field)") || refuse "Couldn't read $database: $missing"
@@ -565,17 +565,27 @@ create_card() {
     "select coalesce('-' || reason, '+Card ' || $(label_of_card '(select id from created)') || ' was created for ' || $(shown_name "$(text_value "$bot")") || '. Its version is ' || (select max(id) from task_changes) || '.') from decision"
 }
 
+# It runs inside the transaction that writes, so a command that started before the user turned the switch on can't pass.
+only_before_move="create temp table old_app (is_closed integer constraint old_app_is_closed check (not is_closed));
+  insert into old_app select exists (select 1 from team_moves);"
+
+explain_move() {
+  case "$1" in
+    *"constraint failed: old_app_is_closed"*) refuse "The team moved to another app. Here you can only read. Nothing was changed or sent. Use the command guild." ;;
+  esac
+}
+
 change() {
   decision=$1
   shift
-  result=$(ask "$database" "begin immediate" \
+  result=$(ask "$database" "begin immediate" "$only_before_move" \
     "create temp table caller as select $(text_value "$caller") as name, exists (select 1 from bot_permissions where bot = $(text_value "$caller") and permission = 'board') as is_owner,
       exists (select 1 from bot_permissions where bot = $(text_value "$caller") and permission = 'models') as changes_models,
       exists (select 1 from bot_permissions where bot = $(text_value "$caller") and permission = 'profiles') as changes_profiles,
       exists (select 1 from bot_permissions where bot = $(text_value "$caller") and permission = 'notes') as manages_notes,
       exists (select 1 from bot_permissions where bot = $(text_value "$caller") and permission = 'power') as has_power,
       exists (select 1 from bot_permissions where bot = $(text_value "$caller") and permission = 'approval') as records_user" \
-    "create temp table decision as $decision" "$@" "commit") || refuse "Couldn't change the $group: ${result%%"$line_break"+*}. Nothing was changed."
+    "create temp table decision as $decision" "$@" "commit") || { explain_move "$result"; refuse "Couldn't change the $group: ${result%%"$line_break"+*}. Nothing was changed."; }
   case "$result" in
     -*) refuse "${result#-}" ;;
   esac
@@ -1169,10 +1179,10 @@ send_message() {
     *[\"\<\>]*) refuse "The name of your folder has quotes or < >, which can't go in a message. Nothing was sent." ;;
   esac
   read_receivers "$names"
-  sent=$(ask "$database" "begin immediate" \
+  sent=$(ask "$database" "begin immediate" "$only_before_move" \
     "create temp table before as select coalesce(max(id), 0) as id from bot_messages" \
     "insert into bot_messages (sender, receiver, text) select $(text_value "$caller"), bot, trim($(text_value "$message"), char(9, 10, 32)) from ($receivers)" \
-    "select group_concat(id) from bot_messages where id > (select id from before)" "commit") || refuse "Couldn't save the message: $sent. Nothing was sent."
+    "select group_concat(id) from bot_messages where id > (select id from before)" "commit") || { explain_move "$sent"; refuse "Couldn't save the message: $sent. Nothing was sent."; }
   notice=$(layout_notice "Messages go out")
   case "$notice" in
     *"another layout"*) ;;
