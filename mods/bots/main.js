@@ -15,9 +15,10 @@ import { TaskDialog } from "./task-dialog.js";
 import { UsagePanel } from "./usage-panel.js";
 import { Shortcuts } from "./shortcuts.js";
 import { SaveTemplateDialog, StartFromDialog } from "./template-dialog.js";
+import { TextSizeNotice, followTextSize } from "./text-size.js";
 
 const partsWithKeys = ["list", "chat", "panel", "offline"];
-const parts = { list: BotsList, chat: Conversation, panel: BotsPanel, offline: OfflineComputer, create: CreateDialog, settings: RoomSettings, agent: AgentDialog, manager: ManagerDialog, task: TaskDialog, plan: PlanDialog, notice: BotNotice, reason: ReasonDialog, usage: UsagePanel, "save-template": SaveTemplateDialog, "start-from": StartFromDialog };
+const parts = { list: BotsList, chat: Conversation, panel: BotsPanel, offline: OfflineComputer, create: CreateDialog, settings: RoomSettings, agent: AgentDialog, manager: ManagerDialog, task: TaskDialog, plan: PlanDialog, notice: BotNotice, reason: ReasonDialog, usage: UsagePanel, "save-template": SaveTemplateDialog, "start-from": StartFromDialog, "text-size": TextSizeNotice };
 
 export default class Bots extends View {
   init(_props, cx) {
@@ -30,6 +31,7 @@ export default class Bots extends View {
   }
 
   render(cx) {
+    if (this.keys) followTextSize(cx);
     return whileDrawing(() => {
       const drawn = this.part.render(cx);
       return this.keys?.wrap(this.name, drawn) ?? drawn;

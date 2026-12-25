@@ -619,6 +619,7 @@ Below what waits for you, **Finished** lists the cards that bots finished since 
 
 The gear at the bottom of the list opens the settings. They belong to this computer, so home and work can differ.
 
+- **Text size:** **−** and **+** make everything in Herdr smaller or bigger, also the terminals and the other layouts, and **Reset** goes back to 100%. It is the zoom of Herdr, so `cmd +`, `cmd -` and `cmd 0` do the same. When the size changes in the `bots` layout, a small window shows the percentage for 3 seconds, with **Reset** when it isn't 100%. The [phone page](#phone) keeps its size.
 - **How bots talk:** **To the point** saves tokens and leaves out greetings and thanks. **Friendly** lets bots greet, thank and joke in rooms and tasks. One-to-one conversations send only your text, so there the tone comes from the `AGENTS.md` of the bot.
 - **Alerts:** macOS notifications and the number on the Dock, on or off.
 - **Keep the Mac awake:** on or off. See [below](#keep-the-mac-awake).

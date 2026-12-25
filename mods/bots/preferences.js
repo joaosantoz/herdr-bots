@@ -1,6 +1,6 @@
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { setShared } from "herdr";
+import { run, setShared } from "herdr";
 import { alertsAreOn } from "./alerts.js";
 import { theme } from "./drawing.js";
 import { awakeState, staysAwake } from "./keep-awake.js";
@@ -10,6 +10,7 @@ import { KeySettings } from "./key-settings.js";
 import { MacSettings } from "./mac-settings.js";
 import { PhoneSettings } from "./phone-settings.js";
 import { centered, choiceButton } from "./pieces.js";
+import { sizeChoices, textSize } from "./text-size.js";
 import { readTone, tones } from "./tone.js";
 import { UserNameSetting } from "./user-name.js";
 import { inboxButton } from "./views.js";
@@ -66,6 +67,14 @@ export class Preferences {
         .gap(28)
         .overflow_y_scroll()
         .child(this.userName.render())
+        .child(preference(
+          `Text size: ${textSize()}`,
+          "Makes everything in Herdr bigger or smaller, also the terminals and the other layouts. The same as cmd + and cmd -.",
+          null,
+          sizeChoices,
+          null,
+          (command) => run(command),
+        ))
         .child(preference(
           "How bots talk",
           "In rooms and tasks. Friendly bots greet, thank and joke, and use a few more tokens.",
