@@ -749,6 +749,7 @@ bots note list removed
 ```
 
 - `list` prints the number of each note, who wrote it and when, and says which ones the bots don't receive because they don't fit in the 4,000 characters.
+- `list removed` prints only what a bot removed. The text of a note that you removed doesn't appear in any command.
 - Bots are told not to save secrets, but the app doesn't check. If a secret gets in, removing the note stops sending it but doesn't erase it from `bots.db`.
 - One-to-one conversations don't carry the notes and can't save them, because they send only what you type. There, a `TEAM NOTE:` line is only text.
 - The app never writes to `TEAM.md`, `DECISIONS.md` or any other shared file.

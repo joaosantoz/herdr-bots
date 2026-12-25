@@ -69,7 +69,14 @@ test("a bot doesn't bring back what the user removed, also after a bot had remov
   await restoreNote(1);
   await removeNote(1);
   await refused(ask("restore", "1"), "The user removed note 1. Only the user can bring it back. Nothing was changed.");
-  assert.match((await ask("list", "removed")).stdout, /removed by the user\./);
+  assert.equal((await ask("list", "removed")).stdout, "There are no notes here.\n");
+});
+
+test("a refused removal doesn't let a bot see or bring back what the user removed", async () => {
+  await removeNote(1);
+  await refused(ask("remove", "1"), "Note 1 was already removed. Nothing was changed.");
+  await refused(ask("restore", "1"), "The user removed note 1. Only the user can bring it back. Nothing was changed.");
+  assert.equal((await ask("list", "removed")).stdout, "There are no notes here.\n");
 });
 
 test("removing again a note that a bot removed keeps who removed it", async () => {
