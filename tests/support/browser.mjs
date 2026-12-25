@@ -38,6 +38,16 @@ class Element extends EventTarget {
 
   setAttribute() {}
 
+  addEventListener(name, listener) {
+    super.addEventListener(name, listener);
+    this.listeners = [...(this.listeners ?? []), [name, listener]];
+  }
+
+  forgetListeners() {
+    (this.listeners ?? []).forEach(([name, listener]) => this.removeEventListener(name, listener));
+    this.listeners = [];
+  }
+
   focus() {
     document.activeElement = this;
   }
@@ -131,7 +141,10 @@ async function loadPage(readFile) {
 }
 
 export async function reloadPage(readFile) {
-  Object.keys(elements).forEach((id) => Object.assign(elements[id], { value: "" }));
+  Object.values(elements).forEach((found) => {
+    found.forgetListeners();
+    found.value = "";
+  });
   globalThis.window = new EventTarget();
   globalThis.document = Object.assign(new EventTarget(), { getElementById: element, createElement: (name) => new Element(name), hidden: false, activeElement: null });
   await loadPage(readFile);

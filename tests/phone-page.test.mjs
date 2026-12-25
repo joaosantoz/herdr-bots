@@ -9,6 +9,7 @@ import { appHome, world } from "./support/herdr.mjs";
 const beforeHerdrOpened = Date.now() - 1000;
 await import("../mods/bots/board.js");
 const { PhonePage } = await import("../mods/bots/phone-page.js");
+const { refusalOf } = await import("../mods/bots/phone-text.js");
 const { boardFor, conversationFor, stateFor } = await import("../mods/bots/phone-views.js");
 const rooms = await import("../mods/bots/rooms.js");
 const tasks = await import("../mods/bots/tasks.js");
@@ -430,7 +431,7 @@ test("a command of the agent leaves the queue when it is sent", async () => {
 
 test("a waiting message with keys or a command of the agent is never sent, and the user is told", async () => {
   await turnedOn();
-  for (const text of ["!ls", "\n ！ls", "/permissions", "\u200b!ls", "hello\x1b[201~", "a\rb", "a\x9bZ"]) {
+  for (const text of ["!ls", "\n ！ls", "/permissions", "exit", " :q\n", "\u200b!ls", "\ufe0f!ls", "\u3164!ls", "hello\x1b[201~", "a\rb", "a\x9bZ"]) {
     const id = receive({ text });
     await advance(pageNow());
     assert.equal(stateOf(id), "failed", JSON.stringify(text));
@@ -438,6 +439,12 @@ test("a waiting message with keys or a command of the agent is never sent, and t
   }
   assert.deepEqual(sends(), []);
   assert.match(world.notified.at(-1).body, /It was not sent/);
+});
+
+test("a message to a room can start with ! because the bots receive it after a line of the app", () => {
+  assert.equal(refusalOf({ room: "team", text: "!wow" }), null);
+  assert.match(refusalOf({ room: "team", text: "a\x1b[Z" }), /act as keys/);
+  assert.match(refusalOf({ bot: "ana", text: "!wow" }), /can't start/);
 });
 
 test("text with tabs, lines, accents and a ! inside arrives the same", async () => {
@@ -678,7 +685,7 @@ test("an open room says who works, who is offline, who needs the user and who di
   world.bots = { ana: "blocked", bia: "offline" };
   openView("room:team");
   await advance(pageNow());
-  assert.deepEqual(load(files.conversationFile("room:team")).activity.map(({ text }) => text), ["ana needs you. Answer it on the Mac", "bia is offline. Start it on the Mac"]);
+  assert.deepEqual(load(files.conversationFile("room:team")).activity.map(({ text }) => text), ["ana needs you. Open its conversation", "bia is offline. Start it on the Mac"]);
   assert.equal(load("state.json").rooms[0].needs, "ana needs you");
   await query`update room_deliveries set state = 'failed' where bot = 'bia'`;
   await advance(pageNow());

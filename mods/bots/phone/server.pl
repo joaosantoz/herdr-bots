@@ -282,9 +282,11 @@ sub show_state {
 # The app refuses the same texts before it sends, in phone-text.js.
 sub problem_in {
   my ($text, $kind) = @_;
+  my $unseen = qr/[\s\p{C}\p{Z}\p{M}\p{Default_Ignorable_Code_Point}]*/;
   return 'keys' if $text =~ /[\x00-\x08\x0b-\x1f\x7f-\x9f]/;
-  return undef if $kind eq 'room' || $text !~ /\A[\s\p{C}\p{Z}]*[!\/\x{ff01}\x{fe57}\x{ff0f}]/;
-  return $text =~ /\A\/(?:clear|compact(?: .*)?)\z/s ? undef : 'command';
+  return undef if $kind eq 'room' || $text =~ /\A\/(?:clear|compact(?: .*)?)\z/s;
+  return 'closes' if $text =~ /\A$unseen(?:exit|quit|:q!?|:wq!?)$unseen\z/i;
+  return $text =~ /\A$unseen[!\/\x{ff01}\x{fe57}\x{ff0f}]/ ? 'command' : undef;
 }
 
 sub receive_message {
@@ -302,6 +304,21 @@ sub receive_message {
   return refuse(409, 'stopped') if is_stopped();
   return refuse(409, 'cannot_write') unless $target->{can_write};
   create_once("$folder/messages/$id.json", encode_json({ id => $id, $kind => $target->{name}, text => "$text", time => milliseconds(), state => 'waiting', ($replaces ? (replaces => $replaces) : ()) }));
+  return answer_json(200, { received => JSON::PP::true });
+}
+
+sub receive_answer {
+  my $body = shift;
+  my ($id, $bot, $question, $option, $text) = @$body{qw(id bot question option text)};
+  return refuse(400, 'invalid') if grep { ref } $id, $bot, $question, $option, $text;
+  return refuse(400, 'invalid') unless ($id // '') =~ /\A$uuid\z/ && ($question // '') =~ /\A[0-9a-f]{64}\z/ && ($option // '') =~ /\A[0-9]{1,2}\z/ && (!defined $text || $text =~ /\S/);
+  return refuse(413, 'too_long') if length($text // '') > $longest_text;
+  my $problem = problem_in($text // '', 'bot');
+  return refuse(400, $problem) if $problem;
+  my $target = find_in('bots', $bot) or return refuse(409, 'no_bot');
+  return refuse(409, 'stopped') if is_stopped();
+  return refuse(409, 'changed') unless $target->{status} eq 'blocked';
+  create_once("$folder/answers/$id.json", encode_json({ id => $id, bot => $target->{name}, question => $question, option => $option + 0, time => milliseconds(), state => 'waiting', (defined $text ? (text => "$text") : ()) }));
   return answer_json(200, { received => JSON::PP::true });
 }
 
@@ -334,6 +351,7 @@ sub respond {
   return refuse(401, 'not_paired') unless paired_phone($request);
   return show_state($request) if "$method $path" eq 'GET /api/state';
   return receive_message($sent) if "$method $path" eq 'POST /api/messages';
+  return receive_answer($sent) if "$method $path" eq 'POST /api/answers';
   return remove_message($sent) if "$method $path" eq 'POST /api/messages/remove';
   return refuse(404, 'not_found');
 }
@@ -443,7 +461,7 @@ sub serve {
   $ENV{BOTS_PHONE_STARTED} = 1;
   open(my $lock, '>>', "$folder/server.lock") or exit 1;
   flock($lock, LOCK_EX | LOCK_NB) or exit 0;
-  -d "$folder/$_" || mkdir "$folder/$_" for qw(conversations messages phones done);
+  -d "$folder/$_" || mkdir "$folder/$_" for qw(conversations messages answers phones done);
   my $own_age = (stat $program)[9];
   my ($listener, $shown, $listening, $network_read, $cleaned) = (undef, '', '', 0, 0);
   my $checked = 0;
