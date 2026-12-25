@@ -3,6 +3,7 @@ import { ScrollHandle, TextareaState, h_flex, v_flex } from "gpui-base";
 import { notify, settings } from "herdr";
 import { withActions } from "./actions.js";
 import { avatar } from "./avatar.js";
+import { ChatImages } from "./chat-images.js";
 import { theme } from "./drawing.js";
 import { worksIn } from "./places.js";
 import { keepDraft, readDraft, roomDraft, saveDraft } from "./drafts.js";
@@ -89,6 +90,7 @@ export class RoomChat {
     this.tallest = tallestList;
     this.listScroll = ScrollHandle.new();
     this.scroll = ScrollHandle.new();
+    this.images = new ChatImages();
     this.rows = new RowWindow(this.scroll, heightOfRow, { gap: rowGap, top: spaceAbove, followsEnd: true });
     this.found = new FoundMessage(this.rows, (target) => readMessagesNear(this.name, target.id));
     this.older = new OlderMessages(this.rows, () => messagesOf(() => this.name));
@@ -298,7 +300,7 @@ export class RoomChat {
 
   row(message, previous) {
     const action = replyAction(message, true, (cx) => this.reply(message, cx));
-    return timed(message, previous, withActions(this.content(message), this.hovered === message.id, [action]))
+    return timed(message, previous, withActions(this.images.under(message.id, this.content(message), (row) => (message.sender ? row.pl(40) : row.justify_end())), this.hovered === message.id, [action]))
       .id(`row-${message.id}`)
       .on_hover((hovered, cx) => this.hover(message.id, hovered, cx));
   }
@@ -448,6 +450,7 @@ export class RoomChat {
     if (this.name && this.name === name && this.isFilled) keepDraft(roomDraft(name), this.message.value() || null);
     this.follow(name, cx);
     this.followFound(name, cx);
+    this.images.follow(this.messages, ({ id, kind, sender, text }) => (kind === "start" ? null : { id, text, folder: sender && readBot(sender).folder, isTyped: !sender }), cx);
     const members = roomMembers(name);
     const open = this.deliveries.filter((delivery) => !endings[delivery.state]);
     const waiting = [...new Set(open.map((delivery) => delivery.bot))].map(readBot);
