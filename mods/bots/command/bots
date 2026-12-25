@@ -12,6 +12,8 @@ most_open_cards=8
 most_starts=20
 longest_reason=500
 longest_message=50000
+longest_role=80
+longest_category=24
 looks_for_delivery=20
 group=board
 
@@ -78,6 +80,19 @@ bots model change BOT MODEL [LEVEL] --reason TEXT
 The app makes the change when the bot is free, and restarts it in the same conversation. Until then, the bot receives no new task or room message.
 A bot has one change waiting. A new one takes its place, and a choice of the user cancels it.
 Only for bots that run on Claude Code or Devin. Only the user changes the agent of a bot.
+HELP
+}
+
+show_profile_help() {
+  cat <<'HELP'
+bots profile list
+bots profile change BOT [--role TEXT] [--category TEXT]
+
+"list" prints the role and the category of every bot.
+"change" writes a new role, a new category or both. An empty text, as in --role "", takes it away.
+It needs the permission "Change roles and categories", which only the user gives.
+A role has up to 80 characters, and a category up to 24. A category that another bot already has keeps its capitals.
+Only the user changes the name, the description and the look of a bot.
 HELP
 }
 
@@ -161,7 +176,7 @@ open_database() {
       ('task_needs', 'needs'), ('held_tasks', 'task'), ('kept_answers', 'reply'), ('epics', 'task'), ('delegations', 'state'), ('delegation_runs', 'run'), ('delegation_runs', 'purpose'), ('task_checks', 'folder'),
       ('task_changes', 'author_kind'), ('task_changes', 'author'), ('task_changes', 'field'), ('task_changes', 'previous'), ('task_changes', 'value'), ('task_changes', 'note'), ('task_changes', 'run'), ('card_writers', 'bot'), ('bot_starts', 'bot'), ('card_lines', 'line'), ('card_places', 'position'), ('task_places', 'chosen_by_user'), ('bot_cards', 'place'), ('delivery_pauses', 'id'),
       ('bot_names', 'state'), ('bots', 'agent'), ('bot_models', 'effort'), ('agent_models', 'label'), ('model_changes', 'state'), ('model_changes', 'reason'), ('changing_bots', 'bot'),
-      ('bot_permissions', 'bot'), ('bot_permissions', 'permission'), ('bot_messages', 'looked_at'), ('card_keys', 'label'), ('card_fields', 'type'), ('card_values', 'label'))
+      ('bot_permissions', 'bot'), ('bot_permissions', 'permission'), ('bot_profiles', 'role'), ('bot_categories', 'category'), ('bot_messages', 'looked_at'), ('card_keys', 'label'), ('card_fields', 'type'), ('card_values', 'label'))
     select count(*) from needed where not exists (select 1 from pragma_table_info(place) where name = field)") || refuse "Couldn't read $database: $missing"
   [ "$missing" = 0 ] || refuse "This command and $database are from different versions. Open Herdr in the bots layout to update the database. If this continues, install herdr-bots again. Nothing was changed."
 }
@@ -234,7 +249,7 @@ is_allowed() {
 read_options() {
   allowed=$1
   shift
-  title= details= done_when= bot= column= version= reason= priority= type= approved= idea=
+  title= details= done_when= bot= column= version= reason= priority= type= approved= idea= role= category=
   given=' '
   while [ $# -gt 0 ]; do
     case "$1" in
@@ -251,6 +266,8 @@ read_options() {
     given="$given$1 "
     case "$1" in
       --title) title=$2 ;;
+      --role) role=$2 ;;
+      --category) category=$2 ;;
       --details) details=$2 ;;
       --done-when) done_when=$2 ;;
       --bot) bot=$2 ;;
@@ -503,6 +520,7 @@ change() {
   result=$(ask "$database" "begin immediate" \
     "create temp table caller as select $(text_value "$caller") as name, exists (select 1 from bot_permissions where bot = $(text_value "$caller") and permission = 'board') as is_owner,
       exists (select 1 from bot_permissions where bot = $(text_value "$caller") and permission = 'models') as changes_models,
+      exists (select 1 from bot_permissions where bot = $(text_value "$caller") and permission = 'profiles') as changes_profiles,
       exists (select 1 from bot_permissions where bot = $(text_value "$caller") and permission = 'approval') as records_user" \
     "create temp table decision as $decision" "$@" "commit") || refuse "Couldn't change the $group: ${result%%"$line_break"+*}. Nothing was changed."
   case "$result" in
@@ -880,6 +898,60 @@ why_it_waits="case wait when 'paused' then 'everything is paused. It goes out af
 
 shown_messages="(select *, $(shown_name receiver) as shown from bot_messages)"
 
+list_profiles() {
+  read_options "" "$@"
+  open_database
+  text=$(ask -readonly "$database" "select $shown_bot || iif(bot = $shown_bot, '', ' (folder ' || bot || ')') || '. Role: ' || coalesce(role, 'none') || '. Category: ' || coalesce(category, 'none') || '.'
+    from (select value as bot from json_each('[\"' || replace($(text_value "$folders"), char(10), '\",\"') || '\"]')) left join bot_profiles using (bot) left join bot_categories using (bot) order by bot") || refuse "Couldn't read the profiles: $text"
+  say "$text"
+}
+
+one_line() {
+  perl -CSA -MUnicode::Normalize -e '
+    my ($text, @known) = (NFC(shift), split /\n/, shift);
+    $text =~ s/[\x{ad}\x{200b}\x{2060}\x{feff}]//g;
+    $text =~ s/[\p{Cc}\x{2028}\x{2029}\x{202a}-\x{202e}\x{2066}-\x{2069}]/ /g;
+    $text =~ s/\s+/ /g;
+    $text =~ s/^ | $//g;
+    $text = "" unless $text =~ /[^\p{C}\p{Z}\p{M}\x{115f}\x{1160}\x{2800}\x{3164}\x{ffa0}]/;
+    my ($same) = grep { lc $_ eq lc $text } @known;
+    print $same // $text;' -- "$1" "${2:-}"
+}
+
+change_profile() {
+  [ $# -gt 0 ] || misuse "Say the bot, as in: bots profile change iris --role \"Designer\""
+  name=$1
+  shift
+  read_options "--role --category" "$@"
+  is_given --role || is_given --category || misuse "Say what to change, with --role or --category."
+  need_text role "$role" "$longest_text"
+  need_text category "$category" "$longest_text"
+  open_database
+  need_caller "a profile" "list"
+  need_bot "$name"
+  target=$(text_value "$known")
+  others=$(ask -readonly "$database" "select distinct category from bot_categories where bot <> $target") || refuse "Couldn't read the categories: $others. Nothing was changed."
+  role=$(one_line "$role") && category=$(one_line "$category" "$others") || refuse "Couldn't read the text. Nothing was changed."
+  need_text role "$role" "$longest_role"
+  need_text category "$category" "$longest_category"
+  sets_role=0 sets_category=0
+  if is_given --role; then sets_role=1; fi
+  if is_given --category; then sets_category=1; fi
+  wanted_role=$(text_value "$role")
+  wanted_category=$(text_value "$category")
+  change "select iif(changes_profiles, null, $shown_caller || ' can''t change roles and categories. Only the user can allow it, in the profile of ' || $shown_caller || '. Nothing was changed.') as reason,
+      $target as bot, coalesce((select role from bot_profiles where bot = $target), '') as role, coalesce((select category from bot_categories where bot = $target), '') as category from caller" \
+    "insert into bot_profiles (bot, role) select bot, nullif($wanted_role, '') from decision where reason is null and $sets_role on conflict (bot) do update set role = excluded.role" \
+    "delete from bot_categories where $sets_category and bot in (select bot from decision where reason is null)" \
+    "insert into bot_categories (bot, category) select bot, $wanted_category from decision where reason is null and $sets_category and $wanted_category <> ''" \
+    "select coalesce('-' || reason, '+' || $shown_bot || ' was changed.' || iif($sets_role, ' Role: ' || $(or_none "$wanted_role") || ', before: ' || $(or_none role) || '.', '')
+      || iif($sets_category, ' Category: ' || $(or_none "$wanted_category") || ', before: ' || $(or_none category) || '.', '')) from decision"
+}
+
+or_none() {
+  printf "coalesce(nullif(%s, ''), 'none')" "$1"
+}
+
 need_sender() {
   [ -n "$caller" ] || refuse "Only a bot can use bots message, from its own terminal, and this one was not recognized. Nothing was sent. Use hc send."
 }
@@ -1000,6 +1072,20 @@ use_messages() {
   exit 0
 }
 
+use_profiles() {
+  group=profile
+  [ $# -gt 0 ] || { show_profile_help; exit 0; }
+  subcommand=$1
+  shift
+  case "$subcommand" in
+    help | --help | -h) show_profile_help ;;
+    list) list_profiles "$@" ;;
+    change) change_profile "$@" ;;
+    *) misuse "$subcommand is not a command of bots profile." ;;
+  esac
+  exit 0
+}
+
 use_models() {
   group=model
   [ $# -gt 0 ] || { show_model_help; exit 0; }
@@ -1023,11 +1109,12 @@ on_card() {
   "$action" "$@"
 }
 
-[ $# -gt 0 ] || { show_help; echo; show_model_help; echo; show_message_help; exit 0; }
+[ $# -gt 0 ] || { show_help; echo; show_model_help; echo; show_profile_help; echo; show_message_help; exit 0; }
 case "$1" in
-  help | --help | -h) show_help; echo; show_model_help; echo; show_message_help; exit 0 ;;
+  help | --help | -h) show_help; echo; show_model_help; echo; show_profile_help; echo; show_message_help; exit 0 ;;
   board) shift ;;
   model) shift; use_models "$@" ;;
+  profile) shift; use_profiles "$@" ;;
   message) shift; use_messages "$@" ;;
   *) misuse "$1 is not a command of bots." ;;
 esac

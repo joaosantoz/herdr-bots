@@ -15,6 +15,12 @@ export const permissionChoices = [
     refused: (name) => `${name} can't change the model of a bot, not even its own.`,
   },
   {
+    id: "profiles",
+    label: "Change roles and categories",
+    allowed: (name) => `${name} can change the role and the category of any bot.`,
+    refused: (name) => `${name} can't change the role or the category of a bot, not even its own.`,
+  },
+  {
     id: "approval",
     label: "Record your approval",
     allowed: (name) => `${name} can record on a card that you approved it in a chat, with your words.`,
