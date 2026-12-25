@@ -6,7 +6,7 @@ const { texts } = await import("gpui-kit");
 const base = "../mods/bots/";
 const { query } = await import(base + "database.js");
 const { allow, refuse } = await import(base + "permissions.js");
-const { addNote, currentNotes, fittingNotes, readNotes, removeNote, restoreNote } = await import(base + "team-notes.js");
+const { addNote, changeNote, currentNotes, fittingNotes, readNotes, removeNote, restoreNote } = await import(base + "team-notes.js");
 const { TeamNotes } = await import(base + "team-notes-view.js");
 
 const as = (caller, ...args) => {
@@ -103,4 +103,52 @@ test("the memory view says which bot removed a note", async () => {
   view.render(cx);
   await settle();
   assert.ok(texts(view.render(cx)).some((text) => text.startsWith("Removed by planner · writer")));
+});
+
+const current = async (id) => {
+  const { text, author, edited, edited_by: editor } = (await readNotes()).find((note) => note.id === id);
+  return [text, author, edited, editor];
+};
+
+test("an edited note keeps its author, says who edited it, and the bots receive the new text", async () => {
+  assert.deepEqual(await ask("edit", "1", "It's  a\n new | fact"), { code: 0, stdout: "Note 1 was edited. It now says: It's a new | fact\nBefore: Old | fact\n", stderr: "" });
+  assert.deepEqual(await current(1), ["It's a new | fact", "writer", 1, "planner"]);
+  assert.match(await currentNotes(), /\n- writer: It's a new \| fact\n- User: New fact$/);
+  assert.match((await ask("list")).stdout, /^Note 1, by writer, 2026-12-01 \d\d:\d\d, edited by planner\.\n/);
+  const view = new TeamNotes();
+  view.init();
+  view.render(cx);
+  await settle();
+  assert.ok(texts(view.render(cx)).some((text) => text.startsWith("writer · ") && text.includes("edited by planner")));
+  await changeNote({ id: 1, text: "It's a new | fact" }, "Mine");
+  assert.deepEqual(await current(1), ["Mine", "writer", 1, null]);
+  assert.match((await ask("list")).stdout, /edited by the user\./);
+});
+
+test("an edit that can't be made is refused, and the note stays as it was", async () => {
+  const kept = async (result, message, code) => {
+    await refused(result, message, code);
+    assert.deepEqual(await current(1), ["Old | fact", "writer", 0, null]);
+  };
+  await kept(as("writer", "edit", "1", "x"), "writer can't manage team notes. Only the user can allow it, in the profile of writer. Nothing was changed.");
+  await kept(ask("edit", "9", "x"), "There is no note 9. Nothing was changed.");
+  await kept(ask("edit", "1", "Old | fact"), "Note 1 already says this. Nothing was changed.");
+  await kept(ask("edit", "1", "NEW fact. "), "The team already has a note with this text. Nothing was changed.");
+  await kept(ask("edit", "1", " \u200b. "), "The note is empty. To take it out, use bots note remove 1. Nothing was changed.");
+  await kept(ask("edit", "1", "🎨".repeat(151)), "The note has more than 300 characters. Nothing was changed.");
+  await kept(ask("edit", "1", "two", "words"), "Put the whole text between quotes.", 2);
+  await kept(ask("edit", "1"), 'Say the new text, as in: bots note edit 1 "The text"', 2);
+  await ask("remove", "1");
+  await kept(ask("edit", "1", "x"), "Note 1 was removed, so it can't be edited. Nothing was changed.");
+});
+
+test("an edited text is the same that the screen would save", async () => {
+  const saved = async () => (await query`select text, fingerprint from team_notes where id = 1`)[0];
+  for (const text of ["🎨".repeat(150), " A\u0301rea\u200d  TE\u0301CNICA. . ", "a\u00a0b\u3000c", "$(touch x) `id` '; drop table team_notes; --", "-n"]) {
+    await ask("edit", "1", text);
+    const byCommand = await saved();
+    await changeNote({ id: 1, text: byCommand.text }, "Another");
+    await changeNote({ id: 1, text: "Another" }, text);
+    assert.deepEqual(byCommand, await saved());
+  }
 });

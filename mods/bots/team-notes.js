@@ -66,7 +66,8 @@ export async function acceptNotes({ kind, id }, answer) {
 
 export const readNotes = () => query`
   select id, text, author, source, place, edited, created_at as time, removed_at is not null as removed,
-    (select bot from removed_notes where note = team_notes.id and removed_at is not null) as removed_by
+    (select bot from removed_notes where note = team_notes.id and removed_at is not null) as removed_by,
+    (select bot from edited_notes where note = team_notes.id) as edited_by
   from team_notes order by changed_at desc, id desc`;
 
 export async function addNote(text) {
@@ -85,9 +86,13 @@ export async function changeNote({ id, text: previous }, text) {
   if (note === previous) return note;
   const fingerprint = fingerprintOf(note);
   const [changed] = await query`
-    update team_notes set text = ${note}, fingerprint = ${fingerprint}, edited = 1, changed_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
-      where id = ${String(id)} and text = ${previous} and removed_at is null
-        and not exists (select 1 from team_notes as other where other.id <> team_notes.id and other.fingerprint = ${fingerprint} and other.removed_at is null) returning id`;
+    begin immediate;
+    create temp table changed as select id from team_notes where id = ${String(id)} and text = ${previous} and removed_at is null
+      and not exists (select 1 from team_notes as other where other.id <> team_notes.id and other.fingerprint = ${fingerprint} and other.removed_at is null);
+    update team_notes set text = ${note}, fingerprint = ${fingerprint}, edited = 1, changed_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') where id in (select id from changed);
+    delete from edited_notes where note in (select id from changed);
+    select id from changed;
+    commit;`;
   if (!changed) throw new Error("Not saved: this note changed meanwhile, or the team already has one like it");
   announceNotes();
   return note;

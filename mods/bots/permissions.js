@@ -23,8 +23,8 @@ export const permissionChoices = [
   {
     id: "notes",
     label: "Manage team notes",
-    allowed: (name) => `${name} can remove any team note, and bring back the ones that a bot removed.`,
-    refused: (name) => `${name} can't remove a team note, not even its own.`,
+    allowed: (name) => `${name} can edit and remove any team note, and bring back the ones that a bot removed.`,
+    refused: (name) => `${name} can't edit or remove a team note, not even its own.`,
   },
   {
     id: "approval",
