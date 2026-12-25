@@ -47,6 +47,7 @@ export async function loadProfiles(read = query) {
 }
 
 export async function saveProfile(name, changes) {
+  await loadProfiles();
   const { role, description, reports_to, color, body, extra } = { ...readProfile(name), ...changes };
   await query`
     begin immediate;

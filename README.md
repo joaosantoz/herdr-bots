@@ -154,7 +154,7 @@ Write a category in the profile of a bot, or choose one that another bot has, th
 - At the top come the bots that wait for a permission or an answer, then the pinned ones. They don't repeat in their group. After them come **Rooms**, the categories in alphabetical order, and the bots with **No category**.
 - Click the title of a group to close or open it. A closed group shows a dot when a bot in it has an unread message, and its title is marked when the open conversation is in it. Herdr remembers what you closed.
 - While the pointer is over the list, the order waits, so a click doesn't land on another bot. If a bot in a closed group needs you meanwhile, the title shows a red dot.
-- A category has up to 24 characters. It doesn't change the folder or the `@name` of the bot, and other bots don't receive it. Only you change it: the `bots` command can't.
+- A category has up to 24 characters. It doesn't change the folder or the `@name` of the bot, and other bots don't receive it with their messages. You change it, and so does a bot with [the permission](#permissions) to change roles and categories.
 - If you rename the folder of a bot, it loses its category. While no bot has a category, the list has no groups.
 
 ### Permissions
@@ -162,6 +162,20 @@ Write a category in the profile of a bot, or choose one that another bot has, th
 **Manage the board** makes the bot an owner of the board: with the [bots command](#the-bots-command), it can create cards for any bot, and change, assign and move any card. More than one bot can have it. Without it, a bot creates cards only for itself and changes only its own.
 
 **Change models** lets the bot change the model and the thinking level of any bot that runs on Claude Code or Devin, including its own, [with a reason](#changing-the-model-of-a-bot). Without it, a bot can't change any.
+
+**Change roles and categories** lets the bot write the role and the category of any bot, including its own. Without it, a bot can't change any. It never changes the name, how other bots see it or the look.
+
+```sh
+bots profile list
+bots profile change iris --role "Designer" --category "Product"
+bots profile change iris --category ""
+```
+
+- `list` prints the role and the category of every bot. An empty text in `change` takes the role or the category away.
+- A role written with the command has up to 80 characters, the most that the other bots receive.
+- The answer says what was there before, so the change can be undone. The app keeps no history of it.
+- If you are writing in the same field of the profile, your text stays, and the profile tells you that the saved one changed.
+- To let a bot use the command without asking you, in Claude Code, add `Bash(bots profile *)` as shown in [The bots command](#the-bots-command).
 
 **Record your approval** lets the bot write on a card that you [approved it](#approval) in a chat. It has to quote your words.
 
