@@ -5,10 +5,11 @@ import { quoteOf } from "./quotes.js";
 import { movedKey } from "./conversations.js";
 import { calledInReply } from "./markdown-names.js";
 import { calledNames, everyone } from "./mentions.js";
-import { namesOf } from "./names.js";
+import { namesOf, shownName } from "./names.js";
 import { selectBot, selectRoom, selectedRoom } from "./team.js";
 
 export const longestTurn = 120000;
+export const deepestAnswer = 3;
 
 const previousStates = {
   waiting: ["failed", "interrupted"],
@@ -30,6 +31,8 @@ export const announce = () => setShared("bots.roomsVersion", roomsVersion() + 1)
 export const markerFor = (room, delivery) => `[room ${room} #${delivery}]`;
 
 export const markedDelivery = (text) => Number(text.match(/^\[room \S+ #(\d+)\]/)?.[1] ?? 0);
+
+export const ignoredCall = (bot) => `${shownName(bot)} wasn't called: the bots called each other too many times in a row.`;
 
 export const roomChange = () => shared("bots.roomChange") ?? { version: 0, from: null, to: null };
 
@@ -188,18 +191,26 @@ export async function postAnswer(delivery, text, bots) {
 
 const withQuotes = (rows) => rows.map(({ quoted_id: id, quoted_sender: sender, quoted_text: text, quoted_time: time, quoted_is_cut: isCut, ...message }) => (id ? { ...message, quote: quoteOf({ id, time, text, isCut: Boolean(isCut) }, sender || "User") } : message));
 
-export const readMessages = async (room) => withQuotes(await query`
+function withIgnoredCalls({ depth, ...message }, members) {
+  if (depth <= deepestAnswer) return message;
+  const ignored = mentionedBots(message.text, members.filter((member) => member !== message.sender), { canCallAll: false, isReply: true });
+  return ignored.length ? { ...message, ignored } : message;
+}
+
+const messagesOf = (room, rows) => withQuotes(rows).map((message) => withIgnoredCalls(message, roomMembers(room)));
+
+export const readMessages = async (room) => messagesOf(room, await query`
   select shown.*, quoted.id as quoted_id, quoted.sender as quoted_sender, substr(quoted.text, 1, 6100) as quoted_text, length(quoted.text) > 6100 as quoted_is_cut, quoted.created_at as quoted_time
-  from (select id, sender, text, created_at as time from room_messages where room = ${room} order by id desc limit 200) as shown
+  from (select id, sender, text, depth, created_at as time from room_messages where room = ${room} order by id desc limit 200) as shown
   left join room_quotes on message_id = shown.id left join room_messages as quoted on quoted.id = quoted_id order by shown.id`);
 
-export const readMessagesBefore = async (room, id, limit) => withQuotes(await query`
+export const readMessagesBefore = async (room, id, limit) => messagesOf(room, await query`
   select shown.*, quoted.id as quoted_id, quoted.sender as quoted_sender, substr(quoted.text, 1, 6100) as quoted_text, length(quoted.text) > 6100 as quoted_is_cut, quoted.created_at as quoted_time
-  from (select id, sender, text, created_at as time from room_messages where room = ${room} and (${id} = '' or id < ${id} + 0) order by id desc limit cast(${String(limit)} as integer)) as shown
+  from (select id, sender, text, depth, created_at as time from room_messages where room = ${room} and (${id} = '' or id < ${id} + 0) order by id desc limit cast(${String(limit)} as integer)) as shown
   left join room_quotes on message_id = shown.id left join room_messages as quoted on quoted.id = quoted_id order by shown.id`);
 
-export const readMessagesNear = async (room, id) => withQuotes(await query`
-  select room_messages.id, room_messages.sender, room_messages.text, room_messages.created_at as time,
+export const readMessagesNear = async (room, id) => messagesOf(room, await query`
+  select room_messages.id, room_messages.sender, room_messages.text, room_messages.depth, room_messages.created_at as time,
     quoted.id as quoted_id, quoted.sender as quoted_sender, substr(quoted.text, 1, 6100) as quoted_text, length(quoted.text) > 6100 as quoted_is_cut, quoted.created_at as quoted_time
   from room_messages left join room_quotes on message_id = room_messages.id left join room_messages as quoted on quoted.id = quoted_id
   where room_messages.room = ${room} and room_messages.id between

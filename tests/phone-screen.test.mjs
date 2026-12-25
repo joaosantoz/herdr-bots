@@ -38,6 +38,13 @@ test("a message of the user shows who it quotes, above its text", async () => {
   assert.equal(content.all("quote").length, 1);
 });
 
+test("an answer shows under its text whom it didn't call", async () => {
+  mac.views["room:team"] = { older: false, items: [{ kind: "reply", id: 1, sender: "ana", time: "2026-12-23T10:00:00Z", text: "done", ignored: ["bia wasn't called"] }, { kind: "reply", id: 2, sender: "bia", time: "2026-12-23T10:01:00Z", text: "ok" }], outgoing: [], activity: [] };
+  await open("room/team");
+  await poll();
+  assert.deepEqual(content.all("steps").map((line) => line.textContent), ["bia wasn't called"]);
+});
+
 test("going back from a card returns to the same place of the board", async () => {
   await open("board");
   content.scrollTop = 900;

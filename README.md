@@ -120,7 +120,7 @@ Click **+**, then **New room**.
 - When a message calls more than one bot, they answer one at a time, in the order of the `@` in your message, or of the room with `@everyone`. Each one receives the answers that came before, and passes when it has nothing to add. A line in the room says who answers now and who comes next.
 - A bot that is offline, busy, waiting for you or with unsent text in its terminal is passed over, and the line says why. It answers when it can. After 2 minutes without an answer, the next bot goes too.
 - If you write again before a bot answers, it gives one answer to both messages.
-- A bot can call another with `@name`. The chain stops after a few answers.
+- A bot can call another with `@name`. After each message of yours, bots call each other at most three times in a row. The names in the fourth answer are ignored, and the room and the phone page show a line under it for each bot, such as "iris wasn't called: the bots called each other too many times in a row." To call that bot, write its `@name` in the room. Your message starts the count again.
 - To name a bot without calling it, write `@@name`. `@name` inside code, a link or a line that starts with `>` calls nobody. A code block that doesn't close, or a lone backtick, counts as common text, so an `@name` after it calls. In the answer of a bot, only a name with a label calls, and that code block is the one exception.
 - The button at the top of a room renames it, changes its bots or deletes it. Deleting a room keeps the bots.
 - **Stop** interrupts only the bots that are answering in that room.

@@ -15,7 +15,7 @@ import { loadProfiles, readDescribed } from "./profiles.js";
 import { removeRecordsBefore, removeRecordsOfOthers } from "./permission-records.js";
 import { quotedText, shortQuote } from "./quotes.js";
 import { beginningOf } from "./requests.js";
-import { changeDelivery, claimDelivery, endUnsent, keepShown, markedDelivery, markerFor, mentionedBots, postAnswer, readOpenDeliveries, readUnseen, roomsVersion } from "./rooms.js";
+import { changeDelivery, claimDelivery, deepestAnswer, endUnsent, keepShown, markedDelivery, markerFor, mentionedBots, postAnswer, readOpenDeliveries, readUnseen, roomsVersion } from "./rooms.js";
 import { HiddenBoxes } from "./hidden-box.js";
 import { SilentStarts } from "./silent-starts.js";
 import { StartNotices } from "./start-notices.js";
@@ -32,7 +32,6 @@ import { readTurn } from "./turns.js";
 import { canSendTo, forgetOldBoxes, isHeldByText } from "./unsent-text.js";
 import { showWait, waitsForText } from "./waits.js";
 
-const deepestAnswer = 3;
 const timeToKeepRecords = 5000;
 const patience = 20000;
 const longestOlderMessage = 6000;

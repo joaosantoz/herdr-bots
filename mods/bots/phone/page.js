@@ -321,7 +321,7 @@ function namedReply(item) {
   const reply = made("div", "from");
   const heading = made("div", "line");
   heading.append(made("span", "sender", item.sender), timeOf(item));
-  reply.append(heading, formatted(item.text));
+  reply.append(heading, formatted(item.text), ...(item.ignored ?? []).map((line) => made("div", "steps", line)));
   return reply;
 }
 
