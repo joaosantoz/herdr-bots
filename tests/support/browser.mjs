@@ -113,11 +113,26 @@ export async function startPage(readFile) {
       const [status, answer] = mac.answer(path);
       return { status, json: async () => answer, headers: new Headers() };
     }
+    if (mac.isLocked) return { status: 401, json: async () => ({}), headers: new Headers() };
     const view = mac.views[new URLSearchParams(path.split("?")[1]).get("open")] ?? null;
     answers += 1;
     return { status: 200, json: async () => structuredClone({ stopped: false, state: mac.state, view, done: [] }), headers: new Headers({ "X-Version": String(answers) }) };
   };
-  const script = readFile(pageScript, "utf8").replace('"/mentions.js"', JSON.stringify(mentionsScript.href));
+  await loadPage(readFile);
+}
+
+let loads = 0;
+
+async function loadPage(readFile) {
+  loads += 1;
+  const script = `${readFile(pageScript, "utf8").replace('"/mentions.js"', JSON.stringify(mentionsScript.href))}\n// ${loads}`;
   await import(`data:text/javascript;base64,${Buffer.from(script).toString("base64")}`);
   await pause();
+}
+
+export async function reloadPage(readFile) {
+  Object.keys(elements).forEach((id) => Object.assign(elements[id], { value: "" }));
+  globalThis.window = new EventTarget();
+  globalThis.document = Object.assign(new EventTarget(), { getElementById: element, createElement: (name) => new Element(name), hidden: false, activeElement: null });
+  await loadPage(readFile);
 }
