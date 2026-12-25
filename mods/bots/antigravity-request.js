@@ -4,7 +4,8 @@ const titles = {
   "Pending edit": { tools: ["edit_file"], prompt: "Accept this file edit?", labels: ["Yes, accept this change", "Yes, and always allow non-workspace access", "No, reject this change"] },
   "Create file": { tools: ["write_file"], prompt: "Allow creation of this file?", labels: ["Yes, allow creation", "Yes, and always allow non-workspace access", "No, deny creation"] },
 };
-const rule = /^─{20,}\s*$/;
+const shortestRule = 20;
+const rule = new RegExp(`^─{${shortestRule},}\\s*$`);
 const optionRow = /^([> ]) \d+\. (.*)$/;
 const checkbox = /^\[([ x])\] /;
 const step = /^Question (\d+)\/(\d+): /;
@@ -57,8 +58,9 @@ function questionIn(lines) {
 export function parseAntigravityQuestion(screen) {
   const all = screen.trimEnd().split("\n");
   if (!all.at(-1).startsWith("esc to cancel")) return null;
-  const start = all.findLastIndex((line, index) => (Object.hasOwn(titles, line.trimEnd()) || line.trimEnd() === "Question") && rule.test(all[index + 1] ?? ""));
-  if (start < 0) return null;
+  const starts = all.flatMap((line, index) => ((Object.hasOwn(titles, line.trimEnd()) || line.trimEnd() === "Question") && rule.test(all[index + 1] ?? "") ? [index] : []));
+  if (starts.length !== 1) return null;
+  const [start] = starts;
   const title = all[start].trimEnd();
   const footer = all.findLastIndex((line) => /^  (↑\/↓ Navigate|enter Submit)( |$)/.test(line));
   const lines = all.slice(start + 2, footer < start ? start : footer);
@@ -107,6 +109,9 @@ export const antigravityFields = {
   edit_file: { Path: "string", Target: "string", Replacement: "string", toolSummary: "string" },
   write_file: { Path: "string", Content: "string", Overwrite: "boolean", toolSummary: "string" },
 };
+
+// Antigravity starts the rest of a long line in the first column, so the text of a call with a rule can draw the title of another request.
+export const canDrawTitle = (text) => (text.match(/─/g) ?? []).length >= shortestRule;
 
 export const isAntigravityKind = ({ title }, { name }) => (titles[title]?.tools ?? ["ask_question"]).includes(name);
 

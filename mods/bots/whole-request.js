@@ -1,5 +1,5 @@
 import { exec, home } from "herdr";
-import { antigravityFields, antigravityNotes, isAntigravityKind, isShownByAntigravity } from "./antigravity-request.js";
+import { antigravityFields, antigravityNotes, canDrawTitle, isAntigravityKind, isShownByAntigravity } from "./antigravity-request.js";
 import { readOpenTools, requestKey, tooLong } from "./open-tools.js";
 import { recordsAreOn } from "./permission-records.js";
 
@@ -287,10 +287,12 @@ function hasDroidName({ text }, { name, input }) {
 const missingFor = ({ agent }) => (agent === "claude" && recordsAreOn() ? { isMissing: true } : null);
 
 async function matchingInAntigravity(bot, request) {
-  const tools = (await readOpenTools(bot)).filter((tool) => isAntigravityKind(request, tool));
+  const open = await readOpenTools(bot);
+  if (open.some((tool) => hidesPart(bot, request, tool) || textsOf(tool.input).some(canDrawTitle))) return null;
+  const tools = open.filter((tool) => isAntigravityKind(request, tool));
   const strange = request.isQuestion ? null : await partsNotKnown(bot, request, tools);
   if (strange) return strange;
-  const found = tools.filter((tool) => !hidesPart(bot, request, tool) && isShown(bot, request, tool));
+  const found = tools.filter((tool) => isShown(bot, request, tool));
   return new Set(found.map(requestKey)).size === 1 ? { tools: found, approves: !request.isQuestion } : null;
 }
 
