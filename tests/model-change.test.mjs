@@ -1875,7 +1875,7 @@ test("a direct message never goes to the terminal that closed, while the app sti
   };
   const delivering = setInterval(() => chat.deliverWaiting(cx), 20);
   await advance(6);
-  await new Promise((resolve) => setTimeout(resolve, 100));
+  for (let turn = 0; turn < 250 && chat.outgoing.writer[0].state !== "sent"; turn += 1) await new Promise((resolve) => setTimeout(resolve, 20));
   clearInterval(delivering);
   assert.deepEqual([sent(), chat.outgoing.writer[0].state], [[["t4", "Are you there?"]], "sent"]);
 });
