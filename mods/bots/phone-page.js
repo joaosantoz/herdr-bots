@@ -4,6 +4,7 @@ import { isHeld } from "./bot-lock.js";
 import { canReceive, isCommand, reserveBot, sendUnlessTextWaits } from "./direct-messages.js";
 import { abandonMessages, changeMessage, conversationFile, finishMessage, forgetCopies, hasFile, readFile, readMessages, readSettings, saveFile, startServer } from "./phone-files.js";
 import { refusalOf } from "./phone-text.js";
+import { PhoneQuestions } from "./phone-questions.js";
 import { boardFor, cardFor, conversationFor, roomFor, roomItems, stateFor } from "./phone-views.js";
 import { postMessage, readDeliveries, readMessages as readRoomMessages, readRooms, recipientsOf, roomsVersion } from "./rooms.js";
 import { readTask, readTasks, tasksVersion } from "./tasks.js";
@@ -58,6 +59,7 @@ export class PhonePage {
     this.done = {};
     this.failures = 0;
     this.cache = {};
+    this.questions = new PhoneQuestions();
     if (checking()) return;
     cx.timer.every(interval, (cx) => {
       if (this.running) return;
@@ -112,6 +114,7 @@ export class PhonePage {
     await this.settle(settings, targets);
     const emptyRooms = rooms.filter((room) => !room.bots.length).map((room) => keyOf({ room: room.name }));
     this.deliverWaiting(await readMessages(), targets.filter((target) => !emptyRooms.includes(target)), cx);
+    await this.questions.deliver(settings, cx, (name) => this.showView(keyOf({ bot: name }), targets));
     await this.showOpened(targets);
   }
 
@@ -248,8 +251,8 @@ export class PhonePage {
   }
 
   async showConversation(name) {
-    const items = await readTranscript(readBot(name), transcriptLines);
-    return conversationFor(items, await this.outgoingTo(keyOf({ bot: name }), items));
+    const [items, asked] = await Promise.all([readTranscript(readBot(name), transcriptLines), this.questions.shown(readBot(name))]);
+    return { ...conversationFor(items, await this.outgoingTo(keyOf({ bot: name }), items)), ...asked };
   }
 
   async showRoom(name) {

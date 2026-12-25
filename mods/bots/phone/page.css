@@ -53,6 +53,12 @@ main { flex: 1; min-height: 0; overflow-x: hidden; overflow-y: auto; -webkit-ove
 .reply code, .reply pre { font: 13px/1.45 ui-monospace, Menlo, monospace; }
 .steps { font-size: 13px; color: var(--muted); }
 .steps.failed { color: var(--alert); }
+.question { display: flex; flex-direction: column; gap: 8px; padding: 14px; border-radius: 16px; background: var(--raised); }
+.asked { padding-bottom: 4px; font-weight: 600; white-space: pre-wrap; }
+.option { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 48px; padding: 10px 14px; text-align: left; border: 1px solid var(--border); border-radius: 12px; background: var(--background); }
+.option.checked { border-color: var(--text); }
+.option:disabled { opacity: 0.5; }
+.option .label, .option .note { display: block; }
 #composer { flex: none; padding: 8px 12px calc(8px + env(safe-area-inset-bottom)); border-top: 1px solid var(--border); }
 #unavailable { padding: 8px 4px; font-size: 14px; color: var(--muted); }
 #field { display: flex; align-items: flex-end; gap: 8px; padding: 4px 4px 4px 14px; border: 1px solid var(--border); border-radius: 24px; }

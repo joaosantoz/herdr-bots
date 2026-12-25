@@ -102,7 +102,7 @@ function activityOf({ bot: name, state }) {
   if (state === "interrupted") return { text: `${shownName(name)} was stopped before it answered. Try again on the Mac`, alert: true };
   if (bot.status === "offline") return { text: `${shownName(name)} is offline. Start it on the Mac`, alert: true };
   if (bot.status === "unknown") return { text: `Say on the Mac if ${shownName(name)} is the same bot`, alert: true };
-  if (bot.status === "blocked") return { text: `${shownName(name)} needs you. Answer it on the Mac`, alert: true };
+  if (bot.status === "blocked") return { text: `${shownName(name)} needs you. Open its conversation`, alert: true };
   if (bot.status === "working") return { text: `${shownName(name)} · ${bot.action ?? "Working"}`, alert: false };
   return { text: `${shownName(name)} · ${isPaused() ? "Paused" : (isFree(bot) && roomWaitOf(name)) || "Waiting"}`, alert: false };
 }

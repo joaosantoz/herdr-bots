@@ -56,6 +56,16 @@ export function answerInDoubt(bot) {
 
 export const dismissAnswer = (name) => sent.delete(name);
 
+export async function whileAnswering({ address }, work) {
+  if (answering.has(address)) return { outcome: "changed" };
+  answering.add(address);
+  try {
+    return await work();
+  } finally {
+    answering.delete(address);
+  }
+}
+
 export const isAnswering = (bot) => answering.has(bot.address);
 
 const isRecent = (time) => Math.abs(Date.now() - time) < timeToRead;

@@ -328,4 +328,33 @@ export async function prove(bot, { request }, first = 0) {
   return { ...unproven, unknown, ...(isMissing && { isMissing }) };
 }
 
+const reviewRows = ["Submit answers", "Cancel"];
+const lastRows = ["Next", "Submit"];
+const rowOf = ({ label, description }) => packed(`${label}${description ?? ""}`);
+
+function isReview({ text }, options, questions) {
+  const [first = ""] = filled(text);
+  return questions.length > 1 && options.map(({ label }) => label).join("\n") === reviewRows.join("\n") && questions.some(({ header }) => Boolean(header) && first.trim().startsWith(`${header}:`));
+}
+
+function isStep({ text }, options, { question, options: given, multiSelect }) {
+  if (!question || !Array.isArray(given) || packed(text) !== packed(question)) return false;
+  const [rows, others] = [options.slice(0, given.length), options.slice(given.length)];
+  if (rows.length !== given.length || rows.some((row, index) => rowOf(row) !== rowOf(given[index]))) return false;
+  if (!multiSelect) return others.length === 0 || (others.length === 1 && others[0].free);
+  const typed = others.filter(({ checked }) => checked !== null);
+  const ends = others.filter(({ checked }) => checked === null);
+  return typed.length <= 1 && ends.length === 1 && lastRows.includes(ends[0].label);
+}
+
+// Only what this returns can be answered from the phone, so any doubt is null.
+export async function askedQuestion(bot, { request, options }) {
+  if (bot.agent !== "claude" || !request.isQuestion || request.isCut || request.dashes) return null;
+  const open = (await readOpenTools(bot)).filter(({ name }) => !approvesNothing.includes(name));
+  const asked = open.filter(({ name, input }) => name === "AskUserQuestion" && Array.isArray(input.questions) && (isReview(request, options, input.questions) || input.questions.some((step) => isStep(request, options, step))));
+  if (asked.length !== 1 || !asked[0].id) return null;
+  const looksLikeApproval = Boolean(kindOf(request.title)) || asksToApprove.test(linesOf(request.text).at(-1));
+  return looksLikeApproval && open.length > 1 ? null : asked[0];
+}
+
 export const proveNow = (bot, question) => prove(bot, question, attempts - 1);

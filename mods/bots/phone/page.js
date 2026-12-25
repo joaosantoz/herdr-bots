@@ -4,11 +4,12 @@ const pollTime = 2000;
 const longestRequest = 10000;
 const storageKey = "messages";
 const draftsKey = "drafts";
+const longestAnswer = 45000;
 const cardsShown = 40;
 const tabs = { bots: "Bots", rooms: "Rooms", board: "Board" };
 const parents = { bot: "bots", room: "rooms", card: "board" };
 const element = (id) => document.getElementById(id);
-const page = { data: null, version: "", open: { kind: "bots", name: "" }, column: null, shown: {}, connected: true, paired: true, drafts: readDrafts(), removed: new Set(), polling: false, posting: false, positions: {}, restore: null, touching: false, late: false };
+const page = { data: null, version: "", open: { kind: "bots", name: "" }, column: null, shown: {}, connected: true, paired: true, drafts: readDrafts(), removed: new Set(), polling: false, posting: false, answers: {}, positions: {}, restore: null, touching: false, late: false };
 
 const statusLabels = { working: "Working", blocked: "Needs you", idle: "Idle", done: "Done", starting: "Starting", offline: "Offline", unknown: "Same bot or a new one?" };
 const problems = {
@@ -18,6 +19,7 @@ const problems = {
   no_room: "Not sent. This room no longer exists",
   too_long: "Not sent. The message is too long",
   command: "Not sent. From the phone, a message can't start with ! or /, except /clear and /compact. Start it with a word",
+  closes: "Not sent. This text would close the agent of the bot",
   keys: "Not sent. The text has characters that act as keys in the terminal",
   invalid: "Not sent. The Mac refused the message",
 };
@@ -330,6 +332,85 @@ function drawCard() {
   return [card];
 }
 
+const answerProblems = {
+  changed: "The question changed. Read it before you answer.",
+  ignored: "The bot didn't take the answer. Try again.",
+  late: "The answer took too long to reach the Mac, so it was not given. Try again.",
+  unsure: "Can't tell if your answer arrived. Look at the conversation before you answer again.",
+  partial: "This question can't be answered here. Answer it on the Mac.",
+  stopped: "Not answered. Herdr is closed or shows another layout.",
+  too_long: "Not answered. The text is too long.",
+  command: "Not answered. From the phone, an answer can't start with ! or /. Start it with a word.",
+  closes: "Not answered. This text would close the agent of the bot.",
+  keys: "Not answered. The text has characters that act as keys in the terminal.",
+  invalid: "Not answered. The Mac refused the text.",
+};
+
+const openQuestion = () => (page.open.kind === "bot" && openTalk()?.status === "blocked" ? page.data?.view?.question ?? null : null);
+const freeOption = () => openQuestion()?.options.findIndex(({ free }) => free) ?? -1;
+const isAnswering = () => Boolean(page.answers[page.open.name]?.id);
+
+function endAnswer(bot, outcome) {
+  const { text } = page.answers[bot];
+  page.answers[bot] = { told: outcome === "answered" ? "" : answerProblems[outcome] ?? answerProblems.unsure };
+  if (outcome === "answered" || !text || page.open.kind !== "bot" || page.open.name !== bot || element("message").value) return;
+  element("message").value = text;
+  keepDraft(text);
+  resize();
+}
+
+function settleAnswers() {
+  const { answered } = page.data?.view ?? {};
+  const over = Object.entries(page.answers).filter(([, { id, sentAt }]) => id && (answered?.id === id || Date.now() - sentAt > longestAnswer));
+  over.forEach(([bot, { id }]) => endAnswer(bot, answered?.id === id ? answered.outcome : "unsure"));
+  return over.length > 0;
+}
+
+async function giveAnswer(option, text) {
+  const bot = page.open.name;
+  const question = openQuestion();
+  if (!question || isAnswering()) return;
+  const id = newId();
+  page.answers[bot] = { id, text, sentAt: Date.now() };
+  page.scrolls = true;
+  draw();
+  const end = (outcome) => page.answers[bot]?.id === id && endAnswer(bot, outcome);
+  try {
+    const { status, body } = await post("/api/answers", { id, bot, question: question.id, option, ...(text && { text }) });
+    if (status === 401 || status === 403) page.paired = false;
+    if (status !== 200) end(body?.problem);
+  } catch {
+    page.connected = false;
+    end("unsure");
+  }
+  drawWhenFree();
+}
+
+function questionCard(question) {
+  const card = made("section", "question");
+  card.append(appendNames(made("p", "asked"), question.text));
+  question.options.forEach(({ label, description, checked, free }, index) => {
+    if (free) return;
+    const button = made("button", `option${checked ? " checked" : ""}`);
+    button.type = "button";
+    button.disabled = isAnswering() || Boolean(page.data.stopped);
+    if (checked !== null) button.setAttribute("aria-pressed", String(checked));
+    const words = made("span", "about");
+    words.append(made("span", "label", label));
+    if (description) words.append(made("span", "note", description));
+    button.append(words, ...(checked ? [made("span", "tick", "✓")] : []));
+    button.addEventListener("click", () => giveAnswer(index));
+    card.append(button);
+  });
+  return card;
+}
+
+function answerNotice() {
+  const kept = page.open.kind === "bot" ? page.answers[page.open.name] : null;
+  if (kept?.id) return [made("div", "steps", "Answering")];
+  return kept?.told ? [made("div", "steps failed", kept.told)] : [];
+}
+
 function sendingLabel(message) {
   if (message.problem) return problems[message.problem] ?? problems.invalid;
   if (message.state === "unsent") return "Not sent. The page was turned off, or it no longer exists on the Mac";
@@ -461,6 +542,8 @@ function drawConversation(talk) {
   });
   if (talk.status === "working") list.append(made("div", "steps", talk.action ?? "Working"));
   (page.data.view?.activity ?? []).forEach(({ text, alert }) => list.append(made("div", `steps${alert ? " failed" : ""}`, text)));
+  const question = openQuestion();
+  list.append(...(question ? [questionCard(question)] : []), ...answerNotice());
   return list;
 }
 
@@ -470,6 +553,7 @@ function unavailableReason(bot) {
   if (page.open.kind === "room") return "This room has no bots.";
   if (bot.status === "offline") return `${titleOf(bot)} is offline. Start it on the Mac.`;
   if (bot.status === "unknown") return `Say on the Mac if ${titleOf(bot)} is the same bot or a new one.`;
+  if (openQuestion()) return freeOption() < 0 ? "Choose an answer above." : "";
   return `${titleOf(bot)} is waiting for a permission or an answer. Give it on the Mac.`;
 }
 
@@ -525,8 +609,8 @@ function draw() {
     const reason = unavailableReason(talk);
     show("unavailable", reason);
     element("message").disabled = Boolean(reason);
-    element("message").placeholder = kind === "room" ? "Message, or @name" : "Message";
-    element("send").disabled = Boolean(reason) || !element("message").value.trim();
+    element("message").placeholder = kind === "room" ? "Message, or @name" : !openQuestion() ? "Message" : freeOption() < 0 ? "" : "Or type another answer";
+    element("send").disabled = Boolean(reason) || (kind === "bot" && isAnswering()) || !element("message").value.trim();
     content.replaceChildren(drawConversation(talk));
     content.scrollTop = follows ? content.scrollHeight : position;
     page.scrolls = !page.data.view;
@@ -600,7 +684,7 @@ async function refresh() {
       page.version = version;
       keep(readKept().filter((message) => !body.done.includes(message.id)));
     }
-    if (changed) drawWhenFree();
+    if (settleAnswers() || changed) drawWhenFree();
   } catch {
     page.connected = false;
     drawWhenFree();
@@ -642,6 +726,7 @@ function resize() {
 function openFromAddress() {
   page.positions[keyOf(page.open) || page.open.kind] = element("content").scrollTop;
   page.open = readAddress();
+  page.answers = Object.fromEntries(Object.entries(page.answers).filter(([, { id }]) => id));
   page.restore = parents[page.open.kind] ? null : page.positions[keyOf(page.open) || page.open.kind] ?? null;
   page.version = "";
   page.scrolls = isTalk();
@@ -657,18 +742,20 @@ element("composer").addEventListener("submit", (event) => {
   event.preventDefault();
   const text = element("message").value.trim();
   if (!text || element("send").disabled) return;
-  keep([...readKept(), { id: newId(), ...target(), text, time: new Date().toISOString() }]);
+  const free = freeOption();
+  if (free < 0) keep([...readKept(), { id: newId(), ...target(), text, time: new Date().toISOString() }]);
   element("message").value = "";
   keepDraft("");
   page.scrolls = true;
   resize();
   drawMentions();
+  if (free >= 0) return giveAnswer(free, text);
   draw();
   deliver();
 });
 
 element("message").addEventListener("input", () => {
-  element("send").disabled = !element("message").value.trim();
+  element("send").disabled = !element("message").value.trim() || (page.open.kind === "bot" && isAnswering());
   keepDraft(element("message").value);
   resize();
   drawMentions();

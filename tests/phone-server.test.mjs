@@ -24,7 +24,7 @@ after(() => rmSync(base, { recursive: true, force: true }));
 
 beforeEach(() => {
   rmSync(folder, { recursive: true, force: true });
-  ["", "conversations", "messages", "phones", "done"].forEach((name) => mkdirSync(join(folder, name), { mode: 0o700 }));
+  ["", "conversations", "messages", "answers", "phones", "done"].forEach((name) => mkdirSync(join(folder, name), { mode: 0o700 }));
   save("config.json", { enabled: true, since: 0, port: 4820, router: network.router });
   save("alive.json", String(Date.now()));
   save("state.json", { paused: false, bots: [{ name: "ana", status: "idle", can_write: true }, { name: "bia", status: "blocked", can_write: false }], rooms: [{ name: "team", can_write: true }, { name: "empty", can_write: false }] });
@@ -194,11 +194,14 @@ test("a message never carries keys nor a command of the agent, and normal text a
   const problems = (...requests) => ask(...requests).map(({ body }) => JSON.parse(body).problem);
   const keys = ["\x1b[Z", "a\x1b[20\x1b[201~1~\x1b[Z", "a\x03", "a\rb", "a\x7f", "a\x9b13u", "a\0"];
   assert.deepEqual(problems(...keys.map((text) => message({ text }))), keys.map(() => "keys"));
-  const commands = ["!ls", "  !ls", "\n!ls", "\u200b!ls", "！ls", "﹗ls", "/permissions", " /clear", "／plan", "/clearing", "/compactor", "/clear\n!ls"];
+  const commands = ["!ls", "  !ls", "\n!ls", "\u200b!ls", "！ls", "﹗ls", "/permissions", " /clear", "／plan", "/clearing", "/compactor", "/clear\n!ls", "\ufe0f!ls", "\u034f!ls", "\u3164!ls"];
   assert.deepEqual(problems(...commands.map((text) => message({ text }))), commands.map(() => "command"));
+  const closing = ["exit", " Quit\n", ":q", ":q!", ":wq", "\u200bexit\ufe0f"];
+  assert.deepEqual(problems(...closing.map((text) => message({ text }))), closing.map(() => "closes"));
+  nothingWritten();
   assert.deepEqual(problems(message({ bot: undefined, room: "team", text: "a\x1b[Z" })), ["keys"]);
   nothingWritten();
-  const texts = ["Olá!\n\tção ! /x\n!no meio", "# title", "/clear", "/compact keep the plan"];
+  const texts = ["Olá!\n\tção ! /x\n!no meio", "# title", "exit the loop", "/clear", "/compact keep the plan"];
   assert.deepEqual(statuses(...texts.map((text) => message({ text }))), texts.map(() => 200));
   assert.deepEqual(readdirSync(join(folder, "messages")).map((name) => load(`messages/${name}`).text).sort(), [...texts].sort());
   assert.deepEqual(statuses(message({ bot: undefined, room: "team", text: "!wow" })), [200]);
@@ -286,4 +289,23 @@ test("only the same router opens the page, and only neighbors are answered", () 
   const check = `require $ARGV[0]; my $n = { address => "192.168.1.10", mask => "255.255.255.0", router => "aa" };
     print join ",", map { $_ // "none" } network_problem({ router => "aa" }, $n), network_problem({ router => "bb" }, $n), network_problem({}, $n), network_problem({ router => "aa" }, { problem => "no_wifi" }), (map { is_neighbor($_, $n) ? "yes" : "no" } "192.168.1.77", "192.168.2.77", "8.8.8.8", "127.0.0.1")`;
   assert.equal(execFileSync("perl", ["-e", check, program], { encoding: "utf8" }), "none,other_network,other_network,no_wifi,yes,no,no,no");
+});
+
+const answer = (changes = {}) => paired({ method: "POST", path: "/api/answers", body: { id: randomUUID(), bot: "bia", question: "a".repeat(64), option: 1, ...changes } });
+
+test("an answer is saved once, for a bot that waits, and without a paired phone never", () => {
+  const given = answer({ text: "olá" });
+  assert.deepEqual(statuses(given, given, { ...given, headers: {} }, { ...given, headers: { ...given.headers, Origin: "http://evil.test" } }), [200, 200, 401, 403]);
+  const names = readdirSync(join(folder, "answers"));
+  assert.equal(names.length, 1);
+  const { id, bot, question, option, text, state } = load(`answers/${names[0]}`);
+  assert.deepEqual([id, bot, question, option, text, state], [given.body.id, "bia", "a".repeat(64), 1, "olá", "waiting"]);
+});
+
+test("an answer that makes no sense is refused with the reason", () => {
+  const problems = ask(answer({ bot: "ana" }), answer({ bot: "../bia" }), answer({ option: -1 }), answer({ option: "1; rm" }), answer({ question: "x" }), answer({ text: " " }), answer({ id: "../../x" }), answer({ option: [1] }), answer({ text: "a".repeat(10_001) }), answer({ text: "\x1b[20\x1b[201~1~\x1b[A\x1b[13u" }), answer({ text: "!ls" })).map(({ body }) => JSON.parse(body).problem);
+  assert.deepEqual(problems, ["changed", "no_bot", "invalid", "invalid", "invalid", "invalid", "invalid", "invalid", "too_long", "keys", "command"]);
+  save("alive.json", String(Date.now() - 60_000));
+  assert.deepEqual(ask(answer()).map(({ body }) => JSON.parse(body).problem), ["stopped"]);
+  assert.deepEqual(readdirSync(join(folder, "answers")), []);
 });

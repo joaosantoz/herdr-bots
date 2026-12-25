@@ -273,3 +273,64 @@ test("code keeps its text, also inside a list, and nothing in it is formatted", 
   const found = await answer("- run\n  ```sh\n  # not a title\n  ls | wc\n  ```\n- then");
   assert.deepEqual(shapes(found), [["item", "•|run"], ["pre", "  # not a title\n  ls | wc"], ["item", "•|then"]]);
 });
+
+const question = (id = "q1", more = {}) => ({ id, text: "Which color?", options: [{ label: "Red", description: "Strong", checked: null, free: false }, { label: "Type something else", description: "", checked: null, free: true }], ...more });
+async function asked(view) {
+  mac.state.bots = [{ name: "ana", status: "blocked", needs: "needs you", can_write: false, last: null }];
+  mac.views["bot:ana"] = { older: false, items: [], outgoing: [], answered: null, ...view };
+  await open("bots");
+  await open("bot/ana");
+  await poll();
+}
+const options = () => content.all("option");
+const failures = () => content.all("failed").map(({ textContent }) => textContent);
+
+test("a question is answered with a tap, once, and the page waits for the Mac", async () => {
+  await asked({ question: question() });
+  assert.deepEqual([content.all("asked")[0].textContent, options().map(({ textContent }) => textContent)], ["Which color?", ["Red|Strong"]]);
+  const [red] = options();
+  await press(red);
+  await press(red);
+  assert.deepEqual(mac.posts.map(([path, { bot, question: id, option, text }]) => [path, bot, id, option, text]), [["/api/answers", "ana", "q1", 0, undefined]]);
+  assert.equal(options()[0].disabled, true);
+  mac.views["bot:ana"] = { ...mac.views["bot:ana"], question: question("q2"), answered: { id: mac.posts[0][1].id, outcome: "changed" } };
+  await poll();
+  assert.equal(options()[0].disabled, false);
+  assert.match(failures()[0], /The question changed/);
+});
+
+test("another answer goes to the question and not as a message, and comes back if it was not given", async () => {
+  await asked({ question: question() });
+  assert.equal(element("message").disabled, false);
+  await send("green");
+  assert.deepEqual(mac.posts.map(([path, { option, text }]) => [path, option, text]), [["/api/answers", 1, "green"]]);
+  assert.deepEqual(kept(), []);
+  mac.views["bot:ana"] = { ...mac.views["bot:ana"], answered: { id: mac.posts[0][1].id, outcome: "ignored" } };
+  await poll();
+  assert.equal(element("message").value, "green");
+  type("");
+});
+
+test("a bot that waits for a permission can't be answered nor written to", async () => {
+  await asked({ question: null });
+  assert.equal(options().length, 0);
+  assert.equal(element("message").disabled, true);
+  assert.match(element("unavailable").textContent, /Give it on the Mac/);
+});
+
+test("an answer without a word from the Mac for 45 seconds is in doubt, and the notice goes away with the conversation", async () => {
+  await asked({ question: question("q1", { options: [question().options[0]] }) });
+  assert.deepEqual([element("message").disabled, element("message").placeholder], [true, ""]);
+  await press(options()[0]);
+  await poll();
+  assert.deepEqual(failures(), []);
+  const now = Date.now;
+  Date.now = () => now() + 46_000;
+  await poll();
+  Date.now = now;
+  assert.match(failures()[0], /Can't tell if your answer arrived/);
+  await open("bots");
+  await open("bot/ana");
+  await poll();
+  assert.deepEqual(failures(), []);
+});

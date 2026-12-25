@@ -5,13 +5,13 @@ import { appHome, exec, readTextFile, writeTextFile } from "herdr";
 const port = 4820;
 const pairingTime = 5 * 60 * 1000;
 const letters = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
-const copies = ["state.json", "open.json", "pairing.json", "conversations"];
+const copies = ["state.json", "open.json", "pairing.json", "conversations", "answers"];
 const messageFile = /^[0-9a-f-]{36}\.json$/;
 const phoneFile = /^[0-9a-f]{16}\.json$/;
 
 const pathOf = (name) => `${appHome()}/bots-phone/${name}`;
 const program = () => `${appHome()}/mods/bots/phone/server.pl`;
-const hashOf = (text) => createHash("sha256").update(text).digest("hex");
+export const hashOf = (text) => createHash("sha256").update(text).digest("hex");
 
 function parsed(text) {
   try {
@@ -52,11 +52,21 @@ async function namesIn(folder, pattern) {
 
 export const conversationFile = (name) => `conversations/${hashOf(name)}.json`;
 
-export async function readMessages() {
-  const names = await namesIn("messages", messageFile);
-  const texts = await Promise.all(names.map((name) => readText(`messages/${name}`)));
+async function readQueue(folder) {
+  const names = await namesIn(folder, messageFile);
+  const texts = await Promise.all(names.map((name) => readText(`${folder}/${name}`)));
   return texts.map((text) => ({ ...parsed(text), saved: text })).filter((message) => message.id).sort((first, second) => (first.place ?? first.time) - (second.place ?? second.time));
 }
+
+export const readMessages = () => readQueue("messages");
+
+export const readAnswers = () => readQueue("answers");
+
+export async function takeAnswer({ saved, ...answer }) {
+  await writeTextFile(pathOf(`answers/${answer.id}.json`), JSON.stringify({ ...answer, state: "taken" }), saved);
+}
+
+export const removeAnswer = ({ id }) => runOrFail("rm", ["-f", pathOf(`answers/${id}.json`)]);
 
 export async function changeMessage({ saved, ...message }, changes) {
   const changed = { ...message, ...changes };
