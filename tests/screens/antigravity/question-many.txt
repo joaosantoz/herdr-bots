@@ -1,0 +1,14 @@
+● Working
+
+Question
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+Question 1/2: Which fruits?
+
+> 1. [ ] apple
+  2. [ ] pear
+  3. [ ] fig
+  4. Write-in...
+
+  ↑/↓ Navigate · → Next · space Toggle · enter Submit · esc Skip
+esc to cancel                                                                                                                        accept-edits · Gemini Hydrogen · low · ⚑ 1 needs you · alt+[ agents

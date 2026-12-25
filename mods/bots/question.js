@@ -1,4 +1,5 @@
 import { exec, hc } from "herdr";
+import { parseAntigravityQuestion } from "./antigravity-request.js";
 
 const cursorMark = /^(\s*)[❯›❱❭](?=\s+\S)/;
 const divider = /^\s*[─╌]{5,}\s*$/;
@@ -133,11 +134,11 @@ export function parseBoxedQuestion(output) {
 }
 
 export async function readQuestion(bot) {
-  if (bot.agent === "antigravity") return null;
   if (bot.agent === "droid") return parseBoxedQuestion((await exec("sh", ["-c", observeScreen, "sh", bot.address])).stdout);
   const result = await hc(["read", "--json", "--lines", "0", "--", bot.address]);
   if (result.code !== 0) throw new Error(result.stderr.trim());
-  return parseQuestion(JSON.parse(result.stdout).text);
+  const { text } = JSON.parse(result.stdout);
+  return bot.agent === "antigravity" ? parseAntigravityQuestion(text) : parseQuestion(text);
 }
 
 async function readUntil(bot, accepted) {
@@ -186,20 +187,28 @@ async function press(bot, keys) {
   if (result.code !== 0) throw new Error(result.stderr.trim());
 }
 
+// Antigravity loses a text that arrives before the field of the answer is open.
+async function openAnswer(bot, question) {
+  await press(bot, ["enter"]);
+  return readUntil(bot, (latest) => isSame(latest, question) && latest.isTyping);
+}
+
 export async function answerQuestion(bot, question, index, text, proofNow = async () => "whole") {
   const current = await readQuestion(bot);
   if (!isSame(current, question)) return { outcome: "changed", question: await readSteady(bot) };
-  const distance = index - current.options.findIndex((option) => option.current);
+  const { row = index, key = "enter" } = question.options[index];
+  const distance = row - current.options.findIndex((option) => option.current);
   if (distance) await press(bot, Array(Math.abs(distance)).fill(distance > 0 ? "down" : "up"));
-  const ready = await readUntil(bot, (latest) => !isSame(latest, question) || latest.options[index].current);
+  const ready = await readUntil(bot, (latest) => !isSame(latest, question) || latest.options[row].current);
   if (!ready) return { outcome: "ignored", question };
   if (!isSame(ready.question, question)) return { outcome: "changed", question: await readSteady(bot) };
   const proof = await proofNow();
   if (proof !== "whole") return { outcome: proof, question: ready.question };
   const last = await readQuestion(bot);
-  if (!isSame(last, question) || !last.options[index].current) return { outcome: "changed", question: await readSteady(bot) };
-  if (!text) await press(bot, ["enter"]);
+  if (!isSame(last, question) || !last.options[row].current) return { outcome: "changed", question: await readSteady(bot) };
+  if (!text) await press(bot, [key]);
   if (text) {
+    if (bot.agent === "antigravity" && !(await openAnswer(bot, question))) return { outcome: "ignored", question };
     const result = await hc(["send", "--force", "--json", "--", bot.address, text]);
     if (result.code !== 0) throw new Error(result.stderr.trim());
   }

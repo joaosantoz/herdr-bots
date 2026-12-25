@@ -13,7 +13,7 @@ const overlap = 2;
 
 const zoom = () => Number(settings().zoom) || 1;
 
-const refusals = /^(no|cancel|reject|deny|no, (cancel|exit|keep planning|disable external imports|and tell \w+ what to do differently))( \(esc\))?$/i;
+const refusals = /^(no|cancel|reject|deny|no, (cancel|exit|keep planning|disable external imports|and tell \w+ what to do differently|deny access|deny creation|reject this change))( \(esc\))?$/i;
 
 export const refuses = ({ label, description }) => refusals.test(`${label} ${description ?? ""}`.trim());
 

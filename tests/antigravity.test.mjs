@@ -9,7 +9,6 @@ const { BotMessages } = await import("../mods/bots/bot-messages.js");
 const { query } = await import("../mods/bots/database.js");
 const { antigravityModels } = await import("../mods/bots/models.js");
 const { linesOf: olderLinesOf } = await import("../mods/bots/older-lines.js");
-const { readOpenTools } = await import("../mods/bots/open-tools.js");
 const { findSaved, placeOf, readNear } = await import("../mods/bots/saved.js");
 const { parsers, readTranscript } = await import("../mods/bots/transcript.js");
 const { messageArrived, readTurn } = await import("../mods/bots/turns.js");
@@ -154,8 +153,4 @@ test("the models are grouped by their level", () => {
     { id: "gemini-4-hydrogen", label: "Gemini Hydrogen", levels: [{ id: "gemini-4-hydrogen-high", label: "High", name: "Gemini Hydrogen High" }, { id: "gemini-4-hydrogen-low", label: "Low", name: "Gemini Hydrogen Low" }] },
     { id: "gemini-pro", label: "Orchestrator", levels: [{ id: "gemini-pro-orchestrator", label: "Carbon", name: "Orchestrator Carbon" }] },
   ]);
-});
-
-test("the app never offers buttons for a request that it can't prove", async () => {
-  assert.deepEqual(await readOpenTools(bot()), []);
 });

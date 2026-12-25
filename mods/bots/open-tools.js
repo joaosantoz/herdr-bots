@@ -1,5 +1,6 @@
 import { exec, terminals } from "herdr";
 import { exists } from "fs/promises";
+import { antigravityEntries, antigravitySessions, readAntigravityLines } from "./antigravity.js";
 import { readFrom } from "./database.js";
 import { devinDatabase } from "./devin.js";
 import { readRecords, recordsAreOn, removeRecords } from "./permission-records.js";
@@ -110,8 +111,18 @@ async function openInDevin(folder) {
   }).filter(({ status }) => openStates.includes(status)).map(({ id, kind, rawInput }) => ({ id, name: kind ?? "", input: rawInput ?? {} }));
 }
 
+// A result doesn't say which of the calls of one answer it is for, so all of them stay open until the last result.
+async function openInAntigravity(folder) {
+  const [lines = []] = await readAntigravityLines(await antigravitySessions(folder, 1), 200);
+  const entries = antigravityEntries(lines);
+  const last = entries.findLastIndex((entry) => entry.type === "assistant" || typeof entry.message?.content === "string");
+  const ended = entries.slice(last + 1).flatMap(({ message }) => message.content).filter((block) => block.type === "tool_result");
+  const tools = last < 0 ? [] : toolsOf(entries[last]);
+  return ended.length < tools.length ? tools : [];
+}
+
 export async function readOpenTools({ agent, folder, address }) {
-  if (agent === "antigravity") return [];
+  if (agent === "antigravity") return openInAntigravity(folder);
   if (agent === "devin") return openInDevin(folder);
   if (agent === "droid") return openInFiles(droidProject(folder));
   return openInClaude({ folder, address });

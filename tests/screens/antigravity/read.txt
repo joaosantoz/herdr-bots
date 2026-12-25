@@ -1,0 +1,15 @@
+● Working
+
+File access
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+Read: /work/other/long.txt
+Reason: outside workspace
+
+Allow access to this file?
+> 1. Yes, allow access
+  2. Yes, and always allow non-workspace access
+  3. No, deny access
+
+  ↑/↓ Navigate
+esc to cancel                                                                                                                        accept-edits · Gemini Hydrogen · low · ⚑ 1 needs you · alt+[ agents
