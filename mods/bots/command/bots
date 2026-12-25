@@ -1000,7 +1000,8 @@ note_line() {
     $text =~ s/\p{Cf}//g;
     $text =~ s/\s+/ /g;
     $text =~ s/^ | $//g;
-    (my $fingerprint = lc NFC($text)) =~ s/[\s.]+$//;
+    (my $fingerprint = NFC($text)) =~ s/(\p{L}\p{M}*)\x{3a3}(?!\p{M}*\p{L})/$1\x{3c2}/g;
+    ($fingerprint = lc $fingerprint) =~ s/[\s.]+$//;
     exit 3 unless length $fingerprint;
     exit 4 if length(encode("UTF-16LE", $text)) / 2 > $most;
     print "$text\n$fingerprint";' -- "$1" "$longest_note"
@@ -1021,6 +1022,11 @@ read_note_text() {
   fingerprint=$(text_value "${lines#*"$line_break"}")
 }
 
+user_refused() {
+  printf '%s' "(($1.removed_at is not null and $1.id not in (select note from removed_notes))
+    or ($1.edited and $1.fingerprint <> $1.first_fingerprint and $1.id not in (select note from edited_notes) and $fingerprint = $1.first_fingerprint))"
+}
+
 change_note() {
   action=$1
   shift
@@ -1039,9 +1045,14 @@ change_note() {
   if [ "$action" = edit ]; then
     refusals="when removed_at is not null then 'Note $note was removed, so it can''t be edited. Nothing was changed.'
       when text = $wanted then 'Note $note already says this. Nothing was changed.'
-      when exists (select 1 from team_notes as other where other.id <> note.id and other.fingerprint = $fingerprint and other.removed_at is null) then 'The team already has a note with this text. Nothing was changed.'"
+      when exists (select 1 from team_notes as other where other.id <> note.id and other.fingerprint = $fingerprint and other.removed_at is null) then 'The team already has a note with this text. Nothing was changed.'
+      when $fingerprint = coalesce(before, '') then null
+      when exists (select 1 from corrected_notes where fingerprint = $fingerprint)
+        or exists (select 1 from team_notes as other where $fingerprint in (other.fingerprint, other.first_fingerprint) and $(user_refused other))
+        then 'The user removed or corrected a note with this text. Only the user can bring it back. Nothing was changed.'"
     answer="'Note $note was edited. It now says: ' || $wanted || char(10) || 'Before: ' || text"
-    set -- "insert or replace into edited_notes (note, bot) select id, name from decision, caller where reason is null" \
+    set -- "insert or ignore into corrected_notes (fingerprint) select first_fingerprint from decision where reason is null and edited and before is null and first_fingerprint <> fingerprint" \
+      "insert or replace into edited_notes (note, bot, before) select id, name, coalesce(before, fingerprint) from decision, caller where reason is null" \
       "update team_notes set text = $wanted, fingerprint = $fingerprint, edited = 1, changed_at = $now where id in (select id from decision where reason is null)"
   elif [ "$action" = remove ]; then
     refusals="when removed_at is not null then 'Note $note was already removed. Nothing was changed.'"
@@ -1051,14 +1062,17 @@ change_note() {
   else
     refusals="when removed_at is null then 'Note $note is not removed. Nothing was changed.'
       when removed_by is null then 'The user removed note $note. Only the user can bring it back. Nothing was changed.'
-      when exists (select 1 from team_notes as other where other.fingerprint = note.fingerprint and other.removed_at is null) then 'The team already has this note. Nothing was changed.'"
+      when exists (select 1 from team_notes as other where other.fingerprint = note.fingerprint and other.removed_at is null) then 'The team already has this note. Nothing was changed.'
+      when exists (select 1 from corrected_notes where fingerprint = note.fingerprint and time > note.removed_at)
+        or exists (select 1 from team_notes as other where other.fingerprint = note.fingerprint and other.removed_at > note.removed_at and other.id not in (select note from removed_notes))
+        then 'The user removed or corrected a note with this text. Only the user can bring it back. Nothing was changed.'"
     answer="'Note $note is back: ' || text"
     set -- "update team_notes set removed_at = null, changed_at = $now where id in (select id from decision where reason is null)"
   fi
-  change "with note as (select *, (select bot from removed_notes where note = team_notes.id) as removed_by from team_notes where id = $note)
+  change "with note as (select *, (select bot from removed_notes where note = team_notes.id) as removed_by, (select before from edited_notes where note = team_notes.id) as before from team_notes where id = $note)
     select case when not manages_notes then $shown_caller || ' can''t manage team notes. Only the user can allow it, in the profile of ' || $shown_caller || '. Nothing was changed.'
       when note.id is null then 'There is no note $note. Nothing was changed.'
-      $refusals end as reason, note.id, note.text from caller left join note" "$@" \
+      $refusals end as reason, note.* from caller left join note" "$@" \
     "select coalesce('-' || reason, '+' || $answer) from decision"
 }
 

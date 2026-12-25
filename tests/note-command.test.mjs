@@ -6,7 +6,7 @@ const { texts } = await import("gpui-kit");
 const base = "../mods/bots/";
 const { query } = await import(base + "database.js");
 const { allow, refuse } = await import(base + "permissions.js");
-const { addNote, changeNote, currentNotes, fittingNotes, readNotes, removeNote, restoreNote } = await import(base + "team-notes.js");
+const { acceptNotes, addNote, changeNote, currentNotes, fittingNotes, readNotes, removeNote, restoreNote } = await import(base + "team-notes.js");
 const { TeamNotes } = await import(base + "team-notes-view.js");
 
 const as = (caller, ...args) => {
@@ -144,11 +144,100 @@ test("an edit that can't be made is refused, and the note stays as it was", asyn
 
 test("an edited text is the same that the screen would save", async () => {
   const saved = async () => (await query`select text, fingerprint from team_notes where id = 1`)[0];
-  for (const text of ["🎨".repeat(150), " A\u0301rea\u200d  TE\u0301CNICA. . ", "a\u00a0b\u3000c", "$(touch x) `id` '; drop table team_notes; --", "-n"]) {
+  for (const text of ["🎨".repeat(150), " A\u0301rea\u200d  TE\u0301CNICA. . ", "a\u00a0b\u3000c", "ΟΔΟΣ ΣΑΣ Σ", "$(touch x) `id` '; drop table team_notes; --", "-n"]) {
     await ask("edit", "1", text);
     const byCommand = await saved();
     await changeNote({ id: 1, text: byCommand.text }, "Another");
     await changeNote({ id: 1, text: "Another" }, text);
     assert.deepEqual(byCommand, await saved());
+    await query`delete from corrected_notes`;
   }
+});
+
+const byUser = "The user removed or corrected a note with this text. Only the user can bring it back. Nothing was changed.";
+const edited = async (id, text) => assert.equal((await ask("edit", String(id), text)).code, 0);
+
+test("a bot can't write again the text of a note that the user removed, and can for one that a bot removed", async () => {
+  await removeNote(2);
+  await refused(ask("edit", "1", "new FACT."), byUser);
+  await save("writer", "Third", "2026-12-03T12:00:00.000Z");
+  await ask("remove", "3");
+  await edited(1, "Third");
+});
+
+test("a bot can't write again what the user corrected, also after other edits, and undoes its own", async () => {
+  await edited(1, "By bot");
+  await edited(1, "By bot again");
+  await edited(1, "Old | fact");
+  await edited(1, "By bot");
+  await changeNote({ id: 1, text: "By bot" }, "Right");
+  for (const text of ["By bot", "by BOT."]) await refused(ask("edit", "1", text), byUser);
+  await changeNote({ id: 2, text: "New fact" }, "Newer");
+  await edited(2, "Newest");
+  await refused(ask("edit", "2", "New fact"), byUser);
+  await edited(2, "Newer");
+  assert.deepEqual((await readNotes()).map(({ text }) => text).toSorted(), ["Newer", "Right"]);
+});
+
+test("a correction from before the app kept them counts too", async () => {
+  await query`update team_notes set text = 'Right', fingerprint = 'right', edited = 1 where id = 1`;
+  await refused(ask("edit", "2", "Old | fact"), byUser);
+  await edited(1, "By bot");
+  await refused(ask("edit", "1", "Old | fact"), byUser);
+  await edited(1, "Right");
+});
+
+test("a text that the user writes again is free, and undoing keeps working", async () => {
+  await changeNote({ id: 1, text: "Old | fact" }, "Right");
+  await changeNote({ id: 1, text: "Right" }, "Old | fact");
+  await removeNote(2);
+  await addNote("New fact");
+  await edited(3, "By bot");
+  await edited(3, "New fact");
+  await edited(1, "By bot");
+  await edited(1, "Old | fact");
+});
+
+test("restore doesn't bring back a text that the user removed or corrected later in another note", async () => {
+  await ask("remove", "1");
+  await ask("remove", "2");
+  await addNote("Old | fact");
+  await removeNote(3);
+  await refused(ask("restore", "1"), byUser);
+  await addNote("New fact");
+  await changeNote({ id: 4, text: "New fact" }, "Right");
+  await refused(ask("restore", "2"), byUser);
+  await addNote("Old | fact");
+  await ask("remove", "5");
+  assert.equal((await ask("restore", "5")).code, 0);
+});
+
+test("a bot doesn't undo its edit to a text that the user added and took out meanwhile", async () => {
+  await edited(1, "By bot");
+  await addNote("Old | fact");
+  await removeNote(3);
+  await refused(ask("edit", "1", "Old | fact"), byUser);
+  await edited(2, "By bot too");
+  await addNote("New fact");
+  await changeNote({ id: 4, text: "New fact" }, "Right");
+  await refused(ask("edit", "2", "New fact"), byUser);
+});
+
+test("the text of a bot that the user corrected doesn't come back at the end of an answer", async () => {
+  await edited(1, "By bot");
+  await changeNote({ id: 1, text: "By bot" }, "Right");
+  await query`insert into tasks (id, title, details, bot, state) values (1, 'Fix it', '', 'writer', 'doing'); insert into task_runs (id, task, bot, state, comment) values (1, 1, 'writer', 'sent', '')`;
+  await acceptNotes({ kind: "task", id: 1 }, "Done\nTEAM NOTE: By bot\nTEAM NOTE: Other");
+  assert.deepEqual((await readNotes()).map(({ text }) => text).toSorted(), ["New fact", "Other", "Right"]);
+});
+
+test("a text that the user corrected and then chose again is not refused", async () => {
+  await changeNote({ id: 1, text: "Old | fact" }, "Right");
+  await addNote("Old | fact");
+  await ask("remove", "3");
+  assert.equal((await ask("restore", "3")).code, 0);
+  await changeNote({ id: 2, text: "New fact" }, "Newer");
+  await changeNote({ id: 2, text: "Newer" }, "New fact");
+  await ask("remove", "2");
+  await edited(1, "New fact");
 });

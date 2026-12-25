@@ -59,6 +59,7 @@ export async function acceptNotes({ kind, id }, answer) {
         select bot, room from room_deliveries where ${kind} = 'room' and id = ${String(id)} and state in ('sending', 'sent')
       ) as origin
       where not exists (select 1 from team_notes where value ->> 'fingerprint' in (fingerprint, first_fingerprint))
+        and value ->> 'fingerprint' not in (select fingerprint from corrected_notes)
       returning id`;
   if (saved.length) announceNotes();
   return text || onlyNotes;
@@ -87,10 +88,13 @@ export async function changeNote({ id, text: previous }, text) {
   const fingerprint = fingerprintOf(note);
   const [changed] = await query`
     begin immediate;
-    create temp table changed as select id from team_notes where id = ${String(id)} and text = ${previous} and removed_at is null
+    create temp table changed as select id, fingerprint from team_notes where id = ${String(id)} and text = ${previous} and removed_at is null
       and not exists (select 1 from team_notes as other where other.id <> team_notes.id and other.fingerprint = ${fingerprint} and other.removed_at is null);
     update team_notes set text = ${note}, fingerprint = ${fingerprint}, edited = 1, changed_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') where id in (select id from changed);
     delete from edited_notes where note in (select id from changed);
+    update edited_notes set before = '' where before in (select fingerprint from changed);
+    insert or replace into corrected_notes (fingerprint) select fingerprint from changed;
+    delete from corrected_notes where fingerprint = ${fingerprint} and exists (select 1 from changed);
     select id from changed;
     commit;`;
   if (!changed) throw new Error("Not saved: this note changed meanwhile, or the team already has one like it");
@@ -101,6 +105,7 @@ export async function changeNote({ id, text: previous }, text) {
 export async function removeNote(id) {
   await query`
     begin immediate;
+    update edited_notes set before = '' where before in (select fingerprint from team_notes where id = ${String(id)} and removed_at is null);
     delete from removed_notes where note in (select id from team_notes where id = ${String(id)} and removed_at is null);
     update team_notes set removed_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') where id = ${String(id)} and removed_at is null;
     commit;`;
