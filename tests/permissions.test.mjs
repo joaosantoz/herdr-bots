@@ -50,7 +50,7 @@ beforeEach(async () => {
 after(() => rmSync(world.home, { recursive: true, force: true }));
 
 const ofApproval = ["Record your approval", "writer can't record that you approved a card.", "Allow"];
-const ofModels = ["Change models", "writer can't change the model of a bot, not even its own.", "Allow", "Change roles and categories", "writer can't change the role or the category of a bot, not even its own.", "Allow"];
+const ofModels = ["Change models", "writer can't change the model of a bot, not even its own.", "Allow", "Change roles and categories", "writer can't change the role or the category of a bot, not even its own.", "Allow", "Manage team notes", "writer can't remove a team note, not even its own.", "Allow"];
 
 test("the profile gives and takes the permission to manage the board, one bot at a time", async () => {
   const profile = openProfile("writer");
@@ -68,7 +68,7 @@ test("the permission to change models is another one, given and taken by itself"
   const profile = openProfile("writer");
   await profile.click("permission-models");
   assert.deepEqual(await rows(), [{ bot: "writer", permission: "models" }]);
-  assert.deepEqual(profile.shown().slice(-9, -6), ["Change models", "writer can change the model and the thinking level of any bot that runs on Claude Code or Devin.", "Remove"]);
+  assert.deepEqual(profile.shown().slice(-12, -9), ["Change models", "writer can change the model and the thinking level of any bot that runs on Claude Code or Devin.", "Remove"]);
   assert.equal(hasPermission("writer", "board"), false);
   await profile.click("permission-models");
   assert.deepEqual(await rows(), []);
