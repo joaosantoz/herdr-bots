@@ -34,7 +34,17 @@ main { flex: 1; min-height: 0; overflow-x: hidden; overflow-y: auto; -webkit-ove
 .sending { font-size: 12px; color: var(--muted); text-align: right; }
 .sending.failed { color: var(--alert); }
 .again { min-height: 44px; padding: 0 12px; font-size: 14px; text-decoration: underline; color: var(--alert); }
-.reply p, .reply li { white-space: pre-wrap; }
+.reply p, .words { white-space: pre-wrap; }
+.reply a { color: var(--busy); text-decoration: underline; text-underline-offset: 3px; overflow-wrap: anywhere; }
+.item { display: flex; gap: 8px; }
+.item + .item { margin-top: -6px; }
+.mark { flex: none; min-width: 14px; color: var(--muted); }
+.words { min-width: 0; }
+.reply blockquote { display: flex; flex-direction: column; gap: 10px; padding-left: 12px; border-left: 2px solid var(--border); color: var(--muted); }
+.reply hr { width: 100%; border: 0; border-top: 1px solid var(--border); }
+.table { max-width: 100%; overflow-x: auto; }
+.table table { border-collapse: collapse; font-size: 14px; }
+.table th, .table td { min-width: 64px; max-width: 260px; padding: 6px 10px; border: 1px solid var(--border); text-align: left; vertical-align: top; overflow-wrap: break-word; }
 .bot-name { padding: 0 3px; border-radius: 4px; background: var(--raised); text-align: inherit; text-decoration: underline; text-underline-offset: 3px; }
 .bubble .bot-name { padding: 0; background: none; }
 .reply { display: flex; flex-direction: column; gap: 10px; }
