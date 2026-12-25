@@ -68,7 +68,7 @@ test("the permission to change models is another one, given and taken by itself"
   const profile = openProfile("writer");
   await profile.click("permission-models");
   assert.deepEqual(await rows(), [{ bot: "writer", permission: "models" }]);
-  assert.deepEqual(profile.shown().slice(-12, -9), ["Change models", "writer can change the model and the thinking level of any bot that runs on Claude Code or Devin.", "Remove"]);
+  assert.deepEqual(profile.shown().slice(-12, -9), ["Change models", "writer can change the model and the thinking level of any bot that runs on Claude Code, Devin or Antigravity.", "Remove"]);
   assert.equal(hasPermission("writer", "board"), false);
   await profile.click("permission-models");
   assert.deepEqual(await rows(), []);

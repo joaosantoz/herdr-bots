@@ -3,6 +3,7 @@ import { h_flex, v_flex } from "gpui-base";
 import { readChoice, sameChoice } from "./choices.js";
 import { theme } from "./drawing.js";
 import { cancelChange, readChanges, undoChange } from "./model-changes.js";
+import { changeableAgents } from "./model-lists.js";
 import { isPaused } from "./pause.js";
 import { choiceButton, quietButton } from "./pieces.js";
 import { agentNames, hiddenNotice, isFree, openTerminalOf, shortTime } from "./team.js";
@@ -20,7 +21,7 @@ const previousOf = (change) => ({ model: change.previous_model, effort: change.p
 
 function undoable(bot, changes) {
   const last = changes.find((change) => isEnded(change) && change.agent === bot.agent);
-  if (!last || changes.some((change) => !isEnded(change)) || !["claude", "devin"].includes(bot.agent)) return null;
+  if (!last || changes.some((change) => !isEnded(change)) || !changeableAgents.includes(bot.agent)) return null;
   return sameChoice(last, readChoice(bot.name, bot.agent)) && !sameChoice(last, previousOf(last)) ? last : null;
 }
 

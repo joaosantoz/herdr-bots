@@ -37,7 +37,7 @@ const { Questions } = await import(base + "questions.js");
 const { postMessage, createRoom, readDeliveries, readOpenDeliveries } = await import(base + "rooms.js");
 const { roomFor } = await import(base + "phone-views.js");
 const { RoomChat } = await import(base + "room.js");
-const { followStarts, readBot, selectRoom, startBot } = await import(base + "team.js");
+const { followStarts, readBot, saveAgent, selectRoom, startBot } = await import(base + "team.js");
 const { userWroteSince } = await import(base + "turns.js");
 
 const realNow = Date.now;
@@ -1425,6 +1425,21 @@ test("the choice of the user cancels the request that waits, also when it is the
   await changeBot(readBot("writer"), "claude", { model: "sonnet", effort: "", label: "Sonnet" });
   await rest();
   assert.deepEqual([await states(), (await saved()).model, calls("run").length], [["dropped", "applied", "dropped"], "sonnet", 2]);
+});
+
+test("a bot on Antigravity restarts in the same conversation with the model asked for, and has Undo", async () => {
+  world.knownAgents = [{ key: "antigravity", installed: true, run: ["agy"] }];
+  await saveAgent("writer", "antigravity");
+  const session = `${world.home}/.gemini/antigravity-cli`;
+  mkdirSync(`${session}/brain/abc-1/.system_generated/logs`, { recursive: true });
+  writeFileSync(`${session}/history.jsonl`, `${JSON.stringify({ display: "Hi", timestamp: 1, workspace: folder("writer"), conversationId: "abc-1" })}\n`);
+  writeFileSync(`${session}/brain/abc-1/.system_generated/logs/transcript_full.jsonl`, `${JSON.stringify({ step_index: 0, source: "USER_EXPLICIT", type: "USER_INPUT", status: "DONE", created_at: "2026-12-25T00:00:00Z", content: "<USER_REQUEST>\nHi\n</USER_REQUEST>" })}\n`);
+  await saveModels("antigravity", [{ id: "", levels: [{ id: "", name: "" }] }, { id: "gemini-4-hydrogen", levels: [{ id: "gemini-4-hydrogen-low", name: "Gemini Hydrogen Low" }] }]);
+  await request({ agent: "antigravity", model: "gemini-4-hydrogen", effort: "gemini-4-hydrogen-low", label: "Gemini Hydrogen Low" });
+  await rest();
+  assert.deepEqual([await states(), calls("kill").length], [["applied"], 1]);
+  assert.match(calls("run").at(-1).join(" "), / agy --mode auto --conversation abc-1 --model gemini-4-hydrogen-low$/);
+  assert.equal((await profileOf("writer")).has("undo-model-change"), true);
 });
 
 test("another agent cancels the request too", async () => {

@@ -83,7 +83,7 @@ bots model change BOT MODEL [LEVEL] --reason TEXT
 "change" asks the app for another model or level. It needs the permission "Change models", which only the user gives. The user reads the reason.
 The app makes the change when the bot is free, and restarts it in the same conversation. Until then, the bot receives no new task or room message.
 A bot has one change waiting. A new one takes its place, and a choice of the user cancels it.
-Only for bots that run on Claude Code or Devin. Only the user changes the agent of a bot.
+Only for bots that run on Claude Code, Devin or Antigravity. Only the user changes the agent of a bot.
 HELP
 }
 
@@ -865,10 +865,10 @@ list_models() {
   text=$(ask -readonly "$database" "begin" \
     "select $shown_bot || ' runs on ' || $agent_name || '. Model: ' || $(named label) || '.' from $current" \
     "select 'Waiting: ' || $(named label) || '. ' || iif(author_kind = 'user', 'The user asked for it: ', $shown_author || ', a bot, asked for it: ') || replace(reason, char(10), ' ') from model_changes where bot = $target and state in ('waiting', 'restarting', 'starting') order by id" \
-    "select case when agent not in ('claude', 'devin') then char(10) || 'Only the user can change the model of a bot that runs on ' || $agent_name || '.'
+    "select case when agent not in ('claude', 'devin', 'antigravity') then char(10) || 'Only the user can change the model of a bot that runs on ' || $agent_name || '.'
       when not exists (select 1 from agent_models where agent_models.agent = now.agent) then char(10) || 'The app has not read the models of ' || $agent_name || ' yet. Open Herdr in the bots layout and try again.'
       else char(10) || 'Models and their levels:' end from $current as now" \
-    "select iif(model = '', 'default', model) || ': ' || group_concat(iif(effort = '', 'default', effort), ', ') from (select * from agent_models where agent = (select agent from $current) and agent in ('claude', 'devin') order by position) group by model order by min(position)" \
+    "select iif(model = '', 'default', model) || ': ' || group_concat(iif(effort = '', 'default', effort), ', ') from (select * from agent_models where agent = (select agent from $current) and agent in ('claude', 'devin', 'antigravity') order by position) group by model order by min(position)" \
     "commit") || refuse "Couldn't read the models: $text"
   say "$text"
 }
@@ -898,7 +898,7 @@ change_model() {
   offered="from agent_models where agent = now.agent and model = $wanted_model"
   change "select case when not changes_models then $shown_caller || ' can''t change models. Only the user can allow it, in the profile of ' || $shown_caller || '. Nothing was changed.'
         when agent = 'droid' then $shown_bot || ' runs on Droid. There, a new model opens another conversation, so only the user can change it. Nothing was changed.'
-        when agent not in ('claude', 'devin') then 'Only the user can change the model of a bot that runs on ' || agent || '. Nothing was changed.'
+        when agent not in ('claude', 'devin', 'antigravity') then 'Only the user can change the model of a bot that runs on ' || agent || '. Nothing was changed.'
         when exists (select 1 from model_changes where bot = now.bot and author_kind = 'user' and state in ('waiting', 'restarting', 'starting')) then 'The user chose another model for ' || $shown_bot || ', and that change is not finished yet. Nothing was changed.'
         when not exists (select 1 from agent_models where agent = now.agent) then 'The app has not read the models of ' || $agent_name || ' yet. Open Herdr in the bots layout and try again. Nothing was changed.'
         when not exists (select 1 $offered) then $agent_name || ' does not offer the model ' || iif($wanted_model = '', 'default', $wanted_model) || '. Run bots model list ' || $shown_bot || ' to see the ones it offers. Nothing was changed.'

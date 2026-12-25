@@ -7,7 +7,7 @@ const { query } = await import(base + "database.js");
 const { allow, refuse } = await import(base + "permissions.js");
 const { saveAgent } = await import(base + "team.js");
 const { pauseAll } = await import(base + "pause.js");
-const { claudeModels, devinModels } = await import(base + "models.js");
+const { antigravityModels, claudeModels, devinModels } = await import(base + "models.js");
 const { saveModels } = await import(base + "model-lists.js");
 
 const help = "  --effort <level>  Effort level (low, high)\n  --model <model>  Model, such as 'opus' or 'sonnet'\n  -n, --name <name>";
@@ -88,6 +88,15 @@ test("in Devin the level is part of the model, so it has to be said", async () =
   await refused(await ask("writer", "swift"), "The model swift does not have the level default. Choose one of these: swift-low, swift-high. Nothing was changed.");
   assert.equal((await ask("writer", "swift", "swift-high")).code, 0);
   assert.equal((await changes())[0].label, "Swift High");
+});
+
+test("a bot on Antigravity changes its model too, with the level in the model", async () => {
+  await saveModels("antigravity", antigravityModels("Fetching available models...\ngemini-4-hydrogen-high\tGemini Hydrogen (High)\ngemini-4-hydrogen-low\tGemini Hydrogen (Low)\n"));
+  await saveAgent("writer", "antigravity");
+  assert.match((await as("planner", ["list", "writer"])).stdout, /^writer runs on Antigravity\. Model: Default\.\n\nModels and their levels:\ndefault: default\ngemini-4-hydrogen: gemini-4-hydrogen-high, gemini-4-hydrogen-low\n$/);
+  await refused(await ask("writer", "gemini-4-hydrogen"), "The model gemini-4-hydrogen does not have the level default. Choose one of these: gemini-4-hydrogen-high, gemini-4-hydrogen-low. Nothing was changed.");
+  assert.equal((await ask("writer", "gemini-4-hydrogen", "gemini-4-hydrogen-low")).code, 0);
+  assert.deepEqual((await changes()).map(({ label, state }) => [label, state]), [["Gemini Hydrogen Low", "waiting"]]);
 });
 
 test("a new request takes the place of the one that waits, and asking for the current model cancels it", async () => {

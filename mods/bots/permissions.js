@@ -11,7 +11,7 @@ export const permissionChoices = [
   {
     id: "models",
     label: "Change models",
-    allowed: (name) => `${name} can change the model and the thinking level of any bot that runs on Claude Code or Devin.`,
+    allowed: (name) => `${name} can change the model and the thinking level of any bot that runs on Claude Code, Devin or Antigravity.`,
     refused: (name) => `${name} can't change the model of a bot, not even its own.`,
   },
   {
