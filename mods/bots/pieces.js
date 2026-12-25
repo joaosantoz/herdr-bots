@@ -1,12 +1,13 @@
 import { div, svg } from "gpui-kit";
 import { Textarea, h_flex, v_flex } from "gpui-base";
 import { theme } from "./drawing.js";
-import { markdownView, typedView } from "./labels.js";
+import { markdownWithBlocks } from "./code-blocks.js";
+import { typedView } from "./labels.js";
 import { clockTime, dayOf, fullTime, isSameDay } from "./team.js";
 
 export const centered = (element) => h_flex().w_full().flex_none().justify_center().px(24).child(element.w_full().max_w(720));
 
-export const markdown = (id, text) => div().min_w(0).text_size(14).text_color(theme().foreground).child(markdownView(id, text));
+export const markdown = (id, text) => div().min_w(0).text_size(14).text_color(theme().foreground).child(markdownWithBlocks(id, text));
 
 export const lightened = (color) => `${color.slice(0, 7)}d9`;
 

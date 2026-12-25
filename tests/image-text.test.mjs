@@ -19,7 +19,7 @@ test("a chat shows the text and the path of an image, and Copy keeps what the bo
   const chat = new BotsChat();
   chat.init({ ...cx, notify() {} }, null);
   const item = { kind: "reply", id: "a", time: new Date().toISOString(), text: written };
-  assert.ok(texts(chat.row(readBot("writer"), item, null)).includes(expected));
+  assert.ok(texts(chat.row(readBot("writer"), item, null)).join("\n").includes(expected));
   let copied;
   chat.copy(item, { ...cx, timer: { after() {} }, write_to_clipboard: (text) => (copied = text) });
   assert.equal(copied, written);
@@ -28,7 +28,7 @@ test("a chat shows the text and the path of an image, and Copy keeps what the bo
 test("a room shows the text and the path of an image", () => {
   const room = new RoomChat();
   room.init({ ...cx, notify() {} });
-  assert.ok(texts(room.row({ id: 1, sender: "writer", text: written, time: new Date().toISOString() }, null)).includes(expected));
+  assert.ok(texts(room.row({ id: 1, sender: "writer", text: written, time: new Date().toISOString() }, null)).join("\n").includes(expected));
 });
 
 const shown = {
