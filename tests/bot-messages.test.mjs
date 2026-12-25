@@ -147,6 +147,10 @@ test("both conversations show the message once, in its place", async () => {
   assert.deepEqual(words(await shown("planner")), ["Start", "I will ask", "Message to writer", "planner > writer: Write the text", "writer > planner: Done", "Message from t1 terminal-helper", "All done"]);
   assert.deepEqual(words(await shown("writer")), ["planner > writer: Write the text", "I will write", "writer > planner: Done"]);
 });
+test("a summary that was prepared earlier does not pull the messages below it", async () => {
+  save("planner", mine(1, "Start"), peer(4, "writer", "Done"), reply(6, "All done"), entry(2, "user", "The summary", { isCompactSummary: true }), mine(8, "Next"), peer(9, "writer", "More"));
+  assert.deepEqual(words(await shown("planner")), ["Start", "writer > planner: Done", "All done", "Summarized the earlier conversation", "Next", "writer > planner: More"]);
+});
 test("a message in the middle of a task is shown after the task", async () => {
   save("planner", mine(1, "[task #1] Count\n\nCount the files"), sends(2, "writer", "How many?"), peer(4, "writer", "Three"), reply(5, "Three\nRESULT: done"), mine(6, "Thanks"));
   save("writer", peer(3, "planner", "How many?"));

@@ -113,7 +113,8 @@ export class BotMessages {
     const ids = new Set(cards.map((card) => card.id));
     const placed = withoutSent(items.filter((item) => !ids.has(item.id)), cards.filter((card) => card.from === name));
     cards.sort((first, second) => first.time.localeCompare(second.time)).forEach((card) => {
-      placed.splice(placed.findLastIndex((item) => item.time <= card.time) + 1, 0, card);
+      const next = placed.findIndex((item) => item.time > card.time);
+      placed.splice(next < 0 ? placed.length : next, 0, card);
     });
     return placed;
   }
