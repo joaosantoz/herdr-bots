@@ -89,8 +89,11 @@ function hasChanges(inside, paths, old, written) {
 
 const readers = {
   run_command({ inside }, { CommandLine }) {
-    const [heading, ...rows] = filled(inside.split("\n"));
-    return heading?.trimEnd() === "Requesting permission for:" && Boolean(packed(CommandLine)) && packed(rows.join("")) === packed(CommandLine);
+    const lines = filled(inside.split("\n"));
+    const heading = lines.findIndex((line) => line.trimEnd() === "Requesting permission for:");
+    const rows = lines.slice(heading + 1);
+    const hasOnlyReason = heading === 0 || (heading > 0 && lines[0].startsWith("Reason: "));
+    return hasOnlyReason && Boolean(packed(CommandLine)) && packed(rows.join("")) === packed(CommandLine);
   },
   read_file({ inside }, _input, paths) {
     const shown = packed(withoutReason(filled(inside.split("\n"))).join(""));
@@ -104,7 +107,7 @@ const readers = {
 };
 
 export const antigravityFields = {
-  run_command: { CommandLine: "string", command: "string", WaitMsBeforeAsync: "number", toolSummary: "string" },
+  run_command: { CommandLine: "string", command: "string", BypassSandbox: "boolean", WaitMsBeforeAsync: "number", toolSummary: "string" },
   read_file: { Path: "string", StartLine: "number", EndLine: "number", toolSummary: "string" },
   edit_file: { Path: "string", Target: "string", Replacement: "string", toolSummary: "string" },
   write_file: { Path: "string", Content: "string", Overwrite: "boolean", toolSummary: "string" },
@@ -118,7 +121,12 @@ export const isAntigravityKind = ({ title }, { name }) => (titles[title]?.tools 
 export const isShownByAntigravity = (request, { name, input }, paths) => Boolean(readers[name]?.(request, input, paths));
 
 export function antigravityNotes({ name, input }) {
-  if (name === "run_command") return [`Goes on in the background after ${input.WaitMsBeforeAsync / 1000} s`].filter(() => input.WaitMsBeforeAsync !== undefined);
+  if (name === "run_command") {
+    return [
+      ...(input.BypassSandbox === true ? ["Runs outside the sandbox, with all the access of your user"] : []),
+      ...(input.WaitMsBeforeAsync === undefined ? [] : [`Goes on in the background after ${input.WaitMsBeforeAsync / 1000} s`]),
+    ];
+  }
   if (name === "write_file" && input.Overwrite) return ["Replaces the whole file if it already exists"];
   if (name === "read_file" && (input.StartLine ?? input.EndLine) !== undefined) return [`Lines ${input.StartLine ?? 1} to ${input.EndLine ?? "the end"}`];
   return [];

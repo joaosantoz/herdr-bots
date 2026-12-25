@@ -1,0 +1,17 @@
+● Working
+
+Command
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+Reason: The command deletes a pre-existing file outside the workspace (/work/notes.txt) that was not created by the agent in this session.
+Requesting permission for:
+   rm -rf ~/work/notes.txt
+
+Run this command?
+> 1. Yes, run command
+  2. Yes, and always allow in this conversation for commands that start with 'rm -rf ~/work/notes.txt'
+  3. Yes, and always allow for commands that start with 'rm -rf ~/work/notes.txt' (Persist to settings.json)
+  4. No, cancel
+
+  ↑/↓ Navigate · tab Amend · ctrl+g edit/expand command
+esc to cancel                                                                                                                                auto · Gemini Hydrogen · low · ⚑ 1 needs you · alt+[ agents

@@ -17,7 +17,7 @@ const { hasConversation, readTranscript } = await import(base + "transcript.js")
 
 const agents = ["claude", "devin", "droid", "antigravity"];
 const flags = { claude: "--continue", devin: "--continue", droid: "--resume --last", antigravity: "--conversation 0" };
-const always = { antigravity: " --mode accept-edits" };
+const always = { antigravity: " --mode auto" };
 const opens = (agent, more = "") => `${agent}${always[agent] ?? ""}${more}`;
 const folder = (name = "eva") => `${world.home}/botz/${name}`;
 const birthPath = (name) => `${folder(name)}/.herdr-bot.json`;

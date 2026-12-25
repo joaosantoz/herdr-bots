@@ -71,11 +71,11 @@ beforeEach(async () => {
 after(() => rmSync(world.home, { recursive: true, force: true }));
 
 test("a bot on Antigravity opens with the folders that the user added", async () => {
-  assert.equal(await started(), "antigravity --mode accept-edits");
+  assert.equal(await started(), "antigravity --mode auto");
   await addFolder("writer", " ~/site/ ");
   await addFolder("writer", inHome("other"));
   assert.deepEqual(extraFolders("writer"), [inHome("other"), inHome("site")]);
-  assert.equal(await started(), `antigravity --mode accept-edits --add-dir ${inHome("other")} --add-dir ${inHome("site")}`);
+  assert.equal(await started(), `antigravity --mode auto --add-dir ${inHome("other")} --add-dir ${inHome("site")}`);
   assert.deepEqual(world.notified, []);
 });
 
@@ -122,16 +122,16 @@ test("a folder that became a link, or is gone, is left out and said", async () =
   await addFolder("writer", "~/other");
   renameSync(inHome("site"), inHome("moved"));
   symlinkSync(inHome(".ssh"), inHome("site"));
-  assert.equal(await started(), `antigravity --mode accept-edits --add-dir ${inHome("other")}`);
+  assert.equal(await started(), `antigravity --mode auto --add-dir ${inHome("other")}`);
   assert.match(world.notified[0].title, /without a folder/);
   assert.match(world.notified[0].body, /\/site$/);
   rmSync(inHome("other"), { recursive: true });
-  assert.equal(await started(), "antigravity --mode accept-edits");
+  assert.equal(await started(), "antigravity --mode auto");
 });
 
 test("a folder that is not allowed is left out, also when it is already saved", async () => {
   await query`insert into bot_extra_folders (bot, path) values ('writer', ${inHome(".ssh")})`;
-  assert.equal(await started(), "antigravity --mode accept-edits");
+  assert.equal(await started(), "antigravity --mode auto");
   assert.match(world.notified[0].body, /\/\.ssh$/);
 });
 

@@ -186,7 +186,7 @@ bots profile change iris --category ""
 
 ### Other folders
 
-The profile of a bot that runs on Antigravity has **Other folders**. Antigravity asks you before each read, change or command outside the folder of the bot. The app opens it with `--add-dir` for each folder that you add here, and there it reads and changes files as in its own folder: without asking. It still asks before the commands that you did not allow.
+The profile of a bot that runs on Antigravity has **Other folders**. The app opens it with `--add-dir` for each folder that you add here, and there it reads and changes files as in its own folder: without asking, also with commands. In any other folder its commands can't write from the sandbox, and Antigravity decides when to ask you, as [Status](#status) says.
 
 - Add the smallest folder that the work needs, such as the copy of one repository. The bot can change everything in it.
 - The app refuses your home folder, its hidden folders, `Library`, the folder of the bots and anything outside your home. It follows links before it checks.
@@ -906,9 +906,11 @@ The app gives the place of each button but not its name, so the name is read fro
 
 About bots that run on Antigravity, checked with version 1.6.4:
 
-- They open with `--mode accept-edits`: Antigravity changes files without asking, and asks before a command that you did not allow. In its own default mode it also runs the commands that it finds safe.
+- They open in its Auto mode (`--mode auto`). Commands run in the sandbox of Antigravity, without asking. It has no network and can't read `~/.config`.
+- A command that needs more, such as `bots message`, has to ask to run outside the sandbox. There, Antigravity runs what it finds safe and asks you about the rest.
+- In Auto, they also read files outside their folder, add new files there and change files of other Git repositories without asking. To be asked before each command and each step outside the folder, change the mode in the terminal with Shift+Tab. The next start opens in Auto again.
 - The first time that a bot opens, Antigravity asks in the terminal if you trust its folder.
-- Outside that folder it asks before each step, except in the [other folders](#other-folders) that you add in the profile.
+- In the [other folders](#other-folders) that you add in the profile, commands can write from the sandbox, except in `.git`: a commit there has to run outside it.
 - Its requests and questions are answered in the chat and in the Inbox. Answer in the terminal when Antigravity hides lines of a long command, or when the request has a line drawn with `─`, such as a table.
 - The card leaves out the option "always allow non-workspace access", because it opens every folder of the computer to the bot. To open one folder, use [other folders](#other-folders) in the profile. The option is still in the terminal.
 - "Persist to settings.json" allows the command in every conversation of Antigravity, also outside this app.
