@@ -71,6 +71,17 @@ test("after the move every command that writes is refused with code 1, and the d
   assert.equal(await everything(), before);
 });
 
+test("a bot that the new app opened, with another name of terminal, hears about the move and never about hc send", async () => {
+  const commands = [...await writing(), ["board", "comment", "999", "Seen"], ["board", "comment", "TEAM-1", "Seen"], ["board", "confirm", "1"], ["message", "nobody", "Hello"]];
+  openTerminals("planner", { name: "bot-1a2b3c4d-1" });
+  assert.match((await run(["message", "writer", "Hello"])).stderr, /was not recognized/);
+  await setMoved(true);
+  const before = await everything();
+  const results = await Promise.all(commands.map((args) => run(args)));
+  results.forEach(({ code, stdout, stderr }, index) => assert.deepEqual([commands[index].join(" "), code, stdout, stderr], [commands[index].join(" "), 1, "", answer]));
+  assert.equal(await everything(), before);
+});
+
 test("no transaction of the command writes without looking at the move, except the two that only take back what waits", () => {
   const transactions = readFileSync(command, "utf8").split('"begin immediate"').slice(1).map((text) => text.slice(0, 160));
   const free = transactions.filter((text) => !text.startsWith(' "$only_before_move"'));

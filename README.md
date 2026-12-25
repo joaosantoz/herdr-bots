@@ -564,7 +564,8 @@ For the other agents, see how each one allows a command.
 
 If your bots move to another app on the same Mac, the `bots` command is still installed, and a bot could use it by mistake. In the [settings](#settings), turn on **The team moved to another app**. From then on:
 
-- `bots` refuses to change the board, send a message, change a model, a profile or a team note, and start or stop a bot. The answer tells the bot to use `guild`, the command of the new app. Nothing is written.
+- `bots` refuses to change the board, send a message, change a model, a profile or a team note, and start or stop a bot. The answer tells the bot to use `guild`, the command of the new app.
+- A bot that already runs in the new app gets the same answer.
 - The commands that read still work, and so does `bots message cancel`.
 - The list of bots says that the switch is on. Press **Undo** there, or **Off** in the settings, to go back. The permissions of the bots stay as they were.
 - It stops only the command. What you do in the app still works, and the messages and cards that were already waiting still go out. To hold them, use [Pause all](#pause-all).

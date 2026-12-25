@@ -146,6 +146,7 @@ The command waits up to 10 seconds, and says if the message was delivered or why
 If the app doesn't know whether a message arrived, you receive a message about it.
 Exit code 3 means that the message is saved, but nobody delivers it now. If it can't wait, cancel it, and then use hc send.
 Use hc send also for an emergency while everything is paused, and for a terminal that is not a bot.
+If the answer says that the team moved, use the command guild, and not hc send.
 HELP
 }
 
@@ -223,7 +224,17 @@ read_called_names() {
   called_names="create temp view called_names as select bot as folder, name as given, state as given_state from main.bot_names where state <> 'left' and (name = bot or not $is_folder);"
 }
 
+refuse_after_move() {
+  refuse "The team moved to another app. Here you can only read. Nothing was changed or sent. Use the command guild."
+}
+
+# A bot in the new app is not recognized here, so it has to hear about the move before anything else that is wrong.
+check_move() {
+  [ "$(ask -readonly "$database" "select count(*) from team_moves")" != 1 ] || refuse_after_move
+}
+
 need_caller() {
+  [ -n "$caller" ] || check_move
   [ -n "$caller" ] || refuse "Only a bot can change $1, from its own terminal, and this one was not recognized. Here you can use $2."
 }
 
@@ -343,17 +354,22 @@ need_card() {
   key=$1
 }
 
+refuse_card() {
+  [ -n "$caller" ] || check_move
+  refuse "$1"
+}
+
 find_card() {
   number=${1##*-}
   prefix=$(ask -readonly "$database" "select prefix from card_counts where board = ''") || refuse "Couldn't read the prefix of the cards: $prefix"
   case "$1" in
     *-*)
-      [ -n "$prefix" ] || refuse "The cards have no prefix, so $1 is not a card. Use only the number, such as $number. Nothing was changed."
-      [ "$(printf '%s' "${1%-*}" | LC_ALL=C tr '[:lower:]' '[:upper:]')" = "$prefix" ] || refuse "The prefix of the cards is $prefix, so $1 is not a card. Nothing was changed."
+      [ -n "$prefix" ] || refuse_card "The cards have no prefix, so $1 is not a card. Use only the number, such as $number. Nothing was changed."
+      [ "$(printf '%s' "${1%-*}" | LC_ALL=C tr '[:lower:]' '[:upper:]')" = "$prefix" ] || refuse_card "The prefix of the cards is $prefix, so $1 is not a card. Nothing was changed."
       ;;
   esac
   found_card=$(ask -readonly "$database" "select task || ' ' || label from card_keys where number = $number") || refuse "Couldn't read card $1: $found_card"
-  [ -n "$found_card" ] || refuse "Card $1 was not found."
+  [ -n "$found_card" ] || refuse_card "Card $1 was not found."
 }
 
 open_card() {
@@ -503,6 +519,7 @@ confirm_task() {
   shift
   read_options "" "$@"
   open_database
+  [ -n "$caller" ] || check_move
   [ -n "$caller" ] || refuse "Can't check. This terminal was not recognized as the one of a bot, so the task was neither confirmed nor refused."
   author="case author_kind when 'user' then 'the user' when 'app' then 'the app' else $shown_author || ', a bot' end"
   written_by="coalesce(', written by ' || (select $shown_bot from card_writers where task = card.id and field ="
@@ -571,7 +588,7 @@ only_before_move="create temp table old_app (is_closed integer constraint old_ap
 
 explain_move() {
   case "$1" in
-    *"constraint failed: old_app_is_closed"*) refuse "The team moved to another app. Here you can only read. Nothing was changed or sent. Use the command guild." ;;
+    *"constraint failed: old_app_is_closed"*) refuse_after_move ;;
   esac
 }
 
@@ -1126,6 +1143,7 @@ change_note() {
 }
 
 need_sender() {
+  [ -n "$caller" ] || check_move
   [ -n "$caller" ] || refuse "Only a bot can use bots message, from its own terminal, and this one was not recognized. Nothing was sent. Use hc send."
 }
 
